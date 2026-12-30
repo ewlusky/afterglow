@@ -42,7 +42,7 @@ A rack of framed modules. The owner called it "the perfect blend of styles". The
 | A tapped letter comes in on the next bar; held, it waits for the present one to end | The first is quick, the second keeps long phrases whole |
 | When the key changes the loops move too, except drums | The owner's word (27 December). Not built |
 | Backing by rules and a bank of patterns, not by a live AI model | See [Backing](#backing) |
-| A tap on the Lightpad's side button flips the slot. Holding it starts a recording, and a tap ends the take | The owner's word (29 December): one flips more often than one records. Today a tap records |
+| A tap on the Lightpad's side button flips the slot. Holding it starts a recording, and a tap ends the take | The owner's word (29 December): one flips more often than one records. Built with the chord pad, which is what a tap flips to |
 
 **Open for the owner:** whether to build Steer now.
 

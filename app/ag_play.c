@@ -38,6 +38,25 @@ static float bend_learned = 48.0f;
 
 static float f_clamp(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
 static void say(int code, int arg) { agp_st.say_arg = arg; agp_st.say = code; agp_st.say_n = agp_st.say_n + 1u; }
+#ifdef AG_HUB
+/* (AG_HUB, ADR-001 D3) live modulation: PE_MOD sets one destination's offset, -1..1 around its stored setting (0 is
+   rest); FX Z is the existing press on top of z (ag_fx.h). PE_MOD_REST a rests one destination, 255 all. */
+static void mod_set(int dest, int b)
+{
+  if (dest < 0 || dest >= AGM_N) return;
+  if (b < 0) b = 0; else if (b > 65535) b = 65535;
+  float off = (float)(b - 32768) * (1.0f / 32767.0f);
+  if (off < -1.0f) off = -1.0f; else if (off > 1.0f) off = 1.0f;
+  ag_mod[dest] = off;
+  if (dest >= AGM_FX_Z && dest < AGM_FX_Z + AG_FX_SLOTS) ag_prm.fx[dest - AGM_FX_Z].press = off > 0.0f ? off : 0.0f;
+  ag_mod_n++;
+}
+static void mod_rest(int a)
+{
+  if (a == 255) { for (int i = 0; i < AGM_N; i++) mod_set(i, 32768); }
+  else mod_set(a, 32768);
+}
+#endif
 
 /* ================================================================ the panel's events (main loop -> here) ========= */
 #define PQN 128
@@ -84,6 +103,14 @@ static void tn_left(int s);
 static void lr_on(int s, int t, int note, float vel, int src, int cx);
 static void lr_end(int s, float lift);
 static void lr_expr(int s, int kd, float v);
+#ifdef AG_QUADS
+static int st_rings(int s);                          /* (ag_style.h) a chord let go stays until the next */
+static void st_struck(int t, int src, int cx);
+static int st_string(int t, int i);
+#define RINGS(s) (sustain || st_rings(s))
+#else
+#define RINGS(s) sustain
+#endif
 static void lp_track_cut(int t);
 #ifdef AG_LOOP_SLOTS
 static void lp_renew(int t);
@@ -105,7 +132,7 @@ static void ct_off(int s, float lift)
 static void ct_let_go(int s, float lift)             /* a finger or a key lets go: under SUSTAIN the note rings on */
 {
   if (s < 0 || !CT[s].on) return;
-  if (sustain) {
+  if (RINGS(s)) {
     CT[s].sus = 1; CT[s].lift = lift;
 #ifdef AG_PRESS
     tn_left(s);
@@ -117,10 +144,13 @@ static void ct_let_go(int s, float lift)             /* a finger or a key lets g
 static void sustain_set(int on)
 {
   sustain = on; agp_st.sustain = on;
-  if (!on) for (int i = 0; i < AG_TOUCH; i++) if (CT[i].on && CT[i].sus) ct_off(i, CT[i].lift);
+  if (!on) for (int i = 0; i < AG_TOUCH; i++) if (CT[i].on && CT[i].sus && !RINGS(i)) ct_off(i, CT[i].lift);
 }
 static int ct_on_cx(int src, int ch, int key, int note, int track, float vel, int cx)   /* key: who it is; note: what it plays */
 {
+#ifdef AG_QUADS
+  st_struck(track & 3, src, cx);
+#endif
   int s = ct_find(src, ch, key);
   if (s < 0) {
     for (int i = 0; i < AG_TOUCH && s < 0; i++) if (!CT[i].on) s = i;
@@ -358,7 +388,7 @@ static void scr_let_go(int id, float lift)
   for (int s = 0; s < AG_TOUCH; s++) if (CT[s].on && !CT[s].sus && CT[s].src == SRC_SCREEN && CT[s].ch == id) ct_let_go(s, lift);
   agp_st.tm[TM_LIFT] = lift; agp_st.tm[TM_PRESS] = 0;
 }
-static void sw_add(int id, int note, int off, float v)
+static void sw_add(int id, int t, int note, int off, float v)
 {
   int32_t at = sw_last[id] + sw_gap[id];
   if (at < 0) at = 0;
@@ -369,7 +399,7 @@ static void sw_add(int id, int note, int off, float v)
     if (w0.off) scr_let_go(w0.id, w0.v); else scr_string(w0.id, w0.t, w0.note, w0.v);
   }
   swait *w = &SW[sw_n++];
-  w->at = at; w->id = (uint8_t)id; w->note = (uint8_t)note; w->off = (uint8_t)off; w->t = (uint8_t)sel; w->v = v;
+  w->at = at; w->id = (uint8_t)id; w->note = (uint8_t)note; w->off = (uint8_t)off; w->t = (uint8_t)t; w->v = v;
   if (!off) sw_last[id] = at;
 }
 static void sw_flush(int id)                         /* finger id's strings and let-go waiting: now, in turn */
@@ -383,11 +413,15 @@ static void sw_flush(int id)                         /* finger id's strings and 
   sw_n = k;
   sw_last[id] = -0x40000000;
 }
-static void scr_on(int id, int cx, int note, float vel)
+static void scr_new(int id)
 {
   for (int i = 0; i < sw_n; i++) if (SW[i].id == id && SW[i].off) { sw_flush(id); break; }   /* (a new touch: the last
                                                         one under this finger is over, its strings and let-go first) */
-  if (cx == 1) { sw_add(id, note, 0, vel); return; }
+}
+static void scr_on(int id, int cx, int note, float vel)
+{
+  scr_new(id);
+  if (cx == 1) { sw_add(id, sel, note, 0, vel); return; }
   ct_on_cx(SRC_SCREEN, id, SCR_CHORD, note, sel, vel, cx);
   agp_st.tm[TM_STRIKE] = vel;
 }
@@ -404,7 +438,7 @@ static void scr_off(int id, float lift)
 {
   int waiting = 0;
   for (int i = 0; i < sw_n; i++) if (SW[i].id == id && !SW[i].off) waiting = 1;
-  if (waiting) sw_add(id, 0, 1, lift);               /* (after its strings still to come) */
+  if (waiting) sw_add(id, sel, 0, 1, lift);               /* (after its strings still to come) */
   else scr_let_go(id, lift);
   sw_gap[id] = 0;
 }
@@ -599,6 +633,50 @@ static void demo_block(int frames)
 #include "ag_groove.h"
 #endif
 
+/* ================================================================ the module hub (AG_HUB) ========================== */
+#ifdef AG_HUB
+typedef struct { const glow_note *notes; int n, track, slot, bars, flags; } gw_t;
+static gw_t gw[4];
+static uint32_t gw_head, gw_tail;
+/* a written loop, and its place among the player's events (PE_WRITE): an edit asked for before it is made before it */
+int agp_loop_stage(const glow_note *notes, int n, int track, int slot, int bars, int flags)
+{
+  if (gw_tail - gw_head >= 4) return 0;
+  gw_t *w = &gw[gw_tail & 3];
+  w->notes = notes; w->n = n; w->track = track; w->slot = slot; w->bars = bars; w->flags = flags;
+  gw_tail++;
+  agp_post(PE_WRITE, 0, 0);
+  return 1;
+}
+int agp_groove_notes(int bars, glow_note *out, int cap)
+{
+  if (bars < 1 || bars > 8 * AGL_MAX_BARS) return -1;
+  if (cap < 0) return -1;
+  int s_run = gv_run, s_fill = gv_fill, s_st = gv_st, s_bar = gv_bar, s_crash = gv_crash, s_fired = gv_fired, s_dpad = gv_dpad;
+  int32_t s_su = gv_su; float s_dvel = gv_dvel; uint32_t s_n = gv_n;
+  uint8_t s_turn[AGR_N];
+  for (int r = 0; r < AGR_N; r++) s_turn[r] = gv_turn[r];
+  gvoff s_go[GV_OFFS];
+  for (int i = 0; i < GV_OFFS; i++) { s_go[i] = GVO[i]; GVO[i].id = 0; }
+  int32_t s_pr = agp_st.gv_run, s_ps = agp_st.gv_step, s_pb = agp_st.gv_bar, s_pf = agp_st.gv_fill;
+  uint32_t s_hits = agp_st.gv_hits;
+  gv_cap = 1; gv_cap_out = out; gv_cap_max = out ? cap : 0; gv_cap_n = 0;
+  gv_top(); gv_n = 0; gv_run = 1; gv_fill = 0; gv_crash = 0;
+  gv_block(bars * U_BAR, 0.0f);
+  int n = gv_cap_n;
+  gv_cap = 0;
+  gv_run = s_run; gv_fill = s_fill; gv_st = s_st; gv_bar = s_bar; gv_crash = s_crash; gv_fired = s_fired; gv_dpad = s_dpad;
+  gv_su = s_su; gv_dvel = s_dvel; gv_n = s_n;
+  for (int r = 0; r < AGR_N; r++) gv_turn[r] = s_turn[r];
+  for (int i = 0; i < GV_OFFS; i++) GVO[i] = s_go[i];
+  agp_st.gv_run = s_pr; agp_st.gv_step = s_ps; agp_st.gv_bar = s_pb; agp_st.gv_fill = s_pf; agp_st.gv_hits = s_hits;
+  gv_cap_out = 0;
+  if (!out) return n;                                 /* (how many there are: out = 0, cap = 0) */
+  if (n > cap) return -2;
+  return n;
+}
+#endif
+
 /* ================================================================ the block ========================================= */
 void agp_init(float sr)
 {
@@ -609,6 +687,9 @@ void agp_init(float sr)
   scr_reset();
 #ifdef AG_GROOVE
   gv_init();
+#endif
+#ifdef AG_HUB
+  gw_head = gw_tail = 0;
 #endif
   agp_st.bend_st = (int32_t)bend_learned;
 }
@@ -634,10 +715,20 @@ void agp_block(int frames)
 #ifdef AG_GROOVE
       gv_halt(); gv_fill_set(0); gv_crash = 0;
 #endif
+#ifdef AG_HUB
+      mod_rest(255);
+#endif
     }
 #ifdef AG_GROOVE
     else if (ev == PE_GROOVE) gv_transport(a != 0);
     else if (ev == PE_FILL) gv_fill_set(a != 0);
+#endif
+#ifdef AG_HUB
+    else if (ev == PE_MOD) mod_set(a, b);
+    else if (ev == PE_MOD_REST) mod_rest(a);
+    else if (ev == PE_WRITE) {
+      if (gw_head != gw_tail) { const gw_t *l = &gw[gw_head++ & 3u]; lp_write_notes(l->track, l->slot, l->flags, l->bars, l->notes, l->n); }
+    }
 #endif
     else if (ev == PE_REC) lp_rec(a);
     else if (ev == PE_UNDO) lp_undo(a);
@@ -654,6 +745,14 @@ void agp_block(int frames)
 #endif
 #ifdef AG_PUNCH
     else if (ev == PE_PUNCH) ag_punch(a, b > 0, (float)(b - 1) * 0.001f);
+#endif
+#ifdef AG_QUADS
+    else if (ev == PE_STYLE) st_set(a, b);
+    else if (ev == PE_RING) st_holds(a, b != 0);
+    else if (ev == PE_PLUCK) {
+      const int n = st_string(a >> 4 & 3, b & 127);
+      if (n >= 0) { scr_new(a & 15); sw_add(a & 15, a >> 4 & 3, n, 0, (float)((b >> 7) & 255) * (1.0f / 255.0f)); }
+    }
 #endif
     else if (ev == PE_BTN_REC) lp_btn_rec(a != 0, b != 0);
     else if (ev == PE_BTN_PLAY) lp_btn_play(a != 0, b != 0);

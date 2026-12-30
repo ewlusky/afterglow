@@ -1,0 +1,25 @@
+{
+  "instances": [
+    {
+      "id": "gen.drums.1",
+      "type": "atelier.gen.groove",
+      "home": 0,
+      "target": "seat:0",
+      "on": true,
+      "params": {"style": 1, "swing": 0.25}
+    },
+    {
+      "id": "ctl.xy.1",
+      "type": "atelier.ctl.xy",
+      "target": "everyone",
+      "on": true
+    }
+  ],
+  "bindings": {
+    "LPMMADEUP0000001": "drives:ctl.xy.1",
+    "LKBMADEUP0000001": "plays:1"
+  },
+  "stash": {
+    "0.generator.atelier.gen.groove": {"style": 2, "swing": 0.5}
+  }
+}

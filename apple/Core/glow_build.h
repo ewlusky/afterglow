@@ -42,7 +42,15 @@
 /* the loops' click can be had apart from the mix (ag_engine.h ag_click_to): a player hears it, a sound file does not
    (glowcore.c glow_heard) */
 #define AG_CLICK_APART
+/* the module hub's native additions (ADR-001): written loops from a note list, the groove's twin for them. Native only:
+   the pages build passes its own -D flags (ipad/build.sh) and never includes this file. */
+#ifdef AG_LOOP_SLOTS
+#define AG_HUB
+#endif
 /* the punch-ins: sixteen pads that do something to all that plays while they are held (app/ag_punch.h). Nothing is
    changed, to the last bit, until one is */
 #define AG_PUNCH
+/* a chord changes its colour and its shape while it sounds, its tones are played as strings, and it can ring on until the
+   next one (app/ag_style.h): the chord pad's (glow_quads.c). Nothing of it until one is used */
+#define AG_QUADS
 #endif

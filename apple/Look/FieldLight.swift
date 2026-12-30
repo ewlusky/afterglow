@@ -9,7 +9,7 @@ import Foundation
 
 enum FieldLight {
   /// The drawing, two pictures, the finger.
-  static let room = EffectScene.room + 2900 + 20
+  static let room = max(EffectScene.room, 30 * 30) + 2900 + 20
   static let margin = 26.0
 
   struct Scene {
@@ -30,6 +30,7 @@ enum FieldLight {
   }
 
   static func draw(_ s: Scene, in list: inout LightList) {
+    if s.now.kind < 0 { return sound(s, in: &list) }
     let p = spot(s), on = s.now.on, ink = s.now.ink
     if on > 0.02 { list.glow(p.x, p.y, 70, ink.main, alpha: 0.4 * on) }
     EffectScene.draw(s.now, width: s.width, height: s.height, margin: margin, in: &list)
@@ -46,6 +47,22 @@ enum FieldLight {
     list.box(x: p.x - 12, y: s.height - 7, width: 24, height: 4, corner: 2, mark)
     list.box(x: 3, y: p.y - 12, width: 4, height: 24, corner: 2, mark)
     list.glow(p.x, p.y, 26, ink.hot, alpha: 0.06 + 0.26 * on)
+  }
+
+  /// No effect (a kind below 0): two knobs of a sound, and the sound itself behind the finger, as large as the field lets it be.
+  private static func sound(_ s: Scene, in list: inout LightList) {
+    let step = max(12, max(s.width, s.height) / 30), nx = Int(s.width / step), ny = Int(s.height / step), p = spot(s), on = s.now.on
+    for i in 0..<nx { for j in 0..<ny {
+      let x = (Double(i) + 0.5) * s.width / Double(nx), y = (Double(j) + 0.5) * s.height / Double(ny)
+      let near = on > 0.01 ? on * exp(-(pow(x - p.x, 2) + pow(y - p.y, 2)) / 2600) : 0
+      list.dot(x, y, 0.6 + 1.5 * near, Ink.edge.mix(.white, 0.1).mix(Ink.cream, near))
+    } }
+    let r = min(s.width, s.height) * 0.41
+    PictureLight.changed(s.before, to: s.after, in: &list, x: s.width / 2, y: s.height / 2 + r * 0.1, radius: r, ink: s.now.ink, strength: 0.42 + 0.58 * on)
+    if on > 0.02 { list.glow(p.x, p.y, 54, .white, alpha: 0.35 * on) }
+    list.dot(p.x, p.y, 17, Ink.ground, alpha: 0.35 + 0.3 * on)
+    list.ring(p.x, p.y, 17, line: 3.4, Ink.cream.mix(Ink.bone.rest, 1 - on))
+    list.dot(p.x, p.y, 5, Ink.cream.mix(Ink.bone.rest, 1 - on))
   }
 }
 

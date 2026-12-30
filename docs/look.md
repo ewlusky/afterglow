@@ -6,6 +6,7 @@ of shapes (tested on Linux), one shader (`Light.metal`) draws them. Who draws wh
 ## The rules
 
 1. At rest everything is matte ink, pads and keys a little lighter at the top so that they stand off the page. Only what sounds glows.
+   Cacophony's ink is `InkCase.matte`; Atelier's is `InkCase.glass`, a dark blue console with cut corners (since 26 December 2026, [bench.md](bench.md)).
 2. Colour is the instrument, shape is the sound. Left pad sun, keys sky, right pad orchid, extra iris; on the iPhone the same four are the four
    instruments. Cream is the home note, a value, or the whole mix. Red is recording and nothing else.
 3. Every sound has a picture computed from its own recording by our engine: time runs from the top down both sides, the left side is the left

@@ -561,6 +561,8 @@ enum ArpRings {
 struct ArpHost: UIViewRepresentable {
   let rings: [ArpRing]
   let ink: Ink
+  /// As rows of steps, not as rings.
+  var rows = false
   /// The step each ring is at; empty: it does not play. Read as it draws.
   let at: () -> [Int]
   /// The view, so that it can be woken when something plays.
@@ -576,6 +578,7 @@ struct ArpHost: UIViewRepresentable {
   func updateUIView(_ v: ArpSurface, context: Context) {
     v.at = at
     v.ink = ink
+    v.rows = rows
     v.rings = rings
   }
 }

@@ -50,7 +50,27 @@ typedef struct {
                                          its root in the bass and three voices led as a choir's are */
   volatile int32_t slide;             /* 0..100: each chord slides in from the one before (0: it is just played); 100: the
                                          slowest, up to AGC_SLIDE_MS. Slower when the change is slow or the touch soft */
+#ifdef AG_QUADS
+  volatile int32_t lean;              /* (native) pressing into a chord adds its seventh, harder its ninth (ag_style.h) */
+#endif
 } agp_chords_t;
+#ifdef AG_QUADS
+/* (native, AG_QUADS) A chord's style (ag_style.h), as PE_STYLE has it and a loop keeps it: its colour | how far it is
+   turned over << 4 (0 not at all, 1 a voice up, 2 a voice down, 3 two up, 4 two down, 5 three up, 6 three down) | how wide
+   it stands << 7 (0 as it is, 1 a voice an octave down, 2 every other voice an octave up). 0: as it is played. */
+enum { AGQ_PLAIN,
+       AGQ_SWAP,                      /* major and minor change places (a diminished one: minor) */
+       AGQ_AUG,
+       AGQ_DOM7,
+       AGQ_SUS7,                      /* a seventh with the fourth in the third's place */
+       AGQ_SUS4, AGQ_SUS2,
+       AGQ_MORE,                      /* the key's own next note on top: a seventh on a triad, a ninth on a seventh */
+       AGQ_DIM, AGQ_COLOURS };        /* a colour the chord has already goes one further: no way does nothing */
+#define AGQ_COLOUR_OF(st) ((st) & 15)
+#define AGQ_TURN_OF(st) ((st) >> 4 & 7)
+#define AGQ_WIDE_OF(st) ((st) >> 7 & 3)
+#define AGQ_STYLE(colour, turn, wide) ((colour) | (turn) << 4 | (wide) << 7)
+#endif
 typedef struct {
   volatile int32_t on;
   volatile int32_t preset;            /* 0..AGA_PRESETS-1: the three layers' rhythms, steps and patterns */
@@ -190,15 +210,40 @@ enum { PE_KEY = 1,                    /* a = key 0..26 (0 = F3), b = velocity 1.
 #ifdef AG_PUNCH
        PE_PUNCH,                      /* a = a punch-in (ag_engine.h, 0 .. 15), b = 0: its finger left; else 1 + how far it
                                          leans in, 0 .. 1000 */
-       PE_LAST = PE_PUNCH };
-#else
-       PE_LAST = PE_STAY };
 #endif
+#ifdef AG_QUADS
+       PE_STYLE,                      /* (native, AG_QUADS) a = track, b = AGQ_STYLE: every chord held there, and the ones
+                                         to come, in that style */
+       PE_RING,                       /* a = track, b = 1: its chords ring on until the next one; 0: they let go */
+       PE_PLUCK,                      /* a = a finger (0..15) | track << 4, b = a string (0..15) | the strike (0..255) << 7:
+                                         that string of the last chord played there, as PE_SCR_ON's strings (PE_SCR_GAP,
+                                         PE_SCR_EXPR and PE_SCR_OFF go for it too) */
+#endif
+       PE_END_, PE_LAST = PE_END_ - 1 };
 #else
        PE_LAST = PE_FILL };
 #endif
 void agp_post(int ev, int a, int b);  /* the app's 1 kHz tick, or the main loop with the tick locked out (a: 0..255,
                                          b: 0..65535) */
+
+#ifdef AG_HUB
+/* (AG_HUB, ADR-001) the module hub's native additions. The generated numbers (PE_HUB 224, PE_MOD, PE_MOD_REST,
+   PE_WRITE, AGM_*) live in app/glow_hub.gen.h, made by apple/tools/hubgen.py. */
+#include "glow_hub.gen.h"
+_Static_assert(PE_LAST < PE_HUB, "hub events are past the player's");
+#ifndef GLOW_NOTE_T
+#define GLOW_NOTE_T
+#ifndef GLOW_LOOP_MAX_NOTES
+#define GLOW_LOOP_MAX_NOTES 256
+#endif
+typedef struct glow_note { uint32_t on, len; uint8_t note, vel, pad, flags; } glow_note;
+#endif
+/* the groove's notes for `bars` bars from its top, as this copy's settings make them (the screens' copy); n notes,
+   or -1 bars out of range, -2 cap too small (the count wanted is the return of a call with out = 0) */
+int  agp_groove_notes(int bars, glow_note *out, int cap);
+/* stage one written loop for the next block (the play copy, audio thread, before agp_block); 1 taken, 0 no room */
+int  agp_loop_stage(const glow_note *notes, int n, int track, int slot, int bars, int flags);
+#endif
 
 /* ---- for the screen (the player writes) ------------------------------------------------------------------------- */
 enum { TM_STRIKE, TM_PRESS, TM_GLIDE, TM_SLIDE, TM_LIFT, TM_COUNT };
@@ -214,6 +259,9 @@ enum { SAY_NONE, SAY_SIDE, SAY_SUSTAIN,
        SAY_STEP,                      /* (native) PE_STEP: the track | the slot << 4 | 1 << 8 done again (else undone) |
                                          1 << 9 it came back (else it went) | 1 << 10 a whole loop (else a layer) |
                                          1 << 11 several at once */
+#ifdef AG_HUB
+       SAY_WRITTEN,                   /* (AG_HUB) a written loop: the argument is the track | its slot << 4 | its bars << 8 */
+#endif
 #endif
        SAY_COUNT };
 typedef struct {

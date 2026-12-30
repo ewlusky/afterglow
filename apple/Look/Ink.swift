@@ -62,6 +62,22 @@ struct RGB: Equatable, Hashable {
   static let black = RGB(0x000000)
 }
 
+/// What an app is made of round its instruments' colours: the page, what stands on it, and the words. Each app wears one
+/// (`Ink.worn`, in a file of its own); the instruments' colours, and what red and white mean, are the same in both.
+struct InkCase {
+  let ground: RGB, table: RGB, board: RGB, raised: RGB, edge: RGB
+  let cream: RGB, quiet: RGB, dim: RGB, onLight: RGB
+  /// The whole mix's own colour, from its ground to its hottest.
+  let bone: (UInt32, UInt32, UInt32, UInt32, UInt32)
+
+  /// Matte, a little violet, with cream words.
+  static let matte = InkCase(ground: RGB(0x0B0A0D), table: RGB(0x121016), board: RGB(0x17151B), raised: RGB(0x2A2632), edge: RGB(0x35313D),
+                             cream: RGB(0xF4ECDD), quiet: RGB(0xCFC7BC), dim: RGB(0xA79F98), onLight: RGB(0x17120A), bone: (0x2B2822, 0x8F877A, 0xD9CFBE, 0xF4ECDD, 0xFFFFFF))
+  /// Dark glass, blue as a console's in a dark room, with white words.
+  static let glass = InkCase(ground: RGB(0x05090E), table: RGB(0x070D13), board: RGB(0x0D1922), raised: RGB(0x1A2E3B), edge: RGB(0x2C4858),
+                             cream: RGB(0xF2F8FB), quiet: RGB(0xC0D0D9), dim: RGB(0x93A8B4), onLight: RGB(0x06131B), bone: (0x1A2C36, 0x6E8794, 0xBFD3DD, 0xE6F1F6, 0xFFFFFF))
+}
+
 /// An instrument's colour in its five strengths, and what is made of them.
 struct Ink: Equatable {
   /// A tile's ground; its matte self; lit; its rim or a lit word; white-hot.
@@ -93,7 +109,7 @@ struct Ink: Equatable {
   static let orchid = Ink(0x43122F, 0x93286B, 0xD0429B, 0xFF9FD6, 0xFFF0FA)
   static let iris = Ink(0x24174F, 0x5534C4, 0x8160FF, 0xB9A6FF, 0xF1EDFF)
   /// What belongs to the whole mix.
-  static let bone = Ink(0x2B2822, 0x8F877A, 0xD9CFBE, 0xF4ECDD, 0xFFFFFF)
+  static let bone = Ink(worn.bone.0, worn.bone.1, worn.bone.2, worn.bone.3, worn.bone.4)
 
   /// The instruments' colours, in the order of the tracks.
   static let of: [Ink] = [sun, sky, orchid, iris]
@@ -126,19 +142,19 @@ struct Ink: Equatable {
 
   // the page and what stands on it
   /// The iPhone's page; the iPad's.
-  static let ground = RGB(0x0B0A0D)
-  static let table = RGB(0x121016)
-  static let board = RGB(0x17151B)
+  static let ground = worn.ground
+  static let table = worn.table
+  static let board = worn.board
   /// A button that belongs to no instrument.
-  static let raised = RGB(0x2A2632)
-  static let edge = RGB(0x35313D)
+  static let raised = worn.raised
+  static let edge = worn.edge
   /// The home note, a value, a word.
-  static let cream = RGB(0xF4ECDD)
+  static let cream = worn.cream
   /// A quieter word; a word of something that is not there.
-  static let quiet = RGB(0xCFC7BC)
-  static let dim = RGB(0xA79F98)
+  static let quiet = worn.quiet
+  static let dim = worn.dim
   /// Letters on a switch that is lit.
-  static let onLight = RGB(0x17120A)
+  static let onLight = worn.onLight
   /// Recording, and a word that says so.
   static let red = RGB(0xFF3A2B)
   static let redWord = RGB(0xFF9A8C)
