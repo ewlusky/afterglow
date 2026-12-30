@@ -17,7 +17,7 @@ as `dry + 3 * mix * wet`. `mix = 0` copies the input bit for bit while the wet p
 
 | key | index | name | unit | range | curve | default | meaning |
 |---|---|---|---|---|---|---|---|
-| `delay` | 0 | Pre-delay | `ms` | 0..100 | lin | 15 | Pre-delay: continuous `preDelayFrames = 1 + clamp(delay / 1000, 0, 0.1) * sr`, clamped to ring capacity `1 + floor(0.1 * sr)`; adjacent read taps are crossfaded by the fractional part. |
+| `delay` | 0 | Pre-delay | `ms` | 0..100 | lin | 15 | Pre-delay: target frames `1 + floor(clamp(delay / 1000, 0, 0.1) * sr)`, clamped to ring capacity `1 + floor(0.1 * sr)`; moving to a new target fades for 20 ms from the old read place to the new one, one move at a time. |
 | `size` | 1 | Size | `norm` | 0..1 | lin | 0.1 | Comb feedback `0.7 + 0.28 * size` (0.70 .. 0.98). |
 | `damping` | 2 | Damping | `norm` | 0..1 | lin | 0.7 | Comb damping gain `0.4 * damping` (0 .. 0.4). |
 | `mix` | 3 | Mix | `norm` | 0..1 | lin | 0.25 | Dry/wet: `out = dry + 3.0 * mix * wet` (not a crossfade; 0 = dry only). |
@@ -25,10 +25,11 @@ as `dry + 3 * mix * wet`. `mix = 0` copies the input bit for bit while the wet p
 ## Network (stereo, sample rate `sr`)
 
 - Pre-delay rings `pre_l` / `pre_r`: capacity `1 + floor(0.1 * sr)` (4801 frames at 48 kHz), fixed at
-  open; the active delay only changes the read tap, so history is kept across changes. For a
-  continuous delay `d` frames, `process(in)` crossfades between the two adjacent read places
-  `floor(d)` and `ceil(d)` by the fractional part (so a moving pre-delay does not step in whole
-  frames), stores the finite input at `index`, and advances `index`.
+  open; changing the active delay only changes the read place, so history is kept across changes.
+  When the knob asks for a new read place, the ring reads the old and new places and fades between
+  them over 20 ms (one move at a time, starting the next only after the last fade has finished), so
+  a moving pre-delay does not step or crackle and does not change pitch. The finite input is stored
+  at `index` and `index` advances.
 - 8 damped combs per channel (`comb_bases = 1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617` at
   44.1 kHz; right adds spread `+23`): length `floor(sr * (base + spread) / 44100)`; float storage.
   `DampedComb`: read `out` at head; `last = dampingGain * last + (1 - dampingGain) * out`; store
@@ -47,8 +48,8 @@ as `dry + 3 * mix * wet`. `mix = 0` copies the input bit for bit while the wet p
 - `AGM_QUIET` clears pre-delay rings, all comb lines and `last` state, all allpass lines, snaps row
   targets and clears smoothing.
 - Parameter changes use a 20 ms row smoothing per 32-frame sub-block (snap before first render);
-  delay changes only move the read tap and never clear history. This is a module addition against
-  zipper noise; the source state sets values immediately.
+  delay changes only move the read place, never clear history, and fade over 20 ms. This is a module
+  addition against zipper noise; the source state sets values immediately.
 - No allocation or lock on the audio thread after construction; all state lives in the copy.
 
 ## Tests to write / notes

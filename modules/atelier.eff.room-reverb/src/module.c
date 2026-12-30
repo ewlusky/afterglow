@@ -32,7 +32,8 @@ typedef struct {
     float rows[RV_ROWS];
     float rows_s[RV_ROWS];
     int pre_size;
-    double pre_delay;
+    int pre_from, pre_to;      /* frames: fades from one read place to the other */
+    double pre_fade;           /* 0 to 1 */
     int pre_head_l, pre_head_r;
     float pre_l[RV_MAX_PRE];
     float pre_r[RV_MAX_PRE];
@@ -93,19 +94,25 @@ static float rv_limit(float v)
 
 static void rv_recompute(rv_state *st)
 {
-    double delay_s = (double)st->rows_s[RV_DELAY] / 1000.0;
     double size = rv_clampd((double)st->rows_s[RV_SIZE], 0.0, 1.0);
     double damping = rv_clampd((double)st->rows_s[RV_DAMPING], 0.0, 1.0);
     double mix = rv_clampd((double)st->rows_s[RV_MIX], 0.0, 1.0);
-    double frames;
-    delay_s = rv_clampd(delay_s, 0.0, 0.1);
-    frames = 1.0 + delay_s * st->rate;
-    if (frames < 1.0) frames = 1.0;
-    if (frames > (double)st->pre_size) frames = (double)st->pre_size;
-    st->pre_delay = frames;
     st->feedback = 0.7 + 0.28 * size;
     st->damping_gain = 0.4 * damping;
     st->mix = mix;
+}
+
+/* where the pre-delay reads for the knob as it stands */
+static int rv_pre_frames(const rv_state *st)
+{
+    int frames = 1 + (int)floor(rv_clampd((double)st->rows[RV_DELAY] / 1000.0, 0.0, 0.1) * st->rate);
+    return frames > st->pre_size ? st->pre_size : frames;
+}
+
+static void rv_pre_snap(rv_state *st)
+{
+    st->pre_from = st->pre_to = rv_pre_frames(st);
+    st->pre_fade = 1.0;
 }
 
 static size_t rv_size(float rate, const agm_files *files)
@@ -151,6 +158,7 @@ static int rv_open(void *me, float rate, const agm_files *files)
         st->rows_s[i] = rv_defaults[i];
     }
     rv_recompute(st);
+    rv_pre_snap(st);
     return 1;
 }
 
@@ -168,6 +176,7 @@ static void rv_say(void *me, const agm_event *e)
     case AGM_QUIET:
         for (int i = 0; i < RV_ROWS; ++i) st->rows_s[i] = st->rows[i];
         rv_recompute(st);
+        rv_pre_snap(st);
         memset(st->pre_l, 0, sizeof(st->pre_l));
         memset(st->pre_r, 0, sizeof(st->pre_r));
         st->pre_head_l = st->pre_head_r = 0;
@@ -194,22 +203,12 @@ static void rv_say(void *me, const agm_event *e)
 static double rv_pre_run(rv_state *st, double in, int ch)
 {
     int size = st->pre_size;
-    double delay = st->pre_delay;
     float *buf = ch ? st->pre_r : st->pre_l;
     int *head = ch ? &st->pre_head_r : &st->pre_head_l;
-    double out;
-    if (delay <= 0.0) {
-        out = in;
-    } else {
-        int d0 = (int)floor(delay);
-        int d1 = d0 + 1;
-        double frac = delay - (double)d0;
-        int i0, i1;
-        if (d0 > size) d0 = size;
-        if (d1 > size) d1 = size;
-        i0 = (*head + size - d0) % size;
-        i1 = (*head + size - d1) % size;
-        out = (1.0 - frac) * (double)buf[i0] + frac * (double)buf[i1];
+    double out = (double)buf[(*head + size - st->pre_to) % size];
+    if (st->pre_fade < 1.0) {
+        double from = (double)buf[(*head + size - st->pre_from) % size];
+        out = from + st->pre_fade * (out - from);
     }
     buf[*head] = rv_finite_sample(in);
     *head = (*head + 1) % size;
@@ -240,6 +239,7 @@ static void rv_process_sample(rv_state *st, float raw_l, float raw_r, float *out
     double dry_r = rv_finite_value(raw_r);
     double dl = rv_pre_run(st, dry_l, 0);
     double dr = rv_pre_run(st, dry_r, 1);
+    if (st->pre_fade < 1.0) st->pre_fade += 1.0 / (0.020 * st->rate);
     double comb_in = (dl + dr) * 0.015;
     double wet_l = 0.0, wet_r = 0.0;
     double mid, side, out_lv, out_rv;
@@ -307,6 +307,7 @@ static void rv_render(void *me, const agm_io *io)
     if (!st->started) {
         for (int k = 0; k < RV_ROWS; ++k) st->rows_s[k] = st->rows[k];
         rv_recompute(st);
+        rv_pre_snap(st);
         st->started = 1;
     }
 
@@ -318,6 +319,11 @@ static void rv_render(void *me, const agm_io *io)
             for (int k = 0; k < RV_ROWS; ++k)
                 st->rows_s[k] = (float)(st->rows_s[k] + w * ((double)st->rows[k] - (double)st->rows_s[k]));
             rv_recompute(st);
+        }
+        if (st->pre_fade >= 1.0) {   /* the last move is done: the next may begin */
+            int to = rv_pre_frames(st);
+            st->pre_from = st->pre_to;
+            if (to != st->pre_to) { st->pre_to = to; st->pre_fade = 0.0; }
         }
         for (int sy = 0; sy < n; ++sy) {
             int i = done + sy;
