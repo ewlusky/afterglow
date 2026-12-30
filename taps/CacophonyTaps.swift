@@ -520,13 +520,15 @@ final class CacophonyTaps: Taps {
   }
 
   /// The speed on the song's page.
-  private var speed: Int { (look().last { $0.label.hasSuffix("bpm") }).flatMap { Int($0.label.prefix { $0.isNumber }) } ?? 0 }
+  private var speed: Int { look().filter { $0.label.hasSuffix("bpm") }.compactMap { Int($0.label.prefix { $0.isNumber }) }.first ?? 0 }
 
-  /// A switch with words beside it: the finger goes to the switch.
+  /// A switch with words beside it (which are there once more, as words): what it says, and the finger goes to the switch.
+  private func flips(_ words: String) -> Seen? { look().first { $0.label == words && !$0.value.isEmpty } }
   private func flip(_ words: String) throws {
-    let was = try reach(words)
+    _ = try reach(words)
+    let was = try XCTUnwrap(flips(words), "“\(words)” is no switch")
     place(was, 0.94, 0.5).tap()
-    XCTAssertTrue(until(5) { find(words, in: look())?.value != was.value }, "“\(words)” stays \(was.value)")
+    XCTAssertTrue(until(5) { flips(words)?.value != was.value }, "“\(words)” stays \(was.value)")
   }
 
   func testTouchPage() throws {
@@ -626,10 +628,12 @@ final class CacophonyTaps: Taps {
     for _ in 0..<2 { try tap("The next sound") }
     try tap("Octave up")
     try tap("Chords")
+    try tap("Chords as")
+    XCTAssertTrue(until(5) { chords.count == 7 })
     spot(try XCTUnwrap(chords.first { $0.label.contains(", home") }).middle).press(forDuration: 0.4)
     try tap("Suspended second")
     try tap("Low note under each chord")
-    try tap("Chords as")
+    for _ in 0..<2 { try tap("Chords as") }             // (which chord was touched last is not kept: none is, now)
     try tap("Arp")
     try slide("How busy the arp is", to: 0.85)
     try tap("Pads")
@@ -744,7 +748,7 @@ final class CacophonyTaps: Taps {
     try song()
     for name in ["This song is called", "Only the scale’s notes on the pads", "The whole mix"] {
       let s = try reach(name)
-      all.append("song: \(s.label) = \(s.value)")
+      all.append("song: \(s.label) = \(flips(name)?.value ?? s.value)")
     }
     all.append("song: \(speed) bpm")
     try leaveSong()
