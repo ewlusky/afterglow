@@ -9,7 +9,7 @@ import Foundation
 extension Ink { static let worn = InkCase.matte }
 
 /// What stands where the pads are.
-enum DeskPage { case pads, chords, arp, effects }
+enum DeskPage { case pads, chords, arp, effects, beat }
 
 enum Guide {
   /// What comes in on the next bar line: a loop of one instrument, or a whole row (`track` nil; `row` nil as well: some of
@@ -73,6 +73,7 @@ enum Guide {
     case .chords: return chords(m)
     case .arp: return arp(m)
     case .effects: return effects(m)
+    case .beat: return Line(small: m.transport.groove ? "The higher a colour stands, the more that drum plays.\nHold the fill for a break." : "Start the beat, and slide each colour up or down.\nThe pads under them play along.")
     }
   }
 

@@ -250,7 +250,7 @@ final class LookTests: XCTestCase {
 
   /// Each page says what a finger does there, in two lines that have room; a loop being laid is told everywhere.
   func testEveryPageHasItsLine() {
-    for page in [DeskPage.pads, .chords, .arp, .effects] {
+    for page in [DeskPage.pads, .chords, .arp, .effects, .beat] {
       for (chords, arp, connected, left) in [(false, false, false, false), (true, true, false, true), (true, true, true, false)] {
         let l = moment {
           $0.page = page
@@ -514,6 +514,63 @@ final class LookTests: XCTestCase {
     }
     store.set(Data("{\"tracks\":[]}".utf8), forKey: "afterglow.extras.v1")
     XCTAssertNil(Extras.kept(in: store), "what makes no sense is left")
+  }
+
+  /// The drummer finds its drums in every kit there is, plays them, does as it is told, and its settings are the song's.
+  func testTheBeatPlaysAKit() throws {
+    let engine = try XCTUnwrap(GlowEngine())
+    XCTAssertEqual(Beat(reading: engine), Beat(), "the engine begins as a new song does")
+    let kits = (0..<engine.soundCount).filter { engine.soundIsKit($0) }
+    XCTAssertFalse(kits.isEmpty)
+    for k in kits {
+      let kit = Beat.Kit((0..<16).map { engine.kitPadName(k, pad: $0) })
+      for g in Beat.Group.allCases { XCTAssertNotNil(kit.pad(g), "\(engine.soundName(k)) has no \(g.name)") }
+    }
+    XCTAssertEqual(["Kick 1", "OPEN HAT", "HH closed", "Rim", "808", "Cowbell", "Low Tom", "?"].map(Beat.Role.of), [.kick, .open, .hat, .snare, .kick, .percussion, .tom, .none])
+    let some = Beat.Kit(["RIM", "SNARE", "KICK", ""])
+    XCTAssertEqual(some.pads(.snare), [1], "a snare before a rim")
+    XCTAssertNil(some.pad(.hats))
+    XCTAssertEqual(Beat.Kit(["A", "B", ""]).pads(.percussion), [0, 1])
+
+    func heard(_ b: Beat) throws -> Set<Int> {
+      let engine = try XCTUnwrap(GlowEngine()), kit = Beat.Kit((0..<16).map { engine.kitPadName(kits[0], pad: $0) })
+      engine.set(GS_SOUND, 2, Float(kits[0]))
+      b.put(on: engine)
+      Beat.seat(kit, track: 2, on: engine)
+      XCTAssertEqual(Int(engine.get(GS_GV_LANES)), kit.lanes)
+      XCTAssertTrue(engine.post(.screen, PE.groove, 1, 0))
+      var groups: Set<Int> = []
+      for _ in 0..<200 {
+        render(engine, 960)
+        let s = try XCTUnwrap(engine.snapshot().flatMap { Snap($0, voices: Int(engine.get(GS_N_VOICES)), fxSlots: Int(engine.get(GS_N_FX_SLOTS))) })
+        XCTAssertTrue(s.groove && s.running)
+        for v in s.voices {
+          XCTAssertEqual(v.track, 2)
+          for g in Beat.Group.allCases where kit.pads(g).contains(v.note - 36) { groups.insert(g.rawValue) }
+        }
+      }
+      XCTAssertTrue(engine.post(.screen, PE.groove, 0, 0))
+      render(engine)
+      let s = try XCTUnwrap(engine.snapshot().flatMap { Snap($0, voices: Int(engine.get(GS_N_VOICES)), fxSlots: Int(engine.get(GS_N_FX_SLOTS))) })
+      XCTAssertFalse(s.groove || s.running)
+      return groups
+    }
+    var b = Beat()
+    b.busy = [1, 1, 1, 1]
+    XCTAssertEqual(try heard(b), [0, 1, 2, 3])
+    b.busy = [0, 0.8, 0, 0]
+    XCTAssertEqual(try heard(b), [1])
+
+    (b.style, b.swing, b.vary) = (3, 0.4, 0.7)
+    var song = Extras.new
+    song.beat = b
+    XCTAssertEqual(Extras.wear(song, engine).beat, b)
+    XCTAssertEqual(try JSONDecoder().decode(Extras.self, from: JSONEncoder().encode(song)), song)
+    song.beat = nil
+    XCTAssertEqual(Extras.wear(song, engine).beat, Beat(), "a song from before there was a beat has a new one's")
+    song.beat = b
+    song.beat?.busy = [1]
+    XCTAssertFalse(song.sane)
   }
 
   /// A new song after another one is as the first song was.
