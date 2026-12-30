@@ -315,7 +315,7 @@ static void arp(void)
   { static const int by_hand[4] = { 54, 58, 61, 63 }; int other = 0, own = 0;
     glow_set(g, GS_CH_CPLX, T, 1); glow_set(g, GS_SCALE, 0, 1);
     glow_set(g, GS_CH_ON, T, 0);
-    for (int i = 0; i < 4; i++) glow_midi(g, GLOW_PORT_MIDI, 0, 1, 0x91 + i, by_hand[i], 100);
+    for (int i = 0; i < 4; i++) glow_midi(g, GLOW_PORT_SCREEN, 0, 1, 0x91 + i, by_hand[i], 100);
     glow_set(g, GS_CH_ON, T, 1); run_ms(500);
     OK(is("54 58 61 63"), "a chord made by hand (%s)", now_is());
     glow_set(g, GS_ARP_ON, T, 1); run_ms(1000);
@@ -326,7 +326,7 @@ static void arp(void)
     OK(own && !other, "the arp switched on plays its notes and no others (%d looks, %d with another)", own, other);
     glow_set(g, GS_ARP_ON, T, 0); run_ms(3000);
     OK(is("54 58 61 63"), "switched off: the same chord (%s)", now_is());
-    for (int i = 0; i < 4; i++) glow_midi(g, GLOW_PORT_MIDI, 0, 1, 0x81 + i, by_hand[i], 0);
+    for (int i = 0; i < 4; i++) glow_midi(g, GLOW_PORT_SCREEN, 0, 1, 0x81 + i, by_hand[i], 0);
     run_ms(3000); OK(is(""), "let go: nothing stays (%s)", now_is()); }
   done();
 }
