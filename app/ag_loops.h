@@ -2160,6 +2160,10 @@ static void lt_agree(void) { for (int t = 1; t < AG_TRACKS; t++) if (lk_slot[t] 
 static int lt_mixed(void) { for (int t = 0; t < AG_TRACKS; t++) if (lt_quiet[t] || lk_slot[t] != lt_now) return 1; return 0; }
 static void lt_loud(void) { for (int t = 0; t < AG_TRACKS; t++) ag_prm.ride.part[t] = 1.0f; }
 /* ---- what the arrangement holds down: a block's effect, its blend, and the moves that were kept with it ---- */
+#ifndef AG_PUNCH                                      /* (a build without the punch-ins: their moves do nothing) */
+#define AG_PUNCHES 16
+#define ag_punch_as(who, pad, on, lean) ((void)(lean))
+#endif
 static int8_t lt_down[AG_PUNCHES];                   /* the punch-ins it holds */
 static float lt_moved[AG_PUNCHES + 2];               /* the kept moves: how far each pad is leaned into (below 0: it is up), and the bend's two */
 static int lt_mi;                                    /* the next of them */
