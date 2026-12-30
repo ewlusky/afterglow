@@ -25,10 +25,10 @@ typedef struct {
   float room, room_ms, drive, top;                          /* the kit's: how much room, how long, drive, the highest Hz */
 } kit_t;
 static const kit_t KIT[KITS] = {
-  { 54, 2.4f, 0.030f, 0.17f, 0.35f,  188, 0.55f, 0.80f, 0.120f, 3000,  6200, 0.032f, 0.22f, 0.55f,  2900, 0.55f,  104, 0.20f,  3, 7200, 0.07f,  1250,  0.55f, 70, 1.9f,  8500 },
+  { 54, 2.4f, 0.030f, 0.17f, 0.35f,  188, 0.55f, 0.80f, 0.120f, 3000,  6200, 0.032f, 0.22f, 0.55f,  2900, 0.55f,  104, 0.20f,  3, 7200, 0.07f,  1250,  0.55f, 70, 1.9f, 11000 },
   { 61, 2.0f, 0.018f, 0.12f, 0.75f,  236, 0.70f, 0.90f, 0.095f, 4300,  7800, 0.022f, 0.18f, 0.45f,  3600, 0.70f,  128, 0.17f,  1, 7600, 0.05f,  1700,  0.38f, 42, 1.5f, 16000 },
   { 47, 4.2f, 0.022f, 0.26f, 0.50f,  205, 0.35f, 1.00f, 0.130f, 3600,  8600, 0.028f, 0.24f, 0.70f,  4200, 0.60f,   98, 0.24f,  2,  587, 0.12f,  1500,  0.20f, 30, 1.4f, 18000 },
-  { 72, 1.3f, 0.025f, 0.15f, 0.25f,  264, 0.90f, 0.55f, 0.080f, 2500,  5200, 0.040f, 0.26f, 0.40f,  2500, 0.80f,  142, 0.26f,  0,  262, 0.13f,  1100,  0.70f, 95, 1.6f,  7000 },
+  { 72, 1.3f, 0.025f, 0.15f, 0.25f,  264, 0.90f, 0.55f, 0.080f, 2500,  5200, 0.040f, 0.26f, 0.40f,  2500, 0.80f,  142, 0.26f,  0,  262, 0.13f,  1100,  0.70f, 95, 1.6f,  9500 },
 };
 
 typedef struct { float lo, bp, g, k, a1, a2, a3; } svf_t;   /* a state-variable filter (trapezoidal) */
@@ -64,8 +64,8 @@ static void kit_band(float *y, int n, float rate, uint32_t *z, float hz, float q
 }
 static const float SKIN[6] = { 1.0f, 1.593f, 2.136f, 2.296f, 2.653f, 2.917f };
 
-/* one drum of one kit into y (n long), `tmp` twice as long */
-static void kit_drum(float *y, float *tmp, int n, float rate, int kit, int drum, int take)
+/* one drum of one kit into y and right (n long each), `tmp` twice as long */
+static void kit_drum(float *y, float *right, float *tmp, int n, float rate, int kit, int drum, int take)
 {
   const kit_t *k = &KIT[kit];
   uint32_t lane = dice_lane(0x43484F50u + (uint32_t)kit, (uint32_t)(drum * 8 + take)), z = lane | 1u;
@@ -79,17 +79,22 @@ static void kit_drum(float *y, float *tmp, int n, float rate, int kit, int drum,
       ph += f / rate; ph -= floor(ph);
       y[i] = tanhf(1.7f * sinf(6.2831853f * (float)ph)) * expf(-t / k->dec) * (t < 0.0008f ? t / 0.0008f : 1.0f);
     }
-    kit_ring(y, n, rate, k->f0 * 3.3f, 0.12f * k->click, 0.035f, 0.0f);
-    kit_band(y, n, rate, &z, 3200.0f, 0.8f, 0.9f * k->click, 0.0035f, 0);
+    /* the skin's higher modes and the shell answer the beater: without them it is a sine, and thin */
+    for (int m = 1; m < 6; m++) kit_ring(y, n, rate, k->f0 * 2.1f * SKIN[m], 0.30f / (1.0f + 0.35f * (float)m), 0.060f / (1.0f + 0.3f * (float)m), 0.7f * (float)m);
+    kit_band(y, n, rate, &z, 700.0f, 0.6f, 0.55f, 0.018f, 0);
+    kit_band(y, n, rate, &z, 3200.0f, 0.7f, 1.6f * k->click, 0.006f, 0);
     break;
   }
-  case D_SNARE:
-    for (int m = 0; m < 6; m++) kit_ring(y, n, rate, k->sf * vary * SKIN[m], k->sring * (m == 1 ? 0.7f : 0.5f / (1.0f + (float)m)), 0.085f / (1.0f + 0.45f * (float)m), 0.4f * (float)m);
-    kit_band(y, n, rate, &z, k->sband, 0.55f, 0.9f * k->swire, 0.022f, 0);
-    kit_band(y, n, rate, &z, k->sband * 1.25f, 0.6f, 0.75f * k->swire, k->sdec * 0.62f, 0);
-    kit_band(y, n, rate, &z, 6500.0f, 0.7f, 0.22f * k->swire, k->sdec * 0.5f, 1);
-    kit_band(y, n, rate, &z, 1800.0f, 0.5f, 1.3f, 0.0012f, 1);
+  case D_SNARE: {
+    for (int m = 0; m < 6; m++) kit_ring(y, n, rate, k->sf * vary * SKIN[m], k->sring * (m == 1 ? 0.8f : 0.6f / (1.0f + 0.6f * (float)m)), 0.095f / (1.0f + 0.35f * (float)m), 0.4f * (float)m);
+    for (int m = 0; m < 5; m++) kit_ring(y, n, rate, k->sf * vary * (3.6f + 1.13f * (float)m + 0.17f * (float)(m & 1)), 0.16f * k->sring, 0.040f / (1.0f + 0.2f * (float)m), 1.1f * (float)m);   /* the shell and the rim */
+    kit_band(y, n, rate, &z, 750.0f, 0.5f, 0.85f, k->sdec * 0.45f, 0);           /* the stick on the skin, */
+    kit_band(y, n, rate, &z, k->sband * 0.6f, 0.45f, 0.70f * k->swire, k->sdec * 0.50f, 0);     /* and the wires, low, */
+    kit_band(y, n, rate, &z, k->sband * 1.25f, 0.6f, 0.80f * k->swire, k->sdec * 0.72f, 0);     /* middle */
+    kit_band(y, n, rate, &z, 6000.0f, 0.7f, 0.42f * k->swire, k->sdec * 0.62f, 1);              /* and high */
+    kit_band(y, n, rate, &z, 1800.0f, 0.5f, 1.3f, 0.0014f, 1);
     break;
+  }
   case D_HAT: case D_OPEN: case D_RIDE: {
     float base = drum == D_RIDE ? k->rf : k->hf * 0.62f, dec = drum == D_HAT ? k->hdec * (take ? 0.8f : 1.0f) : drum == D_OPEN ? k->odec : k->rdec;
     int parts = drum == D_RIDE ? 22 : 18;
@@ -101,8 +106,13 @@ static void kit_drum(float *y, float *tmp, int n, float rate, int kit, int drum,
     kit_band(y, n, rate, &z, k->hf, 0.8f, k->hnoise * (drum == D_RIDE ? 0.22f : 0.8f), dec * 0.8f, 1);
     kit_band(y, n, rate, &z, k->hf, 0.8f, 0.7f, 0.0025f, 1);
     if (drum == D_RIDE) { kit_ring(y, n, rate, k->rf * 0.31f, 0.16f, 0.25f, 0); kit_ring(y, n, rate, k->rf * 0.47f, 0.13f, 0.2f, 1); }
-    svf_t f = { 0 }; float lo; svf_set(&f, drum == D_RIDE ? 700.0f : k->hf * 0.75f, 0.7f, rate);
+    svf_t f = { 0 }; float lo; svf_set(&f, drum == D_RIDE ? 600.0f : k->hf * 0.55f, 0.7f, rate);
     for (int i = 0; i < n; i++) { float b = svf_run(&f, y[i], &lo); y[i] = y[i] - f.k * b - lo; }
+    /* two plates that meet have a body, lower than their hiss: without it they are only a tick */
+    float body = drum == D_RIDE ? 0.5f : 1.0f;
+    kit_band(y, n, rate, &z, k->hf * 0.085f, 0.7f, 0.80f * body, 0.012f, 0);
+    kit_band(y, n, rate, &z, k->hf * 0.19f, 0.6f, 0.55f * body, 0.016f, 0);
+    for (int m = 0; m < 4; m++) kit_ring(y, n, rate, k->hf * (0.071f + 0.047f * (float)m + 0.009f * (float)(m & 1)) * vary, 0.075f * body, 0.022f + 0.10f * dec, 1.3f * (float)m);
     break;
   }
   case D_TOM: {
@@ -136,26 +146,31 @@ static void kit_drum(float *y, float *tmp, int n, float rate, int kit, int drum,
     }
     kit_band(y, n, rate, &z, k->cband * 2.4f, 0.8f, 0.3f, 0.05f, 0);
   }
-  /* the room: two dozen early echoes that thin out, each a little darker than the last. Low drums take less of it */
-  float top = 0, wet = k->room * (drum == D_KICK ? 0.25f : drum == D_HAT || drum == D_RIDE ? 0.35f : 0.7f);
+  /* the room: sixteen early echoes for each ear, at times of their own, so that a drum stands in a place. The later the darker; low
+   * drums take less of it */
+  float wet = k->room * (drum == D_KICK ? 0.40f : drum == D_HAT || drum == D_RIDE ? 0.55f : 1.0f);
   int live = n; while (live > 1 && fabsf(y[live - 1]) < 1e-6f) live--;
-  { float c1 = 1.0f - expf(-6.2832f * 6500.0f / rate), c2 = 1.0f - expf(-6.2832f * 1900.0f / rate), a = 0, b = 0, *near = tmp, *far = tmp + n;
+  memcpy(right, y, sizeof(float) * (size_t)n);
+  { float c1 = 1.0f - expf(-6.2832f * 7500.0f / rate), c2 = 1.0f - expf(-6.2832f * 2400.0f / rate), a = 0, b = 0, *near = tmp, *far = tmp + n;
     int end = live + (int)(0.002f * rate); if (end > n) end = n;
     for (int i = 0; i < end; i++) { a += c1 * (y[i] - a); b += c2 * (y[i] - b); near[i] = a; far[i] = b; }
-    for (int e = 1; e <= 24; e++) {
-      float u = ((float)e + (float)dice_u16(0x524F4F4Du + (uint32_t)kit, 1, (uint32_t)e) / 65536.0f) / 25.0f;
+    for (int e = 0; e < 32; e++) {
+      float u = ((float)(e >> 1) + 0.5f + (float)dice_u16(0x524F4F4Du + (uint32_t)kit, 1, (uint32_t)e) / 65536.0f) / 17.0f;
       int at = (int)((0.0025f + 0.001f * k->room_ms * u * u * 1.2f) * rate), m = end < n - at ? end : n - at;
-      float g = wet * 0.36f * expf(-2.6f * u) * (dice_u16(0x5349474Eu, 0, (uint32_t)e) & 1u ? 1.0f : -1.0f), g1 = g * (1.0f - u), g2 = g * u, *to = y + at;
+      float g = wet * 0.46f * expf(-2.4f * u) * (dice_u16(0x5349474Eu, 0, (uint32_t)e) & 1u ? 1.0f : -1.0f), g1 = g * (1.0f - u), g2 = g * u, *to = (e & 1 ? right : y) + at;
       for (int i = 0; i < m; i++) to[i] += g1 * near[i] + g2 * far[i];
     } }
   /* the kit's drive and top end; the end faded, the peak at one */
-  for (int i = 0; i < n; i++) if (fabsf(y[i]) > top) top = fabsf(y[i]);
-  float c = 1.0f - expf(-6.2832f * k->top / rate), l1 = 0, l2 = 0, in = k->drive / (top > 0 ? top : 1.0f); int fade = n / 6;
-  top = 0;
-  for (int i = 0; i < n; i++) {
-    l1 += c * (tanhf(y[i] * in) - l1); l2 += c * (l1 - l2);
-    y[i] = l2 * (i > n - fade ? (float)(n - i) / (float)fade : 1.0f);
-    if (fabsf(y[i]) > top) top = fabsf(y[i]);
+  float top = 0, peak = 0; float *ear[2] = { y, right };
+  for (int i = 0; i < n; i++) { float a = fabsf(y[i]) > fabsf(right[i]) ? fabsf(y[i]) : fabsf(right[i]); if (a > top) top = a; }
+  for (int side = 0; side < 2; side++) {
+    float c = 1.0f - expf(-6.2832f * k->top / rate), l1 = 0, l2 = 0, in = k->drive / (top > 0 ? top : 1.0f), *x = ear[side]; int fade = n / 6;
+    for (int i = 0; i < n; i++) {
+      l1 += c * (tanhf(x[i] * in) - l1); l2 += c * (l1 - l2);
+      x[i] = l2 * (i > n - fade ? (float)(n - i) / (float)fade : 1.0f);
+      if (fabsf(x[i]) > peak) peak = fabsf(x[i]);
+    }
   }
-  for (int i = 0; i < n; i++) y[i] /= top > 0 ? top : 1.0f;
+  peak = peak > 0 ? 1.0f / peak : 1.0f;
+  for (int i = 0; i < n; i++) { y[i] *= peak; right[i] *= peak; }
 }

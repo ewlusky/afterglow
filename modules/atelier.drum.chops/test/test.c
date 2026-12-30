@@ -66,6 +66,15 @@ static void wav(const char *path, const float *y, int n, int rate)
 
 /* a click: 64 frames with a sharper edge (second difference) than the same beat has anywhere within 25 ms, with nobody at the knob */
 static float edge(const float *y, int a, int b) { float p = 0; for (int i = a < 2 ? 2 : a; i < b; i++) { float d = fabsf(y[2 * i] - 2 * y[2 * i - 2] + y[2 * i - 4]); if (d > p) p = d; } return p; }
+static void rates(void)                                     /* the same beat at every rate, in no more memory than a copy may have */
+{
+  static const float R[] = { 44100, 96000, 100001, 192000 }; char w[90]; int n;
+  copy_t c = make(SR, 0); float *y = play(&c, 2, 96, 0, 0, 1, &n); float p0 = peak(y, 0, n); free(y); done(&c);
+  for (int i = 0; i < 4; i++) {
+    c = make(R[i], 0); y = play(&c, 2, 96, 0, 0, 1, &n); float p = peak(y, 0, n); size_t b = M->size(R[i], &NONE);
+    snprintf(w, sizeof w, "at %.0f Hz: %zu bytes, peak %.3f (%.3f)", R[i], b, p, p0); ok(b > 0 && b <= 32u << 20 && fabsf(p / p0 - 1) < 0.15f, w); free(y); done(&c);
+  }
+}
 static void knobs(void)
 {
   static const int CLEAN[] = { R_DRIVE, R_TUNE, R_DECAY, R_ROOM, R_LEVEL, R_SINK, R_FILTER, R_ECHO };       /* (the others move the hits themselves, or cut on purpose) */
@@ -202,9 +211,9 @@ static void demo(const char *path)
 int main(int argc, char **argv)
 {
   if (argc > 2 && !strcmp(argv[1], "demo")) { demo(argv[2]); return 0; }
-  static const struct { const char *name; void (*run)(void); } PART[] = { { "knobs", knobs }, { "remix", remix }, { "squares", squares }, { "chance", chance_ }, { "hands", hands } };
+  static const struct { const char *name; void (*run)(void); } PART[] = { { "rates", rates }, { "knobs", knobs }, { "remix", remix }, { "squares", squares }, { "chance", chance_ }, { "hands", hands } };
   setvbuf(stdout, 0, _IOLBF, 0);
-  for (int i = 0; i < 5; i++) if (argc < 2 || !strcmp(argv[1], PART[i].name)) { printf("%s\n", PART[i].name); PART[i].run(); }
+  for (int i = 0; i < 6; i++) if (argc < 2 || !strcmp(argv[1], PART[i].name)) { printf("%s\n", PART[i].name); PART[i].run(); }
   printf("%d checks, %d not right\n", checks, bad);
   return bad != 0;
 }

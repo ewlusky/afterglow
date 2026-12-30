@@ -48,10 +48,16 @@ A hit may land a sixteenth away from its place, but none of them leaves a hole t
 
 ## How the sound is made
 
-Nothing is a recording. When the module opens it works out 64 short sounds in its own memory: four kits (Dust, Steel, Club, Attic) of eight
-drums, two takes of each. Skins are the modes of a round membrane, cymbals are partials that fit no scale, wires and hands are
-filtered noise; then each drum goes through its kit's room, drive and top end. `src/chops_kit.h` holds the numbers. Opening takes about
-0.16 s on the cloud machine it was written on, and one copy is 7 MB at 48 kHz.
+Nothing is a recording. When the module opens it works out 64 short sounds in its own memory, in stereo: four kits (Dust, Steel, Club,
+Attic) of eight drums, two takes of each. Skins are the modes of a round membrane, with a shell and a beater round them; cymbals are
+partials that fit no scale, with the lower body of two plates that meet; wires and hands are filtered noise. Then each drum goes through
+its kit's room (its own early echoes for each ear), drive and top end. A drum struck softly is also duller. `src/chops_kit.h` holds the
+numbers. Opening takes about 0.23 s on the cloud machine it was written on. One copy is 11 MB at 48 kHz and stays under 32 MB at any rate:
+above 100 kHz the drums are kept at half of it.
+
+The octaves of kick, snare and hat, and of whole beats, were compared with recorded drum loops (Fraunhofer's IDMT-SMT-Drums, only
+measured; none of it is here). That is where the beater's knock and the hats' body come from. That collection is mono, so the width was
+set without it.
 
 Playing is two layers of voices. The beat runs on unheard while something stands in front of it, so letting go only makes it heard
 again. A tape loop (Reverse, Stop) and the effects come after the mix.

@@ -34,7 +34,7 @@ typedef struct { int kit, drum; float vel, dark, wait; int take; } hit_t;      /
 typedef struct {
   int on, swung, layer, kit, drum, len, told; const int16_t *pcm;
   double at; int wait; uint32_t age;
-  float gl, gr, vel, dark, l1;                              /* dark: -1 dull .. 0 as it is .. 1 thin */
+  float gl, gr, vel, dark, l1, r1;                              /* dark: -1 dull .. 0 as it is .. 1 thin */
   float m, mt, mstep;                                       /* how much of it is heard, where that goes, and how fast */
   float ol, or;                                             /* its last sample */
   float cut, cutstep;                                       /* 1, or on its way out */
@@ -43,7 +43,7 @@ typedef struct { int down, id, slice; float vel, press, slide, bend; uint32_t ag
 typedef struct { int id, note, left; } told_t;
 
 typedef struct {
-  float rate, irate;
+  float rate, irate, drate;
   float want[ROWS], now[ROWS];                              /* the knobs as told, and as they are (eased) */
   int started;                                              /* it has rendered: from now on the knobs glide */
   /* time */
@@ -91,10 +91,10 @@ static int digit(const char *s, int step)                   /* a beat's string: 
 /* ---- voices ------------------------------------------------------------------------------------------------------- */
 static const float PAN[DRUMS] = { 0, 0.04f, 0.28f, 0.30f, -0.34f, -0.22f, -0.42f, 0.10f };
 static const float LVL[KITS][DRUMS] = {
-  { 0.80f, 0.65f, 0.37f, 0.37f, 0.41f, 0.55f, 0.26f, 0.42f },
-  { 0.80f, 0.63f, 0.33f, 0.34f, 0.37f, 0.52f, 0.26f, 0.40f },
-  { 0.86f, 0.55f, 0.32f, 0.41f, 0.34f, 0.52f, 0.22f, 0.46f },
-  { 0.76f, 0.65f, 0.39f, 0.37f, 0.44f, 0.60f, 0.44f, 0.40f },
+  { 0.70f, 0.74f, 0.56f, 0.52f, 0.55f, 0.58f, 0.34f, 0.48f },
+  { 0.72f, 0.74f, 0.50f, 0.48f, 0.50f, 0.56f, 0.34f, 0.46f },
+  { 0.72f, 0.70f, 0.50f, 0.56f, 0.48f, 0.56f, 0.30f, 0.54f },
+  { 0.68f, 0.74f, 0.58f, 0.52f, 0.58f, 0.64f, 0.50f, 0.46f },
 };
 static const int GM[DRUMS] = { 36, 38, 42, 46, 51, 45, 39 + 24, 39 };          /* the notes it tells others: General MIDI's drums */
 
@@ -124,7 +124,7 @@ static void strike(chops *c, int layer, const hit_t *h, float gain)
   v->pcm = c->pcm[h->kit][h->drum][(layer ? (int)v->age : h->take) & 1]; v->len = c->len[h->drum];
   v->wait = (int)(h->wait * 0.25f * 60.0f / c->tempo * c->rate);
   v->swung = v->wait > 0;
-  v->vel = clampf(h->vel * gain, 0, 1.6f); v->dark = h->dark;
+  v->vel = clampf(h->vel * gain, 0, 1.6f); v->dark = clampf(h->dark - 0.22f * (1 - clampf(v->vel, 0, 1)), -1, 1);      /* (struck softly it is duller) */
   float g = LVL[h->kit][h->drum] * v->vel * (0.35f + 0.65f * (v->vel > 1 ? 1 : v->vel)), a = (PAN[h->drum] + 1) * 0.25f * PI;
   v->gl = g * cosf(a) * 1.41421f; v->gr = g * sinf(a) * 1.41421f;
   v->cut = 1; v->m = v->mt = layer == 0 && c->front ? 0.0f : 1.0f;
@@ -160,23 +160,24 @@ static void voices_run(chops *c, float *L, float *R, int n, float pitch, float h
     i = v->wait; v->wait = 0;
     if (i || v->swung) { choke(c, v->layer, v->drum, v); v->swung = 0; }
     if (!v->told) { if (v->mt > 0) say_note(c, v, at + i); }
-    double inc = pitch; float g = v->cut, m = v->m, l1 = v->l1; const float dk = v->dark, ma = fabsf(dk);
+    double inc = pitch * (c->drate / (double)c->rate); float g = v->cut, m = v->m, l1 = v->l1, r1 = v->r1; const float dk = v->dark, ma = fabsf(dk);
     if (v->layer && c->bend != 0) inc *= exp2f(c->bend * (1.0f / 12.0f));
     /* DECAY: the tail falls faster the lower it is, and the hit itself stays */
     float dec = hold < 0.995f ? expf(-(1.0f - hold) * (1.0f - hold) * 60.0f * c->irate) : 1.0f, dg = v->cutstep;
     float lc = dk < 0 ? 1.0f - expf(-2 * PI * 18000.0f * exp2f(4.6f * dk) * c->irate) : 1.0f - expf(-2 * PI * 120.0f * exp2f(4.5f * dk) * c->irate);
     for (; i < n; i++) {
       int p = (int)v->at; if (p >= v->len - 2) { v->on = 0; break; }
-      const int16_t *s = v->pcm + p; float f = (float)(v->at - p);
-      float a = p ? s[-1] : 0, b = s[0], d = s[1], e = s[2];                   /* (Hermite, four points) */
-      float x = b + 0.5f * f * (d - a + f * (2 * a - 5 * b + 4 * d - e + f * (3 * (b - d) + e - a)));
-      x *= (1.0f / 32768.0f) * g * m;
-      if (ma > 0.001f) { l1 += lc * (x - l1); x = dk < 0 ? l1 : x - l1; }
-      L[i] += x * v->gl; R[i] += x * v->gr; v->ol = x * v->gl; v->or = x * v->gr;
+      const int16_t *s = v->pcm + 2 * p; float f = (float)(v->at - p), y[2];
+      for (int k = 0; k < 2; k++, s++) {                    /* (Hermite, four points) */
+        float a = p ? s[-2] : 0, b = s[0], d = s[2], e = s[4];
+        y[k] = (b + 0.5f * f * (d - a + f * (2 * a - 5 * b + 4 * d - e + f * (3 * (b - d) + e - a)))) * (1.0f / 32768.0f) * g * m;
+      }
+      if (ma > 0.001f) { l1 += lc * (y[0] - l1); r1 += lc * (y[1] - r1); if (dk < 0) { y[0] = l1; y[1] = r1; } else { y[0] -= l1; y[1] -= r1; } }
+      v->ol = y[0] * v->gl; v->or = y[1] * v->gr; L[i] += v->ol; R[i] += v->or;
       v->at += inc; g = g * dec - dg; if (g <= 0) { v->on = 0; break; }
       if (m != v->mt) { m += m < v->mt ? v->mstep : -v->mstep; if (fabsf(m - v->mt) <= v->mstep) m = v->mt; }
     }
-    v->cut = g; v->m = m; v->l1 = fabsf(l1) < 1e-15f ? 0 : l1;
+    v->cut = g; v->m = m; v->l1 = fabsf(l1) < 1e-15f ? 0 : l1; v->r1 = fabsf(r1) < 1e-15f ? 0 : r1;
   }
 }
 
@@ -191,7 +192,7 @@ static void front_set(chops *c, int on)
     if (!v->on || v->layer) continue;
     v->mt = on ? 0.0f : 1.0f; v->mstep = c->irate / 0.004f;
     if (on && v->at == 0) v->m = 0;
-    if (!on && v->cutstep == 0 && v->at < LATE * c->rate) { v->at = 0; v->m = 1; v->l1 = 0; }    /* just struck: from its start */
+    if (!on && v->cutstep == 0 && v->at < LATE * c->drate) { v->at = 0; v->m = 1; v->l1 = v->r1 = 0; }    /* just struck: from its start */
     if (!on) v->told = v->told || v->at > 0;                /* (one that rang on unheard is no new hit) */
   }
 }
@@ -554,17 +555,18 @@ static void say(void *me, const agm_event *e) { act(me, e); }
 
 static size_t up16(size_t n) { return (n + 15) & ~(size_t)15; }
 static int room_len(float rate, int k) { static const float MS[4] = { 11.7f, 17.3f, 23.9f, 31.1f }; return (int)(MS[k] * 0.001f * rate) | 1; }
+static float drum_rate(float rate) { return rate > 100000 ? rate * 0.5f : rate; }        /* (a copy stays under the 32 MB it may have) */
 static size_t lay(float rate, chops *c, float **tmp)        /* where everything lies in a copy's one piece of memory; and how much that is */
 {
   size_t at = up16(sizeof(chops)); char *b = (char *)c; int longest = 0;
   for (int k = 0; k < KITS; k++) for (int d = 0; d < DRUMS; d++) for (int t = 0; t < TAKES; t++) {
-    int n = (int)(DRUM_SECS[d] * rate); if (n > longest) longest = n;
+    int n = (int)(DRUM_SECS[d] * drum_rate(rate)); if (n > longest) longest = n;
     if (c) { c->pcm[k][d][t] = (int16_t *)(b + at); c->len[d] = n; }
-    at += up16(sizeof(int16_t) * (size_t)n);
+    at += up16(2 * sizeof(int16_t) * (size_t)n);
   }
   int nring = (int)(6.2f * rate), necho = (int)(2.4f * rate), nroom = 0;       /* (two beats at 20 a minute; three sixteenths there) */
   if (c) { c->ring = (float *)(b + at); c->nring = nring; }
-  if (tmp) { tmp[0] = (float *)(b + at); tmp[1] = tmp[0] + longest; }          /* (the ring is where the drums are worked out) */
+  if (tmp) { tmp[0] = (float *)(b + at); tmp[1] = tmp[0] + longest; tmp[2] = tmp[1] + longest; }          /* (the ring is where the drums are worked out) */
   at += up16(2 * sizeof(float) * (size_t)nring);
   if (c) { c->echo = (float *)(b + at); c->necho = necho; }
   at += up16(2 * sizeof(float) * (size_t)necho);
@@ -577,13 +579,13 @@ static size_t size(float rate, const agm_files *f) { (void)f; return rate_ok(rat
 
 static int open_(void *me, float rate, const agm_files *f)
 {
-  chops *c = me; float *tmp[2]; (void)f;
+  chops *c = me; float *tmp[3]; (void)f;
   if (!me || !rate_ok(rate)) return 0;
   lay(rate, c, tmp);
-  c->rate = rate; c->irate = 1 / rate; c->tempo = 120; c->hush = 1; c->tmix = 1; c->src_step = -1;
+  c->rate = rate; c->irate = 1 / rate; c->drate = drum_rate(rate); c->tempo = 120; c->hush = 1; c->tmix = 1; c->src_step = -1;
   for (int k = 0; k < KITS; k++) for (int d = 0; d < DRUMS; d++) for (int t = 0; t < TAKES; t++) {
-    kit_drum(tmp[0], tmp[1], c->len[d], rate, k, d, t);
-    for (int i = 0; i < c->len[d]; i++) c->pcm[k][d][t][i] = (int16_t)lrintf(tmp[0][i] * 32000.0f);
+    kit_drum(tmp[0], tmp[1], tmp[2], c->len[d], c->drate, k, d, t);
+    for (int i = 0; i < c->len[d]; i++) { c->pcm[k][d][t][2 * i] = (int16_t)lrintf(tmp[0][i] * 32000.0f); c->pcm[k][d][t][2 * i + 1] = (int16_t)lrintf(tmp[1][i] * 32000.0f); }
   }
   memset(c->ring, 0, 2 * sizeof(float) * (size_t)c->nring);
   for (int i = 32; i < 96; i++) c->view[i] = 0.5f;

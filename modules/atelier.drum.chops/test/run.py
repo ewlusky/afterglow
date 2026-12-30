@@ -10,6 +10,6 @@ with tempfile.TemporaryDirectory() as tmp:
     subprocess.run([*os.environ.get("CC", "cc").split(), "-std=c11", "-O2", "-ffp-contract=off", "-Wall", "-Wextra", "-Werror", *san, "-I", str(here.parent),
                     str(here / "src/module.c"), str(here / "test/test.c"), "-o", exe, "-lm"], check=True)
     if "--demo" in sys.argv: sys.exit(subprocess.run([exe, "demo", sys.argv[sys.argv.index("--demo") + 1]]).returncode)
-    runs = [subprocess.Popen([exe, p], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) for p in ("knobs", "remix", "squares", "chance", "hands")]
+    runs = [subprocess.Popen([exe, p], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) for p in ("rates", "knobs", "remix", "squares", "chance", "hands")]
     for r in runs: print(r.communicate()[0], end="")
 sys.exit(any(r.returncode for r in runs))
