@@ -80,7 +80,7 @@ struct SynthFace: View {
       .allowsHitTesting(false).accessibilityHidden(true)
     case .knob:
       let r = row(i, 0)
-      FaceKnob(style: i.style, name: r.of.name, value: r.of.travel(r.value), says: face.items.contains { $0.what == .value && $0.rows == i.rows } && i.style == "none" ? "" : r.of.says(r.value), spoken: r.of.says(r.value), reset: r.of.travel(s.of.sounds[s.sound].knobs[i.rows[0]]), k: k, ink: ink, words: words, font: font(18 * k)) { p in desk.turn(s, i.rows[0], to: r.of.value(at: p)) }
+      FaceKnob(style: i.style, name: r.of.name, value: r.of.travel(r.value), flip: i.flip, says: face.items.contains { $0.what == .value && $0.rows == i.rows } && i.style == "none" ? "" : r.of.says(r.value), spoken: r.of.says(r.value), reset: r.of.travel(s.of.sounds[s.sound].knobs[i.rows[0]]), k: k, ink: ink, words: words, font: font(18 * k)) { p in desk.turn(s, i.rows[0], to: r.of.value(at: p)) }
     case .toggle:
       let r = row(i, 0), on = r.value > 0.5
       Button { desk.turn(s, i.rows[0], to: on ? 0 : 1) } label: { plate(r.of.name, i, k, lit: on, under: nil) }
@@ -167,7 +167,7 @@ struct SynthFace: View {
       .scaleEffect(grown)
       .rotationEffect(.degrees(i.move == "turn" ? i.to * p : 0))
       .offset(x: i.move == "right" ? i.to * p * k : 0, y: i.move == "up" ? -i.to * p * k : 0)
-      .opacity(i.move == "fade" ? 1 + (i.to - 1) * p : i.move == "show" ? i.to * p : 1)
+      .opacity(i.seen(p))
       .blendMode(i.adds ? .plusLighter : .normal)
       .allowsHitTesting(false)
       .accessibilityHidden(true)
@@ -212,6 +212,8 @@ private struct FaceKnob: View {
   let style: String
   let name: String
   let value: Double
+  /// Left is more, not right. Up is more either way.
+  let flip: Bool
   let says: String
   let spoken: String
   let reset: Double
@@ -252,7 +254,7 @@ private struct FaceKnob: View {
       from = value
     }
     guard let start = from, !start.isNaN else { return }
-    let way = Double(v.translation.width) - Double(v.translation.height)
+    let way = (flip ? -1 : 1) * Double(v.translation.width) - Double(v.translation.height)
     if abs(way) > 2 { set(min(1, max(0, start + way / 220))) }
   }
 

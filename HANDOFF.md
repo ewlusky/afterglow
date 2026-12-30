@@ -7,6 +7,9 @@ repo. Where this page and the code differ, the code is right; where it and an ol
 
 - **Cacophony** (iPhone) and **Atelier** (iPad) are native apps in private testing on TestFlight. Every merge to `main` that changes an
   app sends the next build.
+- **Cacophony is an alpha.** Work on it rests until it has been played on a real iPhone. The work goes on in Atelier.
+- **Atelier takes modules:** synths, drum machines and effects that come as a folder of their own, each with its own face. How to make one is in
+  [modules/](modules/README.md), how one comes in is in [modules/INTAKE.md](modules/INTAKE.md). Chops and the punch-ins are in.
 - **Presets of a person's own** for Strobe2, Cypher2 and Equator 1 and 2 play in both apps, on three engines: SOLO, TRIO and TROPIC.
 - **ATELIER Synth,** a synthesizer of its own, is built and tested and waits for its entry in App Store Connect.
 - **AFTERGLOW for the FM-1** is at 0.10, not released.
@@ -31,6 +34,10 @@ just played), loops that move with the key (drums stay), many songs, Undo and Re
 Lightpad, LUMI keys and a second Lightpad, each with its own sound, seven touch layouts, and sixteen punch-in pads (stops, rolls, reverses and more, on all that plays; held on the
 Effects page, or given to a player, whose loop then records them: `app/ag_punch.h`, `apple/Atelier/PunchPage.swift`). Both record what is heard to a sound
 file. The instruments' drivers have run on real ones, by cable from a Windows PC.
+
+**Cacophony's tests:** every page has a tap test; the head of `taps/CacophonyTaps.swift` lists which. `testASongIsTheSameAfterARestart` reads 330 things
+off the pages, ends the app, opens it and reads them again, and `testASongIsTheSameAfterAnother` does it with a second song in between: nothing differed.
+On purpose not kept with a song: the "Smoother room" switch, which is a trial, and whether the drummer was playing.
 
 **What a player would miss,** checked in the code:
 

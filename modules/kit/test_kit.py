@@ -40,6 +40,7 @@ BAD = [  # file, old, new, what the check must say
     (J, '"view": [0, 64],', '"view": [0, 64], "draw": "star",', 'draw is line'),
     (J, '"face": { "height": 420, "art": "art/face.svg", "items": [', '"face": { "height": 420, "art": "art/face.svg", "items": [ { "as": "pad", "x": 0, "y": 0, "w": 80, "h": 80, "note": 200, "name": "Hit" },', 'note 0 to 127'),
     ('art/sun.svg', '<circle', '<text x="1" y="1">a</text><circle', 'may not draw'),
+    (J, '"row": "width", "x": 740', '"row": "width", "flip": 1, "x": 740', 'flip is true or false'),
     (J, '"file": "art/sun.svg"', '"file": "art/../../x.svg"', 'no picture'),
     (S, '"ratio": 3.5', '"ratio": 35', 'outside'),
     (S, '"Small Bell"', '"Glass Organ"', 'name of its own'),
