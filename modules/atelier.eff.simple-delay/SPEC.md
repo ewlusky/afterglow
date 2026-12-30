@@ -21,10 +21,10 @@ feedback and wet level instead of using independent left/right controls.
 | key | index | name | unit | range | curve | default | meaning |
 |---|---|---|---|---|---|---|---|
 | `lengthL` | 0 | Length L | `ms` | 0..2000 | lin | 500 | Left delay length when unlinked. `raw = length / 2000`; unsynced seconds `= 2*raw`; synced seconds `= delayBeats(raw)*60/bpm`. |
-| `feedbackL` | 1 | Feedback L | `norm` | 0..1 | lin | 0.1 | Left feedback when unlinked; `unit(v)`, 1 is unity feedback. |
+| `feedbackL` | 1 | Feedback L | `norm` | 0..1 | lin | 0.1 | Left feedback when unlinked; `feedback = min(0.95, unit(v))` (cap added on review: at 1 echoes add up and never fade; only v > 0.95 changes, no preset changes). |
 | `wetL` | 2 | Wet L | `norm` | 0..1 | lin | 0.6 | Left wet level when unlinked, added to dry. |
 | `lengthR` | 3 | Length R | `ms` | 0..2000 | lin | 500 | Right delay length, and the length both sides use when linked. |
-| `feedbackR` | 4 | Feedback R | `norm` | 0..1 | lin | 0.1 | Right feedback, and both sides when linked. |
+| `feedbackR` | 4 | Feedback R | `norm` | 0..1 | lin | 0.1 | Right feedback, and both sides when linked; same `min(0.95, unit(v))` cap. |
 | `wetR` | 5 | Wet R | `norm` | 0..1 | lin | 0.6 | Right wet level, and both sides when linked. |
 | `sync` | 6 | Sync | `bool` | 0..1 | lin | 0 | 0: free time `2*raw` s. 1: tempo sync via `delayBeats(raw)*60/bpm`. |
 | `link` | 7 | Link | `bool` | 0..1 | lin | 1 | 1: both sides use the right-side rows (Length R, Feedback R, Wet R). 0: each side uses its own left/right rows. |
@@ -84,6 +84,11 @@ out[ch]     = limit(finiteSample(in[ch] + wet[ch]*delayed[ch]))
 - Row handling: `lengthL`, `lengthR`, `sync` and `link` rows take effect immediately and move only
   through the reading-place fade. `feedback` and `wet` rows keep a 20 ms row smoothing per 32-frame
   block (snapped on open, before the first render and on `AGM_QUIET`).
+- Feedback cap (module addition, 30 Dec 2026 review): `feedback = min(0.95, unit(v))` per
+  effective side. Source feedback 1 is a unity loop where echoes add up (Claude measured +4.70
+  peak after 2 minutes from 0.2 noise beats, tail as loud 60 s after stop); 0.95 behaves like the
+  0.95 row (-54 dB 60 s after stop). Only v > 0.95 changes; no preset changes (highest preset
+  feedback is 0.55).
 - `AGM_QUIET` also resets `head` and `valid`, which clears the line immediately.
 - Output is finite and guarded to ±15.999. No allocation, lock or system call in `render`; all
   state is in the copy.
@@ -120,22 +125,34 @@ Local C probes built with MSVC (`cl /O2`) against `module.c`:
   - Length turned 1 ms per 32-frame block 500 to 800 ms: 0.0003
   - Sync switched on (raw 0.25, bpm 120): 0.0001
   - synced, tempo jumps 120 to 126 at raw 0.5 (target 16001 to 15239.1): 0.0002
+- Feedback cap (review fix): Feedback row 1 -> `feedback = 0.950000`. 10 ms delay, wet 1, 1 s
+  of 0.1 noise then 2 s silence: before -14.54 dB, after 2 s -101.31 dB (drop 86.8 dB). Impulse
+  with default 500 ms delay: echoes fall 1.0, 0.95, 0.9025 (third echo at frame 72003).
 
-## Common test result (module kit on main `cdbe146`, 30 Dec 2026)
+## Common test result (module kit on main `4655855` and `claude/kit-fades`, 30 Dec 2026)
 
 Run `python modules/kit/check.py modules/atelier.eff.simple-delay` with Python 3.13 +
-`ziglang` 0.17.1 after the review fix:
+`ziglang` 0.17.1 after the feedback-cap review fix (main includes PR #249 sine checks):
 
 ```
 == atelier.eff.simple-delay
       one copy: 12001.2 KB
-      load: 0.30 % of one core of THIS computer with eight notes, in "Short Slap" (loadQ8 1 here; not the iPad's number)
+      load: 0.47 % of one core of THIS computer with eight notes, in "Echo 500" (loadQ8 2 here; not the iPad's number)
 PASSED: 5 sounds, 0 problems, 0 warnings
 OK: 0 problems, 0 warnings
 ```
 
-Timing noise between runs varied 0.30 to 0.38 % and named a different sound each time (loadQ8 1
-here on every run).
-`test/check_files.py`: 5 sounds, 0 problem(s). The one-copy figure is the reserve for the longest
-synced delay (32 s at 30 bpm) at 48 kHz; 96 kHz is about 24 MB, still under the 32 MB copy limit.
-A smaller reserve would clip valid sync times unless the tempo floor or beat grid changed.
+Also run against the never-fades check branch `claude/kit-fades` (ac59a4f):
+
+```
+== atelier.eff.simple-delay
+      one copy: 12001.2 KB
+      load: 0.50 % of one core of THIS computer with eight notes, in "Echo 500" (loadQ8 2 here; not the iPad's number)
+PASSED: 5 sounds, 0 problems, 0 warnings
+OK: 0 problems, 0 warnings
+```
+
+Earlier runs on main `cdbe146` before the feedback cap and PR #249 varied 0.30 to 0.38 % (loadQ8 1
+here). `test/check_files.py`: 5 sounds, 0 problem(s). The one-copy figure is the reserve for the
+longest synced delay (32 s at 30 bpm) at 48 kHz; 96 kHz is about 24 MB, still under the 32 MB copy
+limit. A smaller reserve would clip valid sync times unless the tempo floor or beat grid changed.

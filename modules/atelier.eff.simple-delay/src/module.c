@@ -127,7 +127,7 @@ static void dl_recompute(dl_state *st)
         double seconds = sync ? dl_delay_beats(raw) * 60.0 / st->bpm : 2.0 * raw;
         st->target[ch] = 1.0 + st->sr * seconds;
         st->wet[ch] = (double)dl_unit(wet, 0.6f);
-        st->feedback[ch] = (double)dl_unit(fb, 0.1f);
+        st->feedback[ch] = fmin(0.95, (double)dl_unit(fb, 0.1f));   /* at 1 the echoes add up and never fade */
     }
 }
 
