@@ -347,7 +347,7 @@ final class CacophonyTaps: Taps {
 
   /// The chords on the wheel or in their tiles.
   private var chords: [Seen] {
-    let name = #"^[A-G][♭♯]?(m|°|\+|sus2|sus4|7|maj7|m7)?(, (home|outside the key))?(, changed)?$"#
+    let name = #"^[A-G][♭♯]?(m|°|\+|sus[24]|(m|maj|add)?[679]|7sus4|m7♭5|°7)?(/[A-G][♭♯]?)?(, (home|outside the key))?(, changed)?$"#
     let low = look().filter { $0.type == .button && $0.frame.minY > 200 }
     return low.filter { $0.label.range(of: name, options: .regularExpression) != nil }
   }
@@ -381,6 +381,15 @@ final class CacophonyTaps: Taps {
     XCTAssertFalse(try see("Octave up").enabled, "a kit has no octaves")
   }
 
+  /// The chord in front gets another shape, from the list of them all.
+  private func reshape(_ shape: String) throws {
+    try tap("The chord ")
+    try tap(shape)
+    XCTAssertTrue(chosen(shape))
+    spot(CGPoint(x: 12, y: app.frame.height * 0.85)).tap()  // (beside the list: it goes)
+    XCTAssertTrue(until(5) { find("The chord ", in: look())?.value == shape && !sees("Augmented") }, "\(seen("The chord "))")
+  }
+
   func testChordsPage() throws {
     try open()
     try front(0)
@@ -388,10 +397,20 @@ final class CacophonyTaps: Taps {
     XCTAssertTrue(says("Chords", "on"), "opening the page turns them on")
     let home = try XCTUnwrap(chords.first { $0.label.contains(", home") }, "no home chord")
     spot(home.middle).press(forDuration: 0.5)
-    try tap("Suspended second")
-    XCTAssertTrue(chosen("Suspended second"))
+    try reshape("Suspended second")
     XCTAssertTrue(chords.contains { $0.label.contains(", changed") }, "no chord has another shape: \(chords.map { $0.label })")
+    try tap("Inversion")
+    XCTAssertTrue(says("Inversion", "1st"))
     picture("shape")
+    try tap("Show the piano")
+    try see("Hide the piano")
+    let keys = look().filter { $0.type == .button && $0.label.range(of: #"^[A-G][♭♯]? \d$"#, options: .regularExpression) != nil }
+    XCTAssertEqual(keys.filter { $0.chosen }.count, 3, "the piano shows \(keys.filter { $0.chosen }.map { $0.label })")
+    let other = try XCTUnwrap(keys.last { !$0.chosen && !$0.label.contains("♭") && !$0.label.contains("♯") }, "no other key")
+    place(other, 0.5, 0.85).tap()
+    XCTAssertTrue(until(5) { look().first { $0.label == other.label }?.chosen ?? false }, "\(other.label) does not come into the chord")
+    picture("piano")
+    try tap("Hide the piano")
     try tap("Low note under each chord")
     XCTAssertTrue(says("Low note under each chord", "on"))
     try tap("Chords as")
@@ -631,7 +650,9 @@ final class CacophonyTaps: Taps {
     try tap("Chords as")
     XCTAssertTrue(until(5) { chords.count == 7 })
     spot(try XCTUnwrap(chords.first { $0.label.contains(", home") }).middle).press(forDuration: 0.4)
-    try tap("Suspended second")
+    try reshape("Suspended second")
+    try tap("Inversion")
+    try tap("Show the piano")
     try tap("Low note under each chord")
     for _ in 0..<2 { try tap("Chords as") }             // (which chord was touched last is not kept: none is, now)
     try tap("Arp")
@@ -767,7 +788,7 @@ final class CacophonyTaps: Taps {
     try fill()
     let was = try reading()
     for line in was { note(line) }
-    for what in ["Key F♯ dorian, speed 103", "Chords as = the seven of the key", ", changed", "beat: The beat: Funk", ", Left on", "loop 2 = Plays", "= Muted"] {
+    for what in ["Key F♯ dorian, speed 103", "Chords as = the seven of the key", ", changed", "Inversion = 1st", "Show the strings", "beat: The beat: Funk", ", Left on", "loop 2 = Plays", "= Muted"] {
       XCTAssertTrue(was.contains { $0.contains(what) }, "“\(what)” is nowhere: the test sets it, or does not read it")
     }
     wait(3)
