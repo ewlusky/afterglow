@@ -506,7 +506,6 @@ public:
         double controlPhaseFrom = 0.0, controlPhaseTo = 0.0, controlSampleFrom = 0.0, controlSampleTo = 0.0, controlSampleKey = 0.0;
         bool controlStarted = false;
         bool cutoffsRead = false;   // tropic: (fixes.py, "a cutoff goes in straight lines of Hz")
-        std::size_t samplesSinceNote = 0;
         float legacyFrom = 0.0F, legacyTo = 0.0F;   // tropic: as below
         int legacyStep = -1;
         bool legacyFirst = false;   // tropic: the first note of this voice (fixes.py, "Equator 1's note starts")
@@ -586,7 +585,6 @@ public:
         bool firstGrain = true;
         std::array<Grain, grainsPerVoice> grains {};
         std::size_t crackleFrames = 0;
-        std::array<detail::Biquad::History, 4> wavetableShape {};
         std::array<detail::Biquad::History, 6> granularLow {};
     };
 
@@ -611,7 +609,6 @@ public:
             noteFrequencies[note] = 440.0 * std::pow (
                 2.0, (static_cast<double> (note) - 69.0) / 12.0);
         prepareGranularLowFilters();
-        prepareWavetableShapeFilters();
         updatePreparedState();
     }
 
@@ -658,7 +655,6 @@ public:
         controlScale = 1.0F / static_cast<float> (controlInterval);
         phaseFrame = ~std::uint64_t {0};
         prepareGranularLowFilters();
-        prepareWavetableShapeFilters();
         updatePreparedState (true);
     }
 
@@ -2405,14 +2401,8 @@ private:
             : 128 * velocity + 2 * std::max (0, velocity - 64)) / 16383.0F;   // tropic: as above
         voice.gate = false;
         voice.legacyTail = config.legacyLevel ? config.legacyTailSeconds * sampleRate : 0.0;
-        if (config.source != SourceType::WavetableAsset
-            && config.source != SourceType::Sampler
-            && config.pitchKeytracking && config.mpe.strikeAmpEnvelopeRouted
-            && static_cast<float> (velocity) >= voice.velocity * 127.0F)
-        {
-            voice.active = false;
-            return;
-        }
+        // tropic: Solstice cut a noise or its grains off at a key-up faster than the strike; Studio's ring on as any other
+        // (fixes.py, "a soft note rings on")
         if (voice.envelopeRepeat == EnvelopeRepeat::AdsPr)
         {
             voice.pluckSamples = pluckDuration (voice);
@@ -4002,27 +3992,8 @@ private:
             frame.left *= leftBaseGain;
             frame.right *= rightBaseGain;
         }
-        if (config.source == SourceType::WavetableAsset && voice.note - config.keyShift <= 48   // tropic: the key pressed
-            && voice.samplesSinceNote < 4096)
-        {
-            const auto scale = [] (float sample)
-            {
-                return 0.90F + 0.08F * std::clamp (
-                    std::abs (sample) / 0.14F, 0.0F, 1.0F);
-            };
-            frame.left *= scale (frame.left);
-            frame.right *= scale (frame.right);
-            ++voice.samplesSinceNote;
-        }
-        if (config.source == SourceType::WavetableAsset && voice.note - config.keyShift <= 48   // tropic: the key pressed
-            && sampleRate >= 40000.0)
-            for (std::size_t filter = 0; filter < wavetableShape.size(); ++filter)
-            {
-                frame.left = static_cast<float> (wavetableShape[filter].process (
-                    frame.left, voice.wavetableShape[filter * 2]));
-                frame.right = static_cast<float> (wavetableShape[filter].process (
-                    frame.right, voice.wavetableShape[filter * 2 + 1]));
-            }
+        // tropic: Solstice bent the low keys' tone here, up to 1.3 dB from key 48 down; Studio plays every key alike
+        // (fixes.py, "low keys as they are")
         // tropic: Solstice lifted its grains by 19 and 21 dB at 17 and 34 Hz and 3 dB at 2.2 kHz; the two low peaks rang on
         // for some 50 ms after every grain, where Studio's gaps between short grains are exact silence
         if (config.source == SourceType::Granular && sampleRate >= 40000.0 && ! studioGrains)
@@ -4067,16 +4038,6 @@ private:
         granularLow[2] = detail::Biquad (
             detail::BiquadResponse::Peaking,
             detail::frequencyAngle (2200.0, sampleRate), 1.414, 3.0);
-    }
-
-    void prepareWavetableShapeFilters() noexcept
-    {
-        wavetableShape[0] = detail::Biquad (
-            detail::BiquadResponse::Peaking,
-            detail::frequencyAngle (17.0, sampleRate), 1.414, -0.3);
-        wavetableShape[1] = detail::Biquad (
-            detail::BiquadResponse::Peaking,
-            detail::frequencyAngle (33.0, sampleRate), 1.414, 0.69);
     }
 
     StereoFrame renderVoice (
@@ -4176,7 +4137,6 @@ private:
     std::array<float, 16> channelGlide {};
     std::array<float, 16> channelPress {};
     std::unique_ptr<VoiceFilters> filters;
-    std::array<detail::Biquad, 2> wavetableShape;
     std::array<detail::Biquad, 3> granularLow;
     static constexpr bool studioGrains = true;   // tropic: false brings Solstice's peaks back
     std::array<float, 5> performanceValues {};

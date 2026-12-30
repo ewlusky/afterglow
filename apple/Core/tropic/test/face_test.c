@@ -2329,6 +2329,48 @@ int main(int argc, char **argv)
         tropic_close(t);
     }
 
+    /* a wavetable's low keys (fixes.py, "low keys as they are"): as loud as the high ones, and as loud at their start as later */
+    {
+        double level[2] = {0, 0}, start[2] = {0, 0};
+        for (int k = 0; k < 2; ++k) {
+            float *x = NULL, *y = NULL;
+            t = open_changed(laws, "wave/sine.equatorpreset", "<SLOT0 id=\"sine\"", table_id, 48000, &tables, why);
+            CHECK(t != NULL, "the made-up wavetable opens again (%s)", t ? "" : why);
+            if (!t) continue;
+            tropic_note_on(t, 0, 2, k ? 60 : 24, 100);
+            play(t, 48000, 1.0, 256, &x, &y);
+            level[k] = rms(x + 14400, 29356);   /* twenty turns of key 24 */
+            start[k] = rms(x + 1000, 2936) / rms(x + 14400, 2936);
+            free(x); free(y);
+            tropic_close(t);
+        }
+        CHECK(level[1] > 0 && fabs(20 * log10(level[0] / level[1])) < 0.1, "a wavetable is as loud on key 24 as on key 60 (%.2f dB)", 20 * log10(level[0] / level[1]));
+        CHECK(start[1] > 0 && fabs(20 * log10(start[0] / start[1])) < 0.1, "and no softer as it begins (%.2f dB)", 20 * log10(start[0] / start[1]));
+    }
+
+    /* grains wired to Strike, struck softly and let go fast (fixes.py, "a soft note rings on"): they ring on as when let go slowly */
+    {
+        const tropic_assets noise = {find_noise, NULL, NULL};
+        double rings[2] = {0, 0};
+        for (int k = 0; k < 2; ++k) {
+            float *x = NULL, *y = NULL;
+            third_from = "id=\"Amp Envelope Release\" value=\"0.01\""; third_to = "id=\"Amp Envelope Release\" value=\"0.4\"";
+            t = open_changed_twice(laws, "sampler/key 66.equatorpreset", "<PARAM id=\"Source 4 Type\" value=\"1.0\"/>",
+                                   "<PARAM id=\"Source 4 Type\" value=\"3.0\"/>", "source=\"Glidetracking:0\" dest=\"Source 5:1\" weight=\"1.0\"",
+                                   "source=\"Strike 1:0\" dest=\"Amp Envelope:4\" weight=\"0.5\"", 48000, &noise, why);
+            third_from = third_to = NULL;
+            CHECK(t != NULL, "the made-up grains with a strike open (%s)", t ? "" : why);
+            if (!t) continue;
+            tropic_note_on(t, 0, 2, 69, 20);
+            tropic_note_off(t, 24000, 2, 69, k ? 127 : 1);
+            play(t, 48000, 1.0, 256, &x, &y);
+            rings[k] = rms(x + 24480, 4800) / rms(x + 12000, 9600);
+            free(x); free(y);
+            tropic_close(t);
+        }
+        CHECK(rings[0] > 0.05 && fabs(rings[1] / rings[0] - 1) < 0.01, "a soft note let go fast rings on (%.3f of its level, %.3f let go slowly)", rings[1], rings[0]);
+    }
+
     /* Equator 1 (fixes.py, "Equator 1's FM", "pulse starts low", "the bitcrusher's level", "fine tuning", "key tracking on a modulator", "strike is only what is wired", "pink noise", "key-up", "lift", "half way", "envelope loop" and "three ways out"; "Studio's band-pass and notch"): an oscillator drives the FM the
        same wherever it is panned; the pulse begins with its low part, so beside a sine it takes away; the bitcrusher's
        Level turns the whole sound down, also where its Blend is 0; a route to the fine tuning adds its share of 99 cents; a key curve
