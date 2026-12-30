@@ -49,6 +49,9 @@ def place(p): return X + (p % 4) * (C + G), Y + (3 - p // 4) * (R + G)
 def module():
     k = lambda row, x, y, s=100: {'as': 'knob', 'row': row, 'x': x, 'y': y, 'w': s, 'h': s}
     items = [{'as': 'picture', 'file': 'art/veil.svg', 'x': place(p)[0], 'y': place(p)[1], 'w': C, 'h': R, 'by': p, 'move': 'fade', 'to': 0} for p in range(16)]
+    for p in range(16):
+        x, y = place(p); items += [{'as': 'pad', 'note': 36 + p, 'name': PADS[p][0], 'style': 'none', 'x': x, 'y': y, 'w': C, 'h': R},
+                                   {'as': 'text', 'text': PADS[p][0], 'size': 20, 'color': '#fff8ea', 'x': x + 14, 'y': y + R - 36, 'w': C - 20, 'h': 28}]
     items += [{'as': 'curve', 'view': [16, 64], 'x': 668, 'y': 40, 'w': 308, 'h': 90, 'color': '#ffd04a'},
               {'as': 'choice', 'row': 'stay', 'x': 668, 'y': 160, 'w': 308, 'h': 62}, {'as': 'choice', 'row': 'dice', 'x': 668, 'y': 238, 'w': 308, 'h': 62},
               k('tight', 668, 326), k('climb', 772, 326), k('touch', 876, 326), k('grit', 668, 466), k('flick', 772, 466), k('mix', 876, 466)]
@@ -62,7 +65,8 @@ def module():
         'faces': {'panel': [
             {'name': 'Pads', 'sections': [{'name': 'Time', 'items': K('stay', 'dice', 'tight')}, {'name': 'Hands', 'items': K('touch', 'climb', 'flick')}, {'name': 'Sound', 'items': K('grit', 'mix')}]},
             {'name': 'Echo', 'sections': [{'name': 'Echo', 'items': K('time', 'again')}, {'name': 'Filter and Crush', 'items': K('edge', 'crush')}]}],
-            'lightpad': {'as': 'squares', 'squares': [square(i) for i in range(25)]}},
+            'lightpad': {'as': 'squares', 'squares': [square(i) for i in range(25)]},
+            'pencil': {'tilt': {'row': 'grit', 'amount': 0.6}, 'roll': {'row': 'climb', 'amount': 0.5}, 'assign': True}},
         'look': {'colors': {'back': '#100b20', 'panel': '#1e1636', 'ink': '#fff3df', 'accent': '#ff6f7d', 'glow': '#ffd04a'}, 'knob': 'arc', 'letters': 'round',
                  'face': {'height': H, 'art': 'art/face.svg', 'items': items}},
         'phrase': [{'at': a, 'len': n, 'note': 36 + p, 'strike': 0.7, 'press': f} for a, n, p, f in
@@ -78,7 +82,6 @@ def art():
         for k in range(4):                                   # four strings, each a little calmer than the one in front
             pts = ' '.join(f'{x + 12 + (C - 24) * i / 48:.1f},{y + 42 + k * 16 - (28 - 6 * k) * f(min(.9999, i / 48)):.1f}' for i in range(49))
             s.append(f'<polyline points="{pts}" fill="none" stroke="#fff8ea" stroke-width="{2.4 - .4 * k:.1f}" stroke-linejoin="round" opacity="{.95 - .2 * k:.2f}"/>')
-        s.append(f'<text x="{x + 14}" y="{y + R - 14}" font-family="Avenir Next, Nunito, sans-serif" font-weight="700" font-size="19" fill="#fff8ea">{name}</text>')
     face = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}"><defs><radialGradient id="b" cx=".3" cy="0" r="1.2"><stop offset="0" stop-color="#2b1c4d"/><stop offset="1" stop-color="#100b20"/></radialGradient>' + ''.join(d) + \
         f'</defs><rect width="{W}" height="{H}" fill="url(#b)"/>' + ''.join(s) + '<rect x="656" y="24" width="332" height="118" rx="16" fill="#1e1636"/><rect x="656" y="150" width="332" height="160" rx="16" fill="#1e1636"/><rect x="656" y="318" width="332" height="278" rx="16" fill="#1e1636"/></svg>\n'
     return {'art/face.svg': face, 'art/veil.svg': f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {C} {R}"><rect width="{C}" height="{R}" rx="16" fill="#100b20" opacity=".45"/></svg>\n'}

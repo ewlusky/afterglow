@@ -24,6 +24,9 @@ The pads are the notes 36 to 51, from bottom left to top right, and they come ro
 | **lift** | a quick one (above 0.75) throws the last eighth into the echo |
 | strike | nothing: when, not how hard, is what counts |
 
+The same pads are on the screen. An Apple Pencil's force leans in, tilting it adds Grit, and rolling it sends the repeats up or down (once the app reads
+that part).
+
 - **In time by itself.** Repeats, turns and cuts fall on the song's bar, whenever the finger came. A finger up to 0.09 beats early catches its beat.
   While the song stands, the first touch is the clock.
 - **One of the first eleven, without Gate, plays at a time:** the newest. Let go, and the one before has it again. Gate and the top row go on top.
@@ -59,7 +62,7 @@ break. The first twelve pads were `app/ag_punch.h` of this repository, on the ap
 - `loadQ8` is a guess. The check measures 2 to 4 % of one core on an x86 cloud machine.
 - Where the music has no hits (a pad, a drone), rolls start on the line itself.
 - A loop that records a pad with "When touched" switches it on in one round and off in the next.
-- The app's host plays instruments only, so far. This module waits for a place for effects: issue 211.
+- One copy works on one player or on everything, as the player chooses in the app. For two players at once it takes two copies.
 
 ## Tests
 
