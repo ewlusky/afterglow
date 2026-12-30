@@ -79,7 +79,7 @@ struct ChordHead: View {
     .popover(isPresented: $all) { list.presentationCompactAdaptation(.popover) }
     .accessibilityElement(children: .ignore)
     .accessibilityLabel("The chord \(words)")
-    .accessibilityValue(spot.shape.said)
+    .accessibilityValue(spot.made == nil ? spot.shape.said : "Made by hand")
     .accessibilityHint("Swipe up or down for another kind. Tap for all of them")
     .accessibilityAddTraits(.isButton)
     .accessibilityAdjustableAction { way in

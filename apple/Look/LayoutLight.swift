@@ -73,7 +73,7 @@ struct TouchLayout: Equatable {
 enum LayoutLight {
   /// The lights of the square the halftone stands on, a side; the most shapes it all comes to.
   static let lattice = 40
-  static let room = lattice * lattice + 400
+  static let room = lattice * lattice + 900
 
   /// `lit`: the notes that sound without a finger, by how loud. `lamps`: how strongly a pad is lit by the finger on it
   /// (PadLamp), by its place in `pads`.

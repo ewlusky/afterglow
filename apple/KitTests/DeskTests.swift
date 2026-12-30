@@ -477,6 +477,22 @@ final class DeskTests: XCTestCase {
     }
   }
 
+  /// No inversion loses a note, and each has another one at the bottom: a chord built by hand may have a note twice, or a gap.
+  func testAnInversionKeepsEveryNote() {
+    XCTAssertEqual(ChordWheel.voiced([0, 4, 7], turn: 1, base: 48), [52, 55, 60])
+    XCTAssertEqual(ChordWheel.voiced([0, 12], turn: 1, base: 48), [48, 60])
+    XCTAssertEqual(ChordWheel.voiced([0, 14], turn: 1, base: 48), [50, 60])
+    for made in [[0, 12], [0, 14], [0, 4, 7, 12], [0, 7, 12, 16], [0, 4, 7, 10, 14], [0, 28]] {
+      var n = made
+      for _ in 0..<12 {
+        n = ChordWheel.voiced(n, turn: 1, base: 48).map { $0 - 48 }
+        XCTAssertEqual(n.count, made.count, "\(made)")
+        XCTAssertEqual(Set(n.map { $0 % 12 }), Set(made.map { $0 % 12 }))
+        XCTAssertLessThanOrEqual(n.last! + 48, ChordKeys.high, "\(made)")
+      }
+    }
+  }
+
   /// A chord is turned through its inversions in one place, built on the piano, and always called what it is.
   func testAChordIsChangedByHand() throws {
     let names = ["C", "C♯", "D", "E♭", "E", "F", "F♯", "G", "A♭", "A", "B♭", "B"], name = { (n: Int) in names[n] }

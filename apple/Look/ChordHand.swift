@@ -79,8 +79,10 @@ extension ChordWheel {
   static func voiced(_ over: [Int], turn: Int, base root: Int) -> [Int] {
     var n = over.map { $0 + root }.sorted()
     for _ in 0..<max(0, turn) where n.count > 1 {
-      let low = n.removeFirst() + 12
-      if !n.contains(low) { n.append(low) }
+      // (past the one that is lowest now, or it would be no inversion; and onto a key of its own: none is lost)
+      var low = n.removeFirst() + 12
+      while low <= n[0] || n.contains(low) { low += 12 }
+      n.append(low)
       n.sort()
     }
     while let low = n.first, low >= base + 12 { n = n.map { $0 - 12 } }
