@@ -125,6 +125,16 @@ typedef struct {
   float pan;                          /* -1..1 */
   int32_t mute;
 } ag_track_prm;
+#ifdef AG_LOOP_SLOTS
+typedef struct {                      /* (all 0 but part: nothing is changed, to the last bit) */
+  float part[AG_TRACKS];              /* how loud each track is, over its own level: 1 as it is */
+  float sweep, echo, crush, rise;     /* the arrangement's filter, -1 (the highs go) .. 1 (the lows go); its throw into the echo,
+                                         its coarser grain, its rise of noise, 0 .. 1 */
+  float bend, throw_;                 /* the bend it repeats, -1 .. 1, and its throw into the echo, 0 .. 1 */
+  float hand, hand_throw;             /* and the finger's own, instead while hand_on */
+  int32_t cut, hand_on;               /* 1: silence; 1: a finger bends */
+} ag_ride;
+#endif
 typedef struct {
   ag_track_prm tr[AG_TRACKS];
   float space;                        /* 0..1, 0.5 = each sound's own echo and room; past it more and a bigger room */
@@ -165,6 +175,9 @@ typedef struct {
 #ifdef AG_PUNCH
   float punch[3];                     /* the punch-ins' DICE, TOUCH and TIGHT for the page's own fingers, 0..1 (0.5: as they
                                          come); a player whose sound is PUNCH-INS has its own three knobs for them */
+#endif
+#ifdef AG_LOOP_SLOTS
+  ag_ride ride;                       /* what the arrangement and the bend under a finger do to the mix (ag_ride.h) */
 #endif
 } ag_params;
 extern ag_params ag_prm;
@@ -208,6 +221,7 @@ void ag_track_off(int track);                 /* the notes of a track let go (it
 #define AG_PUNCHES 16
 #define AG_SOUND_PUNCH 1000           /* PUNCH-INS as a track's sound: past every built-in one and every slot, so that no other
                                          sound's number moves (ag_sound_count does not count it) */
+void ag_punch_as(int who, int pad, int on, float lean);   /* the same for the arrangement: who 1 (0: as ag_punch) */
 void ag_punch(int pad, int on, float lean);   /* a finger of the page's own on a pad, leaning in 0..1; on 0: it left */
 void ag_punch_fx(int slot, int on);            /* the FX pad's own finger on a slot (PE_FX): beside the pads on the same one */
 void ag_punch_clock(int run, int bar, float u);   /* each block, from the player. run 1: the loops' clock: its bar, and the units

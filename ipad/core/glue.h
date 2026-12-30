@@ -54,6 +54,13 @@ enum {
   GS_LOOPS_FULL = 63,          /* (AG_LOOP_SLOTS: the native apps) the loops as the apps have them (ag_play.h lp_full): 1, or 2
                                   while a song is being opened */
   GS_LOOPS_LETTERS = 64,       /* (AG_LOOP_SLOTS: the native apps) 1: the loops by letter, and the arrangement (ag_letters.h) */
+  /* the arrangement and the jams (ag_letters.h), with GS_LOOPS_LETTERS */
+  GS_JAM = 65,                 /* a = a word's place, v = the word (24 bits); a = -1: all are written, v blocks of them. Not told back */
+  GS_JAM_PART = 66,            /* what a track has in a letter (each letter has its own sounds, levels, chords and arps; a plain setting
+                                  above changes the letter the track is at): a = GJ_* | the track << 5 | the letter << 7; a = -1: every letter
+                                  forgets its own and takes what it finds when a track first goes there */
+  GS_JAM_AT = 67,              /* a track (a) is at letter v now: for the screens' copies. The copy that plays knows by itself */
+  GS_RIDE_X = 68, GS_RIDE_Y = 69,   /* the bend under a finger: from dark, -1, to thin, 1 (over 1: it left); the throw into the echo, 0..1 */
   /* (AG_PARTS, ATELIER Drums) a kit track's parts: GS_PARTS_ON a = the track; the others a = track | pad << 2, in
      the order of ag_engine.h's AGP_* */
   GS_PARTS_ON = 70, GS_PART_SOUND = 71, GS_PART_PAD = 72, GS_PART_PITCH = 73, GS_PART_DECAY = 74, GS_PART_TONE = 75,
@@ -63,6 +70,9 @@ enum {
   /* g_get only: what this build has */
   GS_N_VOICES = 90, GS_N_FX_SLOTS = 91, GS_N_GROOVE_STYLES = 92, GS_PE_LAST = 93
 };
+
+/* what a track has in each letter: a GS_* setting each (glue.c JAM_GS) */
+enum { GJ_SOUND, GJ_MACRO, GJ_LEVEL = 4, GJ_PAN, GJ_OCT, GJ_CH, GJ_ARP = 15, GJ_N = 21 };
 
 /* ---- g_pad_info(i) ------------------------------------------------------------------------------------------- */
 enum {
