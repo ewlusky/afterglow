@@ -273,6 +273,20 @@ static void on_a_sine(int s) {
     if (most > 0.004f && most > 4 * ref + (way < 2 ? 0.15f : 0.02f) * top) { WARN("%s%s may crackle: on a plain sine it adds an edge of %.4f when it %s (%.4f without). A place that is read from has to fade over, not jump", r < N_ROWS ? "knob " : "the tempo", r < N_ROWS ? ROWS[r].key : "", most, way < 2 ? "jumps" : "is turned slowly", ref); break; }
   }
 }
+static double a_second(Copy *c) {                              /* how loud the next second is */
+  double sum = 0; for (int k = 0; k < 1500; k++) { render(c, 32); for (int i = 0; i < 32; i++) sum += c->last[i][0] * c->last[i][0] + c->last[i][1] * c->last[i][1]; }
+  return sqrt(sum / 96000);
+}
+static void fades_away(int s) {                                /* an effect whose sound stopped, with one knob at an end */
+  if (!N_SOUND_IN || !N_SOUND_OUT) return;
+  for (int r = 0; r < N_ROWS; r++) for (int end = 0; end < 2; end++) {
+    Copy c; if (!make(&c, s, 48000, 0, 0)) return;
+    c.input = 1; say(&c, AGM_KNOB, 0, r, end ? ROWS[r].max : ROWS[r].min); a_second(&c); a_second(&c); double was = a_second(&c), is = was, soon = 0, late = 0;
+    stop(&c); for (int k = 0; k < 30 && is > 0.001 * was; k++) { is = a_second(&c); if (k >= 2 && k < 10) soon += is * is; if (k >= 22) late += is * is; }   /* eight seconds each: an echo may take long */
+    done(&c);
+    if (was > 1e-4 && is > 0.001 * was && late > 0.5 * soon) WARN("knob %s at its %s: 30 s after the sound stopped it still sounds and hardly gets quieter. A loop that feeds itself has to lose a little, or it goes on after the song", ROWS[r].key, end ? "top" : "bottom");
+  }
+}
 static void knobs_do_something(void) {
   for (int r = 0; r < N_ROWS; r++) {
     int heard = 0;
@@ -409,7 +423,7 @@ int main(int argc, char **argv) {
   done(&c);
   for (int s = 0; s < N_SOUNDS; s++) {
     where = SOUND_NAME[s];
-    play_phrase(s, wavdir); loud_and_ends(s); quiet_works(s, 48000); quiet_works(s, 96000); if (s < 24) { same_every_time(s); rough_handling(s, 48000); knobs_are_smooth(s); on_a_sine(s); in_tune_and_struck(s); }
+    play_phrase(s, wavdir); loud_and_ends(s); quiet_works(s, 48000); quiet_works(s, 96000); if (s < 24) { same_every_time(s); rough_handling(s, 48000); knobs_are_smooth(s); on_a_sine(s); if (s < 3) fades_away(s); in_tune_and_struck(s); }
     if (s < 3) { saves(s); rough_handling(s, 44100); rough_handling(s, 96000); }
     float l = s < 64 ? load(s) : 0; if (l > worst) { worst = l; at = s; }
   }

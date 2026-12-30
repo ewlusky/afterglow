@@ -50,9 +50,10 @@ BAD = [  # file, old, new, what the check must say
     (EFF, END, EACH + '+= 0.1f;\n' + END, 'it leans to one side on a plain sine'),
     (EFF, END, EACH + '*= p->pos < 0.1 ? 1.0f : 0.1f;\n' + END, 'louder than it goes on'),
     (EFF, END, EACH + '*= p->row[R_GRIT] < 0.5f ? 1.0f : 0.4f;\n' + END, 'may crackle'),
+    (EFF, END, EACH + '+= p->row[R_GRIT] > 0.99f ? 0.02f * (k & 1) : 0.0f;\n' + END, 'after the sound stopped it still sounds'),
 ]
 
-WARNS = ('cents sharp', 'press changes nothing', 'dB louder than a soft one', 'may not draw', 'it leans to one side on a plain sine', 'louder than it goes on', 'may crackle')   # these pass, with a warning
+WARNS = ('cents sharp', 'press changes nothing', 'dB louder than a soft one', 'may not draw', 'it leans to one side on a plain sine', 'louder than it goes on', 'may crackle', 'after the sound stopped it still sounds')   # these pass, with a warning
 
 
 def one(case):
