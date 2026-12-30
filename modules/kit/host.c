@@ -1,0 +1,326 @@
+/* host.c - plays one module the way the app does, and says what is wrong. check.py writes gen.h (the module's knobs, sounds
+ * and sockets, from its JSON) and builds this file with the module. It writes to files only and plays nothing aloud.
+ * SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky). */
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include "agm.h"
+#include "gen.h"
+
+#define MAXS 8                      /* sockets of one kind */
+#define GUARD 256
+static int fails, warns;
+static const char *where = "";      /* the sound being tested */
+#define FAIL(...) do { fails++; printf("FAIL  [%s] ", where); printf(__VA_ARGS__); printf("\n"); } while (0)
+#define WARN(...) do { warns++; printf("warn  [%s] ", where); printf(__VA_ARGS__); printf("\n"); } while (0)
+
+/* ---- the pack's files, from a folder -------------------------------------------------------------------------------- */
+static const char *packdir;
+static struct { char name[256]; void *p; size_t n; } kept[4096]; static int nk, no_get;
+static const void *file_get(void *ctx, const char *name, size_t *bytes) {
+  (void)ctx; if (bytes) *bytes = 0;
+  if (no_get) FAIL("it asks for a file in render or say");
+  if (!packdir || !name || strstr(name, "..") || strlen(name) > 255) return 0;
+  for (int i = 0; i < nk; i++) if (!strcmp(kept[i].name, name)) { if (bytes) *bytes = kept[i].n; return kept[i].p; }
+  char path[1024]; snprintf(path, sizeof path, "%s/%s", packdir, name);
+  FILE *f = fopen(path, "rb"); if (!f || nk == 4096) { if (f) fclose(f); return 0; }
+  fseek(f, 0, SEEK_END); long n = ftell(f); rewind(f);
+  void *p = malloc(n > 0 ? (size_t)n : 1); size_t got = p ? fread(p, 1, (size_t)n, f) : 0; fclose(f);
+  strcpy(kept[nk].name, name); kept[nk].p = p; kept[nk].n = got; nk++;
+  if (bytes) *bytes = got;
+  return p;
+}
+static void ahead(void *ctx, const void *from, size_t bytes) {
+  (void)ctx;
+  for (int i = 0; i < nk; i++) if ((const char *)from >= (char *)kept[i].p && (const char *)from + bytes <= (char *)kept[i].p + kept[i].n) return;
+  FAIL("ahead for a part that is in no file");
+}
+static const agm_files FILES = { sizeof(agm_files), 0, file_get, ahead };
+
+/* ---- one copy, and the song round it -------------------------------------------------------------------------------- */
+typedef struct {
+  void *raw; unsigned char *me; size_t size; float rate;
+  long frame; int playing, input; double beat;
+  int in_render, frames, held[4096], nheld;     /* notes it emitted and has not ended: socket * 65536 + id */
+  float peak, last[AGM_BLOCK][2];
+  int bad;                                       /* said already */
+} Copy;
+
+static void say(Copy *c, int what, int id, int index, float v) {
+  agm_event e = { what, 0, id, index, v }; no_get = 1; M.say(c->me, &e); no_get = 0;
+}
+static void on(Copy *c, int id, int key, float strike) { say(c, AGM_NOTE_ON, id, key, strike); }
+
+static void guard(Copy *c) {
+  for (int i = 0; i < GUARD; i++) if (c->me[c->size + i] != 0xA5) { if (!(c->bad & 1)) FAIL("it writes past the end of its own memory"); c->bad |= 1; return; }
+}
+static void on_emit(void *ctx, int socket, const agm_event *e) {
+  Copy *c = ctx;
+  if (!c->in_render) { FAIL("emit outside render"); return; }
+  if (socket < 0 || socket >= N_NOTES_OUT) { FAIL("emit to notes output %d, which module.json does not list", socket); return; }
+  if (e->at < 0 || e->at >= c->frames) FAIL("emit with at %d in a block of %d", e->at, c->frames);
+  if (e->what < AGM_NOTE_ON || e->what > AGM_SLIDE) { FAIL("emit of event %d: only notes, bend, press and slide", e->what); return; }
+  if (!isfinite(e->v)) FAIL("emit with a broken number");
+  int k = socket * 65536 + (e->id & 65535), i = 0;
+  while (i < c->nheld && c->held[i] != k) i++;
+  if (e->what == AGM_NOTE_ON) {
+    if (e->index < 0 || e->index > 127) FAIL("emit of key %d", e->index);
+    if (i < c->nheld) FAIL("emit starts note id %d again before it ended", e->id);
+    else if (c->nheld < 4096) c->held[c->nheld++] = k;
+  } else if (e->what == AGM_NOTE_OFF && i < c->nheld) c->held[i] = c->held[--c->nheld];
+}
+
+/* the test signal for a sound input: a bright note with gaps, a little different on each side */
+static void test_in(Copy *c, float *l, float *r, int n) {
+  for (int i = 0; i < n; i++) {
+    double t = (double)(c->frame + i) / c->rate, g = c->input && fmod(t, 0.75) < 0.5 ? 0.35 : 0;
+    l[i] = (float)(g * (2 * fmod(t * 110, 1) - 1)); r[i] = (float)(g * (2 * fmod(t * 165, 1) - 1));
+  }
+}
+static void render(Copy *c, int n) {
+  static float in[MAXS * 2][AGM_BLOCK], out[MAXS * 2][AGM_BLOCK], ctl[MAXS], light[AGM_SQUARES], view[AGM_VIEW];
+  const float *ip[MAXS * 2]; float *op[MAXS * 2];
+  for (int i = 0; i < MAXS * 2; i++) { ip[i] = in[i]; op[i] = out[i]; for (int k = 0; k < AGM_BLOCK; k++) { in[i][k] = 0; out[i][k] = NAN; } }
+  for (int i = 0; i < MAXS; i++) ctl[i] = NAN;
+  for (int i = 0; i < AGM_SQUARES; i++) light[i] = 0;
+  for (int i = 0; i < AGM_VIEW; i++) view[i] = 0;
+  if (N_SOUND_IN) test_in(c, in[0], in[1], n);
+  if (c->playing) say(c, AGM_BEAT, 0, 0, (float)c->beat);
+  agm_io io = { sizeof io, n, ip, op, ctl, c, on_emit, (c->frame / 4096) & 1 ? light : 0, (c->frame / 8192) & 1 ? view : 0 };
+  c->in_render = no_get = 1; c->frames = n; M.render(c->me, &io); c->in_render = no_get = 0;
+  c->peak = 0;
+  for (int s = 0; s < N_SOUND_OUT * 2; s++) for (int k = 0; k < n; k++) {
+    float v = out[s][k];
+    if (!isfinite(v)) { if (!(c->bad & 2)) FAIL("a broken number (or a frame it did not write) in sound output %d, %.3f s in", s / 2, (double)c->frame / c->rate); c->bad |= 2; out[s][k] = v = 0; }
+    if (fabsf(v) > c->peak) c->peak = fabsf(v);
+  }
+  for (int i = 0; i < N_CONTROL_OUT; i++) if (!(ctl[i] >= CONTROL_MIN[i] - 1e-4f && ctl[i] <= 1.0001f)) {
+    if (!(c->bad & 4)) FAIL("control output %d is %g, outside %g to 1 (or it was not written)", i, ctl[i], CONTROL_MIN[i]); c->bad |= 4; }
+  for (int i = 0; i < AGM_SQUARES; i++) if (!(light[i] >= 0 && light[i] <= 1)) { if (!(c->bad & 8)) FAIL("light %d is %g, outside 0 to 1", i, light[i]); c->bad |= 8; }
+  for (int i = 0; i < AGM_VIEW; i++) if (!(view[i] >= 0 && view[i] <= 1)) { if (!(c->bad & 16)) FAIL("view %d is %g, outside 0 to 1", i, view[i]); c->bad |= 16; }
+  for (int k = 0; k < n; k++) { c->last[k][0] = N_SOUND_OUT ? out[0][k] : 0; c->last[k][1] = N_SOUND_OUT ? out[1][k] : 0; }
+  c->frame += n; if (c->playing) c->beat += n * 2.0 / c->rate;       /* 120 beats a minute */
+}
+
+static const float *knobs_of(int s) { return SOUND_KNOBS[s]; }
+static int make(Copy *c, int sound, float rate, const void *saved, size_t nsaved) {     /* in the app's own order */
+  memset(c, 0, sizeof *c); c->rate = rate; c->input = 1;
+  c->size = M.size(rate, &FILES);
+  if (!c->size) { FAIL("size says 0 at %g Hz", rate); return 0; }
+  if (c->size > (size_t)32 << 20) { FAIL("one copy needs %.1f MB; at most 32", c->size / 1048576.0); return 0; }
+  c->raw = malloc(c->size + GUARD + 64); if (!c->raw) { FAIL("no memory for %zu bytes", c->size); return 0; }
+  c->me = (unsigned char *)(((uintptr_t)c->raw + 63) & ~(uintptr_t)63);
+  memset(c->me, 0, c->size); memset(c->me + c->size, 0xA5, GUARD);
+  if (M.open(c->me, rate, &FILES) != 1) { FAIL("open did not return 1 at %g Hz", rate); free(c->raw); c->raw = 0; return 0; }
+  if (M.sound) M.sound(c->me, SOUND_NAME[sound]);
+  int ok = 1;
+  if (saved && M.restore) ok = M.restore(c->me, saved, nsaved) == 1 ? 1 : 2;
+  for (int i = 0; i < N_ROWS; i++) say(c, AGM_KNOB, 0, i, knobs_of(sound)[i]);
+  say(c, AGM_TEMPO, 0, 0, 120); say(c, AGM_KEY, 0xAB5, 0, 0); say(c, AGM_CHORD, 0x91, 0, 0);
+  say(c, AGM_PLAY, 0, 0, 0); c->playing = 1;
+  return ok;
+}
+static void done(Copy *c) { if (!c->raw) return; guard(c); if (M.close) M.close(c->me); guard(c); free(c->raw); c->raw = 0; }
+static void stop(Copy *c) { c->playing = 0; c->input = 0; say(c, AGM_STOP, 0, 0, 0); }
+
+/* ---- the checks ----------------------------------------------------------------------------------------------------- */
+static void wav(const char *dir, int s, const float *x, long n, int rate) {
+  char path[1024], nm[64]; int k = 0;
+  for (const char *p = SOUND_NAME[s]; *p && k < 60; p++) nm[k++] = (*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') || (*p >= '0' && *p <= '9') ? *p : '-';
+  nm[k] = 0; snprintf(path, sizeof path, "%s/%02d-%s.wav", dir, s + 1, nm);
+  FILE *f = fopen(path, "wb"); if (!f) { WARN("could not write %s", path); return; }
+  uint32_t bytes = (uint32_t)n * 4, h[11] = { 0x46464952, 36 + bytes, 0x45564157, 0x20746d66, 16, 0x00020001, (uint32_t)rate, (uint32_t)rate * 4, 0x00100004, 0x61746164, bytes };
+  fwrite(h, 4, 11, f);
+  for (long i = 0; i < n * 2; i++) { float v = x[i] > 1 ? 1 : x[i] < -1 ? -1 : x[i]; int16_t q = (int16_t)(v * 32767); fwrite(&q, 2, 1, f); }
+  fclose(f);
+}
+static void play_phrase(int s, const char *wavdir) {            /* the phrase, and then it must end */
+  Copy c; if (!make(&c, s, 48000, 0, 0)) return;
+  double end = 0; for (int i = 0; i < N_PHRASE; i++) if (PHRASE[i].at + PHRASE[i].len > end) end = PHRASE[i].at + PHRASE[i].len;
+  if (end < 4) end = 4;
+  long total = (long)(end * 24000), cap = total + 48000 * 3; float *x = calloc((size_t)cap * 2, sizeof *x), top = 0; double dc = 0;
+  for (long f = 0; f < cap; f += 32) {
+    double b0 = f / 24000.0, b1 = (f + 32) / 24000.0;
+    if (f >= total && c.playing) stop(&c);
+    for (int i = 0; i < N_PHRASE; i++) { if (PHRASE[i].at + PHRASE[i].len >= b0 && PHRASE[i].at + PHRASE[i].len < b1) say(&c, AGM_NOTE_OFF, i, 0, 0.5f); }
+    for (int i = 0; i < N_PHRASE; i++) if (PHRASE[i].at >= b0 && PHRASE[i].at < b1) {
+      on(&c, i, PHRASE[i].note, PHRASE[i].strike); say(&c, AGM_PRESS, i, 0, PHRASE[i].press); say(&c, AGM_SLIDE, i, 0, PHRASE[i].slide); }
+    render(&c, 32); if (c.peak > top) top = c.peak;
+    if (f + 32 <= cap) for (int k = 0; k < 32; k++) { x[(f + k) * 2] = c.last[k][0]; x[(f + k) * 2 + 1] = c.last[k][1]; dc += c.last[k][0]; }
+  }
+  if (N_SOUND_OUT) {
+    if (top < 0.003f) FAIL("silent: the phrase peaks at %.1f dB", 20 * log10(top + 1e-9));
+    else if (top < 0.05f) WARN("very quiet: the phrase peaks at %.1f dB", 20 * log10(top));
+    if (fabs(dc / cap) > 0.02) WARN("it leans to one side (DC %.3f)", dc / cap);
+    if (wavdir) wav(wavdir, s, x, cap, 48000);
+  }
+  free(x); done(&c);
+}
+static int chord_key(int i) { return CHORD_KEYS[i % N_CHORD]; }
+static void loud_and_ends(int s) {                             /* eight hard notes, then let go */
+  Copy c; if (!make(&c, s, 48000, 0, 0)) return;
+  float top = 0;
+  if (N_NOTES_IN) for (int i = 0; i < 8; i++) { on(&c, i, chord_key(i), 1); say(&c, AGM_PRESS, i, 0, 1); }
+  for (int b = 0; b < 1500 / 4; b++) { render(&c, 128); if (c.peak > top) top = c.peak; }
+  if (top > 1) FAIL("too loud: eight hard notes peak at %.2f, full scale is 1", top);
+  for (int i = 0; i < 8 && N_NOTES_IN; i++) say(&c, AGM_NOTE_OFF, i, 0, 0.5f);
+  stop(&c);
+  float win = 0; int quiet = 0; long f = 0;
+  for (; f < 48000L * 30 && !quiet; f += 128) { render(&c, 128); if (c.peak > win) win = c.peak; if (f % 24576 == 0) { quiet = f && win < 0.001f; win = 0; } }
+  if (!quiet) FAIL("still sounding 30 s after the notes were let go and the song stopped");
+  if (c.nheld) FAIL("%d emitted notes never got their note off", c.nheld);
+  done(&c);
+}
+static void quiet_works(int s) {
+  Copy c; if (!make(&c, s, 48000, 0, 0)) return;
+  if (N_NOTES_IN) for (int i = 0; i < 8; i++) on(&c, i, chord_key(i), 1);
+  for (int b = 0; b < 200; b++) render(&c, 128);
+  stop(&c); say(&c, AGM_QUIET, 0, 0, 0);
+  for (int b = 0; b < 30; b++) render(&c, 32);                  /* 960 frames */
+  float top = 0; for (int b = 0; b < 300; b++) { render(&c, 32); if (c.peak > top) top = c.peak; }
+  if (top > 0.001f) FAIL("not silent after AGM_QUIET: %.1f dB", 20 * log10(top));
+  if (c.nheld) FAIL("%d emitted notes were not ended by AGM_QUIET", c.nheld);
+  done(&c);
+}
+/* a fixed little performance: everything it says falls on multiples of 256 frames */
+#define PERF 60
+static void perform(Copy *c, int step256) {
+  int k = step256;
+  if (N_NOTES_IN) {
+    if (k % 12 == 0) { on(c, k, chord_key(k / 12), 0.8f); }
+    if (k % 12 == 3) { say(c, AGM_BEND, k - 3, 0, 1.5f); say(c, AGM_PRESS, k - 3, 0, 0.7f); say(c, AGM_SLIDE, k - 3, 0, -0.4f); }
+    if (k % 12 == 9) say(c, AGM_NOTE_OFF, k - 9, 0, 0.3f);
+  }
+  if (k % 7 == 5) { int r = (k / 7) % N_ROWS; say(c, AGM_KNOB, 0, r, ROWS[r].def); }
+}
+static float *perf(int s, int block, int neighbour) {
+  float *x = calloc(PERF * 256 * 2, sizeof *x); Copy a, b; if (!make(&a, s, 48000, 0, 0)) return x;
+  int nb = neighbour && make(&b, (s + 1) % N_SOUNDS, 48000, 0, 0);
+  for (int k = 0; k < PERF; k++) {
+    perform(&a, k); if (nb) { perform(&b, k + 1); }
+    for (int f = 0; f < 256; f += block) {
+      render(&a, block); for (int i = 0; i < block; i++) { x[(k * 256 + f + i) * 2] = a.last[i][0]; x[(k * 256 + f + i) * 2 + 1] = a.last[i][1]; }
+      if (nb) render(&b, block);
+    }
+  }
+  done(&a); if (nb) done(&b);
+  return x;
+}
+static float apart(const float *a, const float *b) { float d = 0; for (int i = 0; i < PERF * 512; i++) if (fabsf(a[i] - b[i]) > d) d = fabsf(a[i] - b[i]); return d; }
+static void same_every_time(int s) {
+  float *a = perf(s, 32, 0), *b = perf(s, 32, 0), *c = perf(s, 128, 0), *d = perf(s, 256, 0), *e = perf(s, 32, 1);
+  if (apart(a, b) > 0) FAIL("the same notes give a different sound the second time (%g apart)", apart(a, b));
+  if (apart(a, c) > 0.001f) FAIL("blocks of 128 sound different from blocks of 32 (%g apart): do slow work once per 32 frames", apart(a, c));
+  if (apart(a, d) > 0.001f) FAIL("blocks of 256 sound different from blocks of 32 (%g apart)", apart(a, d));
+  if (apart(a, e) > 0) FAIL("a second copy beside it changes its sound (%g apart)", apart(a, e));
+  free(a); free(b); free(c); free(d); free(e);
+}
+/* How rough the sound is: the largest jump in its slope. A knob that jumps must not add a jump of its own. */
+static float rough(Copy *c, float *h, int blocks) {
+  float m = 0;
+  for (int b = 0; b < blocks; b++) { render(c, 32); for (int k = 0; k < 32; k++) { float v = c->last[k][0], d = fabsf(v - 2 * h[0] + h[1]); if (d > m) m = d; h[1] = h[0]; h[0] = v; } }
+  return m;
+}
+static void knobs_are_smooth(int s) {
+  for (int r = 0; r < N_ROWS; r++) for (int way = 0; way < 2; way++) {
+    Copy c; if (!make(&c, s, 48000, 0, 0)) return;
+    float a = way ? ROWS[r].max : ROWS[r].min, b = way ? ROWS[r].min : ROWS[r].max, h[2] = { 0, 0 };
+    c.playing = 0; say(&c, AGM_STOP, 0, 0, 0);                 /* only the note sounds, no beat of its own */
+    say(&c, AGM_KNOB, 0, r, a); if (N_NOTES_IN) on(&c, 1, chord_key(3), 0.8f);
+    rough(&c, h, 300); float before = rough(&c, h, 150);
+    say(&c, AGM_KNOB, 0, r, b); float jump = rough(&c, h, 75), after = rough(&c, h, 150), ref = before > after ? before : after;
+    if (!ROWS[r].steps && jump > 4 * ref + 0.02f) FAIL("knob %s clicks when it jumps from %g to %g (%.3f, %.3f without)", ROWS[r].key, a, b, jump, ref);
+    done(&c);
+  }
+}
+static void knobs_do_something(void) {
+  for (int r = 0; r < N_ROWS; r++) {
+    int heard = 0;
+    for (int s = 0; s < N_SOUNDS && s < 24 && !heard; s++) {
+      Copy a, b; if (!make(&a, s, 48000, 0, 0)) return; if (!make(&b, s, 48000, 0, 0)) { done(&a); return; }
+      say(&a, AGM_KNOB, 0, r, ROWS[r].min); say(&b, AGM_KNOB, 0, r, ROWS[r].max);
+      if (N_NOTES_IN) for (int i = 0; i < 3; i++) { on(&a, i, chord_key(i), 0.8f); on(&b, i, chord_key(i), 0.8f); say(&a, AGM_PRESS, i, 0, 0.6f); say(&b, AGM_PRESS, i, 0, 0.6f); }
+      for (int k = 0; k < 1500 && !heard; k++) {
+        if (k == 750 && N_NOTES_IN) for (int i = 0; i < 3; i++) { say(&a, AGM_NOTE_OFF, i, 0, 0.5f); say(&b, AGM_NOTE_OFF, i, 0, 0.5f); }
+        render(&a, 32); render(&b, 32); for (int i = 0; i < 32; i++) if (fabsf(a.last[i][0] - b.last[i][0]) + fabsf(a.last[i][1] - b.last[i][1]) > 1e-4f) heard = 1; }
+      done(&a); done(&b);
+    }
+    if (!heard && N_SOUND_OUT) WARN("knob %s is not heard in any sound", ROWS[r].key);
+  }
+}
+static uint32_t seed = 1;
+static float rnd(void) { seed = seed * 1664525u + 1013904223u; return (float)(seed >> 8) / 16777216.0f; }
+static void rough_handling(int s, float rate) {                /* sixteen fingers and every knob, at random */
+  Copy c; if (!make(&c, s, rate, 0, 0)) return;
+  int id[AGM_NOTES], next = 1; float top = 0; memset(id, 0, sizeof id);
+  say(&c, AGM_NOTE_OFF, 12345, 0, 0); say(&c, AGM_BEND, 12345, 0, 2); say(&c, 999, 1, 1, 1); say(&c, AGM_KNOB, 0, 9999, 1); say(&c, AGM_KNOB, 0, -1, 1);
+  for (int b = 0; b < 3000; b++) {
+    if (N_NOTES_IN) for (int k = 0; k < 2; k++) {
+      int f = (int)(rnd() * AGM_NOTES);
+      if (!id[f]) { id[f] = next++; on(&c, id[f], (int)(rnd() * 128), rnd()); }
+      else if (rnd() < 0.3f) { say(&c, AGM_NOTE_OFF, id[f], 0, rnd()); id[f] = 0; }
+      else { say(&c, AGM_BEND, id[f], 0, rnd() * 96 - 48); say(&c, AGM_PRESS, id[f], 0, rnd()); say(&c, AGM_SLIDE, id[f], 0, rnd() * 2 - 1); }
+    }
+    if (b % 4 == 0) { int r = (int)(rnd() * N_ROWS); float t = rnd() < 0.3f ? (float)(rnd() < 0.5f) : rnd(), v = ROWS[r].min + (ROWS[r].max - ROWS[r].min) * t; say(&c, AGM_KNOB, 0, r, ROWS[r].steps ? floorf(v + 0.5f) : v); }
+    if (b % 500 == 250) say(&c, AGM_TEMPO, 0, 0, 40 + 260 * rnd());
+    if (b % 700 == 350) { say(&c, AGM_KEY, 0x5AD, (int)(rnd() * 12), 0); say(&c, AGM_CHORD, b % 1400 == 350 ? 0 : 0x89, (int)(rnd() * 12), 0); }
+    if (b % 900 == 450) c.beat = rnd() * 500;                  /* the song jumps */
+    render(&c, 32 * (1 + (int)(rnd() * 8))); if (c.peak > top) top = c.peak;
+  }
+  if (top > 4) FAIL("runs away at %g Hz: peaks at %.1f with hard playing and every knob moving", rate, top);
+  done(&c);
+}
+static void saves(int s) {
+  if (!M.save) return;
+  Copy c; if (!make(&c, s, 48000, 0, 0)) return;
+  for (int k = 0; k < PERF; k++) { perform(&c, k); render(&c, 256); }
+  size_t n = M.save(c.me, 0, 0); if (!n || n > AGM_SAVE) { FAIL("save asks for %zu bytes (1 to %d)", n, AGM_SAVE); done(&c); return; }
+  unsigned char *p = malloc(n + 16), *q = malloc(n + 16); memset(p, 0xA5, n + 16);
+  if (n > 1) { M.save(c.me, p, n - 1); for (size_t i = 0; i < n; i++) if (p[i] != 0xA5) { FAIL("save wrote although the room was too small"); break; } }
+  memset(p, 0xA5, n + 16); if (M.save(c.me, p, n) != n) FAIL("save asks for a different size the second time"); if (p[n] != 0xA5) FAIL("save writes more than it asked for");
+  Copy d; int ok = make(&d, s, 48000, p, n);
+  if (ok == 2) FAIL("restore refuses what save wrote");
+  if (ok) { if (M.save(d.me, 0, 0) != n || M.save(d.me, q, n) != n || memcmp(p, q, n)) FAIL("save, restore, save again: not the same bytes"); done(&d); }
+  for (int t = 0; t < 200; t++) {                             /* damaged, cut short, too long */
+    memcpy(q, p, n); size_t m = t % 2 ? (size_t)(rnd() * n) : n; for (int k = 0; k < 1 + t % 5; k++) q[(size_t)(rnd() * n) % n] ^= (unsigned char)(1 + rnd() * 254);
+    unsigned char *cut = malloc(m ? m : 1); memcpy(cut, q, m);                /* (its own size, so that asan sees a read past it) */
+    if (make(&d, s, 48000, cut, m)) { if (N_NOTES_IN) on(&d, 1, chord_key(0), 0.8f); for (int k = 0; k < 20; k++) render(&d, 128); done(&d); }
+    free(cut);
+  }
+  free(p); free(q); done(&c);
+}
+static float load(int s) {
+  Copy c; if (!make(&c, s, 48000, 0, 0)) return 0;
+  if (N_NOTES_IN) for (int i = 0; i < 8; i++) { on(&c, i, chord_key(i), 0.8f); say(&c, AGM_PRESS, i, 0, 0.5f); }
+  for (int b = 0; b < 100; b++) render(&c, 32);
+  clock_t t = clock(); int n = 0; do { for (int k = 0; k < 500; k++) render(&c, 32); n += 500; } while (clock() - t < CLOCKS_PER_SEC / 20);
+  double sec = (double)(clock() - t) / CLOCKS_PER_SEC; done(&c);
+  return (float)(100 * sec / (n * 32 / 48000.0));
+}
+
+int main(int argc, char **argv) {
+  const char *wavdir = argc > 1 && argv[1][0] != '-' ? argv[1] : 0; packdir = argc > 2 && argv[2][0] != '-' ? argv[2] : 0;
+  setvbuf(stdout, 0, _IONBF, 0);
+  if (M.bytes != (int)sizeof(agm_module) || M.abi != AGM_ABI) FAIL("agm_module says %d bytes and version %d; it should be %d and %d", M.bytes, M.abi, (int)sizeof(agm_module), AGM_ABI);
+  if (!M.id || strcmp(M.id, MODULE_ID)) FAIL("the id in the code is not %s", MODULE_ID);
+  if (!M.size || !M.open || !M.say || !M.render) { FAIL("size, open, say and render must all be there"); return 1; }
+  if (!M.save != !M.restore) FAIL("save and restore come together, or not at all");
+  if (fails) return 1;
+  float worst = 0; int at = 0;
+  Copy c; if (!make(&c, 0, 48000, 0, 0)) return 1;
+  printf("      one copy: %.1f KB\n", c.size / 1024.0);
+  if (M.sound && M.sound(c.me, "no such sound, surely") != 0) FAIL("sound says it found a name that does not exist");
+  done(&c);
+  for (int s = 0; s < N_SOUNDS; s++) {
+    where = SOUND_NAME[s];
+    play_phrase(s, wavdir); loud_and_ends(s); quiet_works(s); if (s < 24) { same_every_time(s); rough_handling(s, 48000); }
+    if (s < 3) { knobs_are_smooth(s); saves(s); rough_handling(s, 44100); rough_handling(s, 96000); }
+    float l = s < 64 ? load(s) : 0; if (l > worst) { worst = l; at = s; }
+  }
+  where = "all sounds"; knobs_do_something();
+  printf("      load: %.2f %% of one core of THIS computer with eight notes, in \"%s\" (loadQ8 %d here; not the iPad's number)\n", worst, SOUND_NAME[at], (int)ceilf(worst * 2.56f));
+  printf("%s: %d sounds, %d problems, %d warnings\n", fails ? "FAILED" : "PASSED", N_SOUNDS, fails, warns);
+  return fails ? 1 : 0;
+}

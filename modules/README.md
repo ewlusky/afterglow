@@ -1,0 +1,92 @@
+# Make a module for Atelier
+
+Atelier is an iPad app for playing music with ROLI Lightpads and MPE keyboards, where every finger bends, presses and
+slides a note of its own. **Atelier is the host, and modules are the instruments and effects loaded into it**, the way
+VSTs load into a music program. This folder is everything you need to make one: you don't need the app, a Mac, or the rest
+of this repository.
+
+A module is a folder with the sound in C or C++, a description of its knobs and sockets, its sounds, and its artwork. The
+app does the rest: it plays the module from any device, saves it in songs, loops it, wires it to others, and draws it.
+
+| File | What it is for |
+|---|---|
+| this page | the way from an idea to a module in the app |
+| [CONTRACT.md](CONTRACT.md) | every rule and every field. Read it before you write code |
+| [agm.h](agm.h) | the interface: the only header of ours that you include |
+| [atelier.syn.example](atelier.syn.example) | a small finished module that passes every check. Copy its shape |
+| [kit/check.py](kit/check.py) | tests a module the way we do, and writes its sounds as wav files |
+| [kit/face.py](kit/face.py) | draws its faces into a web page, so that you can look at them |
+| [CHANGES.md](CHANGES.md) | what is new in the kit |
+
+## What makes a good one
+
+- **It is an instrument of its own**, with a reason to exist beside the others: an engine, a way of answering the fingers, or
+  a character that nothing else in the app has. Say in one sentence what it is good for.
+- **The touch is the instrument.** Strike, press, slide, bend and lift each do something you can hear, in every sound. A knob you
+  could turn with a mouse is second.
+- **It sounds good in the first ten seconds**, on the first sound, with no knob touched.
+- **It looks like itself.** Different modules may look completely different: paint, metal, paper, neon, a woodcut. The app
+  keeps a thin frame round it that is the same everywhere.
+- A full instrument has dozens of sounds that differ from each other. Sixteen good ones are a fine first version.
+
+## Seven steps
+
+You need Python 3.9 or newer and a C compiler. If there is none, `python -m pip install ziglang` brings one on any
+computer, and the check finds it by itself.
+
+1. **Read** CONTRACT.md and the example's files.
+2. **Pick an id** that no folder here has: `atelier.syn.<name>` for an instrument, `atelier.eff.<name>` for an effect. It
+   can never change. Copy the example's folder under that name. Change the id in `module.json` and in the last line of
+   `src/module.c`, where dots and dashes become underscores.
+3. **Write SPEC.md first**, one page: what it is good for, what each part of the touch does, how the sound is made, where the
+   ideas and the code come from, what is unfinished.
+4. **Write the sound** in `src/module.c` (or `module.cpp`). Run the check early, with one plain sound, and often after that:
+
+       python modules/kit/check.py modules/atelier.syn.<name>
+
+5. **Make the sounds** in `sounds.json`, and listen. `--wav OUT` writes the phrase of each sound as a wav file. If you
+   can't listen, look at the numbers: loudness, spectrum over time, and how both change with press and strike.
+6. **Draw it.** `python modules/kit/face.py modules/<id> face.html` makes a page to look at.
+7. **Send it** when the check says `OK`. See below.
+
+## Things that go wrong the first time
+
+| The check says | What it usually is |
+|---|---|
+| clicks | a value that jumps. Let it walk: once per 32 frames work out where it should be, and go there in a straight line over the 32. The example does this with every knob |
+| blocks of 128 sound different from blocks of 32 | slow work done once per `render`. Split the block into steps of 32 and do it once per step |
+| too loud | eight hard notes add up. One note should peak at about 0.12 or a little more |
+| a global that changes | a table filled at start-up, or `static` state. Tables: `const` with the numbers written out, or fill them in `open` inside your own memory |
+| it calls ... | memory, files, locks, printing and clocks are not allowed anywhere in a module |
+| still sounding 30 s after | a voice that never counts as finished. End it below about 0.0001 |
+| a different sound the second time | memory you did not set, or chance without a fixed seed |
+
+## Sending it in
+
+Either way, send only your folder `modules/<id>/`:
+
+- **on GitHub:** a pull request to `ewlusky/afterglow` with that folder and nothing else;
+- **otherwise:** the folder or a zip of it, through whoever asked you to make it.
+
+This repository is public. Recordings, waves from elsewhere and bought presets never go in: they travel as a
+[pack](CONTRACT.md#packs), privately.
+
+Write with it: what it is in one sentence, the last lines of the check, where the code, waves and pictures come from,
+what you know is unfinished, and your questions.
+
+**What happens then.** We read the code, run the same check with stricter memory tests, measure its load on the iPad and
+play it. You get one answer with three lists, and each point names the file and the rule:
+
+1. **Must change** before it can go in. If it is small, we change it ourselves and show you how.
+2. **We changed** this, and why, so your copy and ours stay the same.
+3. **Ideas**, which are yours to take or leave.
+
+Evan decides whether a module goes in and whether it sounds right. Then it is built into the app, with its maker's name in
+SPEC.md. Later versions come the same way, with `version` one higher.
+
+**Questions** go into a GitHub issue whose title starts with "Module kit:", or to whoever asked you. If the answer was
+missing from these pages, we add it here. If you need something the contract doesn't have, say what your module wants
+to do with it; that is how the contract grows.
+
+**When the kit changes,** the top of CHANGES.md says what is new and whether you need to do anything. Every module in this folder is
+checked again with every change of the kit, so a change can't quietly break a finished one.
