@@ -1,0 +1,9 @@
+{
+  "sounds": [
+    { "name": "Gentle Glue" },
+    { "name": "Drum Punch", "knobs": { "attack": 0.5, "release": 120.0, "threshold": -18.0, "ratio": 4.0, "makeup": 2.0 } },
+    { "name": "Loud Wall", "knobs": { "attack": 0.1, "release": 50.0, "threshold": -24.0, "ratio": 20.0, "makeup": 6.0 } },
+    { "name": "Soft Vocal", "knobs": { "attack": 10.0, "release": 200.0, "threshold": -20.0, "ratio": 2.5, "makeup": 4.0, "mix": 0.85 } },
+    { "name": "Parallel Crush", "knobs": { "attack": 0.2, "release": 80.0, "threshold": -30.0, "ratio": 51.0, "makeup": 12.0, "mix": 0.5 } }
+  ]
+}
