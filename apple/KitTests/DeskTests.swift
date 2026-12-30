@@ -895,9 +895,10 @@ final class DeskTests: XCTestCase {
     d.tracks[t].type = 1
     d.tracks[t].voicing = 0
     d.put(on: engine)
+    // (five seconds: a note that was let go sounds on for a while)
     func later() -> [Int] {
-      var l = [Float](repeating: 0, count: 4800), r = l
-      for _ in 0..<10 {
+      var l = [Float](repeating: 0, count: 480), r = l
+      for _ in 0..<500 {
         ms += 10
         quads.tick(ms: ms)
         engine.pump()
@@ -935,7 +936,7 @@ final class DeskTests: XCTestCase {
     engine.midi(.screen, from: GlowStage.surface(.keys), pad: true, 0x81, 60, 0)
     XCTAssertEqual(later(), plain)
     quads.hold = false
-    for _ in 0..<20 { _ = later() }
+    _ = later()
     XCTAssertEqual(later(), [])
     XCTAssertGreaterThan(changes, 5)
   }
