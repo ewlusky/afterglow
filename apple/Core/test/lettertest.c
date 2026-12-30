@@ -3,6 +3,10 @@
  * SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
  *   run.sh builds and runs it: lettertest [rounds of random playing, 40]
  * The player is included whole, for what it keeps to itself. Notes and times are compared, not sound: voices carry chance. */
+#undef _FORTIFY_SOURCE                               /* (Apple's <string.h> makes memset a macro, and the player declares it itself: glow_copy.h) */
+#define _FORTIFY_SOURCE 0
+#undef _USE_FORTIFY_LEVEL
+#define _USE_FORTIFY_LEVEL 0
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
