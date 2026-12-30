@@ -135,6 +135,10 @@ typedef struct {
   int32_t headroom;                   /* 1: a mix too loud for the output's soft knee is turned down before it gets there
                                          (ag_engine.c headroom_sub) */
 #endif
+#ifdef AG_FX_LINE
+  int32_t fx_line;                    /* 1: EMULSION's and WOBBLER's delays listen while they are off, so that they are full
+                                         when one comes on (ag_fx_dsp.h fxmd_listen) */
+#endif
 } ag_params;
 extern ag_params ag_prm;
 extern volatile int32_t ag_voice_limit;      /* voices that may sound at once (the app lowers it when the chip runs hot) */

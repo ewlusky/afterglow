@@ -214,6 +214,8 @@ public final class GlowHost {
           unit.engine.set(GS_VOICE_SPARE, 0, GlowHost.voicesKeptBack)
           unit.engine.set(GS_PRESS, 0, GlowHost.leansIn)
           unit.engine.set(GS_HEADROOM, 0, 1)           // (chords stay clean: ag_engine.c, headroom_sub)
+          unit.engine.set(GS_FX_LINE, 0, 1)            // (Emulsion and Wobbler come on without a click: ag_fx_dsp.h)
+          unit.engine.set(GS_LOOPS_FULL, 0, 1)         // (the loops go with the key, and more: ag_play.h, lp_full)
         }
         if self.lostMeanwhile {                        // (what was just made is dead already: once more)
           self.lostMeanwhile = false

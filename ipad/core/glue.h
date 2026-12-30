@@ -20,6 +20,7 @@ enum {
   GS_ROOM_DENSE = 16,          /* (AG_ROOM_DENSE: the native apps) 1: the room is dense from its first moment */
   GS_PRESS = 17,               /* (AG_PRESS: the native apps) 1: a dozen built-in sounds answer more to pressing */
   GS_HEADROOM = 18,            /* (AG_HEADROOM: the native apps) 1: chords are turned down before the output's knee squares them */
+  GS_FX_LINE = 19,             /* (AG_FX_LINE: the native apps) 1: Emulsion and Wobbler come on without a click */
   GS_KEY = 20, GS_SCALE = 21, GS_GRID_OCT = 22,
   GS_TR_OCT = 23,              /* a track's octave */
   GS_PAD_NOTES = 24, GS_SLIDE_REL = 25, GS_BEND = 26, GS_MPE = 27, GS_PAD_LINK = 28,
@@ -33,6 +34,7 @@ enum {
   GS_VOICE_LIMIT = 60,
   GS_VOICE_SPARE = 61,         /* (AG_SPARE: the native apps) voices kept back, so that a note which gives way to another
                                   fades out in its own voice instead of being cut off: 0 none, as ever; at most 8 */
+  GS_LOOPS_FULL = 62,          /* (AG_LOOP_SLOTS: the native apps) 1: the loops as the apps have them (ag_play.h lp_full) */
   /* (AG_PARTS, ATELIER Drums) a kit track's parts: GS_PARTS_ON a = the track; the others a = track | pad << 2, in
      the order of ag_engine.h's AGP_* */
   GS_PARTS_ON = 70, GS_PART_SOUND = 71, GS_PART_PAD = 72, GS_PART_PITCH = 73, GS_PART_DECAY = 74, GS_PART_TONE = 75,
