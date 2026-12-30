@@ -329,13 +329,17 @@ final class CacophonyTaps: Taps {
     away()
   }
 
+  /// (its name can stand beside it once more, as a word)
+  private func fader(_ name: String) -> Seen? { look().first { $0.label == name && $0.value.hasSuffix(" percent") } }
+
   /// A fader put to a place along it, 0 ... 1. -> what it says then, in percent.
   @discardableResult
   private func slide(_ name: String, to x: Double, upright: Bool = false, file: StaticString = #filePath, line: UInt = #line) throws -> Int {
-    let f = try reach(name, file: file, line: line)
+    _ = try reach(name, file: file, line: line)
+    let f = try XCTUnwrap(fader(name), "“\(name)” is no fader", file: file, line: line)
     place(f, upright ? 0.5 : x, upright ? 1 - x : 0.5).press(forDuration: 0.25)
     wait(0.4)                                           // (two quick taps put it back)
-    let says = try see(name).value, percent = Int(says.replacingOccurrences(of: " percent", with: ""))
+    let says = fader(name)?.value ?? "", percent = Int(says.replacingOccurrences(of: " percent", with: ""))
     let got = try XCTUnwrap(percent, "“\(name)” says “\(says)”", file: file, line: line)
     XCTAssertEqual(Double(got), x * 100, accuracy: 6, "“\(name)” was put to \(x)", file: file, line: line)
     return got
@@ -745,6 +749,7 @@ final class CacophonyTaps: Taps {
       // (for the bass, which has neither, opening them would turn them on)
       if t == 0 {
         try tap("Chords")
+        try see("The chord ")                           // (it comes when the line has nothing else to say)
         add("chords \(t)")
         try tap("Arp")
       }
