@@ -1013,6 +1013,43 @@ final class LookTests: XCTestCase {
     }
   }
 
+  func testDump() throws {
+    guard let path = ProcessInfo.processInfo.environment["LOOKDUMP"] else { return }
+    var out = ""
+    func put(_ name: String, _ w: Double, _ h: Double, _ l: LightList) {
+      out += "# \(name) \(w) \(h)\n"
+      for s in l.shapes { out += [s.centre.x, s.centre.y, s.extent.x, s.extent.y, s.colour.x, s.colour.y, s.colour.z, s.colour.w, s.radius, s.kind, s.line, s.lift].map { String(format: "%.3f", $0) }.joined(separator: " ") + "\n" }
+    }
+    func scene(_ name: String, _ n: EffectScene.Now, _ w: Double, _ h: Double) {
+      var l = LightList(room: 5000)
+      var s = FieldLight.Scene()
+      (s.width, s.height, s.now) = (w, h, n)
+      l.box(x: 0, y: 0, width: w, height: h, corner: 0, Ink.board.mix(Ink.raised, 0.35 * n.on))
+      FieldLight.draw(s, in: &l)
+      put(name, w, h, l)
+    }
+    let d: [(Double, Double, Double)] = [(25, 30, 20), (40, 30, 20), (45, 30, 20), (50, 45, 40), (55, 75, 20), (55, 40, 20), (50, 70, 20), (45, 65, 30), (50, 40, 50), (50, 30, 30), (40, 90, 30), (60, 50, 40), (60, 50, 40), (60, 30, 30)]
+    for k in 0..<14 {
+      let v = d[k], i = Ink.effect(k)
+      scene("\(k)a", .init(kind: k, x: v.0 / 100, y: v.1 / 100, z: v.2 / 100, on: 1, time: 1.3, called: 0.2, ink: i), 360, 300)
+      scene("\(k)b", .init(kind: k, x: 0.85, y: 0.2, z: 0.9, on: 1, time: 3.1, called: 0.6, ink: i), 360, 300)
+      scene("\(k)c", .init(kind: k, x: v.0 / 100, y: v.1 / 100, z: v.2 / 100, on: 0, time: 0, ink: i), 220, 300)
+    }
+    for (name, kit) in [("pads", false), ("kit", true)] {
+      var s = PadScene(), l = LightList(room: 5000)
+      s.side = 5
+      s.size = 360
+      let drums = ["KICK", "SNARE", "CLAP", "CLOSED HAT", "OPEN HAT", "LOW TOM", "CRASH", "COWBELL"]
+      s.tiles = (0..<25).map { i in kit ? PadTile(kind: .drum([1.0, 0.72, 0.6, 0.45, 0.45, 0.72, 0.8, 0.5][i % 8]), label: drums[i % 8]) : i % 7 == 0 ? PadTile(kind: .home, strength: 1) : i % 11 == 3 ? PadTile(kind: .outside) : PadTile(kind: .scale, strength: Double((i * 3) % 7) / 7) }
+      s.lit = (0..<25).map { $0 == 12 || $0 == 14 ? 0.8 : 0 }
+      s.ink = .sky
+      l.box(x: 0, y: 0, width: 360, height: 360, corner: 0, Ink.ground)
+      PadLight.draw(s, touches: [], rings: [], at: (x: 0, y: 0), in: &l)
+      put(name, 360, 360, l)
+    }
+    try out.write(toFile: path, atomically: true, encoding: .utf8)
+  }
+
   /// Home is told by its edge as well as by its light, and a kit's parts by how light they are as well as by hue: a name
   /// can be read on each.
   func testRootsAndDrumsAreTold() {
