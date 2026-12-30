@@ -146,6 +146,12 @@ EXPORT("g_set") void g_set(int what, int a, float v)
 #ifdef AG_HEADROOM
   case GS_HEADROOM: ag_prm.headroom = iv != 0; break;
 #endif
+#ifdef AG_FX_LINE
+  case GS_FX_LINE: ag_prm.fx_line = iv != 0; break;
+#endif
+#ifdef AG_LOOP_SLOTS
+  case GS_LOOPS_FULL: agp_set.lp_full = iv < 0 ? 0 : iv > 2 ? 2 : iv; break;
+#endif
   case GS_CLICK: agp_set.click = iv < 0 || iv >= AGL_CLICKS ? AGL_CLICK_REC : iv; break;   /* the loops' click (AGL_CLICK_*) */
   case GS_KEY: agp_set.key = iv % 12; break;
   case GS_SCALE: agp_set.scale = iv % AGP_SCALES; break;
@@ -164,6 +170,9 @@ EXPORT("g_set") void g_set(int what, int a, float v)
   case GS_CH_BASS: agp_set.ch[t].bass = iv; break;
   case GS_CH_INVERT: agp_set.ch[t].invert = iv; break;
   case GS_CH_SLIDE: agp_set.ch[t].slide = iv; break;
+#ifdef AG_QUADS
+  case GS_CH_LEAN: agp_set.ch[t].lean = iv != 0; break;
+#endif
   /* the arp, track t */
   case GS_ARP_ON: agp_set.arp[t].on = iv; break;
   case GS_ARP_PRESET: agp_set.arp[t].preset = iv; break;
@@ -222,6 +231,9 @@ EXPORT("g_get") float g_get(int what, int a)
   case GS_CH_BASS: return (float)agp_set.ch[t].bass;
   case GS_CH_INVERT: return (float)agp_set.ch[t].invert;
   case GS_CH_SLIDE: return (float)agp_set.ch[t].slide;
+#ifdef AG_QUADS
+  case GS_CH_LEAN: return (float)agp_set.ch[t].lean;
+#endif
   case GS_ARP_ON: return (float)agp_set.arp[t].on;
   case GS_ARP_PRESET: return (float)agp_set.arp[t].preset;
   case GS_ARP_PATTERN: return (float)agp_set.arp[t].pattern;
@@ -257,6 +269,12 @@ EXPORT("g_get") float g_get(int what, int a)
 #endif
 #ifdef AG_HEADROOM
   case GS_HEADROOM: return (float)ag_prm.headroom;
+#endif
+#ifdef AG_FX_LINE
+  case GS_FX_LINE: return (float)ag_prm.fx_line;
+#endif
+#ifdef AG_LOOP_SLOTS
+  case GS_LOOPS_FULL: return (float)agp_set.lp_full;
 #endif
   case GS_N_VOICES: return (float)AG_VOICES;
   case GS_N_FX_SLOTS: return (float)AG_FX_SLOTS;
@@ -499,3 +517,13 @@ EXPORT("g_pad_info") int g_pad_info(int i)     /* what the page shows and decide
   }
   return 0;
 }
+#ifdef AG_QUADS
+void g_pad_mode(int screen) { agrid_mode(screen); }
+int g_pad_touch(int *out)
+{
+  agrid_tch t;
+  if (!agrid_touch_get(&t)) return 0;
+  out[0] = t.kind; out[1] = t.id; out[2] = t.x; out[3] = t.y; out[4] = t.z;
+  return 1;
+}
+#endif

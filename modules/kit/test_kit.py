@@ -22,6 +22,8 @@ BAD = [  # file, old, new, what the check must say
     (C, 'case AGM_BEND:     if ((v = find(m, e->id))) v->bend', 'case AGM_BEND:     v = find(m, e->id); v->bend', 'crashed'),
     (C, '#include <math.h>', '#include <math.h>\n#include <stdio.h>', 'not on the list'),
     (C, '#include "agm.h"', '#include "agm.h"\n#include "../../kit/gen.h"', 'not in src'),
+    (C, '#include <math.h>', '#include <math.h>\n/**/#include <stdio.h>', 'not on the list'),
+    (C, '#include "agm.h"', '#include "agm.h"\n#/* a */include "../../kit/gen.h"', 'not in src'),
     (C, '"atelier.syn.example", size', '"atelier.syn.other", size', 'id in the code'),
     (J, '"index": 3', '"index": 4', 'index must be 3'),
     (J, '"row": "width" }', '"row": "wide" }', "no row 'wide'"),

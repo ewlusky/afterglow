@@ -135,6 +135,10 @@ typedef struct {
   int32_t headroom;                   /* 1: a mix too loud for the output's soft knee is turned down before it gets there
                                          (ag_engine.c headroom_sub) */
 #endif
+#ifdef AG_FX_LINE
+  int32_t fx_line;                    /* 1: EMULSION's and WOBBLER's delays listen while they are off, so that they are full
+                                         when one comes on (ag_fx_dsp.h fxmd_listen) */
+#endif
 #ifdef AG_PUNCH
   float punch[3];                     /* the punch-ins' DICE, TOUCH and TIGHT for the page's own fingers, 0..1 (0.5: as they
                                          come); a player whose sound is PUNCH-INS has its own three knobs for them */

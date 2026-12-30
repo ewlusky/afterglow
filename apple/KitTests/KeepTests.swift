@@ -320,6 +320,34 @@ final class KeepTests: XCTestCase {
     XCTAssertEqual(said, [])
   }
 
+  /// The loops go with the key, but not when the key that comes is the one of the song that was just opened.
+  func testTheKeyOfASongThatOpensMovesNothing() throws {
+    let life = try open()
+    life.engine.set(GS_LOOPS_FULL, 0, 1)
+    life.engine.set(GS_KEY, 0, 2)
+    life.lay(track: 0, note: 48)
+    XCTAssertTrue(life.live { (life.loops?.whole.map { glow_song_loops([UInt8]($0), Int32($0.count)) } ?? 0) == 1 })
+    let one = try XCTUnwrap(life.loops?.whole)
+    XCTAssertEqual(one[20], 3, "the file says that it is in D")
+    var older = one                                    // (as the apps wrote it before the loops went with the key)
+    older[20] = 0
+    for song in [one, older] {
+      life.engine.set(GS_KEY, 0, 7)
+      XCTAssertTrue(life.live { life.song() != one }, "it moves with the key")
+      XCTAssertTrue(life.live { life.loops?.whole != nil })
+      var ok: Bool?
+      life.loops?.replace(with: song) {
+        life.engine.set(GS_KEY, 0, 2)
+        ok = $0
+      }
+      XCTAssertTrue(life.live { ok != nil })
+      XCTAssertEqual(ok, true)
+      XCTAssertEqual(life.engine.get(GS_LOOPS_FULL, 0), 1, "from then on a key moves them again")
+      life.play(4800)
+      XCTAssertEqual(life.song(), one, "a song in D opened over one in G is as it was")
+    }
+  }
+
   func testAFileThatCannotBeWritten() throws {
     try XCTSkipIf(getuid() == 0, "root writes everywhere")
     let life = try open()

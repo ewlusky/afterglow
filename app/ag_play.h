@@ -50,7 +50,27 @@ typedef struct {
                                          its root in the bass and three voices led as a choir's are */
   volatile int32_t slide;             /* 0..100: each chord slides in from the one before (0: it is just played); 100: the
                                          slowest, up to AGC_SLIDE_MS. Slower when the change is slow or the touch soft */
+#ifdef AG_QUADS
+  volatile int32_t lean;              /* (native) pressing into a chord adds its seventh, harder its ninth (ag_style.h) */
+#endif
 } agp_chords_t;
+#ifdef AG_QUADS
+/* (native, AG_QUADS) A chord's style (ag_style.h), as PE_STYLE has it and a loop keeps it: its colour | how far it is
+   turned over << 4 (0 not at all, 1 a voice up, 2 a voice down, 3 two up, 4 two down, 5 three up, 6 three down) | how wide
+   it stands << 7 (0 as it is, 1 a voice an octave down, 2 every other voice an octave up). 0: as it is played. */
+enum { AGQ_PLAIN,
+       AGQ_SWAP,                      /* major and minor change places (a diminished one: minor) */
+       AGQ_AUG,
+       AGQ_DOM7,
+       AGQ_SUS7,                      /* a seventh with the fourth in the third's place */
+       AGQ_SUS4, AGQ_SUS2,
+       AGQ_MORE,                      /* the key's own next note on top: a seventh on a triad, a ninth on a seventh */
+       AGQ_DIM, AGQ_COLOURS };        /* a colour the chord has already goes one further: no way does nothing */
+#define AGQ_COLOUR_OF(st) ((st) & 15)
+#define AGQ_TURN_OF(st) ((st) >> 4 & 7)
+#define AGQ_WIDE_OF(st) ((st) >> 7 & 3)
+#define AGQ_STYLE(colour, turn, wide) ((colour) | (turn) << 4 | (wide) << 7)
+#endif
 typedef struct {
   volatile int32_t on;
   volatile int32_t preset;            /* 0..AGA_PRESETS-1: the three layers' rhythms, steps and patterns */
@@ -116,6 +136,13 @@ typedef struct {
   agp_chords_t ch[AG_TRACKS];         /* (0.3) each track's Smart Chords */
   agp_arp_t arp[AG_TRACKS];           /* (0.3) and its arp */
   volatile int32_t click;             /* (0.4) the loops' click: AGL_CLICK_* */
+#ifdef AG_LOOP_SLOTS
+  volatile int32_t lp_full;           /* (native) 1: the loops as the apps have them. A new loop's first beat is heard the first
+                                         time round, a touch held all the way round sounds all the way round, what is down
+                                         in a loop goes on when its sound changes, and the loops go with the key (not a
+                                         kit's). 2: the same, but a key that comes now moves nothing: it is that of the
+                                         song whose loops were just put in. 0: as the pages' loops do */
+#endif
 #ifdef AG_GROOVE
   agp_groove_t gv;                    /* (the iPad's ATELIER Drums) the groove */
 #endif
@@ -183,10 +210,16 @@ enum { PE_KEY = 1,                    /* a = key 0..26 (0 = F3), b = velocity 1.
 #ifdef AG_PUNCH
        PE_PUNCH,                      /* a = a punch-in (ag_engine.h, 0 .. 15), b = 0: its finger left; else 1 + how far it
                                          leans in, 0 .. 1000 */
-       PE_LAST = PE_PUNCH };
-#else
-       PE_LAST = PE_STAY };
 #endif
+#ifdef AG_QUADS
+       PE_STYLE,                      /* (native, AG_QUADS) a = track, b = AGQ_STYLE: every chord held there, and the ones
+                                         to come, in that style */
+       PE_RING,                       /* a = track, b = 1: its chords ring on until the next one; 0: they let go */
+       PE_PLUCK,                      /* a = a finger (0..15) | track << 4, b = a string (0..15) | the strike (0..255) << 7:
+                                         that string of the last chord played there, as PE_SCR_ON's strings (PE_SCR_GAP,
+                                         PE_SCR_EXPR and PE_SCR_OFF go for it too) */
+#endif
+       PE_END_, PE_LAST = PE_END_ - 1 };
 #else
        PE_LAST = PE_FILL };
 #endif

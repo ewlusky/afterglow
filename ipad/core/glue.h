@@ -20,12 +20,14 @@ enum {
   GS_ROOM_DENSE = 16,          /* (AG_ROOM_DENSE: the native apps) 1: the room is dense from its first moment */
   GS_PRESS = 17,               /* (AG_PRESS: the native apps) 1: a dozen built-in sounds answer more to pressing */
   GS_HEADROOM = 18,            /* (AG_HEADROOM: the native apps) 1: chords are turned down before the output's knee squares them */
+  GS_FX_LINE = 19,             /* (AG_FX_LINE: the native apps) 1: Emulsion and Wobbler come on without a click */
   GS_KEY = 20, GS_SCALE = 21, GS_GRID_OCT = 22,
   GS_TR_OCT = 23,              /* a track's octave */
   GS_PAD_NOTES = 24, GS_SLIDE_REL = 25, GS_BEND = 26, GS_MPE = 27, GS_PAD_LINK = 28,
   /* Smart Chords, track a */
   GS_CH_ON = 30, GS_CH_TYPE = 31, GS_CH_CPLX = 32, GS_CH_STRUM = 33, GS_CH_BASS = 34, GS_CH_INVERT = 35,
   GS_CH_SLIDE = 36,            /* a chord slides in from the one before, 0..100 */
+  GS_CH_LEAN = 37,             /* (AG_QUADS: the native apps) 1: pressing into a chord adds its seventh, harder its ninth */
   /* the arp, track a */
   GS_ARP_ON = 40, GS_ARP_PRESET = 41, GS_ARP_PATTERN = 42, GS_ARP_DENSITY = 43, GS_ARP_OCTAVES = 44, GS_ARP_LATCH = 45,
   /* an FX slot: a = the slot */
@@ -35,6 +37,8 @@ enum {
                                   fades out in its own voice instead of being cut off: 0 none, as ever; at most 8 */
   GS_PUNCH = 62,               /* (AG_PUNCH: the native apps) the punch-ins' DICE, TOUCH, TIGHT for the page's own fingers,
                                   0..1: a = 0 .. 2 */
+  GS_LOOPS_FULL = 63,          /* (AG_LOOP_SLOTS: the native apps) the loops as the apps have them (ag_play.h lp_full): 1, or 2
+                                  while a song is being opened */
   /* (AG_PARTS, ATELIER Drums) a kit track's parts: GS_PARTS_ON a = the track; the others a = track | pad << 2, in
      the order of ag_engine.h's AGP_* */
   GS_PARTS_ON = 70, GS_PART_SOUND = 71, GS_PART_PAD = 72, GS_PART_PITCH = 73, GS_PART_DECAY = 74, GS_PART_TONE = 75,
@@ -142,6 +146,13 @@ enum {
   X(void, g_pad_colours, (unsigned root, unsigned scale, unsigned out)) \
   X(int, g_pad_info, (int i))
 
+/* (AG_QUADS: the native apps) the pad as a screen of the host's own (ag_grid.h agrid_mode 1): it draws the 25 words as they
+   are, and every touch comes to the host instead of playing. g_pad_touch: the next touch into out (1 down, 2 moved,
+   3 up; its finger; x, y; z) -> 1, or 0 none */
+#define GLUE_HOSTPAD(X) \
+  X(void, g_pad_mode, (int screen)) \
+  X(int, g_pad_touch, (int *out))
+
 /* the functions themselves (a host that only wants the lists and the numbers defines GLUE_NO_DECL first) */
 #define GLUE_DECL(r, n, p) r n p;
 #ifndef GLUE_NO_DECL
@@ -157,6 +168,9 @@ GLUE_GROOVE(GLUE_DECL)
 #endif
 #ifdef AG_LOOP_SLOTS
 GLUE_SLOTS(GLUE_DECL)
+#endif
+#ifdef AG_QUADS
+GLUE_HOSTPAD(GLUE_DECL)
 #endif
 #if defined(__wasm__) && defined(AG_PCM)
 /* a page writes a sound's tables into the scratch (wasm32's sizes) and its samples past g_heap_base; a native host
