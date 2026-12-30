@@ -11,6 +11,14 @@
 
 #define MAXS 8                      /* sockets of one kind */
 #define GUARD 256
+#ifndef __has_feature
+#define __has_feature(x) 0
+#endif
+#if defined(__SANITIZE_ADDRESS__) || __has_feature(address_sanitizer)
+#define OPEN_LIMIT 5.0              /* seconds (memory tests are slow) */
+#else
+#define OPEN_LIMIT 0.25
+#endif
 static int fails, warns;
 static const char *where = "";      /* the sound being tested */
 #define FAIL(...) do { fails++; printf("FAIL  [%s] ", where); printf(__VA_ARGS__); printf("\n"); } while (0)
@@ -113,7 +121,10 @@ static int make(Copy *c, int sound, float rate, const void *saved, size_t nsaved
   c->raw = malloc(c->size + GUARD + 64); if (!c->raw) { FAIL("no memory for %zu bytes", c->size); return 0; }
   c->me = (unsigned char *)(((uintptr_t)c->raw + 63) & ~(uintptr_t)63);
   memset(c->me, 0, c->size); memset(c->me + c->size, 0xA5, GUARD);
-  if (M.open(c->me, rate, &FILES) != 1) { FAIL("open did not return 1 at %g Hz", rate); free(c->raw); c->raw = 0; return 0; }
+  clock_t t0 = clock(); int opened = M.open(c->me, rate, &FILES);
+  static int slow; double took = (double)(clock() - t0) / CLOCKS_PER_SEC;
+  if (took > OPEN_LIMIT && !slow++) WARN("open takes %.2f s here. Keep it under 0.1 s, or loading a song with many modules takes long", took);
+  if (opened != 1) { FAIL("open did not return 1 at %g Hz", rate); free(c->raw); c->raw = 0; return 0; }
   if (M.sound) M.sound(c->me, SOUND_NAME[sound]);
   int ok = 1;
   if (saved && M.restore) ok = M.restore(c->me, saved, nsaved) == 1 ? 1 : 2;
@@ -247,7 +258,7 @@ static void knobs_do_something(void) {
         render(&a, 32); render(&b, 32); for (int i = 0; i < 32; i++) if (fabsf(a.last[i][0] - b.last[i][0]) + fabsf(a.last[i][1] - b.last[i][1]) > 1e-4f) heard = 1; }
       done(&a); done(&b);
     }
-    if (!heard && N_SOUND_OUT) WARN("knob %s is not heard in any sound", ROWS[r].key);
+    if (!heard && N_SOUND_OUT) WARN("knob %s is not heard in the first seconds of any sound (fine if it works later in the song: say so in SPEC.md)", ROWS[r].key);
   }
 }
 static uint32_t seed = 1;

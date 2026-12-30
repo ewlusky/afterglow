@@ -88,6 +88,8 @@ targets:
       - path: Core/glow_tropic.c
       - path: Core/glow_store.c
       - path: Core/glow_keep.c
+      # modules (modules/) in a slot
+      - path: Core/glow_agm.c
       # SOLO and TRIO, the engines for Strobe2 and Cypher2 presets, their effects, and what puts them in a slot
       - path: Core/glow_synth.c
       - path: Core/solo

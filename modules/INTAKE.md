@@ -9,7 +9,8 @@ For whoever takes a module into the app. Its maker may be a person or an AI from
 3. **Where it comes from.** SPEC.md names the source of code, waves and pictures. No GPL code, no recordings, nothing copied
    from another maker's product, no other maker's name or look.
 4. **Check it** on Linux, with memory tests: `CC=clang python3 modules/kit/check.py modules/<id> --asan`, and once without
-   `--asan`. The workflow `modules` does the same on GitHub.
+   `--asan`. The workflow `modules` does the same on GitHub. Then `sh apple/Core/test/run.sh` and its `asan`: they play every sound of
+   every module in the app's own slots. The workflow `apple` runs both.
 5. **Listen and look:** `--wav` and `kit/face.py`. Compare the sounds: do they differ, does the touch do something in each?
 6. **Measure the load** on the iPad mini with eight notes in calls of 32 frames, and write it into `caps`.
 7. **Answer** with the three lists of README.md: must change, we changed, ideas. Fix small things yourself.
