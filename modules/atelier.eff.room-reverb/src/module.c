@@ -32,7 +32,7 @@ typedef struct {
     float rows[RV_ROWS];
     float rows_s[RV_ROWS];
     int pre_size;
-    int pre_delay;
+    double pre_delay;
     int pre_head_l, pre_head_r;
     float pre_l[RV_MAX_PRE];
     float pre_r[RV_MAX_PRE];
@@ -97,11 +97,11 @@ static void rv_recompute(rv_state *st)
     double size = rv_clampd((double)st->rows_s[RV_SIZE], 0.0, 1.0);
     double damping = rv_clampd((double)st->rows_s[RV_DAMPING], 0.0, 1.0);
     double mix = rv_clampd((double)st->rows_s[RV_MIX], 0.0, 1.0);
-    int frames;
+    double frames;
     delay_s = rv_clampd(delay_s, 0.0, 0.1);
-    frames = 1 + (int)floor(delay_s * st->rate);
-    if (frames < 1) frames = 1;
-    if (frames > st->pre_size) frames = st->pre_size;
+    frames = 1.0 + delay_s * st->rate;
+    if (frames < 1.0) frames = 1.0;
+    if (frames > (double)st->pre_size) frames = (double)st->pre_size;
     st->pre_delay = frames;
     st->feedback = 0.7 + 0.28 * size;
     st->damping_gain = 0.4 * damping;
@@ -194,15 +194,22 @@ static void rv_say(void *me, const agm_event *e)
 static double rv_pre_run(rv_state *st, double in, int ch)
 {
     int size = st->pre_size;
-    int delay = st->pre_delay;
+    double delay = st->pre_delay;
     float *buf = ch ? st->pre_r : st->pre_l;
     int *head = ch ? &st->pre_head_r : &st->pre_head_l;
     double out;
-    if (delay <= 0) {
+    if (delay <= 0.0) {
         out = in;
     } else {
-        int idx = (*head + size - delay) % size;
-        out = (double)buf[idx];
+        int d0 = (int)floor(delay);
+        int d1 = d0 + 1;
+        double frac = delay - (double)d0;
+        int i0, i1;
+        if (d0 > size) d0 = size;
+        if (d1 > size) d1 = size;
+        i0 = (*head + size - d0) % size;
+        i1 = (*head + size - d1) % size;
+        out = (1.0 - frac) * (double)buf[i0] + frac * (double)buf[i1];
     }
     buf[*head] = rv_finite_sample(in);
     *head = (*head + 1) % size;

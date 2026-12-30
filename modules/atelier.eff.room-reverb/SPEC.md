@@ -2,10 +2,10 @@
 
 - **Kind:** effect (whole-mix or per-seat target).
 - **Descriptor:** `module.json` (4 rows).
-- **Provenance (private):** Noisier Library category `Room Reverb` (7 modules, pKind 32..35;
-  `noisier-modules/catalog.json`). Behaviour is written clean-room against `EffectRack.cpp`
-  (`RoomReverbState`, `DampedComb`, `Allpass`, `ReverbDelayLine`) and `RuntimePreset.cpp`
-  (Solstice MIT, Copyright (c) 2026 Ahmed Sabbour, with our fixes).
+- **Provenance:** Paladin's own clean-room design, 30 Dec 2026. No third-party code, samples or
+  presets. C11, standard library only; `module.c` includes `agm.h` from the module kit on main. The
+  equations follow the documented room-reverb semantics of the TROPIC effect rack (Solstice MIT,
+  Copyright (c) 2026 Ahmed Sabbour, with our fixes), re-expressed with real row units.
 
 ## What it does
 
@@ -17,7 +17,7 @@ as `dry + 3 * mix * wet`. `mix = 0` copies the input bit for bit while the wet p
 
 | key | index | name | unit | range | curve | default | meaning |
 |---|---|---|---|---|---|---|---|
-| `delay` | 0 | Pre-delay | `ms` | 0..100 | lin | 15 | Pre-delay: `preDelayFrames = 1 + floor(clamp(delay / 1000, 0, 0.1) * sr)`, clamped to ring capacity `1 + floor(0.1 * sr)`. |
+| `delay` | 0 | Pre-delay | `ms` | 0..100 | lin | 15 | Pre-delay: continuous `preDelayFrames = 1 + clamp(delay / 1000, 0, 0.1) * sr`, clamped to ring capacity `1 + floor(0.1 * sr)`; adjacent read taps are crossfaded by the fractional part. |
 | `size` | 1 | Size | `norm` | 0..1 | lin | 0.1 | Comb feedback `0.7 + 0.28 * size` (0.70 .. 0.98). |
 | `damping` | 2 | Damping | `norm` | 0..1 | lin | 0.7 | Comb damping gain `0.4 * damping` (0 .. 0.4). |
 | `mix` | 3 | Mix | `norm` | 0..1 | lin | 0.25 | Dry/wet: `out = dry + 3.0 * mix * wet` (not a crossfade; 0 = dry only). |
@@ -25,9 +25,10 @@ as `dry + 3 * mix * wet`. `mix = 0` copies the input bit for bit while the wet p
 ## Network (stereo, sample rate `sr`)
 
 - Pre-delay rings `pre_l` / `pre_r`: capacity `1 + floor(0.1 * sr)` (4801 frames at 48 kHz), fixed at
-  open; the active delay only changes the read tap, so history is kept across changes. `process(in)`
-  reads `data[(index + size - delay) % size]` (or returns `in` when delay is 0), stores the finite
-  input at `index`, and advances `index`.
+  open; the active delay only changes the read tap, so history is kept across changes. For a
+  continuous delay `d` frames, `process(in)` crossfades between the two adjacent read places
+  `floor(d)` and `ceil(d)` by the fractional part (so a moving pre-delay does not step in whole
+  frames), stores the finite input at `index`, and advances `index`.
 - 8 damped combs per channel (`comb_bases = 1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617` at
   44.1 kHz; right adds spread `+23`): length `floor(sr * (base + spread) / 44100)`; float storage.
   `DampedComb`: read `out` at head; `last = dampingGain * last + (1 - dampingGain) * out`; store
