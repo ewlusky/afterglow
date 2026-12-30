@@ -27,7 +27,7 @@ In the code Cacophony has its old name, AFTERGLOW (its scheme in Xcode is Afterg
 
 **What works,** shown by tests, in simulators and with pretend instruments: the touch grid with all five dimensions of touch, 31 built-in
 sounds (three of them kits), 19 scales, four tracks with twelve loops each that are kept when the app closes, "Keep that" (a loop of what was
-just played), loops that move with the key (drums stay), in Atelier loops by letter (1 to 32 bars each, and an arrangement such as A A B A: `app/ag_letters.h`, `apple/Arrange`), many songs, Undo and Redo, mixer, chords, arpeggiator, effects, packs as zips, search and favourites for sounds. Atelier has the stage for a
+just played), loops that move with the key (drums stay), in Atelier loops by letter (whole jams of 1 to 32 bars with their own sounds, built into a song of blocks and played by hand: `app/ag_letters.h`, `apple/Arrange`), many songs, Undo and Redo, mixer, chords, arpeggiator, effects, packs as zips, search and favourites for sounds. Atelier has the stage for a
 Lightpad, LUMI keys and a second Lightpad, each with its own sound, seven touch layouts, and sixteen punch-in pads (stops, rolls, reverses and more, on all that plays; held on the
 Effects page, or given to a player, whose loop then records them: `app/ag_punch.h`, `apple/Atelier/PunchPage.swift`). Both record what is heard to a sound
 file. The instruments' drivers have run on real ones, by cable from a Windows PC.

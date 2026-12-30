@@ -12,8 +12,9 @@ in the way of a DAW.
 - **Slots 1 and 2.** Each instrument holds two modules and flips between them. Notes that are held finish in the slot they began in.
 - **Modules.** A slot holds a sound, a drum kit, punch-ins, or a pad that steers another instrument. Chords, arps and effects hang on a sound, on an
   instrument or on everything.
-- **Letters.** Loops are kept as A, B, C and so on, each up to 32 bars. A tapped letter brings all its loops in on the beat.
-- **Arrangement.** Write AABA and the letters play in that order while the hands improvise.
+- **Letters.** A letter is a whole jam: every instrument's loop, up to 32 bars, with the sounds, levels, chords and arps they had. A tapped letter brings it in on the beat.
+- **Arrangement.** Jams are blocks: tap or drag them into an order, choose for each instrument whose part it plays, blend one block into the next, put an effect on one.
+- **Perform.** Start any instrument's part from any jam on the beat, punch in effects, bend it all, and keep what was played as blocks.
 - **Backing.** Drums, bass, a pad and chords that read the loops and follow how hard and how busily one plays.
 - **Scene.** All of it saved and loaded as one, usually one for each song, and switched between songs without a silence.
 
@@ -88,7 +89,7 @@ Each is something to play, with a check that is not an opinion.
 |---|---|---|
 | 2. A sound in every slot | Each instrument flips between two sounds; the engine goes from 4 tracks to 16 | Old songs open unchanged. Flips with notes held on all four at once leave nothing stuck |
 | 3. Letters | A, B, C and on, up to 32 bars, each with its own length; loops move with the key | Tests that fail today pass: 2 bars after 4, a 12-bar take, a key change. Every way into a letter plays the same notes at the same times |
-| 4. Arrangement | Type AABA and improvise over it | The same notes at the same times as letters launched by hand |
+| 4. Arrangement | Build a song of jams, blend them, and play the parts by hand over it | The same notes at the same times as letters launched by hand |
 | 5. One instrument alone | Effects and punch-ins on one instrument, wheels that bend another's notes, one sound used twice | An effect on one instrument leaves the others the same to the last bit |
 | 6. Lighter sounds | Loops printed to audio, sound spread over the iPad's cores | A full scene plays 45 minutes with no late block |
 | 7. Scenes | Switch the whole setup in time | Fifty switches in a recording show no gap or click |
@@ -101,7 +102,7 @@ Each is something to play, with a check that is not an opinion.
 
 - **2:** a track number is cut with `& 3` in about 60 places, there are the macros' addresses too, and a loop's file packs four positions into one word (`ag_loops.h`, `agp_song_read`). `GlowStage.update()`
   sends every instrument back to its seat's track on any change of the list, even a battery reading. The fourth track is not spare: instruments without a seat and saved songs use it.
-- **3 and 4 are built** (`app/ag_letters.h` has the rules, `app/ag_loops.h` the work, `apple/Arrange` the screen, `lettertest.c` the checks). The clock counts from the letter's top and a loop's place is
+- **3 and 4 are built** (`app/ag_letters.h` has the rules and the words a block is told in, `app/ag_loops.h` the work, `app/ag_ride.h` the blends' and the bend's sound, `apple/Arrange` the screens; `lettertest.c`, `ridetest.c` and `jamtest.c` in `apple/Core/test` the checks). The clock counts from the letter's top and a loop's place is
   that count round its own length. A letter asked for during a take waits for it. The loops have 2 MB: 32 bars of five fingers that never rest take 11 % of it. "The same audio" cannot be tested between two rounds of a
   loop, because voices carry random state: compare notes and times.
 - **5:** the engine adds the players' voices up before the effects they share. The four steps to a bus for each player are [below](#punch-ins-on-one-instrument). An imported sound exists once, so the
@@ -124,9 +125,10 @@ Today they work on the whole mix (`app/ag_punch.h`). `pn_sub(l, r, n)` takes any
 - A loop belongs to the instrument and slot it was played in. Flip, and it keeps its sound.
 - A letter has one place for each instrument, which can hold a loop from each slot, and one for the backing. A shorter loop repeats and starts again with the letter: 3 bars in a letter of 8 go 3, 3, 2.
 - A tap up to a sixteenth late joins at once, from where the letter would be by then. At a change loop notes let go and ring out, and notes under the fingers go on.
-- One instrument alone can play another letter's place until the next change of letter.
+- One instrument alone can play another letter's part until the next change of letter, with that letter's sound.
 - A take goes into the letter that is playing, which does not change until the take is closed. A longer take makes the letter longer. With Steer in the slot, Record takes the instrument that is steered.
-- In an arrangement, Stay repeats the letter; tapping another pauses it, and "Back to song" picks it up again.
+- In a song, starting a part by hand takes over from it, and "Back to the song" picks it up again on the bar.
+- A block's effect and its blend work on everything that sounds. On one instrument they wait for the choice of a target on the punch-ins' page.
 - The next scene loads while this one plays and starts at the end of the bar at its own tempo. Notes that are held ring in the old one until they are let go.
 - A cable that comes out ends its notes and moves the module to the screen; plugged in again, it gets its slot back.
 
