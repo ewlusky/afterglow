@@ -53,7 +53,7 @@ static void fresh(float tempo, int click)
   ag_prm.tr[0].sound = 0; ag_prm.tr[1].sound = 21; ag_prm.tr[2].sound = 10; ag_prm.tr[3].sound = 28;
   for (int t = 0; t < AG_TRACKS; t++) { ag_prm.tr[t].level = 0.8f; ag_prm.tr[t].mute = 0; ag_prm.tr[t].m[0] = ag_prm.tr[t].m[1] = ag_prm.tr[t].m[2] = 0.5f; }
   ag_prm.volume = 0.8f; ag_prm.space = 0.0f; ag_prm.tempo = tempo;
-  agp_set.scale = 1; agp_set.click = click; agp_set.key_press = 1;
+  agp_set.lp_full = 1; agp_set.scale = 1; agp_set.click = click; agp_set.key_press = 1;
   agp_post(PE_SELECT, 0, 0); wait(0.05); nev = 0;
 }
 static uint32_t seed = 1;
@@ -385,10 +385,227 @@ static void undo_all(int runs)
   CHECK(!bad && steps > 20 * runs && cleared, "loops, layers, keeps, clears, everything cleared, in any order on any track and slot: Undo back through all of it and Redo forward, twice, each song byte for byte (%d steps in %d runs)", steps, runs);
 }
 
+/* ---- B8: the first time round ------------------------------------------------------------------------------------------ */
+/* a kick on each beat for a bar after the count-in, the first one early by e ms (late: -e), its finger down for hold s;
+   REC at the bar's line and late ms on (< 0: before it). -> the kicks heard in the first round and in the second, a bit each */
+static int kicks(float bpm, int track, double e, double hold, double late, int *second)
+{
+  double at[64];
+  fresh(bpm, AGL_CLICK_REC); agp_post(PE_SELECT, track, 0); block();
+  agp_post(PE_REC, track, 0); block();
+  const double b = beat(), start = sec() + 4 * b - 2 * BLK / SRATE, line = start + 4 * b;
+  int rec = 0;
+  for (int i = 0; i < 4; i++) {
+    double on = start + i * b - (i ? -0.004 : e / 1000);
+    if (late < 0 && !rec && line + late / 1000 < on) { until(line + late / 1000); agp_post(PE_REC, track, 0); rec = 1; }
+    until(on); key(7, 110); until(on + hold); key(7, 0);
+  }
+  if (!rec) { until(line + late / 1000); agp_post(PE_REC, track, 0); }
+  nev = 0; until(line + 8 * b - 0.02);
+  int n = ons(0, 1e9, track, at, 64), one = 0; *second = 0;
+  for (int i = 0; i < n; i++) {
+    double x = (at[i] - line) / b; int q = (int)floor(x + 0.2);
+    if (q >= 0 && q < 4) one |= 1 << q; else if (q >= 4 && q < 8) *second |= 1 << (q - 4);
+  }
+  return one;
+}
+static double lasts(int i)                           /* how long the note that began with event i sounds (< 0: it goes on) */
+{
+  for (int j = i + 1; j < nev; j++) if (!EV[j].on && EV[j].id == EV[i].id) return EV[j].at - EV[i].at;
+  return -1;
+}
+static void first_round(void)
+{
+  static const double E[6] = { -4, 0, 5, 20, 50, 90 };
+  for (int tr = 3; tr >= 0; tr -= 3) {
+    int good = 0, all = 0, two;
+    for (int bpm = 60; bpm <= 180; bpm += 5) for (int e = 0; e < 6; e++) { all++; if (kicks((float)bpm, tr, E[e], 0.12, -60, &two) == 15 && two == 15) good++; }
+    CHECK(good == all, "a new loop, its first %s 4 ms late to 90 ms early, 60 to 180 bpm: every beat is heard the first time round, and the second (%d of %d)", tr ? "kick" : "note", good, all);
+    good = all = 0;
+    for (int bpm = 70; bpm <= 160; bpm += 15) for (int l = 0; l <= 35; l += 5) for (int e = 0; e < 3; e++) { all++; if (kicks((float)bpm, tr, E[e] - 1, 0.12, l, &two) == 15 && two == 15) good++; }
+    CHECK(good == all, "REC pressed up to 35 ms after the bar's line: the same (%d of %d)", good, all);
+  }
+  /* the arp on */
+  double at[64];
+  fresh(120, AGL_CLICK_REC); agp_set.arp[0].preset = 0; agp_set.arp[0].density = 50; agp_set.arp[0].octaves = 1; agp_set.arp[0].on = 1; agp_post(PE_REC, 0, 0); block();
+  double start = sec() + 2.0 - 2 * BLK / SRATE; until(start - 0.03); key(7, 100); key(10, 100); until(start + 1.9); key(7, 0); key(10, 0); agp_post(PE_REC, 0, 0);
+  until(start + 2); nev = 0; until(start + 4); int a = ons(0, 1e9, 0, at, 64); nev = 0; until(start + 6); int c = ons(0, 1e9, 0, at, 64);
+  CHECK(c > 4 && abs(a - c) <= 1, "two notes held under the arp: as many notes the first time round as the second (%d, %d)", a, c);
+  /* a note held for all of the take and over its line: a loop of one long note, not of a moment */
+  int bad = 0;
+  for (int i = 0; i < 5; i++) for (int e = 0; e < 3; e++) for (int up = 0; up < 3; up++) {
+    fresh(80.0f + 17.0f * (float)i, AGL_CLICK_REC); agp_post(PE_REC, 0, 0); block();
+    double b = beat(); start = sec() + 4 * b - 2 * BLK / SRATE;
+    until(start - 0.02 * e + 0.004); key(7, 100); until(start + 3.7 * b);
+    if (up < 2) agp_post(PE_REC, 0, 0);
+    until(start + 4 * b + 0.015); if (up == 1) key(7, 0);
+    until(start + 4 * b + 0.03); key(7, 0); if (up == 2) agp_post(PE_REC, 0, 0);
+    nev = 0; until(start + 16.5 * b);
+    double held = 0;
+    for (int j = 0; j < nev; j++) if (EV[j].on) { double x = lasts(j); if (x < 0) x = sec() - EV[j].at; if (EV[j].at < start + 12.5 * b && (!held || x < held)) held = x; }
+    if (held < 3.5 * b) bad++;
+  }
+  CHECK(!bad, "one note held through the take and over its line: it sounds all the way round (%d of 45 do not)", bad);
+}
+
+/* a layer's note held a round or longer, let go anywhere: it sounds all the way round; its neighbours are as they were */
+static void long_layer(void)
+{
+  int bad = 0, all = 0;
+  for (int i = 0; i < 6; i++) for (int l = 0; l < 6; l++) for (int r = 0; r < 2; r++) {
+    static const double OVER[6] = { 0.01, 0.2, 1.3, 2.9, 4.02, 6.5 };
+    fresh(120, AGL_CLICK_OFF); agp_post(PE_REC, 0, 0); block(); wait(0.02); key(0, 100); wait(0.1); key(0, 0); wait(3.5 * beat()); agp_post(PE_REC, 0, 0); wait(2 * beat());
+    while (agp_st.tp_beat != 4) block();
+    while (agp_st.tp_beat == 4) block();
+    const double b = beat(), line = sec();
+    agp_post(PE_REC, 0, 0); until(line + (i ? i * 0.7 : 0) * b); key(20, 100);
+    if (r) { wait(0.3 * b); key(12, 100); wait(0.2 * b); key(12, 0); }
+    until(line + ((i ? i * 0.7 : 0) + 4 + OVER[l]) * b); key(20, 0); wait(0.1);
+    agp_post(PE_REC, 0, 0); wait(9 * b); nev = 0; const double from = sec(); wait(9 * b);
+    double held = 1e9; int n = 0, sh = 0;
+    for (int j = 0; j < nev; j++) if (EV[j].on && EV[j].at < from + 4 * b) { double x = lasts(j); if (x < 0) x = 1e6; if (EV[j].note == agp_key_note(20)) { n++; if (x < held) held = x; } else if (EV[j].note == agp_key_note(12) && x > 0.15 * b && x < 0.25 * b) sh++; }
+    all++;
+    if (n != 1 || held < 3.9 * b || held > 4.1 * b || sh != r) { bad++; printf("     begun at %.1f, let go %.2f beats past its round: %d times, %.2f beats, %d of %d short ones\n", i * 0.7, OVER[l], n, held / b, sh, r); }
+  }
+  CHECK(!bad, "a layer's note held for a round or two: it sounds all the way round (%d of %d do not)", bad, all);
+}
+
+/* ---- B9: another sound under a loop ---------------------------------------------------------------------------------------- */
+static void new_sound(void)
+{
+  for (int bars = 2; bars <= 8; bars <<= 1) {
+    double at[8];
+    fresh(120, AGL_CLICK_OFF); agp_post(PE_REC, 0, 0); block(); wait(0.05); agp_midi_pad(0x91, 60, 100); wait(0.2); agp_midi_pad(0xE1, 0, 72);
+    wait((4 * bars - 0.6) * beat()); agp_midi_pad(0x81, 60, 40); agp_post(PE_REC, 0, 0); wait(5 * beat());
+    nev = 0; double t = sec();
+    ag_prm.tr[0].sound = 4; agp_post(PE_TRACK_OFF, 0, 0); wait(0.5);
+    int n = ons(t, 1e9, 0, at, 8);
+    CHECK(agp_st.lp_sbars[0][0] == bars && n == 1 && at[0] - t < 0.002, "a note %d bars long goes round and its sound is changed: heard at once in the new one (%.2f s)", bars, n ? at[0] - t : -1.0);
+    agp_post(PE_PANIC, 0, 0); nev = 0; wait(1);
+    CHECK(ons(0, 1e9, 0, at, 8) == 0, "everything stopped: nothing comes back");
+  }
+}
+
+/* ---- B11: a quick first note just before the line, kept over a running loop -------------------------------------------------- */
+static void keep_early(void)
+{
+  int good = 0, all = 0; double worst = 1;
+  for (int bpm = 90; bpm <= 120; bpm += 30) for (int early = 10; early <= 90; early += 20) for (int len = 20; len <= 100; len += 20) {
+    fresh((float)bpm, AGL_CLICK_OFF); agp_post(PE_SELECT, 3, 0); block(); agp_post(PE_REC, 3, 0); block(); wait(0.02); key(7, 110); wait(0.1); key(7, 0); wait(3.6 * beat()); agp_post(PE_REC, 3, 0);
+    wait(5 * beat()); agp_post(PE_SELECT, 0, 0);
+    double b = beat(), t0 = sec(); while (agp_st.tp_beat != 4) block(); while (agp_st.tp_beat == 4) block();
+    double line = sec() + 4 * b; (void)t0;
+    until(line - early / 1000.0); key(7, 110); wait(len / 1000.0); key(7, 0);
+    for (int i = 1; i < 4; i++) { until(line + i * b); key(9 + i, 100); wait(0.1); key(9 + i, 0); }
+    until(line + 3.6 * b); agp_post(PE_KEEP, 0, 0); until(line + 8 * b - 0.05); nev = 0; until(line + 12 * b - 0.05);
+    double on = -1, off = -1;
+    for (int i = 0; i < nev && on < 0; i++) if (EV[i].on && EV[i].track == 0) { on = EV[i].at; off = on + lasts(i); }
+    all++;
+    if (fabs(on - (line + 8 * b)) < 0.003 && off - on > len / 1000.0 - 0.003) good++;
+    if (off - on < worst) worst = off - on;
+  }
+  CHECK(good == all, "a phrase that starts with a tap of 20 to 100 ms, 10 to 90 ms before the line, kept over a running loop: the tap is on the line and as long as it was (%d of %d, the shortest %.0f ms)", good, all, worst * 1000);
+}
+
+/* ---- B4: the loops go with the key ------------------------------------------------------------------------------------------ */
+/* two images of the same loops: is every event the same but the notes, and those by semitones up? (its head: the key) */
+static int moved(const uint8_t *a, const uint8_t *b, int n, int by, int *notes, int *moves)
+{
+  int off = 24; *notes = *moves = 0;
+  if (memcmp(a, b, 20)) return 0;
+  while (off < n) {
+    uint32_t w[4]; memcpy(w, a + off, 16);
+    int laps = (int)(w[0] >> 16 & 255), evs = (int)w[1], body = 16 + AGL_LAYERS + 8 * laps;
+    if (memcmp(a + off, b + off, (size_t)body)) return 0;
+    off += body;
+    for (int i = 0; i < evs; i++, off += 8) {
+      uint32_t x[2], y[2]; memcpy(x, a + off, 8); memcpy(y, b + off, 8);
+      int kd = (int)(x[0] >> 24);
+      if (x[0] != y[0]) return 0;
+      if (kd == 1 || kd >= 6) { ++*notes; if ((int)(y[1] & 127) - (int)(x[1] & 127) != ((w[2] & 255) == 3 ? 0 : by) || (x[1] & ~127u) != (y[1] & ~127u)) return 0; }
+      else { ++*moves; if (x[1] != y[1]) return 0; }
+    }
+  }
+  return off == n;
+}
+static int pitches(double from, double to, int track, int *p, int max) { int n = 0; for (int i = 0; i < nev && n < max; i++) if (EV[i].on && EV[i].track == track && EV[i].at >= from && EV[i].at < to) p[n++] = EV[i].note; return n; }
+static void in_key(void)
+{
+  double x[256], y[256]; int p[256], q[256], notes, moves;
+  static const int TO[11] = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 }, BY[11] = { 1, 2, 3, 4, 5, 6, -5, -4, -3, -2, -1 };
+  fresh(120, AGL_CLICK_OFF);
+  agp_post(PE_REC, 0, 0); block(); for (int b = 0; b < 2; b++) { double e = sec() + 4 * beat(); chord(4, CH[b], 3.4 * beat()); if (!b) until(e); } agp_post(PE_REC, 0, 0);
+  while (agp_st.lp_rec >= 0) block();
+  lay(3, 8); lay(1, 6); wait(16 * beat());
+  int a = image(IM[0]), good = 0, same = 0; nev = 0; wait(16 * beat());
+  int n = pitches(0, 1e9, 0, p, 256); ons(0, 1e9, 0, x, 256);
+  int d = pitches(0, 1e9, 3, q, 256); int drums[256]; memcpy(drums, q, sizeof drums);
+  for (int i = 0; i < 11; i++) {
+    agp_set.key = TO[i]; block(); block();
+    if (image(IM[1]) == a && moved(IM[0], IM[1], a, BY[i], &notes, &moves)) good++;
+    agp_set.key = 0; block(); block();
+    if (image(IM[1]) == a && !memcmp(IM[0], IM[1], (size_t)a)) same++;
+  }
+  CHECK(good == 11 && moves > 1000, "a loop of chords with vibrato, press and slide, another part, and drums, taken to every other key: each note goes the short way, the drums stay, and all %d moves of the fingers are what they were (%d of 11 keys, %d notes)", moves, good, notes);
+  CHECK(same == 11, "and back: byte for byte the loops they were (%d of 11)", same);
+  agp_set.key = 7; wait(16 * beat()); nev = 0; wait(16 * beat());
+  int m = pitches(0, 1e9, 0, q, 256), ok = n == m && n > 8; ons(0, 1e9, 0, y, 256);
+  for (int i = 0; i < m && ok; i++) if (q[i] != p[i] - 5 || fabs((y[i] - y[0]) - (x[i] - x[0])) > 0.002) ok = 0;
+  CHECK(ok, "from C to G it plays five semitones lower, each note when it was due (%d and %d notes)", n, m);
+  m = pitches(0, 1e9, 3, q, 256); CHECK(m == d && !memcmp(q, drums, sizeof(int) * (size_t)m), "and the drums are the same drums (%d)", m);
+  /* kept, and opened again: with the key set before, after, or another one */
+  int g = image(IM[1]);
+  for (int w = 0; w < 3; w++) {
+    static const char *HOW[3] = { "in the key it was kept in", "the key set afterwards", "into another key" };
+    fresh(120, AGL_CLICK_OFF); agp_set.key = w ? 2 : 7; block();
+    int got = agp_song_load(IM[1], g); block(); if (w == 1) { agp_set.key = 7; block(); }
+    int h = image(IM[2]);
+    CHECK(got && h == g && moved(IM[1], IM[2], g, w == 2 ? -5 : 0, &notes, &moves), "kept in G and opened again, %s: right", HOW[w]);
+  }
+  /* a song opened as the apps do it: its loops first, then its sounds and its key, and a kit of a person's own long after. Nothing
+     of it moves, also when its file is from before files said their key; and the next key moves it */
+  for (int w = 0; w < 4; w++) {
+    memcpy(IM[3], IM[1], (size_t)g); if (w & 1) IM[3][20] = 0;
+    fresh(120, AGL_CLICK_OFF); agp_set.key = 2; const int kit = ag_prm.tr[3].sound; ag_prm.tr[3].sound = ag_prm.tr[0].sound; block();
+    lay(1, 4); agp_set.lp_full = 2; if (w & 2) block();
+    int got = agp_song_load(IM[3], g); if (w & 2) block();
+    agp_set.key = 7; if (w & 2) block();
+    agp_set.lp_full = 1; block(); block(); ag_prm.tr[3].sound = kit; block();
+    int h = image(IM[2]);
+    CHECK(got && h == g && !memcmp(IM[1], IM[2], (size_t)g), "a song in G opened over one in D, its key after its loops%s%s: byte for byte as it was kept", w & 1 ? ", from a file that says no key" : "", w & 2 ? ", with sound made in between" : "");
+    agp_set.key = 9; block(); block(); h = image(IM[2]);
+    CHECK(h == g && moved(IM[1], IM[2], g, 2, &notes, &moves), "and to A it moves by two");
+  }
+  /* what sounds goes on at once in the new key */
+  fresh(120, AGL_CLICK_OFF); agp_post(PE_REC, 0, 0); block(); wait(0.05); agp_midi_pad(0x91, 60, 100); wait(15.4 * beat()); agp_midi_pad(0x81, 60, 40); agp_post(PE_REC, 0, 0); wait(6 * beat());
+  nev = 0; double t = sec(); agp_set.key = 2; wait(0.4); m = pitches(0, 1e9, 0, q, 8); ons(0, 1e9, 0, y, 8);
+  CHECK(m == 1 && q[0] == 62 && y[0] - t < 0.002, "a note four bars long: it goes on in the new key at once (%d notes, the first %d)", m, m ? q[0] : 0);
+  /* a layer laid in another key: both keep their places, whatever keys come; Undo and Redo across a change */
+  agp_post(PE_REC, 0, 0); block(); agp_midi_pad(0x91, 69, 100); wait(0.3); agp_midi_pad(0x81, 69, 40); wait(0.2); agp_post(PE_REC, 0, 0); block();
+  int bad = 0;
+  for (int i = 0; i < 60; i++) {
+    int k = i == 59 ? 2 : (int)(rnd() * 12), lo = 0, hi = 0; agp_set.key = k; if (rnd() < 0.3) { agp_post(PE_STEP, 0, 0); wait(rnd()); agp_set.key = (k + 5) % 12; wait(rnd()); agp_post(PE_STEP, 1, 0); block(); agp_set.key = k; }
+    wait(2 * beat()); nev = 0; wait(16 * beat()); m = pitches(0, 1e9, 0, q, 16);
+    for (int j = 0; j < m; j++) { if (!lo || q[j] < lo) lo = q[j]; if (q[j] > hi) hi = q[j]; }
+    if (hi - lo != 7 || (lo - k) % 12 || lo < 54 || lo > 67) { bad++; printf("     key %d: %d to %d\n", k, lo, hi); }
+  }
+  CHECK(!bad, "a layer laid over it in D, a fifth above: a fifth above in any key, never far from where they began, and Undo and Redo across a change of key put it back in the key there is (%d of 60 wrong)", bad);
+  /* kept after the key moved; and the key moved while it is laid */
+  fresh(120, AGL_CLICK_OFF); for (int i = 0; i < 8; i++) { agp_midi_pad(0x91, 60 + i, 100); wait(0.2); agp_midi_pad(0x81, 60 + i, 0); wait(0.3); if (i == 3) { agp_set.key = 2; block(); } }
+  agp_set.key = 4; block(); nev = 0; agp_post(PE_KEEP, 0, 0); wait(8 * beat() - 0.05); m = pitches(0, 1e9, 0, q, 16);
+  ok = m == 8; for (int i = 0; i < m && ok; i++) if (q[i] != 60 + i + (i < 4 ? 4 : 2)) ok = 0;
+  CHECK(ok, "played in C, on in D, and kept when the key is E: all of it in E (%d notes)", m);
+  fresh(120, AGL_CLICK_OFF); agp_post(PE_REC, 0, 0); block(); for (int i = 0; i < 4; i++) { agp_midi_pad(0x91, 60 + (i > 1 ? 2 : 0), 100); wait(0.2); agp_midi_pad(0x81, 60 + (i > 1 ? 2 : 0), 0); if (i == 1) agp_set.key = 2; wait(i < 3 ? 0.3 : 0.2); }
+  agp_post(PE_REC, 0, 0); wait(0.5); nev = 0; wait(4 * beat() - 0.02); m = pitches(0, 1e9, 0, q, 16); ok = m == 4; for (int i = 0; i < m; i++) if (q[i] != 62) ok = 0;
+  CHECK(ok, "the key goes from C to D in the middle of a take, and the player with it: the whole loop is in D (%d notes)", m);
+}
+
 int main(int argc, char **argv)
 {
   int table = argc > 1 && !strcmp(argv[1], "table");
+  if (argc>1&&!strcmp(argv[1],"new")) { first_round(); long_layer(); new_sound(); keep_early(); in_key(); return 0; }
   expressive(); speed(table, 100); if (table) { speed(1, 120); speed(1, 85); } muted(); early(); open_layer(); stay(); undo_all(table ? 200 : 25);
+  first_round(); long_layer(); new_sound(); keep_early(); in_key();
   printf("%d of %d checks passed\n", checks - fails, checks);
   return fails != 0;
 }

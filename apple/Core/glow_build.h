@@ -37,6 +37,8 @@
 /* a mix too loud for the output is turned down in time instead of being squared off (ag_engine.c headroom_sub, glue.h
    GS_HEADROOM): a switch, off until it is set */
 #define AG_HEADROOM
+/* Emulsion and Wobbler come on without a click (ag_fx_dsp.h fxmd_listen, glue.h GS_FX_LINE): a switch, off until it is set */
+#define AG_FX_LINE
 /* the loops' click can be had apart from the mix (ag_engine.h ag_click_to): a player hears it, a sound file does not
    (glowcore.c glow_heard) */
 #define AG_CLICK_APART

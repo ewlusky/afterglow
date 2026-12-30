@@ -115,6 +115,10 @@ public final class GlowLoops {
   private func replace(with song: Data, _ old: Data?, until end: Date, _ done: @escaping (Bool) -> Void) {
     flush { [weak self] in
       guard let self = self, let now = self.whole, old == nil || old == now else { return done(false) }
+      // (the key among the settings is the one the song that comes is in: it moves no loop of it, nor of this one)
+      let full = self.engine.get(GS_LOOPS_FULL, 0)
+      if full == 1 { self.engine.set(GS_LOOPS_FULL, 0, 2) }
+      defer { if full == 1 { self.engine.set(GS_LOOPS_FULL, 0, 1) } }
       let taken = self.put(song)
       if taken == 0, Date() < end {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { self.replace(with: song, old, until: end, done) }
