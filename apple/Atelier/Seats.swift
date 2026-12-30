@@ -173,6 +173,8 @@ struct SeatLabel: View {
   @EnvironmentObject private var desk: StageDesk
   let seat: GlowStage.Seat
   let width: Double
+  /// It says whose seat it is (a module of the bench has that in its header).
+  var named = true
 
   var body: some View {
     let t = seat.rawValue, strip = desk.strip(t), here = strip?.instruments ?? []
@@ -181,7 +183,7 @@ struct SeatLabel: View {
         SeatMenu(seat: seat)
       } label: {
         HStack(spacing: 7) {
-          Text(seat == .keys && desk.keysTrack == 3 ? "Fourth" : Seats.name(t)).font(.look(15, .medium)).foregroundColor(Ink.quiet.color).lineLimit(1).fixedSize()
+          Text(named ? seat == .keys && desk.keysTrack == 3 ? "Fourth" : Seats.name(t) : here.first?.name ?? "On the glass").font(.look(15, .medium)).foregroundColor(Ink.quiet.color).lineLimit(1).fixedSize()
           if let told = here.first(where: { $0.battery >= 0 }) { Battery(full: told.battery, charging: told.charging) } else if here.isEmpty {
             Image(systemName: "hand.point.up.left").font(.system(size: 13, weight: .semibold)).foregroundColor(Ink.dim.color)
           } else {

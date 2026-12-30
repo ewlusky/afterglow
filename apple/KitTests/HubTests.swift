@@ -108,6 +108,21 @@ final class HubTests: XCTestCase {
     XCTAssertEqual(r.active.count, 2)
   }
 
+  func testWhatMakesNoSenseIsLeftOutAlone() throws {
+    let json = #"""
+    {"instances": [{"id": "a", "type": "t", "target": "seat:4"}, {"id": "b", "type": "t", "on": "yes"},
+                   {"id": "c", "type": "t", "params": {"good": 1, "bad": "x"}}],
+     "bindings": {"one": "plays:1", "two": "plays:8"}, "stash": {"s": {"k": 2}, "u": 3}}
+    """#
+    let book = try JSONDecoder().decode(HubBook.self, from: Data(json.utf8))
+    XCTAssertEqual(book.instances.map { $0.id }, ["c"], "a bad target or switch does not become everyone and on")
+    XCTAssertEqual(book.instances[0].params, ["good": 1])
+    XCTAssertEqual(book.bindings, ["one": .plays(seat: 1)])
+    XCTAssertEqual(book.stash, ["s": ["k": 2]])
+    let far = HubBook(instances: [HubInstance(id: "f", type: "atelier.ctl.xy", target: .seat(4))])
+    XCTAssertEqual(far.resolved(known).rejected, ["f"])
+  }
+
   func testFixtureFilesDecode() throws {
     let empty = try JSONDecoder().decode(HubBook.self, from: try Data(contentsOf: fixture("hub-empty.json")))
     XCTAssertEqual(empty, HubBook())
@@ -174,5 +189,10 @@ final class HubTests: XCTestCase {
     XCTAssertEqual(book.instances[0].type, "t.a")
     XCTAssertEqual(book.instances[0].params["style"], 3)
     XCTAssertFalse(book.swap(seat: 2, kind: .generator, to: "t.b", known: known2))
+    book.instances[0].params = [:]
+    XCTAssertTrue(book.swap(seat: 1, kind: .generator, to: "t.b", known: known2))
+    XCTAssertTrue(book.swap(seat: 1, kind: .generator, to: "t.a", known: known2))
+    XCTAssertTrue(book.instances[0].params.isEmpty, "what was cleared stays cleared")
+    XCTAssertFalse(book.swap(seat: 1, kind: .generator, to: "t.nowhere", known: known2))
   }
 }

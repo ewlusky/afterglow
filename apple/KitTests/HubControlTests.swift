@@ -50,6 +50,20 @@ final class HubControlTests: XCTestCase {
     XCTAssertTrue(quiet.lift().isEmpty)
   }
 
+  func testAnAxisGivenAwayUnderAFingerIsPutToRest() {
+    var rule = XYPadRule(x: HubAGM.macro, y: HubAGM.level)
+    _ = rule.touch(x: 1, y: 1, z: 0)
+    rule.x = -1
+    XCTAssertEqual(rule.lift().map(\.destination), [HubAGM.level, HubAGM.macro])
+    rule.x = HubAGM.macro
+    _ = rule.touch(x: 1, y: 1, z: 0)
+    rule.x = HubAGM.pan
+    let e = rule.touch(x: 1, y: 1, z: 0)
+    XCTAssertEqual(e.map(\.destination), [HubAGM.macro, HubAGM.pan, HubAGM.level])
+    XCTAssertEqual(e[0].kind, .rest)
+    XCTAssertEqual(rule.lift().map(\.destination), [HubAGM.pan, HubAGM.level])
+  }
+
   func testLiftRestsEveryDestination() {
     var rule = XYPadRule(x: HubAGM.macro, y: HubAGM.level, z: HubAGM.pan)
     _ = rule.touch(x: 0.9, y: 0.1, z: 0.8)

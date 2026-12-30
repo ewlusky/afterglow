@@ -187,8 +187,11 @@ def read_snap_defines():
     raw = GLUE_C.read_text(encoding="utf-8")
     m = re.search(r"#define\s+SNAP_TAIL\s+(\d+)", raw)
     m2 = re.search(r"#define\s+SNAP_V\s+(\d+)", raw)
-    if not m or not m2:
-        raise SystemExit("hubgen: ipad/core/glue.c has no SNAP_TAIL / SNAP_V")
+    m3 = re.search(r"#define\s+SNAP_HUB\s+(\d+)", raw)
+    if not m or not m2 or not m3:
+        raise SystemExit("hubgen: ipad/core/glue.c has no SNAP_TAIL / SNAP_V / SNAP_HUB")
+    if int(m3.group(1)) != 28:
+        raise SystemExit("hubgen: glue.c SNAP_HUB=%s, expected 28" % m3.group(1))
     if int(m.group(1)) != SNAP_TAIL_EXPECTED or int(m2.group(1)) != 8:
         raise SystemExit("hubgen: glue.c SNAP_TAIL=%s SNAP_V=%s, expected %d and 8" % (m.group(1), m2.group(1), SNAP_TAIL_EXPECTED))
 

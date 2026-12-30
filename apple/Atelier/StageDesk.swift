@@ -961,6 +961,12 @@ final class StageDesk: ObservableObject {
           guard let engine = self.model?.engine, let s = self.wheel(engine).spots.first(where: { $0.home }) else { return }
           self.chord(s, on: true)
         }
+      case "drums", "loopbox", "effectbox":
+        // (a module that no ready setup begins with, first on the bench; the drums need a kit in front)
+        after(4.4) {
+          if w == "drums" { self.step(to: 0) }
+          self.setBench { $0.change { $0.put(w == "drums" ? .drums : w == "loopbox" ? .loops : .effects, at: 0) } }
+        }
       case "fold": after(4.4) { self.fold(true) }
       case "rows":
         // (more loops, kept of what is played, and always one of them on its way)

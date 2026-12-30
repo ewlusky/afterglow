@@ -454,7 +454,7 @@ private struct BenchEffects: View {
   private func knob(_ i: Int, _ k: Int, _ v: Double, _ ink: Ink, _ engine: GlowEngine, _ set: @escaping (Double) -> Void) -> some View {
     let word = Said.name(Effects.knob(desk.dials.slots[i].kind, k, engine))
     return DotFader(label: word, value: v, ink: ink, steps: 8, set: set)
-      .frame(minHeight: 44)
+      .frame(minHeight: 44, maxHeight: 56)            // (its word stands by it, however high the row is)
       .overlay(alignment: .bottom) { Text(word).font(.look(11.5, .medium)).foregroundColor(Ink.dim.color).lineLimit(1).minimumScaleFactor(0.7).allowsHitTesting(false).accessibilityHidden(true) }
   }
 }
@@ -525,12 +525,17 @@ private struct BenchDrums: View {
           .frame(width: 74)
           .disabled(!kit || busy)
       }
-      HStack(spacing: 2) {
-        ForEach(0..<HubDrums.groups, id: \.self) { g in
-          fader(Self.groups[g], drums.density[g], ink) { v in change { $0.density[g] = v } }
+      // (with room to spare the four stand up, as a mixer's do)
+      GeometryReader { geo in
+        let up = geo.size.height >= 130
+        HStack(spacing: 2) {
+          ForEach(0..<HubDrums.groups, id: \.self) { g in
+            fader(Self.groups[g], drums.density[g], ink, up: up) { v in change { $0.density[g] = v } }
+          }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
       }
-      .frame(maxHeight: .infinity)
+      .frame(minHeight: 44)
       HStack(spacing: 2) {
         fader("SWING", drums.swing, ink) { v in change { $0.swing = v } }
         fader("VARY", drums.vary, ink) { v in change { $0.vary = v } }
@@ -583,9 +588,11 @@ private struct BenchDrums: View {
     }
   }
 
-  private func fader(_ word: String, _ value: Double, _ ink: Ink, _ set: @escaping (Double) -> Void) -> some View {
-    DotFader(label: word, value: value, ink: ink, steps: 9, set: set)
-      .frame(minHeight: 44)
+  /// `up`: it stands, with its word under it; else it lies, and its word is at its foot.
+  private func fader(_ word: String, _ value: Double, _ ink: Ink, up: Bool = false, _ set: @escaping (Double) -> Void) -> some View {
+    DotFader(label: word, value: value, ink: ink, upright: up, steps: 9, set: set)
+      .padding(.bottom, up ? 18 : 0)
+      .frame(minHeight: 44, maxHeight: up ? 260 : 56)
       .overlay(alignment: .bottom) {
         Text(word).font(.look(11.5, .medium)).foregroundColor(Ink.dim.color).lineLimit(1).minimumScaleFactor(0.7)
           .allowsHitTesting(false).accessibilityHidden(true)
@@ -648,7 +655,7 @@ private struct BenchPad: View {
     GeometryReader { geo in
       let side = max(100, min(geo.size.width, geo.size.height - StageLayout.label))
       VStack(spacing: 0) {
-        SeatLabel(seat: seat, width: Double(side))
+        SeatLabel(seat: seat, width: Double(side), named: false)
         PadSeat(seat: seat).frame(width: side, height: side)
       }
       .frame(width: side)

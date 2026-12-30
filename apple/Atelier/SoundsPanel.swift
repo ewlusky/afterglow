@@ -37,7 +37,7 @@ struct SoundsPanel: View {
       ScrollViewReader { reader in
         ScrollView {
           if searching || kind == .loved || kind == .recent {
-            FoundSounds(sounds: found, columns: columns, ink: ink, on: ref, loading: model.loading.map { SoundShelf.mine(GlowPackSound.base(of: $0)) }, none: nothing).padding(.horizontal, 16).padding(.bottom, 10)
+            FoundSounds(sounds: found, columns: columns, ink: ink, on: ref, loading: model.loading.map { SoundShelf.mine(GlowPackSound.base(of: $0)) }, none: nothing).padding(.horizontal, module ? 0 : 16).padding(.bottom, 10)
           } else if kind == .mine { mine(ink) } else if kind == .addOns { addOns(ink) } else { library(ink) }
         }
           .scrollIndicators(.hidden)
@@ -149,7 +149,7 @@ struct SoundsPanel: View {
         if !model.modules.isEmpty { chip("Add-ons", .addOns, ink) }
         ForEach(used, id: \.self) { c in chip(word(c), .category(c), ink) }
       }
-      .padding(.horizontal, 22)
+      .padding(.horizontal, module ? 0 : 22)
     }
   }
 
@@ -165,7 +165,7 @@ struct SoundsPanel: View {
 
   private var columns: [GridItem] { [GridItem(.adaptive(minimum: rows ? 280 : module ? 104 : 164), spacing: 8, alignment: .top)] }
 
-  private func title(_ s: String) -> some View { Text(s).font(.look(17)).foregroundColor(Ink.cream.color).padding(.leading, 8).padding(.top, 8).accessibilityAddTraits(.isHeader) }
+  private func title(_ s: String) -> some View { Text(s).font(.look(17)).foregroundColor(Ink.cream.color).padding(.leading, module ? 0 : 8).padding(.top, 8).accessibilityAddTraits(.isHeader) }
 
   private func library(_ ink: Ink) -> some View {
     let own = model.packSound(track: desk.front) == nil, now = desk.strip(desk.front)?.sound ?? -1
@@ -182,7 +182,7 @@ struct SoundsPanel: View {
         } header: { if kind == .all { title(word(c)) } }
       }
     }
-    .padding(.horizontal, 16)
+    .padding(.horizontal, module ? 0 : 16)
     .padding(.bottom, 10)
   }
 
@@ -211,7 +211,7 @@ struct SoundsPanel: View {
             }
           }
         }
-        .padding(.horizontal, 22)
+        .padding(.horizontal, module ? 0 : 22)
       }
       if !model.note.isEmpty { small(model.note, ink) }
       // (what the sounds ask of this iPad, for as long as that is being found out; a block that came too late is counted
@@ -221,9 +221,9 @@ struct SoundsPanel: View {
         small("The sound engine uses \(Int((load.now * 100).rounded())) % of its time, at worst \(Int((load.worst * 100).rounded())) %. Too late since the app opened: \(late == 0 ? "never" : late == 1 ? "once" : "\(late) times")", ink)
       }
       if all.isEmpty {
-        NoPacks(app: "Atelier", ink: ink).padding(.horizontal, 24).padding(.top, 8)
+        NoPacks(app: "Atelier", ink: ink).padding(.horizontal, module ? 0 : 24).padding(.top, 8)
       }
-      UnreadPacks(files: model.unread.map { ($0.id, $0.why) }, ink: ink).padding(.horizontal, 24)
+      UnreadPacks(files: model.unread.map { ($0.id, $0.why) }, ink: ink).padding(.horizontal, module ? 0 : 24)
       LazyVGrid(columns: columns, alignment: .leading, spacing: 4) {
         ForEach(one.map { [$0] } ?? all) { p in
           Section {
@@ -236,16 +236,16 @@ struct SoundsPanel: View {
           } header: { title(p.name) }
         }
       }
-      .padding(.horizontal, 16)
+      .padding(.horizontal, module ? 0 : 16)
       if let p = one {
         ForEach(p.skipped) { x in small("\(x.name): \(x.why)", ink) }
-        Button(role: .destructive) { removing = p } label: { Text("Remove \(p.file)").font(.look(15)).foregroundColor(Ink.redWord.color) }.buttonStyle(Dims()).frame(minHeight: 44).padding(.horizontal, 24)
+        Button(role: .destructive) { removing = p } label: { Text("Remove \(p.file)").font(.look(15)).foregroundColor(Ink.redWord.color) }.buttonStyle(Dims()).frame(minHeight: 44).padding(.horizontal, module ? 0 : 24)
       }
     }
     .padding(.bottom, 10)
   }
 
-  private func small(_ s: String, _ ink: Ink) -> some View { Text(s).font(.look(14, .medium)).foregroundColor(ink.say.color).padding(.horizontal, 24) }
+  private func small(_ s: String, _ ink: Ink) -> some View { Text(s).font(.look(14, .medium)).foregroundColor(ink.say.color).padding(.horizontal, module ? 0 : 24) }
 
   /// Any other sound of what is on view.
   private func surprise() {

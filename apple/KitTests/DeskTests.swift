@@ -292,12 +292,25 @@ final class DeskTests: XCTestCase {
         XCTAssertLessThanOrEqual(l.rows + LoopsLayout.over + LoopsLayout.foot, height + 0.01, at)
         XCTAssertGreaterThanOrEqual(l.row, 44, at)
         XCTAssertGreaterThanOrEqual(l.tile, 44, at)
-        XCTAssertGreaterThan(l.main - LoopsLayout.faces, 130, "the loop that plays can be read \(at)")
+        XCTAssertGreaterThan(l.main - l.faces, 130, "the loop that plays can be read \(at)")
         XCTAssertGreaterThanOrEqual(l.shown, min(l.whole, 2 * (l.tile + LoopsLayout.column)), at)
         if l.shown < l.whole {
           let cut = l.shown.truncatingRemainder(dividingBy: l.tile + LoopsLayout.column)
           XCTAssertTrue(cut > 10 && cut < l.tile - 5, "a column is cut in its middle, \(at): \(cut)")
         }
+      }
+    }
+  }
+
+  /// The loops as a module of the bench, a column wide: what stands in it fits, and the long tiles stay long enough for words.
+  func testTheLoopsFitAModule() {
+    for width in stride(from: BenchLayout.column - 24, through: 760, by: 4) {
+      for parts in 1...Parts.most {
+        let l = LoopsLayout(width: width, height: 266, parts: parts), at = "\(width), \(parts) parts"
+        XCTAssertEqual(l.main + l.side + (l.tiles ? l.shown + 2 * LoopsLayout.between : LoopsLayout.between), width, accuracy: 0.01, at)
+        XCTAssertGreaterThan(l.main - l.faces, 130, at)
+        XCTAssertEqual(l.tiles, l.shown > 0, at)
+        XCTAssertLessThanOrEqual(l.rows + LoopsLayout.over + LoopsLayout.foot, 266.01, at)
       }
     }
   }

@@ -125,7 +125,7 @@ EXPORT("g_post") void g_post(int ev, int a, int b) { agp_post(ev, a, b); }
 /* ---- settings (the page applies each to both copies) ---------------------------------------------------------- */
 EXPORT("g_set") void g_set(int what, int a, float v)
 {
-  int t = a & 3, iv = (int)(v < 0 ? v - 0.5f : v + 0.5f);
+  int t = a & 3, iv = v > -2.0e9f && v < 2.0e9f ? (int)(v < 0 ? v - 0.5f : v + 0.5f) : 0;
   switch (what) {
   case GS_SOUND: ag_prm.tr[t].sound = iv; break;                       /* a track's sound */
   case GS_MACRO: ag_prm.tr[t].m[(a >> 2) % 3] = v; break;              /* a macro: a = track | macro << 2, 0..1 */

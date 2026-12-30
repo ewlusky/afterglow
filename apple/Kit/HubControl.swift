@@ -38,6 +38,8 @@ public struct XYPadRule: Equatable {
   public var z: Int
   /// A finger is down (the last touch asked for values).
   public private(set) var down = false
+  /// What the finger that is down has moved: it is put to rest even when the axes are given to others meanwhile.
+  private var moved: [Int] = []
 
   public init(x: Int = -1, y: Int = -1, z: Int = -1) {
     self.x = x
@@ -52,7 +54,9 @@ public struct XYPadRule: Equatable {
   /// around 32768); z is unipolar (0..1 above 32768).
   public mutating func touch(x nx: Double, y ny: Double, z nz: Double) -> [HubControlEvent] {
     down = true
-    var out: [HubControlEvent] = []
+    let now = destinations
+    var out = moved.filter { !now.contains($0) }.map { HubControlEvent(destination: $0, kind: .rest) }
+    moved = now
     if x >= 0 { out.append(HubControlEvent(destination: x, kind: .mod(XYPadRule.bipolar(nx)))) }
     if y >= 0 { out.append(HubControlEvent(destination: y, kind: .mod(XYPadRule.bipolar(ny)))) }
     if z >= 0 { out.append(HubControlEvent(destination: z, kind: .mod(XYPadRule.unipolar(nz)))) }
@@ -62,7 +66,9 @@ public struct XYPadRule: Equatable {
   /// The finger lifted: a rest for every destination configured, and no finger down.
   public mutating func lift() -> [HubControlEvent] {
     down = false
-    return destinations.map { HubControlEvent(destination: $0, kind: .rest) }
+    let all = destinations + moved.filter { !destinations.contains($0) }
+    moved = []
+    return all.map { HubControlEvent(destination: $0, kind: .rest) }
   }
 
   private static func unit(_ v: Double, _ fallback: Double) -> Double {

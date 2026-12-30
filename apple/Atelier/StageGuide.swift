@@ -116,9 +116,13 @@ struct StageLayout: Equatable {
 /// The loops' page: a row is a player – its face, the loop it is at from end to end, all twelve of its loops as small tiles,
 /// how loud it is – and a column of the small ones is a part of the song, with its number at the foot.
 struct LoopsLayout: Equatable {
-  static let gap = 12.0, column = 8.0, between = 16.0, faces = 112.0, foot = 46.0, over = 10.0
+  static let gap = 12.0, column = 8.0, between = 16.0, foot = 46.0, over = 10.0
   /// There is room for a fader in each row.
   let wide: Bool
+  /// There is room for the small tiles. Where there is none the loops of a row are in its menu, and the parts at the foot.
+  let tiles: Bool
+  /// The faces' room at the left of the long tiles.
+  let faces: Double
   let row: Double
   /// The faces with the long tiles; a small tile; the small ones' room on the page, and all of them; the controls.
   let main: Double
@@ -135,7 +139,15 @@ struct LoopsLayout: Equatable {
     tile = wide ? 68 : 60
     row = LoopsLayout.row(height - LoopsLayout.foot - LoopsLayout.over)
     whole = n * (tile + c) - c
-    let free = width - side - 2 * LoopsLayout.between, most = max(tile, free - LoopsLayout.faces - min(240, free * 0.3))
+    tiles = width - side - 2 * LoopsLayout.between - tile - 112 > 130
+    guard tiles else {
+      faces = 84
+      shown = 0
+      main = width - side - LoopsLayout.between
+      return
+    }
+    faces = 112
+    let free = width - side - 2 * LoopsLayout.between, most = max(tile, free - faces - min(240, free * 0.3))
     var room = min(whole, most)
     if room < whole {
       // (a column cut in its middle says that there are more)

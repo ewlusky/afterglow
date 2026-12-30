@@ -187,9 +187,10 @@ public struct HubInstance: Equatable, Codable {
     id = try c.decode(String.self, forKey: .id)
     type = try c.decode(String.self, forKey: .type)
     home = try c.decodeIfPresent(Int.self, forKey: .home)
-    target = (try? c.decode(HubTarget.self, forKey: .target)) ?? .everyone
-    on = (try? c.decode(Bool.self, forKey: .on)) ?? true
-    params = (try? c.decode([String: Double].self, forKey: .params)) ?? [:]
+    // (what is not there is as it comes; what is there and makes no sense must not become "on, for everyone")
+    target = try c.decodeIfPresent(HubTarget.self, forKey: .target) ?? .everyone
+    on = try c.decodeIfPresent(Bool.self, forKey: .on) ?? true
+    params = c.lossy(Double.self, forKey: .params)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -232,8 +233,8 @@ public struct HubBook: Equatable, Codable {
     format = (try? c.decode(Int.self, forKey: .format)) ?? HubBook.format
     let boxed = (try? c.decode([LossyBox<HubInstance>].self, forKey: .instances)) ?? []
     instances = boxed.compactMap { $0.value }
-    bindings = (try? c.decode([String: HubBinding].self, forKey: .bindings)) ?? [:]
-    stash = (try? c.decode([String: [String: Double]].self, forKey: .stash)) ?? [:]
+    bindings = c.lossy(HubBinding.self, forKey: .bindings)
+    stash = c.lossy([String: Double].self, forKey: .stash)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -252,6 +253,7 @@ public struct HubBook: Equatable, Codable {
     for inst in instances {
       guard seen.insert(inst.id).inserted else { out.rejected.append(inst.id); continue }
       if let home = inst.home, !(0..<4).contains(home) { out.rejected.append(inst.id); continue }
+      if case .seat(let n) = inst.target, !(0..<4).contains(n) { out.rejected.append(inst.id); continue }
       guard let type = known[inst.type] else { out.missing.append(inst); continue }
       var values: [String: Double] = [:]
       for row in type.rows {
@@ -271,7 +273,8 @@ public struct HubBook: Equatable, Codable {
     guard let i = instances.firstIndex(where: { $0.home == seat && known[$0.type]?.kind == kind }) else { return false }
     let old = instances[i]
     if old.type == typeID { return true }
-    if !old.params.isEmpty { stash[HubBook.stashKey(seat: seat, kind: kind, type: old.type)] = old.params }
+    guard known[typeID]?.kind == kind else { return false }
+    stash[HubBook.stashKey(seat: seat, kind: kind, type: old.type)] = old.params.isEmpty ? nil : old.params
     instances[i].type = typeID
     instances[i].params = stash[HubBook.stashKey(seat: seat, kind: kind, type: typeID)] ?? [:]
     return true
@@ -295,7 +298,7 @@ public struct HubResolved: Equatable {
   public var missing: [HubInstance] = []
   /// Instances switched off (still in the book).
   public var off: [HubInstance] = []
-  /// Ids refused: a duplicate id, or a home seat outside 0..3.
+  /// Ids refused: a duplicate id, or a home or target seat outside 0..3.
   public var rejected: [String] = []
 
   public init(active: [Active] = [], missing: [HubInstance] = [], off: [HubInstance] = [], rejected: [String] = []) {
@@ -310,4 +313,11 @@ public struct HubResolved: Equatable {
 private struct LossyBox<T: Decodable>: Decodable {
   let value: T?
   init(from decoder: Decoder) throws { value = try? T(from: decoder) }
+}
+
+private extension KeyedDecodingContainer {
+  /// A dictionary whose bad members are left out, not the good ones beside them.
+  func lossy<T: Decodable>(_ type: T.Type, forKey key: Key) -> [String: T] {
+    ((try? decode([String: LossyBox<T>].self, forKey: key)) ?? [:]).compactMapValues { $0.value }
+  }
 }
