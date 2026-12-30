@@ -1,0 +1,251 @@
+# The module contract, version 1
+
+Every rule of a module. [README.md](README.md) shows the way through them, [agm.h](agm.h) is the interface in C, and
+[kit/check.py](kit/check.py) tests nearly all of this. "The app" is Atelier, "Evan" its owner.
+
+**State on 30 December 2026: a draft.** The kit works. The app does not load modules yet, and it doesn't draw faces or cables
+yet. Until the first module plays in the app, names may still change.
+
+## The folder
+
+    modules/<id>/
+      module.json     what it is: name, knobs, sockets, faces, look, load
+      sounds.json     its sounds
+      SPEC.md         what it is good for, how it behaves, where everything comes from
+      src/module.c    or module.cpp: the sound. It may include other files in src
+      art/            its pictures, if it has any: svg, png, jpg
+      test/           your own tests, if you like. Not run by us
+
+- `id` is permanent, lower case with dots, and the folder's name: `atelier.syn.<name>`, `atelier.eff.<name>`.
+- The code is your own, or MIT with its notice kept. No GPL. The pictures are your own, or free to use and change.
+- Recordings, waves from elsewhere and bought presets never go in the folder. See [Packs](#packs).
+- Pictures: up to 2 MB each and 10 MB together. An svg is a plain drawing: no scripts, nothing loaded from elsewhere.
+
+## The code
+
+- C11, or C++17 without exceptions, RTTI and static constructors. `src/module.c` is the only file compiled; it includes the others.
+- From the standard library, only headers for mathematics, memory and number types (the list is `HEADERS` in `check.py`). No
+  assembler. The app runs on ARM, the check often on x86: use intrinsics only with a plain C way beside them.
+- All modules end up in one program. So everything is `static` except the one thing made with `AGM_EXPORT`.
+- **No globals that change.** Everything that changes is in the copy's own memory. `const` tables are fine.
+- **No memory calls, files, locks, printing, threads or clocks**, anywhere.
+- Chance takes its seed from a knob or a constant, and may go on from there with a count of the notes. The same events give the same sound every time.
+
+## One copy, from start to end
+
+A copy is one use of the module. The same module in two slots is two copies, which know nothing of each other.
+
+| Call | When | Rule |
+|---|---|---|
+| `size` | first | Bytes one copy needs, up to 32 MB. 0: it can't run. Files of a pack don't count |
+| `open` | once | `me` is that much memory, all zero, aligned to 64 bytes. May take a while: this is where tables are filled. Return 1 |
+| `sound` | once, after `open`. May be 0 | The name of the sound, for whatever is not a knob, such as which recordings to use. If every sound is made of knobs, leave it 0. Return 1 if you know the name, 0 if not |
+| `restore` | once, if the song has a save | See [Saving](#saving) |
+| `say` | before any `render` | One event. It counts from the first frame of the next `render` |
+| `render` | again and again | The sound of the next 32 to 256 frames, always a multiple of 32 |
+| `save` | between two renders | See [Saving](#saving) |
+| `close` | at the end. May be 0 | Nothing to free, so most modules leave it 0 |
+
+- `say`, `render` and `save` run on the audio thread, one at a time. They never wait, and take the same short time always.
+- The app starts a copy with `AGM_KNOB` for every row, then tempo, key and chord. So your code holds no default values.
+- **To change the sound, the app makes a second copy** and lets the first ring out. A playing copy never gets `sound` again.
+- The app splits its blocks so that no event comes more than 32 frames late. You don't need to queue events.
+- The rate can be 44,100, 48,000 or 96,000. It never changes for a copy.
+
+## Events
+
+`agm.h` lists them all, with what each field holds. The rules round them:
+
+- **Notes.** At most 16 are held at once: the app ends one before it starts a seventeenth. `id` is the note's own number until
+  its note off, then it may be used again. After the note off the note rings out as you like, so keep a few voices more than 16.
+- Bend, press and slide start at 0 for each new note. If the finger landed with something else, those events follow at once,
+  before the next `render`. They then come often: smooth them.
+- A note on never comes for an id that is still held.
+- **Bend** has no limit. Keep the pitch where you can still sound it (up to about 10,000 Hz is plenty), and make partials that would
+  go above half the rate quieter, so they don't come back as wrong notes.
+- An id you don't know, a row you don't have, an event you don't know: ignore it.
+- **Beat.** While the song plays, `AGM_BEAT` comes before every `render`. The song can jump, so take it as it comes. With
+  `AGM_STOP` the beats stop, and held notes stay held.
+- **Key and chord** are a root and a set of notes. Bit 0 is the root, bit 7 the fifth: C major is `0xAB5`, a minor chord `0x89`.
+- `AGM_QUIET` stops everything, echoes too: silent within 960 frames at any rate (10 ms at 96,000), without a click.
+- When no note is held and the song has stopped, the sound ends within 30 seconds. So a note off always lets a very long tail end,
+  even in an instrument that rings on. A held note may ring as long as it likes.
+
+## Sound in and out
+
+- 32-bit float, stereo, in the order of the sound ports in `module.json`. No two buffers overlap.
+- `out` holds old data: write every frame. `in` without a cable is silence, never a null pointer.
+- **Level:** eight hard notes together stay at or under 1.0. One hard note peaks at about 0.1 to 0.2. If the two disagree, the first one counts.
+  The check plays the first eight different `note` squares of your Lightpad face, or a chord round middle C if there are none. Every sound of a module is about
+  as loud as the others. The app has its own volume and its own limiter, so you need neither.
+- Every number you write is finite, whatever the knobs do.
+
+## module.json
+
+The example's file shows every part. Unknown fields are ignored.
+
+| Field | What |
+|---|---|
+| `id`, `version` | `version` is a whole number that grows with every version you send |
+| `kind` | `sound` (an instrument), `effect`, `control` (moves knobs), `generator` (plays notes) |
+| `family` | `keys pluck bass lead pad strings winds voice drums loops texture` for instruments, `dynamics tone space echo motion dirt` for effects, `sequence chords utility` for the rest. The browser groups by it |
+| `name` | up to 20 characters |
+| `about` | one sentence that says what it is good for, up to 120 characters |
+| `tags` | up to 8 words in lower case, for searching |
+| `caps` | `abi`: 1. `loadQ8`: see [Load](#load). `loadFrom`: `"guess"`, or where and when it was measured |
+| `rows`, `ports`, `faces`, `look`, `phrase` | below |
+
+### Knobs: `rows`
+
+    { "key": "cutoff", "index": 3, "name": "Cutoff", "def": 800, "min": 40, "max": 12000, "unit": "hz", "curve": "log", "main": true }
+
+- Up to 512. `index` counts from 0 in order, and is the `index` of `AGM_KNOB`.
+- **A key is never renamed, moved or used again**, because songs hold it. New rows go at the end.
+- `name` is what the player reads, up to 16 characters.
+- `unit`: `norm` (0 to 1), `pan` (-1 to 1), `gain`, `s`, `ms`, `hz`, `db`, `ratio`, `semis`, `deg`, `beats`, `percent`, `bool` (0 or 1),
+  `enum` (0 to max in whole numbers, with `choices`, a name for each).
+- `curve`: `lin`, or `log` for times and frequencies (then `min` is above 0). It says how the knob's travel maps to its range.
+- `main`: one to eight, the best ones to play with first. They get the best places on the devices.
+- A touch or a cable **moves a knob for a moment** and lets it spring back. You just get the sum as `AGM_KNOB`, often many times a
+  second. So every knob except `bool` and `enum` has to move without clicks.
+- A knob normally changes the notes already sounding. Where that makes no sense, such as the material of a struck bar, it may count
+  from the next note on.
+
+An instrument's own modulation (envelopes, LFOs, what press does) is made of ordinary rows: an amount, a target as `enum`.
+
+### Sockets: `ports`
+
+    { "key": "out", "name": "Out", "kind": "sound", "dir": "out" }
+
+| Kind | Carries | Several cables into one socket |
+|---|---|---|
+| `sound` | stereo sound | added together |
+| `notes` | notes with bend, press and slide | played together |
+| `control` | one moving value. `"min": 0` for 0 to 1, `"min": -1` for -1 to 1 | added, each with its own depth |
+
+- An instrument has at least one notes input and a sound output. An effect has a sound input and output. At most 8 of one kind each way,
+  and one notes input.
+- Every knob is a control input by itself: don't list any.
+- Useful extras: an envelope, an LFO, how loud it is, the notes of its own sequencer.
+- The order in this list is the order in `agm_io` and in `emit`, counted for each kind and direction by itself.
+- **Everything works without a cable.** The app makes the usual connections, and draws the back of the rack from this list.
+- **Notes out:** call `emit` during `render`, with `at` as the frame in this block. Give each note an id of your own, and end every
+  note you start, also at `AGM_STOP` and `AGM_QUIET`.
+- Control outputs: write one value per `render`.
+
+### Faces: `faces`
+
+What every module has, so that it works on every device. The app draws these in the colours of `look`.
+
+- **`panel`:** pages, each `{ "name", "sections": [ { "name", "items": [...] } ] }`. An item is
+  `{ "as": "knob", "row": "cutoff" }`, or `switch` (a `bool`), `choice` (an `enum`), `envelope` with `"rows": [attack, decay, sustain, release]`, or `steps` with
+  2 to 32 `rows`. Put every row on some page (the check warns if one is missing).
+- **`lightpad`:** the pad has 25 squares, and feels position and pressure. Either the whole pad is one field,
+  `{ "as": "field", "x": "cutoff", "y": "drive", "press": "warp" }` (`press` may be left out), or
+  `{ "as": "squares", "squares": [ 25 of them ] }`, from top left to bottom right, row by row. A square is `null` or one of these:
+
+| Square | Does |
+|---|---|
+| `{ "as": "note", "note": 36, "name": "Kick" }` | plays that key, with strike, press, slide and lift. A drum or a slice of a loop is a note |
+| `{ "as": "hold", "row": "crush", "to": 0.8, "name": "Crush" }` | moves the row towards `to` while it is held, by how hard it is pressed, and lets it spring back |
+| `{ "as": "knob", "row": "cutoff" }` | a slide of the finger turns it, and it stays |
+| `{ "as": "switch", "row": "sync" }`, `{ "as": "choice", "row": "wave", "value": 2 }` | sets it |
+
+  Low notes go at the bottom, like on a keyboard stood on end: square 20 is bottom left. The notes are fixed numbers and don't follow the
+  song's key. This is for modules played by squares. Any instrument can also be played with the app's own note grid.
+- **`light`** in `agm_io` lets the module light its 25 squares, for example the slice that sounds now. The app picks the colour and shows the touch
+  itself. It is 0 when no pad shows the module.
+
+### Its own look: `look`
+
+Optional, and wanted: every module may have an art style of its own.
+
+- **`colors`:** all five, as `"#rrggbb"`: `back`, `panel` (behind controls), `ink` (words), `accent`, `glow` (what moves). `ink` must be readable on `back`
+  and `panel` (contrast 4.5 or more), because it is read on a dark stage.
+- **`knob`:** `arc`, `cap`, `dot` or `bar`. **`letters`:** `plain`, `round`, `serif` or `mono`.
+- **`face`:** a front of its own, shown before the standard pages. It is a drawing 1000 wide and `height` 200 to 1000 high, with things placed on it:
+
+| `as` | Fields besides `x y w h` |
+|---|---|
+| `knob`, `switch`, `choice` | `row`. `style` may be `arc cap dot bar`, or `none` when your artwork shows the control and the app only takes the finger |
+| `envelope`, `steps` | `rows` |
+| `field` | `x_row`, `y_row`: a surface on the screen for two knobs |
+| `text` | `text`, `size` (16 or more), `color` |
+| `picture` | `file`. With `by` (a number in `view`), `move` (`turn fade right up grow`) and `to` it moves with the sound: at 0 it is as drawn, at 1 it has moved by `to` (degrees, opacity, units, units, or times its size) |
+| `curve` | `view`: `[first, count]`, a line through these numbers, and `color` |
+
+- `art` is the picture behind everything: `art/<name>.svg`, `.png` or `.jpg`. Make a png about 2000 pixels wide.
+- A control is at least 60 by 60, and no two overlap. Other things may lie anywhere, in the order you list them.
+- **`view`** in `agm_io` is 128 numbers from 0 to 1 that your `render` may write for `picture` and `curve`: a wave, a level, a playhead. The app shows
+  the newest about 30 times a second. It is 0 when the face is not on screen.
+- **What the app keeps the same everywhere:** the thin frame round the face with the module's name, the sound's name with back and next, the way to the
+  browser and the slots; how a knob turns under a finger, and the value it shows; the cables; the devices' own lights. Leave those out of your drawing.
+- When there is little room, the app shows the standard pages in your colours. So never put a knob only on the face.
+
+### A phrase: `phrase`
+
+A few notes that show it off, played when someone presses "listen" and by the check: up to 64 of
+`{ "at": 0, "len": 1, "note": 60, "strike": 0.8, "press": 0.5, "slide": 0 }`, in beats, at 120 beats a minute. It ends within 32 beats.
+
+## Sounds: `sounds.json`
+
+    { "sounds": [ { "name": "Small Bell", "family": "pluck", "tags": ["glass"], "knobs": { "ratio": 3.5 } } ] }
+
+- Up to 1024. The first is what you hear when the module is loaded.
+- `knobs` holds only what differs from `def`. `family` and `tags` are for the browser, and `family` falls back to the module's own.
+- `name`: up to 24 characters, each one once, your own words.
+- The app does everything round it: searching, favourites, back and next, and saving the player's own sounds.
+
+## Packs
+
+A pack is a zip that the player opens on the device. It brings recordings and waves, stays private, and needs no new version of the
+app. It holds the files, and a `sounds.json` like the one above for the sounds that need them.
+
+- `f->get(f->ctx, "piano/c3.wav", &bytes)` gives a whole file as it is on the disk, or 0. Names use `/`. Read the format yourself, and check every size:
+  a file can be damaged. Call it only in `size`, `open` and `sound`.
+- **Long recordings:** files are not loaded into memory. The first touch of a part reads the disk, which is too slow for `render`. So in `sound`, read
+  through the first half second of each recording. While one plays, call `f->ahead(f->ctx, from, bytes)` for the part about half a second ahead.
+- The module works without its pack: it opens, and has at least one sound that needs none.
+- To check with a pack: `--pack FOLDER`.
+
+## Saving
+
+Most modules write no code for this: `save` and `restore` are 0. The song keeps the module's id, the sound's name, the knobs that differ from it, and the cables.
+
+What is no knob, such as a drawn wave, goes through `save` and `restore`. `save` returns the bytes it needs, up to 64 KB, and writes only when `room` is
+enough (first it is called with `to` 0). Start with a version number of your own. `restore` gets back what some version of your module
+once wrote, or damaged bytes: check everything, and return 0 if it is no good. It comes after `sound` and before the knobs.
+
+A recording made by the player does not fit there. The first module that needs one asks for it.
+
+## Load
+
+`caps.loadQ8` is what one copy costs with eight notes held, in 1/256 of one core of an iPad mini (A17 Pro), at 48,000 in calls of 32 frames.
+**The ceiling is 38**, which is 15 %. The check measures on your computer. Until someone measured it on the iPad, write a guess on the high side and
+`"loadFrom": "guess"`; three times what the check measures on a fast computer is a fair one. The cost should not jump: a note that starts costs no more than one that sounds.
+
+## Many modules
+
+Atelier is meant to have dozens.
+
+- **Having a module costs next to nothing.** Nothing of it runs until it is put in a slot, and the browser reads only the json files.
+- Several of a kind are welcome, such as five drum machines. Each has its own id and stands in the same `family`.
+- **Swapping while playing:** the app opens the new copy beside the old one and switches on the bar. The old one gets its note offs, rings out, and
+  is closed. Its loops and cables stay with the slot.
+- **Before a scene starts,** the app adds up load and memory of its modules and says so if it is too much. Those copies are opened before the switch.
+- If a song's module or pack is missing, its place stays, with its name, and the loops are kept.
+- iPadOS lets no app download new code. So a new module comes with a new version of the app. New sounds for it can come any time, as a pack.
+
+## What the check does
+
+It reads the json files, looks into the compiled code for forbidden calls and globals, then plays every sound: phrase, eight hard notes,
+silence after letting go and after `AGM_QUIET`, blocks of 32, 128 and 256, two copies at once, sixteen random fingers with every knob moving at three
+rates, each knob jumping from end to end, saving, and damaged saves. With many sounds, the longest tests run on the first 24 only,
+and saving on the first three. The rules count for all of them.
+
+A warning is not a refusal: read it and decide. How it sounds is for people to judge.
+
+## Changing this contract
+
+Only the app's side edits this file, `agm.h` and `kit`. Ask for what you need, with the module that needs it. Additions keep version 1: structs grow at
+the end, and `bytes` says how much is there. Anything that would break a finished module gets a new version number, and the old one keeps working.

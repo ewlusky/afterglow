@@ -152,7 +152,13 @@ struct glow_pad {
   int again;                            /* times it was linked afresh since it last showed the grid */
   int index;                            /* its number on a cable with other blocks, -1: alone on it (glow_cable) */
   const void *cable;                    /* the cable that has it (glow_cable), 0 none */
+  glow_quads *quads;                    /* the chord pad, 0 none is offered; turned: it is on the pad now */
+  int turned, mode; uint32_t mode_t;    /* mode: what the pad was told to be (1: a screen of ours), and when */
+  int held;                             /* this press of the side button was told as held: its end is no tap */
+  uint32_t lights[25];
 };
+#define PAD_HOLD_MS 500u                /* the side button down so long is held */
+#define PAD_MODE_MS 2000u               /* a screen of ours is asked for again this often: a pad that started anew has its grid */
 #define PAD_SILENT_MS 6000u             /* it answers something a few times a second: silent this long, it went or started anew
                                            (ROLI's own host gives a block up after as long) */
 #define PAD_AGAIN_MS 5000u              /* a pad given up that is heard again is tried again: this long after it was last */
@@ -178,11 +184,18 @@ static void pad_engine(glow_pad *p, int set, int rel)
   p->set = set; p->rel = rel;
   glow_pad_told_(p->g, p->view, set, rel);
 }
+/* its fingers on the chord pad, by numbers no other pad's fingers have */
+static int pad_finger(const glow_pad *p, int id) { return 0x100 * (p->view + 1) + id; }
+static void pad_fingers_gone(glow_pad *p)
+{
+  if (p->quads) for (int i = 0; i < 16; i++) glow_quads_touch(p->quads, pad_finger(p, i), GLOW_QUADS_UP, 0, 0, 500, p->last);
+}
 static void pad_link(glow_pad *p, uint32_t ms)
 {
+  pad_fingers_gone(p);
   p->e->g_pad_link(1, ms);
-  p->have = 0; p->shown = -1; p->last = ms; p->painted_any = 0; p->t_link = ms; p->t_heard = ms;
-  p->up = p->e->g_pad_info(GPAD_UP_N); p->side = p->e->g_pad_info(GPAD_SIDE_N);
+  p->have = 0; p->mode = 0; p->shown = -1; p->last = ms; p->painted_any = 0; p->t_link = ms; p->t_heard = ms;
+  p->up = p->e->g_pad_info(GPAD_UP_N); p->side = p->e->g_pad_info(GPAD_SIDE_N); p->held = 0;
 }
 static void pad_awake(glow_pad *p, uint32_t ms)
 {
@@ -199,6 +212,7 @@ void glow_pad_detach(glow_pad *p, uint32_t ms)
 {
   if (!p->on) return;
   p->e->g_pad_link(0, ms);
+  pad_fingers_gone(p);
   p->on = 0; p->index = -1;
   pad_engine(p, 0, 0);
 }
@@ -258,6 +272,41 @@ static void pad_paint(glow_pad *p, int tracks)
   p->e->g_pad_screen(n * n, sweep);
   p->have = 1; p->have_n = n; p->have_kit = kit; memcpy(p->have_fill, fill, sizeof fill); p->shown = t;
 }
+/* the chord pad on it: the pad draws our lights and tells every touch (ag_grid.h agrid_mode) */
+static void pad_quads(glow_pad *p, uint32_t ms, int paint)
+{
+  int t[5];
+  if (!p->mode || ms - p->mode_t >= PAD_MODE_MS) {
+    if (!p->mode) p->have = 0;
+    p->e->g_pad_mode(1); p->mode = 1; p->mode_t = ms;
+  }
+  while (p->e->g_pad_touch(t)) glow_quads_touch(p->quads, pad_finger(p, t[1] & 15), t[0], t[2], t[3], t[4], ms);
+  if (!paint) return;
+  uint32_t w[25];
+  glow_quads_lights(p->quads, ms, w);
+  if (p->have && !memcmp(w, p->lights, sizeof w)) return;
+  memcpy(p->lights, w, sizeof w);
+  uint32_t *out = p->e->g_pad_words();
+  for (int i = 0; i < 25; i++) out[i] = AGRID_OWN | w[i];
+  p->e->g_pad_screen(25, p->have ? AGRID_NONE : AGRID_DOWN);
+  p->have = 1; p->shown = -1;
+}
+static void pad_grid_again(glow_pad *p)
+{
+  int t[5];
+  p->e->g_pad_mode(0); p->mode = 0; p->have = 0; p->shown = -1;
+  while (p->e->g_pad_touch(t)) {}
+  pad_fingers_gone(p);
+}
+void glow_pad_quads(glow_pad *p, glow_quads *q)
+{
+  if (q == p->quads) return;
+  if (p->mode) pad_grid_again(p);
+  p->quads = q;
+  if (!q) p->turned = 0;
+}
+void glow_pad_turn(glow_pad *p, int on) { p->turned = on && p->quads; }
+int glow_pad_turned(const glow_pad *p) { return p->turned; }
 static int pad_shows_now(const glow_pad *p, int st)
 {
   if (!p->on) return GLOW_SHOWS_NOTHING;
@@ -275,15 +324,25 @@ int glow_pad_tick(glow_pad *p, uint32_t ms, int tracks)
       st = p->e->g_pad_info(GPAD_STATE);
     }
     if (st == AGRID_ON) p->again = 0;
-    if (st != AGRID_ON) p->have = 0;
-    else if (!p->painted_any || ms - p->painted >= 40u) { p->painted = ms; p->painted_any = 1; pad_paint(p, tracks); }   /* (25 times a second) */
+    if (st == AGRID_ON && p->quads && !p->held && p->e->g_pad_info(GPAD_HELD) && ms - (uint32_t)p->e->g_pad_info(GPAD_T_DOWN) >= PAD_HOLD_MS) {
+      p->held = 1; flags |= GLOW_PAD_HELD;
+    }
+    const int paint = !p->painted_any || ms - p->painted >= 40u;   /* (25 times a second) */
+    const int quads = p->turned && p->e->g_pad_info(GPAD_VERSION) >= AGRID_SCREENS;
+    if (st != AGRID_ON) { p->have = 0; if (p->mode) { p->mode = 0; pad_fingers_gone(p); } }
+    else {
+      if (!quads && p->mode) pad_grid_again(p);
+      if (paint) { p->painted = ms; p->painted_any = 1; }
+      if (quads) pad_quads(p, ms, paint); else if (paint) pad_paint(p, tracks);
+    }
     /* the side button: AFTERGLOW GRID reports it pressed and let go; ROLI's own program changes its grid with it */
     const int up = p->e->g_pad_info(GPAD_UP_N), side = p->e->g_pad_info(GPAD_SIDE_N);
-    if (up != p->up) { p->up = up; if (st == AGRID_ON) flags |= GLOW_PAD_SIDE; }
+    if (up != p->up) { p->up = up; if (st == AGRID_ON && !p->held) flags |= GLOW_PAD_SIDE; p->held = 0; }
     if (side != p->side) { p->side = side; if (st != AGRID_ON) flags |= GLOW_PAD_SIDE; }
     const int ans = p->e->g_pad_info(GPAD_ANSWERS), set = ans == APAD_ASK_YES || ans == APAD_ASK_API;
     pad_engine(p, set, set && p->e->g_pad_info(GPAD_GOT_SLIDE_MODE) == 2);
   }
+  if (p->quads) glow_quads_tick(p->quads, ms);       /* (a colour is let go a moment after its finger) */
   const int shows = pad_shows_now(p, st);
   if (st != p->state || shows != p->shows) { p->state = st; p->shows = shows; flags |= GLOW_PAD_CHANGED; }
   return flags;
@@ -993,7 +1052,7 @@ struct glow_cable {
   glow_pad *pool[CB_PADS]; int pool_n;  /* the engine's Lightpad drivers, shared by its cables: one may be taken for each
                                            Lightpad here while it is free */
   cpad_t lp[CB_PADS];                   /* the Lightpads driven now (pad 0: none in this place) */
-  int turn, sided;                      /* whose turn it is to send; whose side button the last tick saw, a bit each */
+  int turn, sided, held;                /* whose turn it is to send; whose side button the last tick saw tapped, and held, a bit each */
   glow_keys *keys; int keys_on, keys_track;
   int src, named, on, changed;
   int asks; uint32_t t_link, t_ask, t_known, t_last;
@@ -1187,11 +1246,12 @@ int glow_cable_tick(glow_cable *c, uint32_t ms, int tracks)
     if (ms - c->t_last > AWAY_MS) { c->asks = 0; c->t_known = ms - CB_AGAIN_MS; }
     c->t_last = ms;
     cable_follow(c, ms);
-    c->sided = 0;
+    c->sided = c->held = 0;
     for (int i = 0; i < CB_PADS; i++) {
       if (!c->lp[i].pad) continue;
       const int f = glow_pad_tick(c->lp[i].pad, ms, tracks);
       if (f & GLOW_PAD_SIDE) c->sided |= 1 << i;
+      if (f & GLOW_PAD_HELD) c->held |= 1 << i;
       flags |= f;
     }
     if (c->keys_on && glow_keys_tick(c->keys, ms)) flags |= GLOW_PAD_CHANGED;
@@ -1207,6 +1267,7 @@ glow_pad *glow_cable_pad(const glow_cable *c)
 glow_pad *glow_cable_pad_at(const glow_cable *c, int i) { return i >= 0 && i < CB_PADS ? c->lp[i].pad : 0; }
 const char *glow_cable_pad_serial(const glow_cable *c, int i) { return i >= 0 && i < CB_PADS && c->lp[i].pad ? c->lp[i].serial : ""; }
 int glow_cable_sided(const glow_cable *c) { return c->sided; }
+int glow_cable_held(const glow_cable *c) { return c->held; }
 glow_keys *glow_cable_keys(const glow_cable *c) { return c->keys_on ? c->keys : 0; }
 void glow_cable_keys_track(glow_cable *c, int track) { c->keys_track = track; if (c->keys) glow_keys_track(c->keys, track); }
 int glow_cable_links(const glow_cable *c) { return c->links; }

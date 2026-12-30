@@ -21,7 +21,7 @@ GLUE_C = ROOT / "ipad" / "core" / "glue.c"
 OUT_C = ROOT / "app" / "glow_hub.gen.h"
 OUT_SWIFT = ROOT / "apple" / "Kit" / "GlowHub.gen.swift"
 
-NATIVE_DEFINES = {"AG_LOOP_SLOTS", "AG_GROOVE", "AG_PUNCH"}
+NATIVE_DEFINES = {"AG_LOOP_SLOTS", "AG_GROOVE", "AG_PUNCH", "AG_QUADS"}
 
 # The hub's own numbers (ADR-001 D3) – the single source of truth for these.
 HUB_EVENTS = [
@@ -138,6 +138,8 @@ def enum_values(raw, defines):
                 v = int(expr)
             elif expr in vals:
                 v = vals[expr]
+            elif re.fullmatch(r"\w+ - 1", expr) and expr[:-4] in vals:
+                v = vals[expr[:-4]] - 1
             else:
                 raise SystemExit("hubgen: cannot read enum value %r = %r" % (name, expr))
         else:
@@ -204,6 +206,8 @@ def swift_text(pe):
     out.append("/// The player's events (app/ag_play.h PE_*, the native build), and the hub's own past them (ADR-001 D3).")
     out.append("public enum HubPE {")
     for name, v in pe.items():
+        if name.endswith("_"):          # (only there to count from)
+            continue
         out.append("  public static let %s: Int = %d" % (swift_name(name), v))
     for name, v in HUB_EVENTS:
         out.append("  public static let %s: Int = %d" % (swift_name(name), v))

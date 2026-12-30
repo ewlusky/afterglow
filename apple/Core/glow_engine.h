@@ -22,6 +22,7 @@ typedef struct glow_engine {
 #ifdef AG_HUB
   GLUE_HUB(GLOW_FIELD)
 #endif
+  GLUE_HOSTPAD(GLOW_FIELD)
   /* a person's own sound into a slot, from this host's own tables (ag_engine.h ag_pcm_slot) */
   int (*pcm_slot)(int slot, const agb_sound *b, const agb_zone *z, int nz, const ag_pcm *GLOW_NULLABLE sm, int ns);
   /* and a synth voice into one (ag_engine.h ag_pcm_slot_synth) */

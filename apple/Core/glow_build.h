@@ -50,4 +50,7 @@
 /* the punch-ins: sixteen pads that do something to all that plays while they are held (app/ag_punch.h). Nothing is
    changed, to the last bit, until one is */
 #define AG_PUNCH
+/* a chord changes its colour and its shape while it sounds, its tones are played as strings, and it can ring on until the
+   next one (app/ag_style.h): the chord pad's (glow_quads.c). Nothing of it until one is used */
+#define AG_QUADS
 #endif

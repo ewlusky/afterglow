@@ -11,6 +11,7 @@ GLUE_SLOTS(GLUE_DECL)
 #ifdef AG_HUB
 GLUE_HUB(GLUE_DECL)
 #endif
+GLUE_HOSTPAD(GLUE_DECL)
 int ag_pcm_slot(int slot, const agb_sound *b, const agb_zone *z, int nz, const ag_pcm *sm, int ns);
 int ag_pcm_slot_synth(int slot, const agb_sound *b, const agb_synth *o);
 int ag_pcm_slot_host(int slot, const agb_sound *b, const ag_host *h);
@@ -26,6 +27,7 @@ const glow_engine GLOW_NS(table) = {
 #ifdef AG_HUB
   GLUE_HUB(GLOW_VALUE)
 #endif
+  GLUE_HOSTPAD(GLOW_VALUE)
   ag_pcm_slot,
   ag_pcm_slot_synth,
   ag_pcm_slot_host,
