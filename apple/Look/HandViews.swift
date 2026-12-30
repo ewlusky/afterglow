@@ -588,6 +588,9 @@ struct FieldHost: UIViewRepresentable {
   let answer: SoundPictures.Answer?
   /// It is on: a finger is there, or it is left on.
   let on: Bool
+  var ink = Ink.bone
+  /// How loud the sound is now, 0 ... 1. Read as it draws.
+  var level: (() -> Double)?
   /// The finger is on the field at these knobs; nil: it left.
   let touched: ((x: Double, y: Double)?) -> Void
 
@@ -597,6 +600,10 @@ struct FieldHost: UIViewRepresentable {
     v.touched = touched
     v.knobs = (dial.x, dial.y)
     v.stays = on
+    v.kind = dial.kind
+    v.third = dial.z
+    v.ink = ink
+    v.level = level
     v.answer = answer
   }
 }

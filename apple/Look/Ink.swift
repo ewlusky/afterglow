@@ -99,6 +99,13 @@ struct Ink: Equatable {
   static let of: [Ink] = [sun, sky, orchid, iris]
   static func track(_ t: Int) -> Ink { of[((t % of.count) + of.count) % of.count] }
 
+  /// The effects', none of them an instrument's: a filter, what bites, what sways, what repeats, a room.
+  static let effects = [Ink(0x0C3B2A, 0x1F8A63, 0x3FD69C, 0x9DF5CE, 0xE9FFF6), Ink(0x4A1A12, 0xA8432F, 0xF27A5E, 0xFFB8A3, 0xFFF0EB),
+                        Ink(0x3C3A0C, 0x8C871F, 0xD9D145, 0xF5F0A0, 0xFFFEEB), Ink(0x122B55, 0x2E62B8, 0x5C9BF5, 0xB3D2FF, 0xEEF5FF),
+                        Ink(0x3A1C48, 0x81479E, 0xC27FE3, 0xE6C2F7, 0xFBF2FF)]
+  /// By an effect's number in the engine (Effects).
+  static func effect(_ kind: Int) -> Ink { effects[kind < 4 ? 0 : kind < 8 ? 1 : kind < 10 ? 2 : kind < 13 ? 3 : 4] }
+
   /// The parts of a drum kit (DrumPart), from the darkest to the lightest: told apart by how light they are as well as by hue.
   /// None is an instrument's own, and none is the red of recording.
   static let parts = [Ink(0x3F1A10, 0x8A3F28, 0xE0714E, 0xFFB59B, 0xFFF0EA), Ink(0x281B52, 0x5B45A8, 0x9277F0, 0xC6B6FF, 0xF2EEFF),

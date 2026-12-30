@@ -60,10 +60,12 @@ struct LightList {
   }
 
   /// A straight piece of a string, round at both ends.
-  mutating func string(_ x0: Double, _ y0: Double, _ x1: Double, _ y1: Double, line: Double, _ c: RGB) {
+  mutating func string(_ x0: Double, _ y0: Double, _ x1: Double, _ y1: Double, line: Double, _ c: RGB, alpha: Double = 1) {
     let r = line / 2
+    var col = c.simd
+    col.w = Float(min(1, max(0, alpha)))
     add(LightShape(centre: SIMD2(Float((x0 + x1) / 2), Float((y0 + y1) / 2)), extent: SIMD2(Float(abs(x1 - x0) / 2 + r), Float(abs(y1 - y0) / 2 + r)),
-                   colour: c.simd, radius: Float(r), kind: LightShape.string, lift: (x1 - x0) * (y1 - y0) < 0 ? -1 : 1))
+                   colour: col, radius: Float(r), kind: LightShape.string, lift: (x1 - x0) * (y1 - y0) < 0 ? -1 : 1))
   }
 
   /// Light that falls off to nothing at its rim.

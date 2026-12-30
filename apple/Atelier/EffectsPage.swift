@@ -134,7 +134,7 @@ private struct EffectCard: View {
       // (two of one family share their place in the engine: the one touched last is heard)
       let twin = desk.dials.slots.indices.first { $0 != index && Effects.shares(desk.dials.slots[$0].kind, s.kind, engine) }
       VStack(alignment: .leading, spacing: 0) {
-        FieldHost(dial: s, answer: answer, on: on) { [weak desk] at in desk?.touch(card: index, at) }
+        FieldHost(dial: s, answer: answer, on: on, ink: Ink.effect(s.kind), level: { [weak model] in Double(model?.live.now.peaks.max() ?? 0) }) { [weak desk] at in desk?.touch(card: index, at) }
           .frame(maxWidth: .infinity, maxHeight: .infinity)
           .accessibilityLabel("\(Said.name(Effects.name(s.kind, engine))): touch to hear it")
         VStack(alignment: .leading, spacing: 0) {
@@ -151,7 +151,7 @@ private struct EffectCard: View {
           }
           .padding(.top, 10)
           Text(Said.name(Effects.knob(s.kind, 2, engine))).font(.look(15)).foregroundColor(Ink.cream.color).padding(.top, 10)
-          DotFader(label: Said.name(Effects.knob(s.kind, 2, engine)), value: s.z, ink: .bone, steps: 14) { v in desk.turn { $0.slots[index].z = v } }.frame(height: 40)
+          DotFader(label: Said.name(Effects.knob(s.kind, 2, engine)), value: s.z, ink: Ink.effect(s.kind), steps: 14) { v in desk.turn { $0.slots[index].z = v } }.frame(height: 40)
           HStack(spacing: 8) {
             Button { desk.leave(card: index, on: !s.stays) } label: { Text(s.stays ? "Left on" : "Leave on") }
               .buttonStyle(Chip(on: s.stays, fill: on ? RGB(0x4A4252) : RGB(0x35303B), height: 48, size: 15.5, round: 18, padding: 6))

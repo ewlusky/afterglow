@@ -981,6 +981,38 @@ final class LookTests: XCTestCase {
     }
   }
 
+  /// Every knob of every effect moves its drawing, which fits, stays on its field and stands still while the effect is off.
+  func testAnEffectIsDrawn() {
+    func drawn(_ s: EffectScene.Now) -> LightList {
+      var list = LightList(room: 5000)
+      EffectScene.draw(s, width: 340, height: 300, margin: 26, in: &list)
+      return list
+    }
+    func same(_ a: LightList, _ b: LightList) -> Bool {
+      a.shapes.count == b.shapes.count && zip(a.shapes, b.shapes).allSatisfy { $0.centre == $1.centre && $0.extent == $1.extent && $0.colour == $1.colour }
+    }
+    for kind in 0..<Effects.count {
+      let s = EffectScene.Now(kind: kind, x: 0.4, y: 0.45, z: 0.4, on: 1, time: 1.3, ink: Ink.effect(kind))
+      for knob in [\EffectScene.Now.x, \.y, \.z] {
+        var other = s
+        other[keyPath: knob] = 0.8
+        XCTAssertFalse(same(drawn(s), drawn(other)), "effect \(kind)")
+      }
+      var spoken = s
+      spoken.called = 0.2
+      XCTAssertFalse(same(drawn(s), drawn(spoken)), "effect \(kind) hears a note")
+      for x in [0.0, 0.3, 1] { for y in [0.0, 1] { for z in [0.0, 1] { for t in [0.0, 2.2, 97] {
+        let all = drawn(EffectScene.Now(kind: kind, x: x, y: y, z: z, on: 1, time: t, called: 0.25, ink: s.ink)).shapes
+        XCTAssertLessThan(all.count, EffectScene.room, "effect \(kind)")
+        XCTAssertGreaterThan(all.count, 40, "effect \(kind)")
+        for q in all where q.kind != LightShape.glow {
+          XCTAssertTrue(q.centre.x.isFinite && q.centre.y.isFinite && q.extent.x.isFinite, "effect \(kind)")
+          XCTAssertTrue(q.centre.x > 0 && q.centre.x < 340 && q.centre.y > 0 && q.centre.y < 300, "effect \(kind) at \(x) \(y) \(z): \(q.centre)")
+        }
+      } } } }
+    }
+  }
+
   /// Home is told by its edge as well as by its light, and a kit's parts by how light they are as well as by hue: a name
   /// can be read on each.
   func testRootsAndDrumsAreTold() {

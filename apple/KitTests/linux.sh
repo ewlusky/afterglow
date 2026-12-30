@@ -53,7 +53,7 @@ plain() {
     -emit-object -parse-as-library -wmo "$@" -o "$out/$module/$module.o")
 }
 LOOK="Look/Ink.swift Look/Shapes.swift Look/SoundPicture.swift Look/LoopRing.swift Look/PadLight.swift Look/FaceLife.swift Look/LayoutLight.swift
-  Look/KeyLight.swift Look/StageLight.swift Look/ShowMe.swift Look/Line.swift Look/Band.swift Look/ChordWheel.swift Look/ChordHand.swift Look/ArpLight.swift Look/FieldLight.swift
+  Look/KeyLight.swift Look/StageLight.swift Look/ShowMe.swift Look/Line.swift Look/Band.swift Look/ChordWheel.swift Look/ChordHand.swift Look/ArpLight.swift Look/EffectScene.swift Look/FieldLight.swift
   Look/PlayerDials.swift Look/LoopParts.swift Look/FingerSize.swift Look/SoundFinder.swift Look/SongShelf.swift Look/SongKeeper.swift
   Look/PunchLight.swift"
 # run <name> <module, or none> <test files>: every test the files have (Linux's XCTest is told of each by name; a class
