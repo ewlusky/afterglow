@@ -178,7 +178,11 @@ EXPORT("g_set") void g_set(int what, int a, float v)
   case GS_ARP_OCTAVES: agp_set.arp[t].octaves = iv; break;
   case GS_ARP_LATCH: agp_set.arp[t].latch = iv; break;
   /* an FX slot: a = slot */
-  case GS_FX_KIND: if (a >= 0 && a < AG_FX_SLOTS) { int l = ag_prm.fx[a].latch; ag_fx_kind_default(iv, &ag_prm.fx[a]); ag_prm.fx[a].latch = l; } break;
+  case GS_FX_KIND: if (a >= 0 && a < AG_FX_SLOTS) { int l = ag_prm.fx[a].latch; ag_fx_kind_default(iv, &ag_prm.fx[a]); ag_prm.fx[a].latch = l;
+#ifdef AG_HUB
+      ag_prm.fx[a].press = ag_mod[AGM_FX_Z + a] > 0.0f ? ag_mod[AGM_FX_Z + a] : 0.0f;   /* (a finger that leans in stays leaning in) */
+#endif
+    } break;
   case GS_FX_X: if (a >= 0 && a < AG_FX_SLOTS) ag_prm.fx[a].x = v; break;
   case GS_FX_Y: if (a >= 0 && a < AG_FX_SLOTS) ag_prm.fx[a].y = v; break;
   case GS_FX_Z: if (a >= 0 && a < AG_FX_SLOTS) ag_prm.fx[a].z = v; break;

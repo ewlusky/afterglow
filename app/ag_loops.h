@@ -1694,8 +1694,9 @@ static int lp_write_notes(int t, int s, int flags, int bars, const glow_note *no
   if (t < 0 || t >= AG_TRACKS || s < 0 || s >= AGL_SLOTS || bars < 1 || n < 1 || n > GLOW_LOOP_MAX_NOTES) return 0;
   int okb = 0;
   for (int x = 1; x <= 8; x <<= 1) if (bars == M * x) okb = 1;
-  if (!M && bars >= 1 && bars <= 8 * AGL_MAX_BARS) okb = 1;
-  if (!okb) return 0;
+  int first = 0;                                              /* (the first loop: M is never more than AGL_MAX_BARS, a file with more is no song) */
+  for (int x = 8; !M && x >= 1; x >>= 1) if (bars % x == 0 && bars / x <= AGL_MAX_BARS) first = bars / x;
+  if (!okb && !first) return 0;
   const int32_t L = bars * U_BAR;
   if (rec_t == t || sl_bars(t, s) != 0) { say(SAY_SLOTS_FULL, t | s << 4); return 0; }
   int ne = 0;
@@ -1703,8 +1704,9 @@ static int lp_write_notes(int t, int s, int flags, int bars, const glow_note *no
     const glow_note *q = &notes[i];
     uint32_t on = q->on, len = q->len;
     if (q->note > 127 || q->vel == 0 || on >= (uint32_t)L) return 0;
+    if (on > (uint32_t)L - 2u) on = (uint32_t)L - 2u;
     if (len == 0) len = 1;
-    if (len > (uint32_t)L - on) len = (uint32_t)L - on;       /* (a note held past the loop's end ends at it) */
+    if (len > (uint32_t)L - 1u - on) len = (uint32_t)L - 1u - on;   /* (a note held past the loop's end ends on its last unit: at L it would never let go) */
     const uint32_t ser = (uint32_t)(i + 1);
     lev a, b;
     a.w0 = on | (uint32_t)LE_ON << 24;
@@ -1738,12 +1740,12 @@ static int lp_write_notes(int t, int s, int flags, int bars, const glow_note *no
     ltrack *k = &LK[t];
     if (tp_run && tp_cin <= 0) { k->ph = tp_pos % L; laps_seek(k, 0, k->ph); }
     else { k->ph = 0; laps_top(k); }
-    if ((flags & 1) && gv_run) gv_halt();                     /* GLOW_LOOP_HANDOVER: the groove gives this block to the loop */
+    if ((flags & 1) && gv_run && (agp_set.gv.track & 3) == t) gv_halt();                     /* GLOW_LOOP_HANDOVER: the groove gives this block to the loop */
   } else {
     LS[t][s] = nk;                                            /* a waiting slot */
   }
   if (kp_last[t] == s) kp_last[t] = -1;                       /* (no longer "Keep that"'s to take back) */
-  if (!M) M = bars;
+  if (!M) M = first;
   LP_CHANGED();
   hi_open();
   hi_came(t, s, 1, M);

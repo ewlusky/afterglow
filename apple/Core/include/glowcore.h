@@ -125,7 +125,7 @@ const glow_names *glow_names_of(const glow *g);
    n notes (at most cap), or -1 bad arguments, -2 cap too small (call again with out = 0 to ask how many). */
 int glow_groove_notes(const glow *g, int bars, glow_note *GLOW_NULLABLE out, int cap);
 /* The screens' thread: a written loop into slot `slot` of `track` at the next 32 frames, as one PE_STEP undo group.
-   1 sent; 0 busy (four in flight) or no room; -1 bad arguments. What became of it is the player's message (SAY_WRITTEN,
+   1 sent; 0 busy (four in flight) or no room; -1 bad arguments (bars: 1 .. 8, or 2, 4 or 8 times that). What became of it is the player's message (SAY_WRITTEN,
    SAY_SLOTS_FULL, SAY_FULL). */
 int glow_loop_put(glow *g, int track, int slot, int bars, const glow_note *GLOW_NULLABLE notes, int n, int flags);
 

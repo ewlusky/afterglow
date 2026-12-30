@@ -1215,7 +1215,11 @@ void ag_track_off(int track)
 }
 
 /* ================================================================ rendering ====================================== */
-enum { B_L, B_R, B_CHO, B_DLY, B_REV, B_L2, B_R2, B_N };
+enum { B_L, B_R, B_CHO, B_DLY, B_REV,
+#ifdef AG_HUB
+       B_L2, B_R2,                                         /* (only here: they are 4 KB an instrument has no room for) */
+#endif
+       B_N };
 #ifdef AG_HUB
 /* (AG_HUB, T10) the FX pad's whole-pad mask: a bit a track. 1: its dry goes through the shared effects and the FX pad
    (B_L/B_R), as before; 0: its dry goes to the second pair (B_L2/B_R2), summed after the FX pad and before the click.

@@ -65,11 +65,7 @@ static volatile uint32_t pqw, pqr;
 void agp_post(int ev, int a, int b)
 {
   uint32_t w = pqw, used = w - pqr;
-#ifdef AG_HUB
-  if (used >= PQN || ((ev == PE_KPRESS || ev == PE_MOD) && used >= PQN / 2)) return;   /* (nearly full: a lean or a modulation may be lost, a key and a rest never) */
-#else
   if (used >= PQN || (ev == PE_KPRESS && used >= PQN / 2)) return;   /* (nearly full: a lean may be lost, a key never) */
-#endif
   pq[w % PQN] = (uint32_t)(ev & 255) | (uint32_t)(a & 255) << 8 | (uint32_t)(b & 0xFFFF) << 16;
   pqw = w + 1u;
 }
@@ -626,13 +622,15 @@ static void demo_block(int frames)
 #ifdef AG_HUB
 typedef struct { const glow_note *notes; int n, track, slot, bars, flags; } gw_t;
 static gw_t gw[4];
-static int gw_head, gw_tail;
+static uint32_t gw_head, gw_tail;
+/* a written loop, and its place among the player's events (PE_WRITE): an edit asked for before it is made before it */
 int agp_loop_stage(const glow_note *notes, int n, int track, int slot, int bars, int flags)
 {
   if (gw_tail - gw_head >= 4) return 0;
   gw_t *w = &gw[gw_tail & 3];
   w->notes = notes; w->n = n; w->track = track; w->slot = slot; w->bars = bars; w->flags = flags;
   gw_tail++;
+  agp_post(PE_WRITE, 0, 0);
   return 1;
 }
 int agp_groove_notes(int bars, glow_note *out, int cap)
@@ -647,7 +645,7 @@ int agp_groove_notes(int bars, glow_note *out, int cap)
   for (int i = 0; i < GV_OFFS; i++) { s_go[i] = GVO[i]; GVO[i].id = 0; }
   int32_t s_pr = agp_st.gv_run, s_ps = agp_st.gv_step, s_pb = agp_st.gv_bar, s_pf = agp_st.gv_fill;
   uint32_t s_hits = agp_st.gv_hits;
-  gv_cap = 1; gv_cap_out = out; gv_cap_max = cap; gv_cap_n = 0;
+  gv_cap = 1; gv_cap_out = out; gv_cap_max = out ? cap : 0; gv_cap_n = 0;
   gv_top(); gv_n = 0; gv_run = 1; gv_fill = 0; gv_crash = 0;
   gv_block(bars * U_BAR, 0.0f);
   int n = gv_cap_n;
@@ -657,6 +655,7 @@ int agp_groove_notes(int bars, glow_note *out, int cap)
   for (int r = 0; r < AGR_N; r++) gv_turn[r] = s_turn[r];
   for (int i = 0; i < GV_OFFS; i++) GVO[i] = s_go[i];
   agp_st.gv_run = s_pr; agp_st.gv_step = s_ps; agp_st.gv_bar = s_pb; agp_st.gv_fill = s_pf; agp_st.gv_hits = s_hits;
+  gv_cap_out = 0;
   if (!out) return n;                                 /* (how many there are: out = 0, cap = 0) */
   if (n > cap) return -2;
   return n;
@@ -684,13 +683,6 @@ void agp_block(int frames)
   now += (uint32_t)frames;
   agp_st.bend_st = (int32_t)bend_range();
   lp_advance();                                      /* the loops' clock: by the block before */
-#ifdef AG_HUB
-  while (gw_head != gw_tail) {
-    gw_t *w = &gw[gw_head & 3];
-    lp_write_notes(w->track, w->slot, w->flags, w->bars, w->notes, w->n);
-    gw_head++;
-  }
-#endif
   uint32_t w = pqw;
   for (uint32_t k = pqr; k != w; k++) {
     uint32_t e = pq[k % PQN];
@@ -719,6 +711,9 @@ void agp_block(int frames)
 #ifdef AG_HUB
     else if (ev == PE_MOD) mod_set(a, b);
     else if (ev == PE_MOD_REST) mod_rest(a);
+    else if (ev == PE_WRITE) {
+      if (gw_head != gw_tail) { const gw_t *l = &gw[gw_head++ & 3u]; lp_write_notes(l->track, l->slot, l->flags, l->bars, l->notes, l->n); }
+    }
 #endif
     else if (ev == PE_REC) lp_rec(a);
     else if (ev == PE_UNDO) lp_undo(a);

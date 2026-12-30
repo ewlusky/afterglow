@@ -839,7 +839,10 @@ public final class GlowStage {
     guard track >= 0, track < GlowStage.tracks, bars >= 1, bars <= 64, laying != track else { return nil }
     guard engine.soundIsKit(Int(engine.get(GS_SOUND, track))) else { return nil }
     prepareDrums(track: track)
+    // (the notes are asked for this track; a groove that plays another player's kit goes on doing that)
+    let before = engine.get(GS_GV_TRACK)
     engine.set(GS_GV_TRACK, 0, Float(track))
+    defer { if before != Float(track) { engine.set(GS_GV_TRACK, 0, before) } }
     guard let notes = engine.grooveNotes(bars: bars) else { return nil }
     let at = slotsNow[track].at
     let free = slotsNow[track].free

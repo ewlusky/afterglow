@@ -114,7 +114,7 @@ static void gv_step_offs(void)                       /* a step has gone by: the 
 static int gv_cap;
 static glow_note *gv_cap_out;
 static int gv_cap_n, gv_cap_max;
-static uint32_t gv_cap_unit;
+static uint32_t gv_cap_unit, gv_cap_late;            /* (late: how far into its step) */
 #endif
 static void gv_play(int t, int pad, float vel, int steps, int at)
 {
@@ -124,7 +124,7 @@ static void gv_play(int t, int pad, float vel, int steps, int at)
       float v = vel < 0.05f ? 0.05f : vel > 1.0f ? 1.0f : vel;
       int v8 = (int)(v * 255.0f + 0.5f);
       glow_note *e = &gv_cap_out[gv_cap_n];
-      e->on = gv_cap_unit; e->len = (uint32_t)steps * (uint32_t)U_STEP;
+      e->on = gv_cap_unit; e->len = (uint32_t)steps * (uint32_t)U_STEP - gv_cap_late;   /* (it lets go on a step's line, as live) */
       e->note = (uint8_t)(36 + pad); e->vel = (uint8_t)(v8 > 255 ? 255 : v8); e->pad = (uint8_t)pad; e->flags = 0;
     }
     gv_cap_n++; gv_n++;
@@ -234,12 +234,12 @@ static void gv_block(int32_t du, float fpu)
     int32_t end = gv_su + (du - done);
 #ifdef AG_HUB
     const uint32_t cap_base = ((uint32_t)gv_bar * 16u + (uint32_t)(gv_st & 15)) * (uint32_t)U_STEP;
-    gv_cap_unit = cap_base + (uint32_t)h0;
+    gv_cap_unit = cap_base + (uint32_t)h0; gv_cap_late = (uint32_t)h0;
 #endif
     if (!(gv_fired & 1) && h0 >= gv_su && h0 < end) { gv_hit((int)((float)(done + h0 - gv_su) * fpu)); gv_fired |= 1; }
     if (!(gv_fired & 2) && gv_dpad >= 0 && h1 >= gv_su && h1 < end) {
 #ifdef AG_HUB
-      gv_cap_unit = cap_base + (uint32_t)h1;
+      gv_cap_unit = cap_base + (uint32_t)h1; gv_cap_late = (uint32_t)h1;
 #endif
       gv_play(agp_set.gv.track & 3, gv_dpad, gv_dvel, 1, (int)((float)(done + h1 - gv_su) * fpu));
       gv_fired |= 2;
