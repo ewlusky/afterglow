@@ -3,7 +3,7 @@
 ## 30 December 2026, later
 
 - The app's engine plays effects: on one player before its echo and room, or on everything. CONTRACT.md, "An effect", says what one hears.
-  In Atelier they stand under "Effect modules" in the list of sounds.
+  In Atelier they stand under "Effect modules" in the list of sounds. An effect may go over full scale: the check allows it 16, an instrument 4.
 - The check measures tuning, strike, and whether a held note hears press, slide and the knobs. These are warnings, so nothing that passed fails now.
 - New, for modules to carry already: `faces.pencil`, what an Apple Pencil Pro does. The app does not read it yet.
 - Said more clearly: how to keep a face's drawing inside its frame and off the knobs' names, and how much sound a `curve` needs.

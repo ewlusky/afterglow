@@ -336,7 +336,7 @@ static void rough_handling(int s, float rate) {                /* sixteen finger
     if (b % 900 == 450) c.beat = rnd() * 500;                  /* the song jumps */
     render(&c, 32 * (1 + (int)(rnd() * 8))); if (c.peak > top) top = c.peak;
   }
-  if (top > 4) FAIL("runs away at %g Hz: peaks at %.1f with hard playing and every knob moving", rate, top);
+  if (top > (N_SOUND_IN ? 16 : 4)) FAIL("runs away at %g Hz: peaks at %.1f with hard playing and every knob moving", rate, top);
   done(&c);
 }
 static void saves(int s) {

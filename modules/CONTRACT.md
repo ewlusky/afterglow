@@ -139,6 +139,8 @@ all the time, with that sound in `in[0]` and `in[1]`, whether or not a note is h
   player's own echo and room as they were, and makes them from the effect's output as soon as that differs.
 - On one player it hears the dry sound, before echo and room. On everything it hears the whole mix, in blocks of 32 frames.
 - One that takes notes is played like an instrument: a held pad is a note, with press and slide, and loops play it again.
+- What comes in may be over full scale, up to about 4 when much plays, and the app turns it down later. So don't cut it off at 1: a loud
+  song would crackle in an effect that does nothing. What goes out stays under 16, whatever the knobs do.
 - It adds no delay of its own to what it passes on. If it fails, the app lets the sound through as it came.
 - Useful extras: an envelope, an LFO, how loud it is, the notes of its own sequencer.
 - The order in this list is the order in `agm_io` and in `emit`, counted for each kind and direction by itself.
