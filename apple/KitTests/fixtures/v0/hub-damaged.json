@@ -1,0 +1,24 @@
+{
+  "format": 1,
+  "instances": [
+    {
+      "id": "gen.drums.1",
+      "type": "atelier.gen.groove",
+      "home": 0,
+      "target": "seat:0",
+      "on": true,
+      "params": {"style": 1}
+    },
+    42,
+    {
+      "type": "an instance with no id",
+      "on": true
+    },
+    {
+      "id": "ctl.xy.1",
+      "type": "atelier.ctl.xy",
+      "target": "everyone",
+      "on": true
+    }
+  ]
+}

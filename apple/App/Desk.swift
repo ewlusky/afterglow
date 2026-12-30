@@ -527,11 +527,11 @@ extension Desk {
       }
       if !touched.contains(i) {
         touched.insert(i)
-        engine.post(.screen, 9, i, 1)
+        engine.post(.screen, HubPE.fx, i, 1)
         something()
       }
     } else if touched.remove(i) != nil {
-      engine.post(.screen, 9, i, 0)
+      engine.post(.screen, HubPE.fx, i, 0)
     }
     strip?.wake()
   }

@@ -19,8 +19,9 @@
  *   the screens' thread  glow_open, glow_open_views, glow_reopen, glow_close, glow_set, glow_get, glow_view,
  *                        glow_view_at, glow_names_of, glow_snapshot, glow_idle, glow_pump, glow_put, glow_clear,
  *                        glow_slot, glow_slot_bytes, glow_sounds_bytes, glow_source, glow_source_track,
- *                        glow_source_channels, glow_source_link, glow_waits_reset, glow_song_put, glow_song_ask,
- *                        glow_song_take, glow_song_waits, glow_heard, and glow_midi / glow_post on GLOW_PORT_SCREEN
+ *                        glow_source_channels, glow_source_drive, glow_source_link, glow_waits_reset, glow_song_put,
+ *                        glow_song_ask, glow_song_take, glow_song_waits, glow_heard, and glow_midi / glow_post on
+ *                        GLOW_PORT_SCREEN
  *   any one thread       glow_sound_new .. glow_sound_free on a sound that no engine has yet (the thread that decodes)
  *   a port's thread      glow_midi and glow_post on that port: one thread at a time on a port (Core MIDI's thread on
  *                        GLOW_PORT_MIDI, say), never the audio thread
@@ -116,13 +117,25 @@ typedef struct glow_names {
 #endif
 const glow_names *glow_names_of(const glow *g);
 
+/* ---- the module hub (AG_HUB, ADR-001): written loops and the groove's twin -------------------------------------
+   glow_note (glue.h): on and len in the loops' clock units (U_BEAT; a sixteenth is U_BEAT/4), note 0..127, vel the
+   8-bit strike (0..255), pad the groove pad (0..15). */
+#define GLOW_LOOP_HANDOVER 1            /* flags: the groove on that track gives the block to the loop (live slot, clock on) */
+/* What the groove on the screens' copy would play over `bars` bars from its top, as that copy's settings make it.
+   n notes (at most cap), or -1 bad arguments, -2 cap too small (call again with out = 0 to ask how many). */
+int glow_groove_notes(const glow *g, int bars, glow_note *GLOW_NULLABLE out, int cap);
+/* The screens' thread: a written loop into slot `slot` of `track` at the next 32 frames, as one PE_STEP undo group.
+   1 sent; 0 busy (four in flight) or no room; -1 bad arguments (bars: 1 .. 8, or 2, 4 or 8 times that). What became of it is the player's message (SAY_WRITTEN,
+   SAY_SLOTS_FULL, SAY_FULL). */
+int glow_loop_put(glow *g, int track, int slot, int bars, const glow_note *GLOW_NULLABLE notes, int n, int flags);
+
 /* ---- notes and the player's events ------------------------------------------------------------------------------
    A port is one source: each has a queue of its own to the audio thread, and one thread at a time may send on it.
    when_ns: 0 plays at once (before the next 32 frames); else the time it should play, in nanoseconds on the clock
    glow_render's now_ns is on (a time already past plays at once, and so does one more than two seconds ahead: no
    event waits longer than that). A port's events play in the order they were sent.
    -> 1 queued; 0 the port's queue is full and the event is dropped (GLOW_PORT_SCREEN never drops: what does not fit
-   waits on the screens' thread, and glow_pump or the next call sends it). */
+   waits on the screens' thread, and glow_pump or the next call sends it; a PE_MOD for no destination is refused with 0). */
 enum { GLOW_PORT_SCREEN, GLOW_PORT_MIDI, GLOW_PORT_PAD, GLOW_PORT_AUX, GLOW_PORTS };
 /* a MIDI message. pad 0: a keyboard (channel 1 keys, channels 2-16 fingers, as AFTERGLOW reads it); pad 1: a pad or
    the screen (every channel a finger) */
@@ -145,6 +158,12 @@ void glow_source_track(glow *g, int src, int track);
 /* the same for some of its channels only, lo .. hi (1 .. 16): blocks that are snapped together come in as one source and
    are told apart by the channels each of them is given */
 void glow_source_channels(glow *g, int src, int lo, int hi, int track);
+/* The screens' thread (AG_HUB, ADR-001 D7): a source is a control for hardware. Its notes do not play; its bend, CC 74
+   and pressure become the offsets of three destinations among AGM_* (app/glow_hub.gen.h: ax, ay, az; -1: that axis is
+   not used; all three -1: the source plays its notes again). Ordered like glow_source_track. The offsets are 0 at
+   rest (bend centre, CC 74 at 64, pressure 0); when the source lets go of its last finger, or goes (glow_source 0),
+   all three rest. Offset 0 leaves the sound as it was. */
+void glow_source_drive(glow *g, int src, int ax, int ay, int az);
 /* one of the player's events (app/ag_play.h PE_*: a 0..255, b 0..65535) */
 int glow_post(glow *g, int port, uint64_t when_ns, int ev, int a, int b);
 void glow_pump(glow *g);                 /* the screens' thread: what waited goes to the queue */

@@ -7,29 +7,29 @@ import UIKit
 import GlowKit
 import GlowCore
 
-/// The player's events (app/ag_play.h PE_*), as the pages number them (ipad/core/engine.js PE).
+/// The player's events (app/ag_play.h PE_*). The numbers are generated: apple/tools/hubgen.py -> GlowHub.gen.swift.
 enum PE {
-  static let select = 3
-  static let sustain = 6
-  static let trackOff = 7
-  static let demo = 8
-  static let rec = 10
-  static let undo = 11
-  static let clear = 12
-  static let clearAll = 13
-  static let btnPlay = 16
-  static let panic = 17
+  static let select = HubPE.select
+  static let sustain = HubPE.sustain
+  static let trackOff = HubPE.trackOff
+  static let demo = HubPE.demo
+  static let rec = HubPE.rec
+  static let undo = HubPE.undo
+  static let clear = HubPE.clear
+  static let clearAll = HubPE.clearAll
+  static let btnPlay = HubPE.btnPlay
+  static let panic = HubPE.panic
   /// (the native engine's loop slots, AG_LOOP_SLOTS) a track's slot in on the next bar line; a set of them
-  static let queue = 24
-  static let queueSet = 25
+  static let queue = HubPE.queue
+  static let queueSet = HubPE.queueSet
   /// "Keep that": what was just played on a track becomes a loop
-  static let keep = 26
+  static let keep = HubPE.keep
   /// a slot's loop goes, the one that plays or one that waits
-  static let clearSlot = 27
+  static let clearSlot = HubPE.clearSlot
   /// the last change to the loops undone (0), or done again (1)
-  static let step = 28
+  static let step = HubPE.step
   /// right after a Keep that which set the speed: the one there was before
-  static let stay = 29
+  static let stay = HubPE.stay
 }
 
 /// A built-in sound, as the browser lists it.

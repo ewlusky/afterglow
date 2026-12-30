@@ -1473,4 +1473,67 @@ final class StageTests: XCTestCase {
     XCTAssertEqual(engine.waits(.cable).notes, 0)
     XCTAssertEqual(engine.waits(.bluetooth).worstMs, 0)
   }
+
+  func testTheDrumsGeneratorWritesALoop() throws {
+    let engine = try XCTUnwrap(stageEngine())
+    let stage = GlowStage(engine: engine, keep: nil)
+    let kit = try XCTUnwrap(stage.picture().strips.first { $0.kit }?.track, "a kit on the stage")
+    _ = render(engine, frames: 4800)
+    _ = stage.picture()
+    XCTAssertTrue(stage.startGroove(track: kit), "the kit's parts are made ready and the groove starts")
+    _ = render(engine, frames: 4800)
+    var p = stage.picture()
+    XCTAssertTrue(p.grooveOn, "the groove plays")
+    let bars = GenLength.bars(firstBars: p.firstBars, phrase: HubDrums.phraseBars)
+    XCTAssertEqual(bars, 4, "no loop yet: four bars")
+    let slot = try XCTUnwrap(stage.write(track: kit, bars: bars), "the groove's notes written")
+    _ = render(engine, frames: 4800)
+    p = stage.picture()
+    XCTAssertEqual(p.saidCode, 26, "SAY_WRITTEN: \(p.said)")
+    XCTAssertEqual(p.saidArgument, kit | (slot << 4) | (bars << 8))
+    XCTAssertEqual(p.strips[kit].slots.bars[slot], bars, "the slot holds the written loop")
+    XCTAssertTrue(p.canUndo, "a write is one undo step")
+    stage.undo()
+    _ = render(engine, frames: 4800)
+    p = stage.picture()
+    XCTAssertEqual(p.strips[kit].slots.bars[slot], 0, "undo takes the written loop back")
+    stage.stopGroove()
+  }
+
+  func testHardwareDriveThroughGlowSource() throws {
+    let engine = try XCTUnwrap(stageEngine())
+    let src = GlowSource(id: 777, name: "control", kind: .lightpad, shows: .lit, detail: "", port: 7)
+    GlowSource.drive(src, x: HubAGM.macro, y: HubAGM.level, z: HubAGM.pan, engine: engine.raw)
+    _ = render(engine, frames: 480)
+    glow_midi_from(engine.raw, GlowPort.midi.rawValue, 7, 0, 1, 0x91, 60, 100)
+    glow_midi_from(engine.raw, GlowPort.midi.rawValue, 7, 0, 1, 0xE1, 127, 127)
+    _ = render(engine, frames: 480)
+    let snap = try XCTUnwrap(engine.snapshot())
+    let hub = snap.count - HubSnap.hubN
+    XCTAssertEqual(hub, 16 + Int(engine.get(GS_N_VOICES)) * 8 + Int(engine.get(GS_N_FX_SLOTS)) * 2 + HubSnap.hubBase, "after the slots and the four of the punch-ins")
+    XCTAssertEqual(snap[hub + HubSnap.hubMacro], 1.0, accuracy: 0.002)
+    XCTAssertEqual(snap[1], 0, "the driving source's note does not play")
+    glow_source_drive(engine.raw, 7, -1, -1, -1)
+    _ = render(engine, frames: 480)
+    glow_midi_from(engine.raw, GlowPort.midi.rawValue, 7, 0, 1, 0x81, 60, 0)
+  }
+
+  /// The FX mask (GS_FX_MASK, AG_HUB, ADR-001 D8): one bit a track; 0xF as it comes; only four bits kept.
+  func testTheFxMaskThroughTheEngineAndStage() throws {
+    let engine = try XCTUnwrap(stageEngine())
+    let stage = GlowStage(engine: engine, keep: nil)
+    XCTAssertEqual(stage.fxMask, 15, "0xF as it comes: every track through the shared effects and the FX pad")
+    XCTAssertEqual(engine.fxMask, 15)
+    stage.fxMask = 0xE
+    XCTAssertEqual(stage.fxMask, 14, "a bit a track: track 0 clear, the other three through")
+    XCTAssertEqual(engine.get(GS_FX_MASK), 14, "the engine's screens' copy has it")
+    stage.fxMask = 31
+    XCTAssertEqual(engine.fxMask, 15, "only the four tracks' bits are kept")
+    stage.fxMask = -1
+    XCTAssertEqual(stage.fxMask, 0, "a negative mask is none through the effects")
+    engine.fxMask = 5
+    XCTAssertEqual(stage.fxMask, 5, "the stage reads the engine's mask")
+    engine.fxMask = 15
+    XCTAssertEqual(stage.fxMask, 15)
+  }
 }
