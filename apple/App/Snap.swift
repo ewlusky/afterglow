@@ -192,6 +192,7 @@ struct Transport: Equatable {
     canUndo = s.canUndo
     canRedo = s.canRedo
     tempoBefore = Int(s.tempoBefore.rounded())
+    if TouchLog.calm { beat = 1; if s.recording < 0 { bar = 1 } }
     // (how far round a loop is changes every picture: the loop squares read it from the picture itself)
     loops = s.loops.map { Snap.Loop(state: $0.state, bars: $0.bars, layers: $0.layers, pos: 0) }
   }

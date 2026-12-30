@@ -89,6 +89,7 @@ private struct LoopPlace: View {
   let place: Parts.Place
 
   var body: some View {
+    let _ = t == 3 && row == 0 ? TouchLog.say("place made: \(place)") : ()
     let loop = app.transport.loops[t], layers = loop.layers == 1 ? "1 layer" : "\(loop.layers) layers"
     Group {
       switch place {

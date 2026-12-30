@@ -15,7 +15,7 @@ struct AfterglowApp: App {
   @StateObject private var app = Afterglow()
 
 #if DEBUG
-  init() { Posed.fresh("AFTERGLOW_SHOT") }
+  init() { Posed.fresh("AFTERGLOW_SHOT"); TouchLog.start() }
 #endif
 
   var body: some Scene {

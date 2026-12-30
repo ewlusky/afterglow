@@ -17,7 +17,7 @@ apple=$(cd "$(dirname "$0")/../apple" && pwd)
 bundle=com.evanlusky.afterglow
 [ "$scheme" = CacophonyTaps ] || bundle=com.evanlusky.atelier
 mkdir -p /tmp/taps
-: > /tmp/taps/notes.txt
+: > /tmp/taps/notes.txt; rm -f /tmp/taps/touches.txt
 
 cd "$apple" || exit 2
 cp ../taps/project.yml taps.yml
@@ -68,6 +68,9 @@ echo "== $sim"
 grep -E "Test Case .*(passed|failed|skipped)|error:|Expected failure|Executed|\*\* " /tmp/taps/test.log | cut -c1-600 | awk '!had[$0]++'
 echo "== what they noted"
 cut -c1-1500 /tmp/taps/notes.txt
+
+echo "== touches"
+cut -c1-420 /tmp/taps/touches.txt | grep -v "touch 1 " | tail -6000
 
 # the sound files the app made
 home=$(xcrun simctl get_app_container "$dev" "$bundle" data 2>/dev/null)

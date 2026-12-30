@@ -550,7 +550,7 @@ final class Afterglow: ObservableObject {
   func stay() { engine?.post(.screen, PE.stay, 0, 0) }
   /// The last layer of a track's loop comes off.
   func takeOff(_ t: Int) { engine?.post(.screen, PE.undo, t, 0) }
-  func clear(_ t: Int) { engine?.post(.screen, PE.clear, t, 0) }
+  func clear(_ t: Int) { TouchLog.say("clear \(t)"); engine?.post(.screen, PE.clear, t, 0) }
   func clearAll() { engine?.post(.screen, PE.clearAll, 0, 0) }
 
   /// The phrase of the track on view, round and round (the sound heard without a pad), or no more.
