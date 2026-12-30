@@ -1144,6 +1144,38 @@ final class StageDesk: ObservableObject {
           after(2.4) { round(1 - row) }
         }
         after(10) { round(1) }
+      case "jams", "build", "blend", "openjam", "perform":
+        // (three jams, one with nobody on the keys and one without the right pad, and a song of them)
+        after(3.6) { self.page = .loops }
+        after(9) { self.model?.stage?.newLetter(1) }
+        after(11.8) {
+          self.model?.clear(track: 1, slot: 1)
+          self.model?.stage?.newLetter(2)
+        }
+        after(14.6) {
+          self.model?.clear(track: 2, slot: 2)
+          guard w != "jams" else { return }
+          var ids: [Int] = []
+          self.jam.change { s in
+            for l in [0, 0, 1, 1, 2, 0, 1, 0] { if let id = s.add(l, self.jam.jams) { ids.append(id) } }
+            guard ids.count == 8 else { return }
+            s.set(ids[1], blend: .echo, beats: 4)
+            s.set(ids[3], blend: .riser, beats: 8)
+            s.set(ids[6], blend: .hand)
+            s.set(ids[5], player: 1, from: 2)
+            s.change(ids[2]) { $0.effect = .muffle }
+            s.change(ids[4]) { ($0.effect, $0.slope) = (.gate, .rises) }
+          }
+          self.jam.mode = w == "perform" ? .perform : .build
+          guard ids.count == 8 else { return }
+          switch w {
+          case "build": self.jam.pick(.block(ids[5]))
+          case "blend": self.jam.pick(.joint(ids[3]))
+          case "openjam": self.jam.opened = 1
+          default: self.jam.tap(1, 0)
+          }
+          if w == "perform" { after(1) { self.jam.finger(CGPoint(x: 0.4, y: 0.5)) } } else { self.jam.play(from: 0) }
+        }
       case "sounds", "found": after(3.6) { self.panel = .sounds }
       case "module":
         // (a sound of a module that is built in: a debug build has the example)
