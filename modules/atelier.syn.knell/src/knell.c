@@ -160,7 +160,7 @@ static void knell_recompute(struct knell_state *st, int frames)
         tau = tau_base / (1.0f + (0.45f - 0.20f * material) * (float)m);
         if (tau < 0.01f) tau = 0.01f;
         d = expf(-1.0f / (tau * sr));
-        if (d > 0.99995f) d = 0.99995f;
+        if (d > 0.9999995f) d = 0.9999995f;
         if (d < 0.0001f) d = 0.0001f;
         st->mode_decay[m] = d;
         st->mode_bow[m] = sqrtf(1.0f - d);
