@@ -250,7 +250,7 @@ glow_sound *glow_tropic_prepare_with(const glow_zip *z, const glow_psound *s, co
   if (!t) { if (why) snprintf(why, why_size, "%s", f.lost[0] ? f.lost : said[0] ? said : "it does not open"); gone(host); return 0; }
   /* The level of the others: a sample of -11 LUFS, played the same way, comes to this before the volume knob. */
   float load = 0;
-  ag_host h = { host, say, render };
+  ag_host h = { host, say, render, 0, 0 };
   double lu = glow_host_loudness(&h, rate, HEAR, 0, &load);
   if (lu < FAINT && tropic_restart(t, rate)) lu = glow_host_loudness(&h, rate, HEAR_ON, 1, &load);
   double gain = lu > -100 ? pow(10, (GLOW_HOST_LEVEL - lu) / 20) : 1;

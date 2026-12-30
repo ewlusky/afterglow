@@ -13,6 +13,9 @@ struct DotKnob: View {
   var reset: Double?
   /// It is the one that is being turned: what it adds is white.
   var hot = false
+  /// Its value in words of its own, and the colour of all its words.
+  var says: String?
+  var words = Ink.cream
   let set: (Double) -> Void
   /// The finger came or went.
   var held: (Bool) -> Void = { _ in }
@@ -27,9 +30,10 @@ struct DotKnob: View {
       Canvas { gc, size in draw(gc, size) }
         .frame(width: 104, height: 92)
         .overlay {
-          Text("\(Int((value * 100).rounded()))").font(.look(23, .title).monospacedDigit()).foregroundColor(hot ? .white : Ink.cream.color).offset(y: 2)
+          Text(says ?? "\(Int((value * 100).rounded()))").font(.look(says == nil ? 23 : 19, .title).monospacedDigit()).foregroundColor(hot ? .white : words.color)
+            .lineLimit(1).minimumScaleFactor(0.55).frame(maxWidth: 58).offset(y: 2)
         }
-      Text(label).font(.look(17, hot ? .title : .strong)).foregroundColor(hot ? .white : Ink.cream.color).lineLimit(1).minimumScaleFactor(0.7)
+      Text(label).font(.look(17, hot ? .title : .strong)).foregroundColor(hot ? .white : words.color).lineLimit(1).minimumScaleFactor(0.7)
       if !note.isEmpty { Text(note).font(.look(13.5, .medium)).foregroundColor(ink.say.color).lineLimit(1).minimumScaleFactor(0.8) }
     }
     .contentShape(Rectangle())
@@ -43,7 +47,7 @@ struct DotKnob: View {
     .onChange(of: touching) { _, now in if !now { up() } }
     .accessibilityElement()
     .accessibilityLabel(note.isEmpty ? label : "\(label), \(note)")
-    .accessibilityValue("\(Int((value * 100).rounded())) percent")
+    .accessibilityValue(says ?? "\(Int((value * 100).rounded())) percent")
     .accessibilityAdjustableAction { d in set(min(1, max(0, value + (d == .increment ? 0.05 : -0.05)))) }
   }
 
@@ -79,6 +83,6 @@ struct DotKnob: View {
       gc.fill(Path(ellipseIn: CGRect(x: cx + r * sin(a) - q, y: cy - r * cos(a) - q, width: 2 * q, height: 2 * q)), with: .color(c.color))
     }
     for i in 0..<n { dot(i, 0, i > k ? ink.panel.mix(ink.rest, 0.5) : hot ? .white : ink.main) }
-    dot(k, 2.6, Ink.cream)
+    dot(k, 2.6, words)
   }
 }

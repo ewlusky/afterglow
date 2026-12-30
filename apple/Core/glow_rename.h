@@ -39,6 +39,7 @@
 #define ag_fx_name GLOW_NS(ag_fx_name)
 #define ag_fx_off GLOW_NS(ag_fx_off)
 #define ag_fx_touch GLOW_NS(ag_fx_touch)
+#define ag_host_song GLOW_NS(ag_host_song)
 #define ag_kit_col GLOW_NS(ag_kit_col)
 #define ag_kit_pad GLOW_NS(ag_kit_pad)
 #define ag_mod GLOW_NS(ag_mod)

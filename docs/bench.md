@@ -35,7 +35,20 @@ ATELIER wears `InkCase.glass` (Look/Ink.swift): dark blue glass, panels with one
 player a module is about. It follows the sixth round of the mockups, which Evan picked for the iPad on 26 December 2026.
 Cacophony keeps `InkCase.matte`. The effects have colours of their own (`Ink.effect`), none of them a player's.
 
+## A synth's own knobs
+
+**Synth** shows every knob of the module that the player in front plays (`BenchSynth.swift`), on the pages of its `module.json` and in its
+own colours. A page that is larger than the room goes on to another screen (`SynthPages.swift`): under a finger that turns a knob nothing
+scrolls. What is turned belongs to the sound: two players with the same sound share it, it comes back with the sound, and a song keeps it
+(`SynthKnobs` in `SongBody.swift`). It is offered only where a module is built in.
+
+A module's **own face** (`SynthFace.swift`) stands first, before those pages, where its smallest control is 40 points or more; the arrows
+open it over the whole screen anywhere. Its drawings come from `ModuleArt.xcassets`, which `apple/tools/modules.py` writes, because iOS draws no `.svg`
+from a plain file; other pictures come from the module's own folder. The module writes what moves on it only while it is seen.
+
 ## Not there yet
+
+- A module's light on a Lightpad, and its sockets.
 
 - Modules are moved from their menu, not dragged.
 - The arp's steps are shown, not edited: rests, note length and swing need the engine first.

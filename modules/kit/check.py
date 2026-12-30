@@ -17,7 +17,8 @@ MODULES = os.path.dirname(HERE)
 KINDS = ['sound', 'effect', 'control', 'generator']
 FAMILIES = ['keys', 'pluck', 'bass', 'lead', 'pad', 'strings', 'winds', 'voice', 'drums', 'loops', 'texture',
             'dynamics', 'tone', 'space', 'echo', 'motion', 'dirt', 'sequence', 'chords', 'utility']
-UNITS = ['norm', 'pan', 'bool', 'enum', 'gain', 's', 'ms', 'hz', 'db', 'ratio', 'semis', 'deg', 'beats', 'percent']
+UNITS = ['norm', 'pan', 'bool', 'enum', 'count', 'gain', 's', 'ms', 'hz', 'db', 'ratio', 'semis', 'deg', 'beats', 'percent']
+STEPS = ('bool', 'enum', 'count')         # whole numbers only
 PORTS = ['sound', 'notes', 'control']
 HEADERS = set('math.h string.h stdint.h stddef.h stdbool.h float.h limits.h tgmath.h assert.h stdalign.h cmath cstring cstdint '
               'cstddef cfloat climits algorithm array utility type_traits limits new initializer_list complex numeric '
@@ -30,7 +31,8 @@ ALLOWED = {m + s for m in MATHS for s in ('', 'f')} | set(
     '__stack_chk_fail __stack_chk_guard _GLOBAL_OFFSET_TABLE_ __assert_fail __muldc3 __mulsc3 __divdc3 __divsc3'.split())
 TEXT = {'.json', '.md', '.c', '.h', '.cpp', '.hpp', '.py', '.txt'}
 ART = {'.svg': b'', '.png': b'\x89PNG\r\n\x1a\n', '.jpg': b'\xff\xd8\xff'}
-CONTROLS = ('knob', 'switch', 'choice', 'envelope', 'steps', 'field')
+CONTROLS = ('knob', 'switch', 'choice', 'envelope', 'steps', 'field', 'pad')
+LETTERS = ('plain', 'round', 'serif', 'mono', 'wide', 'narrow')
 
 
 class Problems:
@@ -71,6 +73,7 @@ def check_files(folder, p):
                 if not b.startswith(ART[ext]): p.fail(f'{rel} is not a {ext[1:]} file inside')
                 if ext == '.svg' and (b'<svg' not in b or re.search(rb'<script|<foreignObject|<!ENTITY|\son\w+\s*=|(href|src)\s*=\s*["\'](?!#|data:image/)|url\(\s*["\']?(?!#)', b, re.I)):
                     p.fail(f'{rel}: a plain drawing only, with no scripts and nothing loaded from elsewhere')
+                elif ext == '.svg' and re.search(rb'<(filter|text|style|mask|animate)\b|\bclass\s*=', b): p.warn(f'{rel}: iOS may not draw filters, text, style sheets, masks or animation in an svg. Draw words as paths, and put soft glows in a png')
             elif ext not in TEXT: p.fail(f'{rel}: only text files belong here ({" ".join(sorted(TEXT))}), and pictures in art. Recordings and waves go in a pack')
             elif os.path.getsize(f) > 1 << 20: p.fail(f'{rel} is over 1 MB')
     if art > 10 << 20: p.fail(f'art is {art / 1048576:.1f} MB; at most 10')
@@ -105,7 +108,7 @@ def light(c):
     return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]
 
 
-def check_look(folder, look, keys, p):
+def check_look(folder, look, keys, p, plays=True):
     """The module's own style: colours, letters, knobs, and if it likes a face with its own artwork."""
     if look is None: return
     if not isinstance(look, dict): p.fail('look is an object'); return
@@ -115,7 +118,7 @@ def check_look(folder, look, keys, p):
         a, b = sorted((light(col['ink']), light(col[ground]))); r = (b + 0.05) / (a + 0.05)
         if r < 4.5: p.fail(f'look.colors: ink on {ground} has a contrast of {r:.1f}; 4.5 is the least that can be read on a stage')
     if look.get('knob', 'arc') not in ('arc', 'cap', 'dot', 'bar'): p.fail('look.knob: arc, cap, dot or bar')
-    if look.get('letters', 'plain') not in ('plain', 'round', 'serif', 'mono'): p.fail('look.letters: plain, round, serif or mono')
+    if look.get('letters', 'plain') not in LETTERS: p.fail(f'look.letters: one of {", ".join(LETTERS)}')
     face = look.get('face')
     if face is None: return
     def picture(f): 
@@ -130,25 +133,36 @@ def check_look(folder, look, keys, p):
             x, y, w, t = (it[k] for k in ('x', 'y', 'w', 'h'))
             if not all(map(number, (x, y, w, t))) or x < 0 or y < 0 or w <= 0 or t <= 0 or x + w > 1000 or y + t > h: p.fail(f'{at}: it does not lie inside the face (1000 by {h})'); continue
             if 'color' in it and not hexes(it['color']): p.fail(f'{at}: color like "#102030"')
+            if it.get('align', 'left') not in ('left', 'center', 'right') or it.get('letters', 'plain') not in LETTERS or it.get('blend', 'add') != 'add': p.fail(f'{at}: align is left, center or right; letters one of {", ".join(LETTERS)}; blend only "add"')
             if kind in CONTROLS:
                 if w < 60 or t < 60: p.fail(f'{at}: at least 60 by 60, so that a finger hits it')
                 for (o, a, b, c, d) in touch:
                     if x < a + c and a < x + w and y < b + d and b < y + t: p.fail(f'{at} lies over {o}')
                 touch.append((at, x, y, w, t))
-                rs = [it['x_row'], it['y_row']] if kind == 'field' else it['rows'] if kind in ('envelope', 'steps') else [it['row']]
+                rs = [] if kind == 'pad' else [it['x_row'], it['y_row']] if kind == 'field' else it['rows'] if kind in ('envelope', 'steps') else [it['row']]
                 for k in rs:
                     if k not in keys: p.fail(f'{at}: no row {k!r}')
                     elif kind in ('switch', 'choice') and keys[k].get('unit') != {'switch': 'bool', 'choice': 'enum'}[kind]: p.fail(f'{at}: {k} is not a {kind}')
                 if it.get('style', 'arc') not in ('arc', 'cap', 'dot', 'bar', 'none'): p.fail(f'{at}: style is arc, cap, dot, bar or none')
+                if kind == 'pad':
+                    if not isinstance(it.get('note'), int) or not 0 <= it['note'] <= 127 or not text(it.get('name'), 12): p.fail(f'{at}: note 0 to 127, and a name of 1 to 12 characters')
+                    if not plays: p.fail(f'{at}: a pad plays a note, but there is no notes input')
             elif kind == 'text':
                 if not text(it.get('text'), 60) or not number(it.get('size')) or it['size'] < 16: p.fail(f'{at}: text up to 60 characters, size 16 or more')
+            elif kind == 'value':
+                if it['row'] not in keys: p.fail(f'{at}: no row {it["row"]!r}')
+                if not number(it.get('size')) or it['size'] < 16: p.fail(f'{at}: size 16 or more')
             elif kind == 'picture':
                 picture(it['file'])
-                if 'by' in it and (not isinstance(it['by'], int) or not 0 <= it['by'] < 128 or it.get('move') not in ('turn', 'fade', 'right', 'up', 'grow') or not number(it.get('to'))): p.fail(f'{at}: by (a view number 0 to 127), move (turn, fade, right, up, grow) and to (how far)')
+                r = keys.get(it.get('row'))
+                if 'row' in it and (r is None or 'by' in it): p.fail(f'{at}: no row {it["row"]!r}' if r is None else f'{at}: it moves by a view number or with a row, not both')
+                if 'at' in it and (r is None or r.get('unit') not in ('bool', 'enum', 'count') or not number(it['at']) or not r['min'] <= it['at'] <= r['max']): p.fail(f'{at}: at is one value of a switch, a choice or a count')
+                if ('by' in it or 'row' in it) and (not isinstance(it.get('by', 0), int) or not 0 <= it.get('by', 0) < 128 or it.get('move') not in ('turn', 'fade', 'show', 'right', 'up', 'grow') or not number(it.get('to'))): p.fail(f'{at}: by (a view number 0 to 127) or row, move (turn, fade, show, right, up, grow) and to (how far)')
             elif kind == 'curve':
                 a, c = it['view']
                 if not isinstance(a, int) or not isinstance(c, int) or a < 0 or c < 2 or a + c > 128: p.fail(f'{at}: view is [first, count] inside 0 to 127')
-            else: p.fail(f'look.face: as {kind!r} is not {", ".join(CONTROLS)}, text, picture or curve')
+                if it.get('draw', 'line') not in ('line', 'fill', 'mirror', 'bars', 'dots', 'ring') or not number(it.get('line', 4)) or not 1 <= it.get('line', 4) <= 40: p.fail(f'{at}: draw is line, fill, mirror, bars, dots or ring, and line (how thick) 1 to 40')
+            else: p.fail(f'look.face: as {kind!r} is not {", ".join(CONTROLS)}, text, value, picture or curve')
         if not touch: p.fail('look.face: put some controls on it')
     except (KeyError, TypeError, ValueError, AttributeError) as e: p.fail(f'look.face: {{ height, art, items: [ {{ as, x, y, w, h, ... }} ] }} ({type(e).__name__}: {e})')
 
@@ -190,6 +204,7 @@ def check_module_json(folder, p):
             p.fail(f'{at}: numbers with min <= def <= max, and min < max'); r.update(min=0, max=1); r['def'] = 0; continue
         if r.get('curve', 'lin') not in ('lin', 'log'): p.fail(f'{at}: curve is lin or log')
         if r.get('curve') == 'log' and r['min'] <= 0: p.fail(f'{at}: a log curve needs min above 0')
+        if r['unit'] == 'count' and any(r[x] != int(r[x]) for x in ('min', 'def', 'max')): p.fail(f'{at}: count goes in whole numbers')
         if r['unit'] in ('bool', 'enum'):
             if any(r[x] != int(r[x]) for x in ('min', 'def', 'max')) or r['min'] != 0: p.fail(f'{at}: {r["unit"]} counts in whole numbers from 0')
             if r['unit'] == 'bool' and r['max'] != 1: p.fail(f'{at}: bool goes from 0 to 1')
@@ -259,7 +274,26 @@ def check_module_json(folder, p):
         else: p.fail('faces.lightpad: as is squares or field')
     except (KeyError, TypeError): p.fail('faces.lightpad: { as: "field", x, y } or { as: "squares", squares: [25] }')
 
-    check_look(folder, m.get('look'), keys, p)
+    pen = faces.get('pencil')
+    if pen is not None:
+        if not isinstance(pen, dict): p.fail('faces.pencil: { press, tilt, roll, squeeze, assign }'); pen = {}
+        for k, v in pen.items():
+            at = f'faces.pencil {k}'
+            if k == 'assign':
+                if not isinstance(v, bool): p.fail(f'{at}: true or false')
+                continue
+            if k not in ('press', 'tilt', 'roll', 'squeeze'): p.fail(f'{at}: only press, tilt, roll, squeeze and assign'); continue
+            r = v.get('row') if isinstance(v, dict) else None
+            if not isinstance(r, str) or r not in keys: p.fail(f'{at}: no row {r!r}'); continue
+            if r not in shown: p.fail(f'{at}: {r} is on no page of the panel, so it could be reached only with a Pencil')
+            unit = keys[r].get('unit')
+            if k == 'squeeze':
+                if unit not in ('bool', 'enum'): p.fail(f'{at}: {r} is not a switch or a choice')
+            else:
+                if unit in STEPS: p.fail(f'{at}: {r} goes in steps; it needs a knob that glides')
+                if not number(v.get('amount')) or not -1 <= v['amount'] <= 1 or v['amount'] == 0: p.fail(f'{at}: amount is -1 to 1, and not 0')
+
+    check_look(folder, m.get('look'), keys, p, n['notes', 'in'] > 0)
 
     phrase = m.get('phrase', [])
     if n['notes', 'in'] and not phrase: p.fail('phrase: a few notes that show it off')
@@ -291,9 +325,9 @@ def check_sounds(folder, d, p):
         for k, val in knobs.items():
             r = d['keys'].get(k)
             if not r: p.fail(f'sound {x["name"]}: no row {k!r}')
-            elif not number(val) or not r['min'] <= val <= r['max'] or (r['unit'] in ('bool', 'enum') and val != int(val)): p.fail(f'sound {x["name"]}: {k} {val!r} is outside {r["min"]} to {r["max"]}')
+            elif not number(val) or not r['min'] <= val <= r['max'] or (r['unit'] in STEPS and val != int(val)): p.fail(f'sound {x["name"]}: {k} {val!r} is outside {r["min"]} to {r["max"]}')
             else: v[r['index']] = float(val)
-        out.append((x['name'], v))
+        out.append((x['name'], v, x.get('family', d['m']['family']) not in ('drums', 'loops', 'texture')))
     return out
 
 
@@ -303,7 +337,7 @@ def gen_h(d, sounds):
     mid = d['m']['id']; n = d['n']; ph = d['phrase'] or [dict(at=0, len=1, note=60, strike=0.8)]
     chord = list(dict.fromkeys(d['notes']))[:8] or [48, 52, 55, 60, 64, 67, 72, 76]
     if not n['notes', 'in']: ph = []
-    rows = ',\n'.join(f'  {{ {s(r["key"])}, {f(r["def"])}, {f(r["min"])}, {f(r["max"])}, {int(r["unit"] in ("bool", "enum"))} }}' for r in d['rows'])
+    rows = ',\n'.join(f'  {{ {s(r["key"])}, {f(r["def"])}, {f(r["min"])}, {f(r["max"])}, {int(r["unit"] in STEPS)}, {int(r.get("curve") == "log")} }}' for r in d['rows'])
     return f'''/* written by check.py */
 #define M agm_{re.sub("[.-]", "_", mid)}
 #define MODULE_ID {s(mid)}
@@ -313,13 +347,14 @@ extern "C"
 extern
 #endif
 const agm_module M;
-typedef struct {{ const char *key; float def, min, max; int steps; }} Row;
+typedef struct {{ const char *key; float def, min, max; int steps, log; }} Row;
 static const Row ROWS[] = {{
 {rows} }};
 enum {{ N_ROWS = {len(d["rows"])}, N_SOUNDS = {len(sounds)}, N_PHRASE = {len(ph)}, N_CHORD = {len(chord)}, N_NOTES_IN = {n["notes", "in"]}, N_NOTES_OUT = {n["notes", "out"]},
   N_SOUND_IN = {n["sound", "in"]}, N_SOUND_OUT = {n["sound", "out"]}, N_CONTROL_OUT = {n["control", "out"]} }};
-static const char *const SOUND_NAME[] = {{ {", ".join(s(a) for a, _ in sounds)} }};
-static const float SOUND_KNOBS[][{len(d["rows"])}] = {{ {", ".join("{ " + ", ".join(map(f, v)) + " }" for _, v in sounds)} }};
+static const char *const SOUND_NAME[] = {{ {", ".join(s(a) for a, _, _ in sounds)} }};
+static const int SOUND_PITCHED[] = {{ {', '.join(str(int(t)) for _, _, t in sounds)} }};   /* 0: drums, loops and textures */
+static const float SOUND_KNOBS[][{len(d["rows"])}] = {{ {", ".join("{ " + ", ".join(map(f, v)) + " }" for _, v, _ in sounds)} }};
 static const float CONTROL_MIN[] = {{ {", ".join(map(f, d["ctl"] + [0]))} }};
 static const int CHORD_KEYS[] = {{ {", ".join(map(str, chord))} }};
 static const struct {{ float at, len; int note; float strike, press, slide; }} PHRASE[] = {{ {", ".join(f"{{ {f(q['at'])}, {f(q['len'])}, {q['note']}, {f(q['strike'])}, {f(q.get('press', 0))}, {f(q.get('slide', 0))} }}" for q in ph + [dict(at=0, len=0, note=0, strike=0)])} }};
@@ -400,6 +435,9 @@ def check(folder, a):
     main = check_files(folder, p)
     d = check_module_json(folder, p)
     sounds = check_sounds(folder, d, p) if d else []
+    if a.header and d and sounds:
+        with open(a.header, 'w', encoding='utf-8') as f: f.write(gen_h(d, sounds))
+        return not p.fails
     if main and d and sounds: build_and_play(folder, main, d, sounds, a, p)
     ok = not p.fails
     print(f'{"OK" if ok else "NOT OK"}: {len(p.fails)} problems, {len(p.warns)} warnings\n'); return ok
@@ -408,6 +446,7 @@ def check(folder, a):
 if __name__ == '__main__':
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('module', nargs='*'); ap.add_argument('--all', action='store_true'); ap.add_argument('--wav'); ap.add_argument('--pack')
+    ap.add_argument('--header', help='only write what the JSON says as a C header, for the app\'s own tests')
     ap.add_argument('--asan', action='store_true'); ap.add_argument('--timeout', type=int, default=600)
     a = ap.parse_args()
     todo = a.module + ([os.path.join(MODULES, x) for x in sorted(os.listdir(MODULES)) if os.path.isfile(os.path.join(MODULES, x, 'module.json'))] if a.all else [])

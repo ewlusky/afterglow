@@ -8,13 +8,32 @@
 import Foundation
 import GlowKit
 
+/// The knobs of modules' sounds that a person turned: by the sound's id, then by the row's key. What is not here is as the
+/// sound came. (By the sound, not the player: two players with the same sound play the same copy of it.)
+struct SynthKnobs: Codable, Equatable {
+  private(set) var of: [String: [String: Double]] = [:]
+
+  /// `v` nil: as it came.
+  mutating func set(_ sound: String, _ key: String, _ v: Double?) {
+    of[sound, default: [:]][key] = v
+    if of[sound]?.isEmpty ?? false { of[sound] = nil }
+  }
+  mutating func reset(_ sound: String) { of[sound] = nil }
+
+  private static let name = "desk.turned.v1"
+  static func kept(in store: UserDefaults) -> SynthKnobs? { store.data(forKey: name).flatMap { try? JSONDecoder().decode(SynthKnobs.self, from: $0) } }
+  func keep(in store: UserDefaults) { if let data = try? JSONEncoder().encode(self) { store.set(data, forKey: SynthKnobs.name) } }
+}
+
 struct SongBody: Codable, Equatable {
   var stage: GlowStage.Kept
   var dials: Dials
   var book: ChordBook
+  /// (nothing, in a song from before there was this)
+  var turned = SynthKnobs()
 
-  init(stage: GlowStage.Kept, dials: Dials, book: ChordBook) {
-    (self.stage, self.dials, self.book) = (stage, dials, book)
+  init(stage: GlowStage.Kept, dials: Dials, book: ChordBook, turned: SynthKnobs = SynthKnobs()) {
+    (self.stage, self.dials, self.book, self.turned) = (stage, dials, book, turned)
   }
 
   init(from decoder: Decoder) throws {
@@ -24,7 +43,8 @@ struct SongBody: Codable, Equatable {
     let d = try? c.decode(Dials.self, forKey: .dials), b = try? c.decode(ChordBook.self, forKey: .book)
     dials = d.flatMap { $0.sane ? $0 : nil } ?? .plain
     book = b.flatMap { $0.tracks.count == ChordBook.count ? $0 : nil } ?? ChordBook()
+    turned = (try? c.decode(SynthKnobs.self, forKey: .turned)) ?? SynthKnobs()
   }
 
-  private enum CodingKeys: String, CodingKey { case stage, dials, book }
+  private enum CodingKeys: String, CodingKey { case stage, dials, book, turned }
 }

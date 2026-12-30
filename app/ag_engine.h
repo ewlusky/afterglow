@@ -75,13 +75,26 @@ int ag_pcm_slot_synth(int slot, const agb_sound *b, const agb_synth *o);
      AGH_BEND   v semitones from the note          AGH_PRESS  v 0..1          AGH_SLIDE  v -1..1 from where it landed
      AGH_QUIET  every voice silent at once         AGH_MACRO  note the macro 0..2, v -1..1 (0: as it was made)
      AGH_TEMPO  v beats a minute
+   and to one that asks for it (song): where the song is, before anything it plays there; `at` is 0
+     AGH_SONG   note 1 the loops' clock runs, v its place in beats where the block begins (every block); 0 it stands (once)
+     AGH_KEY    note the root's pitch class, ch the scale's notes as bits (bit 0 the root): when it changes
+     AGH_CHORD  the same for the chord that is held or played now; ch 0: none
    render: n frames (32 .. AG_BLOCK, by 32) into l and r. */
-enum { AGH_ON, AGH_OFF, AGH_BEND, AGH_PRESS, AGH_SLIDE, AGH_QUIET, AGH_MACRO, AGH_TEMPO };
+enum { AGH_ON, AGH_OFF, AGH_BEND, AGH_PRESS, AGH_SLIDE, AGH_QUIET, AGH_MACRO, AGH_TEMPO, AGH_SONG, AGH_KEY, AGH_CHORD };
 typedef struct {
   void *ctx;
   void (*say)(void *ctx, int what, int at, int ch, int note, float v);
   void (*render)(void *ctx, float *l, float *r, int n);
+  int song;                                     /* 1: it is told the song's place, key and chord */
+  void (*fx)(void *ctx, float *l, float *r, int n);   /* 0, or it is an effect (render is then never called) */
 } ag_host;
+/* An effect of the host's is a sound like the others: it stands on a track, that track's notes play it (a pad that is held),
+   its loops play it again, its macros turn it. What it works on is another player or everything (ag_prm.fx_aim): each block,
+   whether a note is held or not, fx gets that sound in l and r and leaves there what it makes of it, n frames by 32. On one
+   player it stands before the chorus, the echo and the room, so what goes there has been through it too. On everything it
+   stands after them and before the punch-ins and the FX pad; a player outside the FX pad's mask is not in it. Several on the
+   same player work one after the other, in the order of their tracks. With its own track muted the sound passes it by. */
+void ag_host_song(int run, float beat, int key, int scale, int root, int chord);   /* each block, from the player */
 /* b as above (its name, kind, colours, macros' names and gain are read). h = 0: the sound's name and colours only, for a
    copy of the engine that never plays. 1, or 0 (the slot is then empty) */
 int ag_pcm_slot_host(int slot, const agb_sound *b, const ag_host *h);
@@ -141,6 +154,9 @@ typedef struct {
 #ifdef AG_HEADROOM
   int32_t headroom;                   /* 1: a mix too loud for the output's soft knee is turned down before it gets there
                                          (ag_engine.c headroom_sub) */
+#endif
+#ifdef AG_HOST_SLOTS
+  int32_t fx_aim[AG_TRACKS];          /* what the effect on this track works on (ag_host.fx): 0 everything, 1 .. 4 that player */
 #endif
 #ifdef AG_FX_LINE
   int32_t fx_line;                    /* 1: EMULSION's and WOBBLER's delays listen while they are off, so that they are full

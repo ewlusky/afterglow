@@ -10,3 +10,5 @@ apple/*.xcodeproj/
 apple/App/Info.plist
 apple/DerivedData/
 apple/Made/
+# (a code index that a tool on the PC writes)
+.enola/

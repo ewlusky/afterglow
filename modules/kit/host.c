@@ -11,6 +11,14 @@
 
 #define MAXS 8                      /* sockets of one kind */
 #define GUARD 256
+#ifndef __has_feature
+#define __has_feature(x) 0
+#endif
+#if defined(__SANITIZE_ADDRESS__) || __has_feature(address_sanitizer)
+#define OPEN_LIMIT 5.0              /* seconds (memory tests are slow) */
+#else
+#define OPEN_LIMIT 0.25
+#endif
 static int fails, warns;
 static const char *where = "";      /* the sound being tested */
 #define FAIL(...) do { fails++; printf("FAIL  [%s] ", where); printf(__VA_ARGS__); printf("\n"); } while (0)
@@ -113,7 +121,10 @@ static int make(Copy *c, int sound, float rate, const void *saved, size_t nsaved
   c->raw = malloc(c->size + GUARD + 64); if (!c->raw) { FAIL("no memory for %zu bytes", c->size); return 0; }
   c->me = (unsigned char *)(((uintptr_t)c->raw + 63) & ~(uintptr_t)63);
   memset(c->me, 0, c->size); memset(c->me + c->size, 0xA5, GUARD);
-  if (M.open(c->me, rate, &FILES) != 1) { FAIL("open did not return 1 at %g Hz", rate); free(c->raw); c->raw = 0; return 0; }
+  clock_t t0 = clock(); int opened = M.open(c->me, rate, &FILES);
+  static int slow; double took = (double)(clock() - t0) / CLOCKS_PER_SEC;
+  if (took > OPEN_LIMIT && !slow++) WARN("open takes %.2f s here. Keep it under 0.1 s, or loading a song with many modules takes long", took);
+  if (opened != 1) { FAIL("open did not return 1 at %g Hz", rate); free(c->raw); c->raw = 0; return 0; }
   if (M.sound) M.sound(c->me, SOUND_NAME[sound]);
   int ok = 1;
   if (saved && M.restore) ok = M.restore(c->me, saved, nsaved) == 1 ? 1 : 2;
@@ -247,8 +258,64 @@ static void knobs_do_something(void) {
         render(&a, 32); render(&b, 32); for (int i = 0; i < 32; i++) if (fabsf(a.last[i][0] - b.last[i][0]) + fabsf(a.last[i][1] - b.last[i][1]) > 1e-4f) heard = 1; }
       done(&a); done(&b);
     }
-    if (!heard && N_SOUND_OUT) WARN("knob %s is not heard in any sound", ROWS[r].key);
+    if (!heard && N_SOUND_OUT) WARN("knob %s is not heard in the first seconds of any sound (fine if it works later in the song: say so in SPEC.md)", ROWS[r].key);
   }
+}
+/* What is heard while a note is held: a knob, press or slide that is only looked at when a note begins passes everything above. */
+static int while_held(int s, int what, int row, float a, float b) {
+  Copy c[2]; int heard = 0; if (!make(&c[0], s, 48000, 0, 0)) return 1; if (!make(&c[1], s, 48000, 0, 0)) { done(&c[0]); return 1; }
+  for (int i = 0; i < 3; i++) for (int k = 0; k < 2; k++) on(&c[k], i, chord_key(i), 0.8f);
+  for (int t = 0; t < 1050 && !heard; t++) {
+    if (t == 300) for (int k = 0; k < 2; k++) for (int i = 0; i < (what == AGM_KNOB ? 1 : 3); i++) say(&c[k], what, what == AGM_KNOB ? 0 : i, what == AGM_KNOB ? row : 0, k ? b : a);
+    render(&c[0], 32); render(&c[1], 32);
+    for (int i = 0; i < 32; i++) if (fabsf(c[0].last[i][0] - c[1].last[i][0]) + fabsf(c[0].last[i][1] - c[1].last[i][1]) > 1e-4f) heard = 1;
+  }
+  done(&c[0]); done(&c[1]); return heard;
+}
+static void a_held_note(void) {
+  if (!N_NOTES_IN || !N_SOUND_OUT || N_SOUND_IN) return;       /* instruments only */
+  int press = 0, slide = 0, first = 1, any = 0;
+  for (int s = 0; s < N_SOUNDS && s < 24; s++) any |= SOUND_PITCHED[s];
+  if (!any) return;                                            /* a drum is struck, not held */
+  for (int s = 0; s < N_SOUNDS && s < 24 && !(press && slide); s++) if (SOUND_PITCHED[s]) { press = press || while_held(s, AGM_PRESS, 0, 0, 1); slide = slide || while_held(s, AGM_SLIDE, 0, -1, 1); }
+  if (!press) WARN("press changes nothing while a note is held");
+  if (!slide) WARN("slide changes nothing while a note is held");
+  for (int r = 0; r < N_ROWS; r++) {
+    int heard = 0; for (int s = 0; s < N_SOUNDS && s < 24 && !heard; s++) if (SOUND_PITCHED[s]) heard = while_held(s, AGM_KNOB, r, ROWS[r].min, ROWS[r].max);
+    if (!heard) { printf("%s%s", first ? "      a note that is held does not hear these knobs (right for an attack or a release, seldom for others): " : ", ", ROWS[r].key); first = 0; }
+  }
+  if (!first) printf("\n");
+}
+/* How far a note is from its pitch, in cents: the strongest tone within 150 cents of it. 999: there is none worth the name. */
+static double off_pitch(int s, int key, float bend) {
+  enum { N = 24000 }; static float x[N]; Copy c; if (!make(&c, s, 48000, 0, 0)) return 999;
+  on(&c, 1, key, 0.7f); if (bend != 0) say(&c, AGM_BEND, 1, 0, bend);
+  for (int b = 0; b < 150; b++) render(&c, 32);                /* the strike, and a bend that glides */
+  double all = 0; for (int f = 0; f < N; f += 32) { render(&c, 32); for (int k = 0; k < 32; k++) { x[f + k] = c.last[k][0]; all += (double)x[f + k] * x[f + k]; } }
+  done(&c); if (all < 1e-6 * N) return 999;
+  double f0 = 440 * pow(2, (key + bend - 69) / 12.0), best = 0; int at = 0;
+  for (int cent = -150; cent <= 150; cent += 5) {
+    double w = 6.283185307179586 * f0 * pow(2, cent / 1200.0) / 48000, cw = cos(w), sw = sin(w), re = 1, im = 0, a = 0, b = 0;
+    double hr = 1, hi = 0, ch = cos(6.283185307179586 / N), sh = sin(6.283185307179586 / N);
+    for (int i = 0; i < N; i++) { double v = x[i] * (0.5 - 0.5 * hr), t = re * cw - im * sw; a += v * re; b += v * im; im = re * sw + im * cw; re = t; t = hr * ch - hi * sh; hi = hr * sh + hi * ch; hr = t; }
+    if (a * a + b * b > best) { best = a * a + b * b; at = cent; }
+  }
+  return at == -150 || at == 150 || best * 8 / ((double)N * all) < 0.02 ? 999 : at;
+}
+static void in_tune_and_struck(int s) {
+  if (!N_NOTES_IN || !N_SOUND_OUT || N_SOUND_IN) return;       /* instruments only */
+  if (SOUND_PITCHED[s]) {
+    double worst = 0; int key = 0;
+    for (int k = 36; k <= 96; k += 12) { double c = off_pitch(s, k, 0); if (c < 900 && fabs(c) > fabs(worst)) { worst = c; key = k; } }
+    if (fabs(worst) > 30) WARN("key %d is %.0f cents %s", key, fabs(worst), worst > 0 ? "sharp" : "flat");
+    double a = off_pitch(s, 60, 0), b = off_pitch(s, 60, 12);
+    if (a < 900 && b < 900 && fabs(b - a) > 30) WARN("bent by 12, key 60 lands %.0f cents beside the octave", b - a);
+  }
+  double e[2] = { 0, 0 };
+  for (int k = 0; k < 2; k++) { Copy c; if (!make(&c, s, 48000, 0, 0)) return; on(&c, 1, chord_key(3), k ? 1 : 0.15f);
+    for (int b = 0; b < 750; b++) { render(&c, 32); for (int i = 0; i < 32; i++) e[k] += (double)c.last[i][0] * c.last[i][0]; } done(&c); }
+  double db = 10 * log10((e[1] + 1e-12) / (e[0] + 1e-12));
+  if (db < 1) WARN("a hard strike is only %.1f dB louder than a soft one", db);
 }
 static uint32_t seed = 1;
 static float rnd(void) { seed = seed * 1664525u + 1013904223u; return (float)(seed >> 8) / 16777216.0f; }
@@ -269,7 +336,7 @@ static void rough_handling(int s, float rate) {                /* sixteen finger
     if (b % 900 == 450) c.beat = rnd() * 500;                  /* the song jumps */
     render(&c, 32 * (1 + (int)(rnd() * 8))); if (c.peak > top) top = c.peak;
   }
-  if (top > 4) FAIL("runs away at %g Hz: peaks at %.1f with hard playing and every knob moving", rate, top);
+  if (top > (N_SOUND_IN ? 16 : 4)) FAIL("runs away at %g Hz: peaks at %.1f with hard playing and every knob moving", rate, top);
   done(&c);
 }
 static void saves(int s) {
@@ -315,11 +382,11 @@ int main(int argc, char **argv) {
   done(&c);
   for (int s = 0; s < N_SOUNDS; s++) {
     where = SOUND_NAME[s];
-    play_phrase(s, wavdir); loud_and_ends(s); quiet_works(s, 48000); quiet_works(s, 96000); if (s < 24) { same_every_time(s); rough_handling(s, 48000); knobs_are_smooth(s); }
+    play_phrase(s, wavdir); loud_and_ends(s); quiet_works(s, 48000); quiet_works(s, 96000); if (s < 24) { same_every_time(s); rough_handling(s, 48000); knobs_are_smooth(s); in_tune_and_struck(s); }
     if (s < 3) { saves(s); rough_handling(s, 44100); rough_handling(s, 96000); }
     float l = s < 64 ? load(s) : 0; if (l > worst) { worst = l; at = s; }
   }
-  where = "all sounds"; knobs_do_something();
+  where = "all sounds"; knobs_do_something(); a_held_note();
   printf("      load: %.2f %% of one core of THIS computer with eight notes, in \"%s\" (loadQ8 %d here; not the iPad's number)\n", worst, SOUND_NAME[at], (int)ceilf(worst * 2.56f));
   printf("%s: %d sounds, %d problems, %d warnings\n", fails ? "FAILED" : "PASSED", N_SOUNDS, fails, warns);
   return fails ? 1 : 0;

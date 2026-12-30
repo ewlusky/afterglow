@@ -1,5 +1,17 @@
 // The iPhone's app, tapped from the outside (Taps.swift).
 // SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
+//
+// Every page, and what taps it (apple/App; testAuditOfEveryPage reads most of them as well):
+//   pads              testPads, testNoFingerLeavesANote, testFirstLoop
+//   chords, arp       testChordsPage, testChordsCanBeHit; testArpPage
+//   effects, beat     testEffectsPage; testBeat
+//   loops and mixer   testMixer, testMuteAndClear, testUndoAndRedo
+//   sounds            testLovedSounds, testClosingSoundsKeepsTheChoice, testFindingASoundByAWord, testRecentHasEverySoundOneStayedWith
+//   touch             testTouchPage
+//   the song          testSongPage; its songs testTwoSongsKeepTheirLoops, testNamingCopyingAndDeletingASong
+//   a recording       testRecordingTheSoundHasACountInAndNoClick, testARecordingThatWasCutOffIsKept
+//   instruments       testInstruments, testEveryPageWhileLoopsGo
+// and all that a song keeps: testASongIsTheSameAfterARestart, testASongIsTheSameAfterAnother.
 
 import XCTest
 
@@ -264,6 +276,563 @@ final class CacophonyTaps: Taps {
     note("the sheet: \(made.label), " + (look().first { $0.label.contains(", 0:") }?.label ?? "no length"))
     try tap("Done")
     XCTAssertTrue(state(kit, goes), "the loop goes on: \(states)")
+  }
+
+  // MARK: the beat
+
+  /// The drummer starts and stops, is not put into a loop, and is silent in a new song.
+  func testBeat() throws {
+    try open()
+    try front(kit)
+    try tap("Beat")
+    try see("How busy: Kick")
+    try tap("Start beat")
+    try see("Stop beat")
+    try tap("Fill", for: 1)
+    picture("beat")
+    audit("beat")
+    try tap("Stop beat")
+    try see("Start beat")
+    try tap("Start beat")
+    try see("Stop beat")
+    XCTAssertEqual(states[kit], "No loop")
+    try song()
+    try tap("New song")
+    away()
+    try front(kit)
+    try tap("Beat")
+    XCTAssertTrue(sees("Start beat", within: 5), "the drummer plays on in a new song")
+  }
+
+  // MARK: every page
+
+  /// Something on a page that can be longer than the screen: the page is pushed until it is there. (By its edge, where nothing
+  /// else is under the finger. What is far below may not have been made yet.)
+  private func reach(_ name: String, file: StaticString = #filePath, line: UInt = #line) throws -> Seen {
+    let high = app.frame.height
+    for _ in 0..<8 {
+      let s = find(name, in: look()), y = s?.middle.y ?? high
+      if let s = s, y > 74, y < high * 0.93 { return s }
+      let from: CGFloat = y > 74 ? 0.8 : 0.35, to: CGFloat = y > 74 ? 0.4 : 0.75
+      spot(CGPoint(x: 8, y: high * from)).press(forDuration: 0.05, thenDragTo: spot(CGPoint(x: 8, y: high * to)))
+      wait(0.8)
+    }
+    return try see(name, within: 1, file: file, line: line)
+  }
+
+  /// What it says and whether it is chosen, for a message.
+  private func seen(_ name: String) -> String { find(name, in: look()).map { "\($0.label) = \($0.value)" } ?? "\(name) is not there" }
+
+  /// The song's page closes. (Its head goes up with the rest.)
+  private func leaveSong() throws {
+    spot(try reach("Close").middle).tap()
+    away()
+  }
+
+  /// (its name can stand beside it once more, as a word)
+  private func fader(_ name: String) -> Seen? { look().first { $0.label == name && $0.value.hasSuffix(" percent") } }
+
+  /// A fader put to a place along it, 0 ... 1. -> what it says then, in percent.
+  @discardableResult
+  private func slide(_ name: String, to x: Double, upright: Bool = false, file: StaticString = #filePath, line: UInt = #line) throws -> Int {
+    _ = try reach(name, file: file, line: line)
+    let f = try XCTUnwrap(fader(name), "“\(name)” is no fader", file: file, line: line)
+    place(f, upright ? 0.5 : x, upright ? 1 - x : 0.5).press(forDuration: 0.25)
+    wait(0.4)                                           // (two quick taps put it back)
+    let says = fader(name)?.value ?? "", percent = Int(says.replacingOccurrences(of: " percent", with: ""))
+    let got = try XCTUnwrap(percent, "“\(name)” says “\(says)”", file: file, line: line)
+    XCTAssertEqual(Double(got), x * 100, accuracy: 6, "“\(name)” was put to \(x)", file: file, line: line)
+    return got
+  }
+
+  /// Something with that name is chosen, or says so.
+  private func chosen(_ name: String) -> Bool { until(5) { find(name, in: look())?.chosen ?? false } }
+  private func says(_ name: String, _ value: String) -> Bool { until(5) { find(name, in: look())?.value == value } }
+
+  /// The chords on the wheel or in their tiles.
+  private var chords: [Seen] {
+    let name = #"^[A-G][♭♯]?(m|°|\+|sus[24]|(m|maj|add)?[679]|7sus4|m7♭5|°7)?(/[A-G][♭♯]?)?(, (home|outside the key))?(, changed)?$"#
+    let low = look().filter { $0.type == .button && $0.frame.minY > 200 }
+    return low.filter { $0.label.range(of: name, options: .regularExpression) != nil }
+  }
+
+  func testPads() throws {
+    try open()
+    try front(0)
+    let was = tabs[0].label
+    try tap("Octave up")
+    XCTAssertTrue(sees("+1", within: 5))
+    try tap("Octave up")
+    XCTAssertTrue(sees("+2", within: 5))
+    XCTAssertFalse(try see("Octave up").enabled, "a third octave up")
+    for _ in 0..<2 { try tap("Octave down") }
+    XCTAssertTrue(until(5) { !sees("+1") })
+    try tap("Hold")
+    XCTAssertTrue(chosen("Hold"))
+    try play(2)
+    try tap("Hold")
+    XCTAssertTrue(until(5) { !(find("Hold", in: look())?.chosen ?? true) }, "Hold stays on")
+    try tap("Show me")
+    XCTAssertTrue(until(5) { look().contains { $0.label == "Stop" } }, "the app's finger does not play")
+    wait(2)
+    picture("shows")
+    XCTAssertTrue(until(40) { sees("Show me") }, "the app's finger never ends")
+    try tap("The next sound")
+    XCTAssertTrue(until(5) { tabs[0].label != was })
+    try tap("The sound before")
+    XCTAssertTrue(until(5) { tabs[0].label == was }, "\(tabs[0].label), not \(was)")
+    try front(kit)
+    XCTAssertFalse(try see("Octave up").enabled, "a kit has no octaves")
+  }
+
+  /// The chord in front gets another shape, from the list of them all.
+  private func reshape(_ shape: String) throws {
+    try tap("The chord ")
+    try tap(shape)
+    XCTAssertTrue(chosen(shape))
+    spot(CGPoint(x: 12, y: app.frame.height * 0.85)).tap()  // (beside the list: it goes)
+    XCTAssertTrue(until(5) { find("The chord ", in: look())?.value == shape && !sees("Augmented") }, "\(seen("The chord "))")
+  }
+
+  func testChordsPage() throws {
+    try open()
+    try front(0)
+    try tap("Chords")
+    XCTAssertTrue(says("Chords", "on"), "opening the page turns them on")
+    let home = try XCTUnwrap(chords.first { $0.label.contains(", home") }, "no home chord")
+    spot(home.middle).press(forDuration: 0.5)
+    try reshape("Suspended second")
+    XCTAssertTrue(chords.contains { $0.label.contains(", changed") }, "no chord has another shape: \(chords.map { $0.label })")
+    try tap("Inversion")
+    XCTAssertTrue(says("Inversion", "1st"))
+    picture("shape")
+    try tap("Show the piano")
+    try see("Hide the piano")
+    let keys = look().filter { $0.type == .button && $0.label.range(of: #"^[A-G][♭♯]? \d$"#, options: .regularExpression) != nil }
+    XCTAssertEqual(keys.filter { $0.chosen }.count, 3, "the piano shows \(keys.filter { $0.chosen }.map { $0.label })")
+    let other = try XCTUnwrap(keys.last { !$0.chosen && !$0.label.contains("♭") && !$0.label.contains("♯") }, "no other key")
+    place(other, 0.5, 0.85).tap()
+    XCTAssertTrue(until(5) { look().first { $0.label == other.label }?.chosen ?? false }, "\(other.label) does not come into the chord")
+    picture("piano")
+    try tap("Hide the piano")
+    try tap("Low note under each chord")
+    XCTAssertTrue(says("Low note under each chord", "on"))
+    try tap("Chords as")
+    XCTAssertTrue(says("Chords as", "the seven of the key"))
+    XCTAssertEqual(chords.count, 7, "\(chords.map { $0.label })")
+    try tap("Strings of the chord")
+    picture("strings")
+    try tap("Chords")
+    XCTAssertTrue(says("Chords", "off"))
+    // (a bass plays one note at a time)
+    try front(2)
+    try see("plays one note at a time")
+    try tap("Turn the arp on")
+    XCTAssertTrue(until(5) { chords.count > 6 }, "no chords with the arp on")
+    try tap("Pads")
+    XCTAssertTrue(chosen("Arp") && chosen("Chords"))
+  }
+
+  func testArpPage() throws {
+    try open()
+    try front(0)
+    try tap("Arp")
+    XCTAssertTrue(says("Arp", "on"), "opening the page turns it on")
+    try slide("How busy the arp is", to: 0.85)
+    try tap("Notes stay when you let go")
+    XCTAssertTrue(says("Notes stay when you let go", "on"))
+    try tap("The arp’s three rings", for: 1.5)
+    picture("arp")
+    try tap("Notes stay when you let go")
+    XCTAssertTrue(says("Notes stay when you let go", "off"))
+    try front(kit)
+    try see("Drums play no chords")
+    try tap("Choose a sound")
+    try see("Surprise me")
+    try tap("Close")
+    try see("Keep that")
+    try front(0)
+    try tap("Arp")
+    XCTAssertTrue(says("Arp", "off"))
+    try tap("Pads")
+    XCTAssertFalse(try see("Arp").chosen)
+  }
+
+  /// The four effects over their page, from the left.
+  private var cards: [Seen] {
+    let all = look().filter { $0.type == .button && $0.label.range(of: #"[, \n]+(Off|On|Left on)$"#, options: .regularExpression) != nil }
+    return all.sorted { $0.frame.minX < $1.frame.minX }
+  }
+
+  func testEffectsPage() throws {
+    try open()
+    try tap("Effects")
+    XCTAssertTrue(until(10) { cards.count == 4 }, "\(cards.map { $0.label })")
+    for i in 0..<4 {
+      spot(cards[i].middle).tap()
+      XCTAssertTrue(until(5) { cards[i].chosen })
+      let field = try see(": touch to hear it")
+      place(field, 0.25, 0.3).press(forDuration: 0.6)
+      XCTAssertTrue(until(5) { find(": touch to hear it", in: look())?.value != field.value }, "a finger on it turns nothing: \(seen(": touch to hear it"))")
+      XCTAssertTrue(cards[i].label.hasSuffix("Off"), "it stays on without being left on: \(cards[i].label)")
+    }
+    note("the effects: \(cards.map { $0.label })")
+    try tap("Leave on")
+    XCTAssertTrue(until(5) { cards[3].label.hasSuffix("Left on") })
+    picture("left on")
+    spot(cards[3].middle).press(forDuration: 0.9)
+    XCTAssertTrue(until(5) { cards[3].label.hasSuffix("Off") }, "half a second on it: \(cards[3].label)")
+    let was = cards[3].label
+    try tap("The next effect")
+    XCTAssertTrue(until(5) { cards[3].label != was })
+    try tap("The effect before")
+    XCTAssertTrue(until(5) { cards[3].label == was }, "\(cards[3].label), not \(was)")
+    try tap("Pads")
+    _ = try pads()
+  }
+
+  /// Levels, mutes, and a second row of loops.
+  func testMixer() throws {
+    try open()
+    try lay(kit)
+    let name = tabs[kit].label
+    try tap("Loops")
+    try slide(name + ", how loud", to: 0.3, upright: true)
+    try slide("The whole mix", to: 0.6, upright: true)
+    try tap("Mute " + name)
+    XCTAssertTrue(sees("Unmute " + name, within: 5) && state(kit) { $0 == "Muted" }, "\(states)")
+    try tap("Unmute " + name)
+    XCTAssertTrue(state(kit, goes), "\(states)")
+    try tap(name + ", loop 2")
+    try see("Recording, bar", within: 20)
+    try play(2)
+    try tap("Loop it now")
+    XCTAssertTrue(state(kit, within: 25, goes), "no second loop: \(states)")
+    try tap("Loops")
+    XCTAssertTrue(says("Row 2", "Plays"), "\(seen("Row 2"))")
+    picture("rows")
+    try tap("Row 1")
+    XCTAssertTrue(until(15) { find("Row 1", in: look())?.value == "Plays" }, "the first row does not come in: \(seen("Row 1"))")
+    try tap(name + ", loop 1")
+    try tap("Clear this loop")
+    XCTAssertTrue(state(kit) { $0 == "No loop" }, "\(states)")
+    let second = try see(name + ", loop 2")
+    XCTAssertTrue(second.value.contains("bar"), "the second loop went too: \(second.value)")
+  }
+
+  func testSongPage() throws {
+    try open()
+    try song()
+    try tap("F♯")
+    spot(try reach("Dorian").middle).tap()
+    XCTAssertTrue(chosen("F♯") && chosen("Dorian"))
+    for _ in 0..<3 { spot(try reach("Faster").middle).tap() }
+    XCTAssertTrue(until(5) { speed == 103 }, "\(speed)")
+    try tap("Slower")
+    XCTAssertTrue(until(5) { speed == 102 }, "\(speed)")
+    try slide("The whole mix", to: 0.6)
+    try flip("Only the scale’s notes on the pads")
+    try flip("Smoother room")
+    picture("song")
+    let beat = spot(try reach("Tap the beat").middle)
+    for _ in 0..<4 { beat.tap() }
+    note("tapping gives \(speed)")
+    try leaveSong()
+    XCTAssertTrue(sees("Key F♯ dorian, speed ", within: 5))
+    picture("pads")
+  }
+
+  /// The speed on the song's page.
+  private var speed: Int { look().filter { $0.label.hasSuffix("bpm") }.compactMap { Int($0.label.prefix { $0.isNumber }) }.first ?? 0 }
+
+  /// A switch with words beside it (which are there once more, as words): what it says, and the finger goes to the switch.
+  private func flips(_ words: String) -> Seen? { look().first { $0.label == words && !$0.value.isEmpty } }
+  private func flip(_ words: String) throws {
+    _ = try reach(words)
+    let was = try XCTUnwrap(flips(words), "“\(words)” is no switch")
+    place(was, 0.94, 0.5).tap()
+    XCTAssertTrue(until(5) { flips(words)?.value != was.value }, "“\(words)” stays \(was.value)")
+  }
+
+  func testTouchPage() throws {
+    try open()
+    try front(0)
+    try tap("Touch")
+    try see("Back to the pads")
+    let rows = look().filter { $0.type == .button && $0.frame.height > 60 && $0.frame.height < 76 && $0.frame.width > 300 }
+    note("what the hands do: \(rows.map { $0.label })")
+    XCTAssertEqual(rows.count, 5)
+    for r in rows {
+      spot(r.middle).tap()
+      XCTAssertTrue(until(5) { look().contains { $0.type == .button && $0.chosen && abs($0.frame.minY - r.frame.minY) < 2 } }, "\(r.label) is not chosen")
+      wait(1)
+    }
+    let knobs = look().filter { $0.value.hasSuffix(" percent") }.map { $0.label }
+    XCTAssertEqual(knobs.count, 3, "\(knobs)")
+    for (i, k) in knobs.enumerated() { try slide(k, to: [0.2, 0.7, 0.9][i]) }
+    picture("turned")
+    spot(try reach("Back to how it was made").middle).tap()
+    XCTAssertTrue(until(5) { look().filter { $0.value == "50 percent" }.count == 3 })
+    try tap("Back to the pads")
+    try see("Keep that")
+    try front(kit)
+    try tap("Touch")
+    try see("Back to the pads")
+    wait(1)
+    picture("kit")
+    try tap("Back to the pads")
+    try see("Keep that")
+  }
+
+  func testLovedSounds() throws {
+    try open()
+    try front(0)
+    let name = tabs[0].label
+    try tap(". All sounds")
+    try tap("Hear it")
+    XCTAssertTrue(until(5) { look().contains { $0.label == "Stop" } }, "no phrase")
+    try tap("Stop")
+    try see("Hear it")
+    let was = try see("Love " + name).chosen          // (a new start keeps no loved ones)
+    XCTAssertFalse(was)
+    try tap("Love " + name)
+    XCTAssertTrue(chosen("Love " + name))
+    try tap("Loved")
+    XCTAssertTrue(until(5) { tiles.contains { $0.hasPrefix(name) } }, "\(tiles)")
+    picture("loved")
+    try tap("Love " + name)
+    XCTAssertTrue(sees("Tap the heart beside a sound’s name", within: 5))
+    try tap("Mine")
+    XCTAssertTrue(sees("Your own sounds go here", within: 5))
+    picture("mine")
+    try tap("Close")
+    try see("Keep that")
+  }
+
+  /// Apple's own page for Bluetooth comes and goes. (A simulator has no Bluetooth: iOS may say so.)
+  func testInstruments() throws {
+    try open()
+    try tap("nstrument")
+    try see("What this device reports")
+    try see("Nothing is connected yet")
+    try tap("Look again")
+    try tap("Find over Bluetooth")
+    wait(3)
+    let ios = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+    if ios.alerts.firstMatch.exists {
+      note("iOS asks: \(ios.alerts.firstMatch.label), \(ios.alerts.firstMatch.buttons.allElementsBoundByIndex.map { $0.label })")
+      ios.alerts.firstMatch.buttons.element(boundBy: ios.alerts.firstMatch.buttons.count - 1).tap()
+      wait(1)
+    }
+    picture("bluetooth")
+    note("Apple's page: \(look().filter { !$0.label.isEmpty }.map { $0.label }.prefix(20))")
+    XCTAssertEqual(app.state, .runningForeground)
+    // (its sheet is pulled down by its top)
+    spot(CGPoint(x: app.frame.midX, y: app.frame.height * 0.09)).press(forDuration: 0.1, thenDragTo: spot(CGPoint(x: app.frame.midX, y: app.frame.height * 0.95)))
+    try see("What this device reports", within: 10)
+    try tap("Done")
+    try see("Keep that")
+  }
+
+  // MARK: a song is the same when it comes back
+
+  /// Every setting a song keeps, each put to something a new song does not have: key, scale, speed, volume; sounds, knobs,
+  /// octaves, levels, a mute; chords and a chord's own shape; the arp; the beat; the effects; and three loops in two rows.
+  private func fill() throws {
+    try song()
+    try tap("F♯")
+    spot(try reach("Dorian").middle).tap()
+    for _ in 0..<3 { spot(try reach("Faster").middle).tap() }
+    try slide("The whole mix", to: 0.6)
+    try flip("Only the scale’s notes on the pads")
+    try leaveSong()
+
+    try front(0)
+    for _ in 0..<2 { try tap("The next sound") }
+    try tap("Octave up")
+    try tap("Chords")
+    try tap("Chords as")
+    XCTAssertTrue(until(5) { chords.count == 7 })
+    spot(try XCTUnwrap(chords.first { $0.label.contains(", home") }).middle).press(forDuration: 0.4)
+    try reshape("Suspended second")
+    try tap("Inversion")
+    try tap("Show the piano")
+    try tap("Low note under each chord")
+    for _ in 0..<2 { try tap("Chords as") }             // (which chord was touched last is not kept: none is, now)
+    try tap("Arp")
+    try slide("How busy the arp is", to: 0.85)
+    try tap("Pads")
+    try tap("Touch")
+    try see("Back to the pads")
+    for (i, k) in look().filter({ $0.value.hasSuffix(" percent") }).map({ $0.label }).prefix(3).enumerated() { try slide(k, to: [0.2, 0.7, 0.9][i]) }
+    try tap("Back to the pads")
+
+    try front(1)
+    try tap("Arp")
+    try tap("Notes stay when you let go")
+    try tap("Pads")
+
+    try front(2)
+    try tap("The sound before")
+    try tap("Octave down")
+
+    try front(kit)
+    try tap("The next sound")
+    try tap("Beat")
+    try tap("The beat: Break")
+    try tap("Funk")
+    XCTAssertTrue(sees("The beat: Funk", within: 5))
+    for (g, x) in [("Kick", 0.9), ("Snare", 0.4), ("Hats", 0.75), ("Perc", 0.5)] { try slide("How busy: " + g, to: x, upright: true) }
+    try slide("Swing", to: 0.4)
+    try slide("Vary", to: 0.7)
+    try tap("Start beat")
+    try see("Stop beat")
+    try tap("Stop beat")
+    try see("Start beat")
+
+    try tap("Pads")
+    try tap("Effects")
+    XCTAssertTrue(until(10) { cards.count == 4 })
+    for (i, at) in [(0, (0.25, 0.3)), (3, (0.7, 0.6))] {
+      spot(cards[i].middle).tap()
+      XCTAssertTrue(until(5) { cards[i].chosen })
+      if i == 3 { try tap("The next effect") }
+      place(try see(": touch to hear it"), at.0, at.1).press(forDuration: 0.5)
+      if i == 0 { try tap("Leave on") }
+      let third = try XCTUnwrap(look().last { $0.value.range(of: #"^\d+ percent$"#, options: .regularExpression) != nil }, "no third knob")
+      try slide(third.label, to: 0.8)
+    }
+    try tap("Pads")
+
+    try lay(0)
+    try lay(kit)
+    try tap("Loops")
+    try tap(tabs[kit].label + ", loop 2")
+    try see("Recording, bar", within: 20)
+    try play(2)
+    try tap("Loop it now")
+    XCTAssertTrue(state(kit, within: 25, goes), "no second loop: \(states)")
+    try tap("Loops")
+    try slide(tabs[1].label + ", how loud", to: 0.3, upright: true)
+    try tap("Mute " + tabs[2].label)
+    try tap("Pads")
+  }
+
+  /// All that the app says of the song that is open, page by page, with its loops stopped.
+  private func reading() throws -> [String] {
+    if look().contains(where: { $0.label == "Stop" && $0.type == .button }) { try tap("Stop") }
+    XCTAssertTrue(until(10) { states.count == 4 && !states.contains(where: goes) }, "\(states)")
+    var all: [String] = []
+    /// What can be tapped, has a value or is chosen. `only`: what says that.
+    func add(_ page: String, only: String? = nil) {
+      wait(0.6)
+      for s in look() where !s.frame.isEmpty && !s.label.isEmpty {
+        // (what the app did last, and how many other songs there are, are not the song's)
+        if ["Undo", "Redo"].contains(s.label) || s.label.hasPrefix("Your songs") || s.label.contains("scroll bar") { continue }
+        let octave = s.label.range(of: #"^[+−]\d$"#, options: .regularExpression) != nil
+        guard octave || s.chosen || !s.value.isEmpty || s.type == .button else { continue }
+        if let o = only, !s.value.contains(o) { continue }
+        var words = "\(page): \(s.label)"
+        if !s.value.isEmpty { words += " = \(s.value)" }
+        if s.chosen { words += ", chosen" }
+        all.append(words)
+      }
+    }
+    for t in 0..<4 {
+      try front(t)
+      add("pads \(t)")
+      try tap("Touch")
+      try see("Back to the pads")
+      add("touch \(t)", only: "percent")
+      try tap("Back to the pads")
+      try see("Keep that")
+      // (for the bass, which has neither, opening them would turn them on)
+      if t == 0 {
+        try tap("Chords")
+        try see("The chord ")                           // (it comes when the line has nothing else to say)
+        add("chords \(t)")
+        try tap("Arp")
+      }
+      if t == 1 { try tap("Arp") }
+      if t < 2 { add("arp \(t)") }
+      if t == kit {
+        try tap("Beat")
+        add("beat")
+      }
+      if t != 2 { try tap("Pads") }
+    }
+    try tap("Effects")
+    XCTAssertTrue(until(10) { cards.count == 4 })
+    for i in 0..<4 {
+      spot(cards[i].middle).tap()
+      XCTAssertTrue(until(5) { cards[i].chosen })
+      add("effect \(i)")
+    }
+    try tap("Loops")
+    add("loops")
+    try tap("Pads")
+    try song()
+    for name in ["This song is called", "Only the scale’s notes on the pads", "The whole mix"] {
+      let s = try reach(name)
+      all.append("song: \(s.label) = \(flips(name)?.value ?? s.value)")
+    }
+    all.append("song: \(speed) bpm")
+    try leaveSong()
+    return all
+  }
+
+  private func compare(_ was: [String], _ now: [String], _ when: String) {
+    let gone = was.filter { !now.contains($0) }, came = now.filter { !was.contains($0) }
+    note("\(when): \(now.count) things read, \(gone.count) of them others than before")
+    XCTAssertTrue(gone.isEmpty && came.isEmpty, "\(when) the song is another. Before: \(gone). Now: \(came)")
+    XCTAssertEqual(was.count, now.count, when)
+  }
+
+  func testASongIsTheSameAfterARestart() throws {
+    try open()
+    try fill()
+    let was = try reading()
+    for line in was { note(line) }
+    for what in ["Key F♯ dorian, speed 103", "Chords as = the seven of the key", ", changed", "Inversion = 1st", "Show the strings", "beat: The beat: Funk", ", Left on", "loop 2 = Plays", "= Muted"] {
+      XCTAssertTrue(was.contains { $0.contains(what) }, "“\(what)” is nowhere: the test sets it, or does not read it")
+    }
+    wait(3)
+    app.terminate()
+    try open(fresh: false)
+    picture("again")
+    compare(was, try reading(), "after a restart")
+  }
+
+  /// The same for a song that was put away for another one, with a restart in between; and the other one is not touched by it.
+  func testASongIsTheSameAfterAnother() throws {
+    try open()
+    try fill()
+    let was = try reading()
+    try song()
+    let first = try called()
+    try tap("New song")
+    away()
+    XCTAssertTrue(until(15) { states == ["No loop", "No loop", "No loop", "No loop"] }, "a new song has loops: \(states)")
+    XCTAssertTrue(sees("Key C minor, speed 100, ", within: 5), "\(seen("Key "))")
+    try song()
+    let second = try called()
+    for _ in 0..<2 { spot(try reach("Slower").middle).tap() }
+    try leaveSong()
+    wait(3)
+    app.terminate()
+    try open(fresh: false)
+    XCTAssertTrue(sees("Key C minor, speed 98, " + second, within: 10), "\(seen("Key "))")
+    try song()
+    try tap("Your songs (")
+    try tap(first + ", ")
+    XCTAssertTrue(until(20) { sees("Key F♯ dorian, speed 103, " + first) && states.contains("Stopped") }, "\(states)")
+    wait(1)
+    compare(was, try reading(), "after another song")
+    try song()
+    try tap("Your songs (")
+    try tap(second + ", ")
+    XCTAssertTrue(until(20) { sees("Key C minor, speed 98, " + second) }, "\(seen("Key "))")
+    XCTAssertEqual(states, ["No loop", "No loop", "No loop", "No loop"])
   }
 
   // MARK: coming and going

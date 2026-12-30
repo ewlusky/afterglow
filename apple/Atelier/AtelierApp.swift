@@ -136,6 +136,13 @@ final class AtelierModel: ObservableObject {
   private(set) lazy var takes = Takes(host) { [weak self] in self?.note = $0 }
   private let library = GlowLibrary()
   private var slots: GlowSlots?
+  /// What a person turned on a module's sound, by its id (the desk keeps it).
+  var synthKnobs: ((String) -> [String: Double])?
+  /// A hand on the copy of a module that plays a sound, while a slot has it.
+  func hand(_ sound: String) -> GlowHand? { (slots?.held ?? []).compactMap { $0 }.first { $0.id == sound }?.hand }
+  /// One of its knobs, now; all of every module's, as the desk has them.
+  func turn(_ sound: String, row: Int, to v: Double) { hand(sound)?.turn(row, v) }
+  func wearSynthKnobs() { for case let h? in slots?.held ?? [] { h.hand?.wear(synthKnobs?(h.id) ?? [:]) } }
   private var builtIn: [Choice] = []
   private var watching: [NSObjectProtocol] = []
   /// The output and buffer length the notes' waits are being counted for (`readFacts`).
@@ -194,6 +201,7 @@ final class AtelierModel: ObservableObject {
       self?.readHeld()
       self?.note = "Memory was short: the sounds no track plays were let go"
     }
+    slots.turned = { [weak self] id in self?.synthKnobs?(id) ?? [:] }
     self.slots = slots
     // (the app was ended while one was being made. What the loops have to say comes after it, and stays)
     takes.rescue()

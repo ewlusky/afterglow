@@ -262,6 +262,36 @@ final class LibraryTests: XCTestCase {
     XCTAssertTrue(try sound(library, "First Pack", "Grain").isTropic, "what is not only samples is a sound for TROPIC")
   }
 
+  /// A module that is built in (modules/; a debug build has the example): its files read, each of its sounds in a slot and played.
+  func testAModulesSoundsPlayInTheSlots() throws {
+    let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("modules")
+    let all = GlowLibrary.instruments(in: folder)
+    let example = try XCTUnwrap(all.first { $0.id == "/module/atelier.syn.example" })
+    XCTAssertEqual(example.sounds.count, 4)
+    let engine = try XCTUnwrap(GlowEngine(sampleRate: 48_000))
+    for (n, s) in all.flatMap({ $0.sounds }).enumerated() {
+      XCTAssertTrue(GlowPackSound.isInstrument(s.id))
+      XCTAssertEqual(GlowLibrary.plannedBytes(s), 0)
+      let ready = try GlowLibrary.prepare(s)
+      XCTAssertEqual(ready.name, s.name)
+      XCTAssertTrue(ready.measured, s.name)
+      XCTAssertTrue(engine.put(ready, slot: n % engine.slotCount), s.name)
+    }
+    // what a person turned is on it as it goes into its slot, and can be taken back
+    let slots = GlowSlots(engine: engine), bell = example.sounds[1]
+    slots.turned = { $0 == bell.id ? ["ratio": 2.5, "level": 99, "gone": 1] : [:] }
+    let number = try slots.hold(try GlowLibrary.prepare(bell))
+    let hand = try XCTUnwrap(slots.held.compactMap { $0 }.first { $0.sound == number }?.hand)
+    XCTAssertEqual(hand.value(1), 2.5)
+    XCTAssertEqual(hand.value(5), 1, "never past its range")
+    XCTAssertEqual(hand.value(2), Double(Float(hand.of.sounds[1].knobs[2])))
+    hand.turn(0, 3)
+    XCTAssertEqual(hand.value(0), 3)
+    hand.wear([:])
+    XCTAssertEqual(hand.value(1), 3.5)
+    XCTAssertEqual(hand.value(0), Double(Float(hand.of.sounds[1].knobs[0])))
+  }
+
   /// An Equator2 preset on its own engine in a slot, its samples in another zip of the folder.
   func testAnEquator2PresetPlaysWithTheSamplesOfAnotherZip() throws {
     let library = try self.library(["Tropic.zip"])

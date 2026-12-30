@@ -5,6 +5,35 @@
 // ipad/core/engine.js readSnap reads it for the pages, and this is the same reading).
 
 import Foundation
+import GlowKit
+
+/// The player's events (app/ag_play.h PE_*). The numbers are generated: apple/tools/hubgen.py -> GlowHub.gen.swift.
+enum PE {
+  static let select = HubPE.select
+  static let sustain = HubPE.sustain
+  static let trackOff = HubPE.trackOff
+  static let demo = HubPE.demo
+  static let rec = HubPE.rec
+  static let undo = HubPE.undo
+  static let clear = HubPE.clear
+  static let clearAll = HubPE.clearAll
+  static let btnPlay = HubPE.btnPlay
+  static let panic = HubPE.panic
+  /// (AG_GROOVE) the drummer plays (1) or stops (0), and a fill while it is held (App/Beat.swift)
+  static let groove = HubPE.groove
+  static let fill = HubPE.fill
+  /// (the native engine's loop slots, AG_LOOP_SLOTS) a track's slot in on the next bar line; a set of them
+  static let queue = HubPE.queue
+  static let queueSet = HubPE.queueSet
+  /// "Keep that": what was just played on a track becomes a loop
+  static let keep = HubPE.keep
+  /// a slot's loop goes, the one that plays or one that waits
+  static let clearSlot = HubPE.clearSlot
+  /// the last change to the loops undone (0), or done again (1)
+  static let step = HubPE.step
+  /// right after a Keep that which set the speed: the one there was before
+  static let stay = HubPE.stay
+}
 
 /// A track's loop (app/ag_play.h AGL_*): none; the count-in runs; its first take is laid; it plays; a layer is laid.
 enum LoopState: Int {
@@ -33,6 +62,8 @@ struct Snap {
   var peak: [Float] = [0, 0, 0, 0]
   /// The clock: it runs, the beat (1 ... 4), beats of count-in to go, the bar.
   var running = false
+  /// The drummer plays (App/Beat.swift).
+  var groove = false
   var beat = 1
   var count = 0
   var bar = 1
@@ -87,6 +118,7 @@ struct Snap {
     }
     o += fxSlots * 2 + 3 + 5
     peak = [s[o], s[o + 1], s[o + 2], s[o + 3]]
+    groove = s[o + 5] != 0
     running = s[o + 9] != 0
     beat = i(o + 10)
     count = i(o + 12)
@@ -129,6 +161,7 @@ struct Snap {
 /// screens are drawn again only when it does.
 struct Transport: Equatable {
   var running = false
+  var groove = false
   var phrase = false
   var beat = 1
   var count = 0
@@ -147,6 +180,7 @@ struct Transport: Equatable {
 
   init(_ s: Snap) {
     running = s.running
+    groove = s.groove
     phrase = s.phrase
     beat = s.beat
     count = s.count

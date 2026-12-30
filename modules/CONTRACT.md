@@ -3,8 +3,10 @@
 Every rule of a module. [README.md](README.md) shows the way through them, [agm.h](agm.h) is the interface in C, and
 [kit/check.py](kit/check.py) tests nearly all of this. "The app" is Atelier, "Evan" its owner.
 
-**State on 30 December 2026: a draft.** The kit works. The app does not load modules yet, and it doesn't draw faces or cables
-yet. Until the first module plays in the app, names may still change.
+**State on 30 December 2026: a draft.** The kit works, and instruments play in the app, with the song's place, key and chord, their knobs kept with
+the song, and their own faces. Effects are chosen like a sound, under "Effect modules", and work on one player or on everything. Not there yet: cables,
+a module's light on a Lightpad, `faces.pencil`. Until the first module is in the app,
+names may still change.
 
 ## The folder
 
@@ -38,7 +40,7 @@ A copy is one use of the module. The same module in two slots is two copies, whi
 | Call | When | Rule |
 |---|---|---|
 | `size` | first | Bytes one copy needs, up to 32 MB. 0: it can't run. Files of a pack don't count |
-| `open` | once | `me` is that much memory, all zero, aligned to 64 bytes. May take a while: this is where tables are filled. Return 1 |
+| `open` | once | `me` is that much memory, all zero, aligned to 64 bytes. This is where tables are filled. It never runs on the audio thread, but keep it under 0.1 s, because a song may open many copies. Return 1 |
 | `sound` | once, after `open`. May be 0 | The name of the sound, for whatever is not a knob, such as which recordings to use. If every sound is made of knobs, leave it 0. Return 1 if you know the name, 0 if not |
 | `restore` | once, if the song has a save | See [Saving](#saving) |
 | `say` | before any `render` | One event. It counts from the first frame of the next `render` |
@@ -67,6 +69,9 @@ A copy is one use of the module. The same module in two slots is two copies, whi
 - **Beat.** While the song plays, `AGM_BEAT` comes before every `render`. The song can jump, so take it as it comes. With
   `AGM_STOP` the beats stop, and held notes stay held.
 - **Key and chord** are a root and a set of notes. Bit 0 is the root, bit 7 the fifth: C major is `0xAB5`, a minor chord `0x89`.
+  The chord is the one that Atelier's chords make, on any instrument, for as long as it is held or an arp plays it.
+- **A copy made while the song plays** hears `AGM_PLAY` and then `AGM_BEAT` before its first `render`, with the song's place at that moment. So don't wait
+  for beat 0 to begin.
 - `AGM_QUIET` stops everything, echoes too: silent within 960 frames at any rate (10 ms at 96,000), without a click.
 - When no note is held and the song has stopped, the sound ends within 30 seconds. So a note off always lets a very long tail end,
   even in an instrument that rings on. A held note may ring as long as it likes.
@@ -103,11 +108,11 @@ The example's file shows every part. Unknown fields are ignored.
 - **A key is never renamed, moved or used again**, because songs hold it. New rows go at the end.
 - `name` is what the player reads, up to 16 characters.
 - `unit`: `norm` (0 to 1), `pan` (-1 to 1), `gain`, `s`, `ms`, `hz`, `db`, `ratio`, `semis`, `deg`, `beats`, `percent`, `bool` (0 or 1),
-  `enum` (0 to max in whole numbers, with `choices`, a name for each).
+  `enum` (0 to max in whole numbers, with `choices`, a name for each), `count` (whole numbers from `min` to `max`, shown as they are).
 - `curve`: `lin`, or `log` for times and frequencies (then `min` is above 0). It says how the knob's travel maps to its range.
 - `main`: one to eight, the best ones to play with first. They get the best places on the devices.
 - A touch or a cable **moves a knob for a moment** and lets it spring back. You just get the sum as `AGM_KNOB`, often many times a
-  second. So every knob except `bool` and `enum` has to move without clicks.
+  second. So every knob except `bool`, `enum` and `count` has to move without clicks.
 - A knob normally changes the notes already sounding. Where that makes no sense, such as the material of a struck bar, it may count
   from the next note on.
 
@@ -126,6 +131,17 @@ An instrument's own modulation (envelopes, LFOs, what press does) is made of ord
 - An instrument has at least one notes input and a sound output. An effect has a sound input and output. At most 8 of one kind each way,
   and one notes input.
 - Every knob is a control input by itself: don't list any.
+
+**An effect** stands on a place like an instrument and works on another player or on everything, as the player chooses. Its `render` is called
+all the time, with that sound in `in[0]` and `in[1]`, whether or not a note is held, so:
+
+- What it is not asked to change it passes on **to the last bit** (copy it, don't filter it with a filter that is open). The app then keeps the
+  player's own echo and room as they were, and makes them from the effect's output as soon as that differs.
+- On one player it hears the dry sound, before echo and room. On everything it hears the whole mix, in blocks of 32 frames.
+- One that takes notes is played like an instrument: a held pad is a note, with press and slide, and loops play it again.
+- What comes in may be over full scale, up to about 4 when much plays, and the app turns it down later. So don't cut it off at 1: a loud
+  song would crackle in an effect that does nothing. What goes out stays under 16, whatever the knobs do.
+- It adds no delay of its own to what it passes on. If it fails, the app lets the sound through as it came.
 - Useful extras: an envelope, an LFO, how loud it is, the notes of its own sequencer.
 - The order in this list is the order in `agm_io` and in `emit`, counted for each kind and direction by itself.
 - **Everything works without a cable.** The app makes the usual connections, and draws the back of the rack from this list.
@@ -156,26 +172,63 @@ What every module has, so that it works on every device. The app draws these in 
 - **`light`** in `agm_io` lets the module light its 25 squares, for example the slice that sounds now. The app picks the colour and shows the touch
   itself. It is 0 when no pad shows the module.
 
+### An Apple Pencil Pro: `faces.pencil`
+
+Optional. A Pencil on the screen plays like a finger, and its pressure is strike and press. Here a module says what else the Pencil does. Nothing new
+arrives in `say`: it is all notes and `AGM_KNOB`. The app does not read this part yet; the shape is settled so that a module can already carry it.
+
+    "pencil": {
+      "press":   { "row": "drive", "amount": 0.4 },
+      "tilt":    { "row": "cutoff", "amount": 0.5 },
+      "roll":    { "row": "warp", "amount": 1 },
+      "squeeze": { "row": "sync" },
+      "assign":  true
+    }
+
+- **`press`, `tilt`, `roll`** lean on a knob while the tip is down, and it springs back when the tip lifts. `amount` is -1 to 1: the share of the
+  knob's range. `press` comes on top of the note's own `AGM_PRESS`. They need a knob that glides, not a `bool`, `enum` or `count`.
+- **`squeeze`** steps a `bool` or `enum` row once. It only arrives while the tip is off the glass, so it can't be held during a note.
+- **`assign`:** true lets the player choose other knobs and amounts, which the app keeps with the scene.
+- What a module leaves out does what the app does everywhere: roll leans on the first `main` knob, squeeze flips the screen's slot, tilt does nothing.
+- Everything must work without a Pencil, so each knob named here is on a page of the panel too.
+- Loops keep strike, bend, press and slide. In the first version tilt, roll and squeeze are live only: a loop doesn't repeat them.
+
 ### Its own look: `look`
 
 Optional, and wanted: every module may have an art style of its own.
 
 - **`colors`:** all five, as `"#rrggbb"`: `back`, `panel` (behind controls), `ink` (words), `accent`, `glow` (what moves). `ink` must be readable on `back`
   and `panel` (contrast 4.5 or more), because it is read on a dark stage.
-- **`knob`:** `arc`, `cap`, `dot` or `bar`. **`letters`:** `plain`, `round`, `serif` or `mono`.
+- **`knob`:** `arc`, `cap`, `dot` or `bar`. **`letters`:** `plain`, `round`, `serif`, `mono`, `wide` or `narrow`.
 - **`face`:** a front of its own, shown before the standard pages. It is a drawing 1000 wide and `height` 200 to 1000 high, with things placed on it:
 
 | `as` | Fields besides `x y w h` |
 |---|---|
-| `knob`, `switch`, `choice` | `row`. `style` may be `arc cap dot bar`, or `none` when your artwork shows the control and the app only takes the finger |
+| `knob`, `switch`, `choice` | `row`. `style` may be `arc cap dot bar`. **`none`** draws nothing: your artwork shows the control, and the app only takes the finger |
+| `pad` | `note`, `name`: plays that key. How far the finger goes up is slide, a Pencil's force is strike and press. `style` `none` as above |
 | `envelope`, `steps` | `rows` |
 | `field` | `x_row`, `y_row`: a surface on the screen for two knobs |
-| `text` | `text`, `size` (16 or more), `color` |
-| `picture` | `file`. With `by` (a number in `view`), `move` (`turn fade right up grow`) and `to` it moves with the sound: at 0 it is as drawn, at 1 it has moved by `to` (degrees, opacity, units, units, or times its size) |
-| `curve` | `view`: `[first, count]`, a line through these numbers, and `color` |
+| `text` | `text`, `size` (16 or more), `color`, `align` (`left center right`), `letters` (other than the look's) |
+| `value` | `row`: what the knob says now ("240 ms", "Tape"), with the same fields as `text` |
+| `picture` | `file`. With `by` (a number in `view`) or `row` (a knob, from its lowest to its highest), `move` (`turn fade right up grow`) and `to` it moves: at 0 it is as drawn, at 1 it has moved by `to` (degrees, opacity, units, units, or times its size). `show` is `fade` the other way: hidden at 0, and at 1 its opacity is `to` |
+| `curve` | `view`: `[first, count]`, and `color`. `draw`: `line`, `fill`, `mirror`, `bars`, `dots`, or `ring` (0 at half the way out, 1 at the edge). `line`: how thick (4). `glow`: true |
 
+- **Controls that look like yours.** The app's own knobs and boxes are plain, and look the same in every module. For a face with a character of its own,
+  draw them: a picture with `"row": "drive", "move": "turn", "to": 270`, a knob of style `none` over it, and a `value` where you want it.
+  The picture is as drawn when the knob is lowest. A picture turns round its middle, so draw it in a square.
+- **Lamps:** a picture with a `row` and `"at": 2` has moved only while that switch, choice or count is at 2. One for each choice, with
+  `"move": "show", "to": 1`, and a `choice` of style `none` over them all.
+- `"blend": "add"` on a picture or a curve adds it to what lies behind, as light does.
+- An svg: shapes, paths, gradients, clips. iOS may not draw filters, text, masks or style sheets. So draw words as paths, and make soft glows, grain
+  and photographed materials as png.
+- On an iPad's whole screen there is room for a `height` of about 580 to 680. A lower face leaves bars above and below. Beside the pages, in a module of the bench,
+  a face shows only where its smallest control is still 40 points: with 60 of 1000 that takes the whole screen, with 110 less than half of it.
 - `art` is the picture behind everything: `art/<name>.svg`, `.png` or `.jpg`. Make a png about 2000 pixels wide.
 - A control is at least 60 by 60, and no two overlap. Other things may lie anywhere, in the order you list them.
+- Keep the drawing inside its frame: a circle that reaches over the edge is cut off straight. Keep lines and edges away from the knobs and from
+  their names, which stand in the lowest 30 of each knob's place.
+- A `curve` of a wave needs about 10 ms of sound to look like one; one block is less than 1 ms. Keep the last samples in your own memory, and start
+  where the wave rises through the middle, so that a steady note stands still.
 - **`view`** in `agm_io` is 128 numbers from 0 to 1 that your `render` may write for `picture` and `curve`: a wave, a level, a playhead. The app shows
   the newest about 30 times a second. It is 0 when the face is not on screen.
 - **What the app keeps the same everywhere:** the thin frame round the face with the module's name, the sound's name with back and next, the way to the
@@ -240,7 +293,17 @@ Atelier is meant to have dozens.
 
 It reads the json files, looks into the compiled code for forbidden calls and globals, then plays every sound: phrase, eight hard notes,
 silence after letting go and after `AGM_QUIET`, blocks of 32, 128 and 256, two copies at once, sixteen random fingers with every knob moving at three
-rates, each knob jumping from end to end, saving, and damaged saves. With many sounds, the longest tests run on the first 24 only,
+rates, each knob jumping from end to end, saving, and damaged saves. It also measures how an instrument plays, and warns:
+
+- **in tune:** one note in every octave from key 36 to 96, and key 60 bent by 12. More than 30 cents off is a warning. It listens for the strongest
+  tone near the pitch, and says nothing where there is none.
+- **strike:** a hard strike should be at least 1 dB louder than a soft one.
+- **a held note:** press and slide should change a note that already sounds. The check also lists the knobs such a note doesn't hear. That's
+  right for an attack or a release; for a tone or a filter it's a mistake.
+
+Sounds of the families `drums`, `loops` and `texture` are measured for strike only, and effects not at all.
+
+With many sounds, the longest tests run on the first 24 only,
 and saving on the first three. The rules count for all of them.
 
 A warning is not a refusal: read it and decide. How it sounds is for people to judge.

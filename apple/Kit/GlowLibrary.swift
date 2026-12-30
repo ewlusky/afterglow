@@ -60,9 +60,13 @@ public struct GlowPackSound: Identifiable {
     let file = GlowLibrary.text(glow_zip_name(zip.zip, raw.pointee.preset)).lowercased()
     return !file.hasSuffix(".strobe2") && !file.hasSuffix(".cypher2")
   }
-  /// Its zip (kept open as long as this sound is) and GlowCore's own record of it there.
-  let zip: GlowZip
-  let raw: UnsafePointer<glow_psound>
+  /// Its zip (kept open as long as this sound is) and GlowCore's own record of it there. Nil for a sound of an instrument.
+  let zip: GlowZip!
+  let raw: UnsafePointer<glow_psound>!
+  /// The instrument that is built into the app and plays it, and which of its sounds it is.
+  public var instrument: (of: GlowInstrument, sound: Int)?
+  /// A setting of an effect: silent by itself.
+  public var isEffect: Bool { instrument?.of.isEffect ?? false }
 
   /// What was put into it, in that order. `id` names them too, so a sound with them is another sound than the one without.
   public let modules: [GlowModule]
@@ -80,8 +84,21 @@ public struct GlowPackSound: Identifiable {
   public func without(_ m: GlowModule) -> GlowPackSound { having(modules.filter { $0.id != m.id }) }
   func having(_ some: [GlowModule]) -> GlowPackSound {
     GlowPackSound(id: ([base] + some.map { $0.id }).joined(separator: String(GlowPackSound.and)), name: name, pack: pack, isKit: isKit, category: category,
-                  colours: colours, tags: tags, about: about, zones: zones, isSynth: isSynth, isTropic: isTropic, zip: zip, raw: raw, modules: some)
+                  colours: colours, tags: tags, about: about, zones: zones, isSynth: isSynth, isTropic: isTropic, zip: zip, raw: raw, instrument: instrument, modules: some)
   }
+}
+
+extension GlowPackSound {
+  /// A sound of an instrument that is built into the app.
+  init(_ i: GlowInstrument, _ n: Int) {
+    let s = i.sounds[n]
+    self.init(id: GlowPackSound.ofModule + i.id + "/" + s.name, name: s.name, pack: i.name, isKit: false, category: GlowInstrument.category(of: s.family),
+              colours: i.colours, tags: (s.tags + [s.family]).joined(separator: " "), about: i.about, zones: 0, isSynth: false, isTropic: false,
+              zip: nil, raw: nil, instrument: (of: i, sound: n), modules: [])
+  }
+  /// How the ids of the instruments' sounds begin. (A pack's begin with its file's name, which has no slash.)
+  static let ofModule = "/module/"
+  public static func isInstrument(_ id: String) -> Bool { id.hasPrefix(ofModule) }
 }
 
 /// A pack of the library: what one zip holds under one name.
@@ -93,6 +110,8 @@ public struct GlowPack: Identifiable {
     case kits
     /// .sfz instruments.
     case sfz
+    /// An instrument that is built into the app, with its sounds.
+    case instrument
   }
 
   /// A sound it lists that does not play here, and why (a sample that is missing, a preset of which nothing is heard).
@@ -109,6 +128,35 @@ public struct GlowPack: Identifiable {
   public let file: String
   public let sounds: [GlowPackSound]
   public let skipped: [Skipped]
+}
+
+/// A hand on the knobs of a module's copy, wherever that is: made ready, or in a slot. The screens' thread's alone.
+public final class GlowHand {
+  public let of: GlowInstrument
+  public let sound: Int
+  private let raw: OpaquePointer
+
+  init(_ raw: OpaquePointer, of: GlowInstrument, sound: Int) { (self.raw, self.of, self.sound) = (raw, of, sound) }
+  deinit { glow_agm_drop(raw) }
+
+  public func turn(_ row: Int, _ v: Double) { glow_agm_knob(raw, Int32(row), Float(v)) }
+  public func value(_ row: Int) -> Double { Double(glow_agm_knob_at(raw, Int32(row))) }
+  /// Somebody looks at its face, or nobody any more: only then does the module write what moves on it.
+  public func watch(_ on: Bool) { glow_agm_watch(raw, 0, on ? 1 : 0) }
+  /// The numbers that move its face, 0 ... 1.
+  public var view: [Float] {
+    [Float](unsafeUninitializedCapacity: Int(AGM_VIEW)) { b, n in
+      glow_agm_view(raw, b.baseAddress!)
+      n = Int(AGM_VIEW)
+    }
+  }
+  /// Every knob as the sound has it, but for those a person turned (by the rows' keys).
+  public func wear(_ turned: [String: Double]) {
+    for (i, r) in of.rows.enumerated() {
+      let v = r.held(turned[r.key] ?? of.sounds[sound].knobs[i])
+      if Float(v) != Float(value(i)) { turn(i, v) }
+    }
+  }
 }
 
 /// A sound decoded and cut to fit a slot. `GlowEngine.put` gives it to an engine; one never given is freed with this.
@@ -137,6 +185,8 @@ public final class GlowReady {
 
   /// GlowCore's sound; nil once an engine has it.
   var raw: OpaquePointer?
+  /// A module's sound: its knobs.
+  public internal(set) var hand: GlowHand?
 
   init(sound: GlowPackSound, raw: OpaquePointer, made: glow_made) {
     id = sound.id
@@ -156,6 +206,7 @@ public final class GlowReady {
     self.raw = raw
   }
 
+  /// (an instrument's too: it tells the same)
   init(sound: GlowPackSound, raw: OpaquePointer, tropic made: glow_tropic_made) {
     id = sound.id
     name = sound.name
@@ -401,7 +452,7 @@ public final class GlowLibrary {
   public func sound(_ id: String) -> GlowPackSound? { GlowLibrary.sound(id, of: packs, modules) }
   public static func sound(_ id: String, of packs: [GlowPack], _ modules: [GlowModule]) -> GlowPackSound? {
     let parts = id.split(separator: GlowPackSound.and).map(String.init)
-    guard let base = parts.first, let s = packs.lazy.flatMap({ $0.sounds }).first(where: { $0.id == base }) else { return nil }
+    guard let base = parts.first, let s = (GlowPackSound.isInstrument(base) ? instruments : packs).lazy.flatMap({ $0.sounds }).first(where: { $0.id == base }) else { return nil }
     return parts.count == 1 ? s : s.having(parts.dropFirst().compactMap { p in modules.first { $0.id == p } })
   }
 
@@ -593,6 +644,7 @@ public final class GlowLibrary {
   /// its own, or that could be read as a synth voice, falls back on that when TROPIC does not take it. `load` of what comes back says how much of one core's
   /// time a held note took here.
   public static func prepare(_ sound: GlowPackSound, budget: Double = GlowLibrary.budget) throws -> GlowReady {
+    if let i = sound.instrument { return try play(i.of, i.sound, as: sound) }
     if sound.isTropic {
       do {
         return try tropic(sound, budget: budget == GlowLibrary.budget ? tropicBudget : budget)
@@ -622,6 +674,52 @@ public final class GlowLibrary {
     return folder.path.withCString { glow_store_open($0, UInt64(most), 16 * 1_048_576) }
   }()
 
+  /// A file of a module that is built in: "art/back.png".
+  public static func file(of module: String, _ name: String) -> URL? { Bundle.main.resourceURL?.appendingPathComponent("modules/" + module + "/" + name) }
+
+  /// The instruments and effects built into this app, each with its sounds as a pack has them. (Cacophony has none.)
+  public static let instruments: [GlowPack] = Bundle.main.resourceURL.map { instruments(in: $0.appendingPathComponent("modules", isDirectory: true)) } ?? []
+  /// The ones whose files are in that folder.
+  public static func instruments(in folder: URL) -> [GlowPack] {
+    (0..<glow_agm_count()).compactMap { n -> GlowPack? in
+      guard let code = glow_agm_at(n) else { return nil }
+      let at = folder.appendingPathComponent(String(cString: code.pointee.id), isDirectory: true)
+      guard let m = try? Data(contentsOf: at.appendingPathComponent("module.json")), let s = try? Data(contentsOf: at.appendingPathComponent("sounds.json")),
+            let i = GlowInstrument(module: m, sounds: s) else { return nil }
+      return GlowPack(id: GlowPackSound.ofModule + i.id, name: i.name, kind: .instrument, file: "", sounds: i.sounds.indices.map { GlowPackSound(i, $0) }, skipped: [])
+    }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+  }
+
+  /// A copy of an instrument with one of its sounds, for a slot.
+  private static func play(_ i: GlowInstrument, _ n: Int, as sound: GlowPackSound) throws -> GlowReady {
+    guard let code = (0..<glow_agm_count()).lazy.compactMap({ glow_agm_at($0) }).first(where: { String(cString: $0.pointee.id) == i.id }) else {
+      throw Failure("this version of the app does not have \(i.name)")
+    }
+    let rows = i.rows.map { glow_agm_row(def: Float($0.def), min: Float($0.min), max: Float($0.max), log: $0.isLog ? 1 : 0, steps: $0.steps ? 1 : 0) }
+    let knobs = i.sounds[n].knobs.map { Float($0) }, macros = i.macros
+    // (what C is given to read, in memory of its own until it has read it)
+    let words = ([i.sounds[n].name] + macros.map { $0 < 0 ? "" : i.rows[$0].name.uppercased() }).map { strdup($0) }
+    defer { for w in words { free(w) } }
+    guard let named = words[0] else { throw Failure("no memory") }
+    var made = glow_tropic_made()
+    var hand: OpaquePointer?
+    var why = [CChar](repeating: 0, count: 256)
+    let raw = rows.withUnsafeBufferPointer { r in
+      knobs.withUnsafeBufferPointer { k -> OpaquePointer? in
+        var kind = glow_agm_kind(code: code, rows: r.baseAddress, nrows: Int32(r.count), sound_in: Int32(i.soundIn), sound_out: Int32(i.soundOut), control_out: Int32(i.controlOut))
+        var one = glow_agm_sound(name: UnsafePointer(named), knobs: k.baseAddress, macro: (Int32(macros[0]), Int32(macros[1]), Int32(macros[2])),
+                                 macro_name: (UnsafePointer(words[1]), UnsafePointer(words[2]), UnsafePointer(words[3])),
+                                 cat: Int32(sound.category), col: (i.colours[0], i.colours[1]))
+        return i.isEffect ? glow_agm_prepare_effect(&kind, &one, nil, 48_000, &hand, &made, &why, why.count)
+          : glow_agm_prepare(&kind, &one, nil, 48_000, &hand, &made, &why, why.count)
+      }
+    }
+    guard let raw = raw else { throw Failure(String(cString: why)) }
+    let ready = GlowReady(sound: sound, raw: raw, tropic: made)
+    ready.hand = hand.map { GlowHand($0, of: i, sound: n) }
+    return ready
+  }
+
   private static func tropic(_ sound: GlowPackSound, budget: Double) throws -> GlowReady {
     let zips = sound.zip.shelf
     var scans: [OpaquePointer] = zips.map { $0.scan }
@@ -643,6 +741,7 @@ public final class GlowLibrary {
   /// The samples' bytes a sound will take once made ready, known from its files' first bytes: nothing is decoded.
   /// 0 for a sound that will not fit even cut down, and for a synth voice, which has none.
   public static func plannedBytes(_ sound: GlowPackSound, budget: Double = GlowLibrary.budget) -> Int {
+    guard sound.instrument == nil else { return 0 }
     var plan = glow_plan()
     guard glow_pack_plan(sound.zip.zip, sound.raw, budget, &plan) != 0 else { return 0 }
     free(plan.zones)
@@ -722,6 +821,8 @@ public final class GlowSlots {
     public let bytes: Int
     /// The engine's number for it: what a track's GS_SOUND is set to.
     public let sound: Int
+    /// A module's sound: its knobs.
+    public let hand: GlowHand?
   }
 
   public let engine: GlowEngine
@@ -731,6 +832,8 @@ public final class GlowSlots {
   public var limit = GlowSlots.room()
   /// How many tracks the app has: what their GS_SOUND says is never taken away.
   public var tracks = 4
+  /// What a person turned on a module's sound, by its id: put on as it goes into a slot, before a note of it is heard.
+  public var turned: ((String) -> [String: Double])?
   /// Called when sounds left their slots without being asked to (`shed`).
   public var onChange: (() -> Void)?
 
@@ -841,11 +944,12 @@ public final class GlowSlots {
     guard let slot = held.firstIndex(where: { $0 == nil }) ?? oldest(notIn: busy) else {
       throw GlowLibrary.Failure("every slot holds a sound that a track plays")
     }
-    let id = ready.id, name = ready.name, isKit = ready.isKit, bytes = ready.bytes
+    let id = ready.id, name = ready.name, isKit = ready.isKit, bytes = ready.bytes, hand = ready.hand
+    hand?.wear(turned?(id) ?? [:])
     guard engine.put(ready, slot: slot) else {
       throw GlowLibrary.Failure("the engine did not take it")
     }
-    held[slot] = Held(id: id, name: name, isKit: isKit, bytes: bytes, sound: base + slot)
+    held[slot] = Held(id: id, name: name, isKit: isKit, bytes: bytes, sound: base + slot, hand: hand)
     touch(slot)
     return base + slot
   }

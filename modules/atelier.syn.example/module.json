@@ -39,8 +39,14 @@
       { "as": "knob", "row": "ratio",   "x": 230, "y": 270, "w": 130, "h": 130 },
       { "as": "knob", "row": "attack",  "x": 400, "y": 270, "w": 130, "h": 130 },
       { "as": "knob", "row": "release", "x": 570, "y": 270, "w": 130, "h": 130 },
-      { "as": "knob", "row": "width",   "x": 740, "y": 290, "w": 90,  "h": 110, "style": "dot" },
-      { "as": "knob", "row": "level",   "x": 860, "y": 290, "w": 90,  "h": 110, "style": "dot" } ] }
+      { "as": "picture", "file": "art/dial.svg", "x": 740, "y": 270, "w": 90, "h": 90, "row": "width", "move": "turn", "to": 270 },
+      { "as": "knob", "row": "width", "x": 740, "y": 270, "w": 90, "h": 90, "style": "none" },
+      { "as": "value", "row": "width", "x": 740, "y": 362, "w": 90, "h": 22, "size": 18, "align": "center" },
+      { "as": "text", "text": "Width", "x": 740, "y": 386, "w": 90, "h": 22, "size": 18, "align": "center" },
+      { "as": "picture", "file": "art/dial.svg", "x": 860, "y": 270, "w": 90, "h": 90, "row": "level", "move": "turn", "to": 270 },
+      { "as": "knob", "row": "level", "x": 860, "y": 270, "w": 90, "h": 90, "style": "none" },
+      { "as": "value", "row": "level", "x": 860, "y": 362, "w": 90, "h": 22, "size": 18, "align": "center" },
+      { "as": "text", "text": "Level", "x": 860, "y": 386, "w": 90, "h": 22, "size": 18, "align": "center" } ] }
   },
   "phrase": [
     { "at": 0, "len": 1.8, "note": 48, "strike": 0.7 },
