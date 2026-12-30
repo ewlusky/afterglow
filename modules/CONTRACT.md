@@ -205,13 +205,13 @@ Optional, and wanted: every module may have an art style of its own.
 
 | `as` | Fields besides `x y w h` |
 |---|---|
-| `knob`, `switch`, `choice` | `row`. `style` may be `arc cap dot bar`. **`none`** draws nothing: your artwork shows the control, and the app only takes the finger |
+| `knob`, `switch`, `choice` | `row`. `style` may be `arc cap dot bar`. **`none`** draws nothing: your artwork shows the control, and the app only takes the finger. A knob rises to the right and up; with `"flip": true` to the left and up, for artwork that moves that way |
 | `pad` | `note`, `name`: plays that key. How far the finger goes up is slide, a Pencil's force is strike and press. `style` `none` as above |
 | `envelope`, `steps` | `rows` |
 | `field` | `x_row`, `y_row`: a surface on the screen for two knobs |
 | `text` | `text`, `size` (16 or more), `color`, `align` (`left center right`), `letters` (other than the look's) |
 | `value` | `row`: what the knob says now ("240 ms", "Tape"), with the same fields as `text` |
-| `picture` | `file`. With `by` (a number in `view`) or `row` (a knob, from its lowest to its highest), `move` (`turn fade right up grow`) and `to` it moves: at 0 it is as drawn, at 1 it has moved by `to` (degrees, opacity, units, units, or times its size). `show` is `fade` the other way: hidden at 0, and at 1 its opacity is `to` |
+| `picture` | `file`. With `by` (a number in `view`) or `row` (a knob, from its lowest to its highest), `move` (`turn fade right up grow`) and `to` it moves: at 0 it is as drawn, at 1 it has moved by `to` (degrees, opacity, units, units, or times its size). `show` is `fade` the other way: hidden at 0, and at 1 its opacity is `to`. Opacity stops at 0 and 1, so a `fade` with `to` -1 is gone halfway, and a `show` with `to` 2 is whole halfway |
 | `curve` | `view`: `[first, count]`, and `color`. `draw`: `line`, `fill`, `mirror`, `bars`, `dots`, or `ring` (0 at half the way out, 1 at the edge). `line`: how thick (4). `glow`: true |
 
 - **Controls that look like yours.** The app's own knobs and boxes are plain, and look the same in every module. For a face with a character of its own,
