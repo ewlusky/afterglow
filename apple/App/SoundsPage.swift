@@ -73,8 +73,10 @@ struct SoundsPage: View {
       desk.stopTrying()
       desk.shelve { $0.stayed(with: ref(app.song.selected)) }
     }
-    // (a Lightpad's side button takes the next instrument, also while this is open: the one left keeps what it plays)
-    .onChange(of: app.song.selected) { _, now in
+    // (a Lightpad's side button takes the next instrument, also while this is open: the one left keeps what it plays, and
+    // stays with what it was given)
+    .onChange(of: app.song.selected) { old, now in
+      if changed(old) { desk.shelve { $0.stayed(with: ref(old)) } }
       before = app.song.tracks[now]
       if app.song.tracks[now].mine == nil, kind == .mine || kind == .addOns { kind = .all }
     }
@@ -104,17 +106,17 @@ struct SoundsPage: View {
     return b.sound < app.builtIns.count ? Said.name(app.builtIns[b.sound].name) : ""
   }
 
-  private var changed: Bool {
+  private var changed: Bool { changed(app.song.selected) }
+  private func changed(_ t: Int) -> Bool {
     guard let b = before else { return false }
-    let now = app.song.tracks[app.song.selected]
+    let now = app.song.tracks[t]
     return now.mine != b.mine || (b.mine == nil && now.sound != b.sound)
   }
 
   /// The sound from before, with its knobs where they were.
   private func restore(_ t: Int) {
     guard let b = before else { return }
-    let now = app.song.tracks[t]
-    if now.mine != b.mine || (b.mine == nil && now.sound != b.sound) {
+    if changed(t) {
       if let id = b.mine, let s = app.mine(id) {
         for i in 0..<3 { app.setMacro(t, i, b.macros[i]) }
         app.choose(mine: s, track: t, keepMacros: true)
