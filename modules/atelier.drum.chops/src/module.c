@@ -21,7 +21,7 @@
 #include <stdint.h>
 #include <string.h>
 
-#define VOICES 28
+#define VOICES 40
 #define SUB 32                                              /* frames between two looks at the knobs */
 #define TICKS 4                                             /* to a step */
 #define FIRST 36                                            /* the first slice's note */
@@ -32,10 +32,11 @@
 
 typedef struct { int kit, drum; float vel, dark, wait; int take; } hit_t;      /* wait: steps */
 typedef struct {
-  int on, layer, kit, drum, len, told; const int16_t *pcm;
+  int on, swung, layer, kit, drum, len, told; const int16_t *pcm;
   double at; int wait; uint32_t age;
   float gl, gr, vel, dark, l1;                              /* dark: -1 dull .. 0 as it is .. 1 thin */
   float m, mt, mstep;                                       /* how much of it is heard, where that goes, and how fast */
+  float ol, or;                                             /* its last sample */
   float cut, cutstep;                                       /* 1, or on its way out */
 } voice_t;
 typedef struct { int down, id, slice; float vel, press, slide, bend; uint32_t age; } touch_t;
@@ -49,15 +50,15 @@ typedef struct {
   int running, hushed, lost; float tempo; double pos; int64_t next;                  /* in ticks */
   /* the beat */
   int16_t *pcm[KITS][DRUMS][TAKES]; int len[DRUMS];
-  voice_t v[VOICES]; uint32_t age;
+  voice_t v[VOICES]; uint32_t age; float sl, sr;            /* sl, sr: what a voice left behind that had to go at once, dying away */
   int src_beat, src_step;                                   /* where the last step came from */
   hit_t last[HITS]; int nlast;                              /* the last step that had a hit */
   /* what stands in front */
   touch_t t[TOUCHES]; int turn, hand; int64_t hbase, hskip; int hslice; float hvel, bend;
   int rolling, building, front; int64_t bbase;
   /* the tape */
-  float *ring; int nring, w; int tape, tape_age, rev_left; double head, rate_now; float tmix, tk;
-  int old_tape; double old_head;
+  float *ring; int nring, w; int tape, rev_left; double head, rate_now; float tmix, tk; int whave;
+  int old_tape; double old_head, old_rate;
   /* colours */
   svf_t fl, fr, hl, hr; float cph, cl, cr; float *echo; int necho, ew, ehave; float el, er, eh[2], edly;
   float *room; int nroom[4], rw[4]; float rl[4];
@@ -65,6 +66,8 @@ typedef struct {
   int nid; told_t told[32];
   const agm_io *io; int frame;                              /* while it renders */
 } chops;
+
+enum { T_LIVE, T_REV, T_STOP };                             /* what the tape does */
 
 /* ---- small things ------------------------------------------------------------------------------------------------- */
 static inline float clampf(float x, float a, float b) { return x < a ? a : x > b ? b : x; }
@@ -98,20 +101,29 @@ static const int GM[DRUMS] = { 36, 38, 42, 46, 51, 45, 39 + 24, 39 };          /
 static void v_cut(chops *c, voice_t *v, float secs) { float s = c->irate / secs; if (v->on && (v->cutstep == 0 || s > v->cutstep)) v->cutstep = s; }
 static void layer_cut(chops *c, int layer, float secs) { for (int i = 0; i < VOICES; i++) if (c->v[i].on && c->v[i].layer == layer) v_cut(c, &c->v[i], secs); }
 
+/* a drum has one skin, and a shut hat shuts the open one */
+static void choke(chops *c, int layer, int drum, const voice_t *but)
+{
+  for (int i = 0; i < VOICES; i++) {
+    voice_t *o = &c->v[i];
+    if (o->on && o != but && o->layer == layer && o->wait <= 0 && (o->drum == drum || (drum == D_HAT && o->drum == D_OPEN) || (drum == D_OPEN && o->drum == D_HAT)))
+      v_cut(c, o, drum == D_RIDE ? 0.06f : 0.012f);
+  }
+}
 static void strike(chops *c, int layer, const hit_t *h, float gain)
 {
   voice_t *v = 0;
-  for (int i = 0; i < VOICES; i++) {                        /* a drum has one skin, and a shut hat shuts the open one */
-    voice_t *o = &c->v[i];
-    if (o->on && o->layer == layer && (o->drum == h->drum || (h->drum == D_HAT && o->drum == D_OPEN) || (h->drum == D_OPEN && o->drum == D_HAT)) && h->wait <= 0)
-      v_cut(c, o, h->drum == D_RIDE ? 0.06f : 0.012f);
-  }
+  if (h->wait <= 0) choke(c, layer, h->drum, 0);            /* (a swung hit does it when it comes: see voices_run) */
   for (int i = 0; i < VOICES && !v; i++) if (!c->v[i].on) v = &c->v[i];
-  if (!v) { v = &c->v[0]; for (int i = 1; i < VOICES; i++) if (c->v[i].cut < v->cut || (c->v[i].cut == v->cut && c->v[i].age < v->age)) v = &c->v[i]; }
+  if (!v) {                                                 /* the one heard least makes room, without a click */
+    v = &c->v[0]; for (int i = 1; i < VOICES; i++) { voice_t *o = &c->v[i]; float a = o->cut * o->m, b = v->cut * v->m; if (a < b || (a == b && o->age < v->age)) v = o; }
+    c->sl += v->ol; c->sr += v->or;
+  }
   memset(v, 0, sizeof *v);
   v->age = ++c->age; v->on = 1; v->layer = layer; v->kit = h->kit; v->drum = h->drum;
   v->pcm = c->pcm[h->kit][h->drum][(layer ? (int)v->age : h->take) & 1]; v->len = c->len[h->drum];
   v->wait = (int)(h->wait * 0.25f * 60.0f / c->tempo * c->rate);
+  v->swung = v->wait > 0;
   v->vel = clampf(h->vel * gain, 0, 1.6f); v->dark = h->dark;
   float g = LVL[h->kit][h->drum] * v->vel * (0.35f + 0.65f * (v->vel > 1 ? 1 : v->vel)), a = (PAN[h->drum] + 1) * 0.25f * PI;
   v->gl = g * cosf(a) * 1.41421f; v->gr = g * sinf(a) * 1.41421f;
@@ -121,6 +133,7 @@ static void strike(chops *c, int layer, const hit_t *h, float gain)
 static void say_note(chops *c, voice_t *v, int at)          /* the hit, to whoever is wired to it */
 {
   v->told = 1;
+  if (c->tape == T_STOP && c->rate_now <= 0) return;        /* the tape stands still: nobody hears it */
   if (v->drum == D_KICK) c->kick = 1.0f;
   if (c->hushed || !c->io->emit) return;
   told_t *o = 0; for (int i = 0; i < 32; i++) if (!c->told[i].left) { o = &c->told[i]; break; }
@@ -145,6 +158,7 @@ static void voices_run(chops *c, float *L, float *R, int n, float pitch, float h
     if (!v->on) continue;
     if (v->wait >= n) { v->wait -= n; continue; }
     i = v->wait; v->wait = 0;
+    if (i || v->swung) { choke(c, v->layer, v->drum, v); v->swung = 0; }
     if (!v->told) { if (v->mt > 0) say_note(c, v, at + i); }
     double inc = pitch; float g = v->cut, m = v->m, l1 = v->l1; const float dk = v->dark, ma = fabsf(dk);
     if (v->layer && c->bend != 0) inc *= exp2f(c->bend * (1.0f / 12.0f));
@@ -158,7 +172,7 @@ static void voices_run(chops *c, float *L, float *R, int n, float pitch, float h
       float x = b + 0.5f * f * (d - a + f * (2 * a - 5 * b + 4 * d - e + f * (3 * (b - d) + e - a)));
       x *= (1.0f / 32768.0f) * g * m;
       if (ma > 0.001f) { l1 += lc * (x - l1); x = dk < 0 ? l1 : x - l1; }
-      L[i] += x * v->gl; R[i] += x * v->gr;
+      L[i] += x * v->gl; R[i] += x * v->gr; v->ol = x * v->gl; v->or = x * v->gr;
       v->at += inc; g = g * dec - dg; if (g <= 0) { v->on = 0; break; }
       if (m != v->mt) { m += m < v->mt ? v->mstep : -v->mstep; if (fabsf(m - v->mt) <= v->mstep) m = v->mt; }
     }
@@ -236,7 +250,7 @@ static int beat_step(chops *c, int64_t abs, hit_t *h, int *jump)
     n = raw(kit, from, t, h);
     if (!n && nown) { hit_t o[HITS]; if (!raw(kit, from, t ^ 1, o)) { from = beat; t = s; memcpy(h, own, sizeof own); n = nown; } }   /* never a hole where a hit was */
   }
-  if (c->src_step >= 0 && (from != c->src_beat || t != ((c->src_step + 1) & 31))) *jump = 1;
+  if (c->src_step >= 0 && c->src_beat >= 0 && (from != c->src_beat || t != ((c->src_step + 1) & 31))) *jump = 1;
   c->src_beat = from; c->src_step = t;
   if (sx > 0) {
     const int part = knob(c, R_PART), other = (kit + 1 + knob(c, R_FROM)) & 3; uint32_t l = lane_of(c, 0x53574150u);
@@ -291,13 +305,17 @@ static void hand_on(chops *c, const agm_event *e)
   c->hand = 1; c->bend = 0; front_set(c, 1); layer_cut(c, 1, 0.004f);
   slice_step(c, c->hslice, 0, &c->t[slot], c->hvel);
 }
-/* a finger lifts. The slice is played to its end; flicked off, it is chopped off there and then */
+/* a finger lifts. The slice is played to its end; flicked off, it is chopped off there and then, and the next finger has its turn */
 static void hand_off(chops *c, int id, float lift)
 {
-  touch_t *t = touch_of(c, id);
+  touch_t *t = touch_of(c, id); int mine = t == &c->t[c->turn];
   if (!t) return;
   t->down = 0;
-  if (lift > 0.75f && !held(c)) { c->hand = 0; if (!c->rolling && !c->building) { layer_cut(c, 1, 0.006f); front_set(c, 0); } }
+  if (lift <= 0.75f || !mine) return;
+  if (!c->rolling && !c->building) layer_cut(c, 1, 0.006f);
+  c->bend = 0;
+  if (next_turn(c)) { c->hslice = c->t[c->turn].slice; c->hvel = c->t[c->turn].vel; }
+  else { c->hand = 0; if (!c->rolling && !c->building) front_set(c, 0); }
 }
 
 static void last_again(chops *c, float g, float dark)       /* ROLL and BUILD: the last hit once more */
@@ -309,7 +327,7 @@ static void last_again(chops *c, float g, float dark)       /* ROLL and BUILD: t
 static void tick(chops *c, int64_t t)
 {
   const float roll = c->want[R_ROLL], build = c->want[R_BUILD]; const int step = t % TICKS == 0;
-  if (c->hand && t > c->hbase && (t - c->hbase) % 8 == 0 && !held(c)) c->hand = 0;                               /* let go, and the slice is over */
+  if (c->hand && t > c->hbase && (t - c->hbase) % 8 == 0 && !held(c)) { c->hand = 0; c->bend = 0; }                               /* let go, and the slice is over */
   /* the beat, whether it is heard or not */
   const int was = c->rolling, wasb = c->building;
   c->rolling = roll > 0.02f && (c->rolling || t % roll_every(roll) == 0);
@@ -318,7 +336,7 @@ static void tick(chops *c, int64_t t)
   if (!(c->hand || ((c->rolling || c->building) && (c->nlast || c->running)))) front_set(c, 0);
   if (step && c->running && !c->hushed && c->want[R_RUN] > 0.5f) {
     hit_t h[HITS]; int jump, n = beat_step(c, t / TICKS, h, &jump);
-    if (jump) layer_cut(c, 0, 0.006f);
+    if (jump) layer_cut(c, 0, 0.040f);
     for (int i = 0; i < n; i++) strike(c, 0, &h[i], 1.0f);
     if (n && !c->hand && !was && !wasb) keep_last(c, h, n);
   }
@@ -347,7 +365,7 @@ static void locate(chops *c, double beats, int hard)
   double p = beats * 4 * TICKS, d = p - c->pos;
   if (!hard && fabs(d) < 0.02) return;                      /* (what rounding makes of it) */
   c->pos = p;
-  if (hard || fabs(d) > 0.6) { int64_t was = c->next; c->next = (int64_t)ceil(p - 1e-4); c->bbase += c->next - was; c->src_step = -1; if (c->hand) c->hbase = c->hskip = (c->next + TICKS - 1) / TICKS * TICKS; }
+  if (hard || fabs(d) > 0.6) { int64_t was = c->next; c->next = (int64_t)ceil(p - 1e-4); c->bbase += c->next - was; c->src_step = -1; if (c->hand) { c->hbase = c->next + (-c->next & (TICKS - 1)); c->hskip = c->hbase - 1; } }
 }
 static void wake(chops *c) { c->hushed = 0; if (c->hush <= 0) c->hush = 1; }      /* (caught on its way down, it climbs back: see render) */
 static void act(chops *c, const agm_event *e)
@@ -365,20 +383,20 @@ static void act(chops *c, const agm_event *e)
   case AGM_BEAT: if (!c->running) { c->running = 1; c->lost = 1; }                /* (put in while the song runs: the beat is all it hears of it) */
                  locate(c, e->v, c->lost); c->lost = 0; break;
   case AGM_STOP: c->running = 0; c->rolling = c->building = 0; if (!c->hand) front_set(c, 0); break;
-  case AGM_QUIET: c->hushed = 1; c->hand = 0; c->rolling = c->building = 0; memset(c->t, 0, sizeof c->t); break;
+  case AGM_QUIET: c->hushed = 1; c->hand = 0; c->rolling = c->building = 0; memset(c->t, 0, sizeof c->t); layer_cut(c, 0, 0.008f); layer_cut(c, 1, 0.008f); break;
   default: break;
   }
 }
 
 /* ---- the tape and the colours, on 32 frames ----------------------------------------------------------------------- */
-enum { T_LIVE, T_REV, T_STOP };
 static inline void ring_at(const chops *c, double p, float *l, float *r)
 {
   p = p < 0 ? p + c->nring : p >= c->nring ? p - c->nring : p;
+  { double back = c->w - p; if (back < 0) back += c->nring; if (back > c->whave) { *l = *r = 0; return; } }        /* from before it was made quiet */
   int i = (int)p, j = i + 1 >= c->nring ? 0 : i + 1; float f = (float)(p - i);
   *l = c->ring[2 * i] + f * (c->ring[2 * j] - c->ring[2 * i]); *r = c->ring[2 * i + 1] + f * (c->ring[2 * j + 1] - c->ring[2 * i + 1]);
 }
-static void tape_to(chops *c, int mode) { c->old_tape = c->tape; c->old_head = c->head; c->tape = mode; c->head = c->w; c->rate_now = 1; c->tmix = 0; c->tape_age = 0; }
+static void tape_to(chops *c, int mode) { c->old_tape = c->tape; c->old_head = c->head; c->old_rate = c->rate_now; c->tape = mode; c->head = c->w; c->rate_now = 1; c->tmix = 0; }
 
 static void tape_run(chops *c, float *L, float *R)
 {
@@ -399,7 +417,10 @@ static void tape_run(chops *c, float *L, float *R)
       }
       if (c->tmix < 1) {                                    /* what was there before goes on under the change */
         if (c->old_tape == T_REV) { ring_at(c, c->old_head, &bl, &br); c->old_head -= 1; if (c->old_head < 0) c->old_head += c->nring; }
-        else if (c->old_tape == T_STOP) bl = br = 0;
+        else if (c->old_tape == T_STOP) {                   /* (as slow as it was) */
+          float g = clampf((float)c->old_rate * 4, 0, 1); ring_at(c, c->old_head, &bl, &br); bl *= g; br *= g;
+          c->old_head += c->old_rate; if (c->old_head >= c->nring) c->old_head -= c->nring;
+        }
         c->tmix += k; if (c->tmix > 1) c->tmix = 1;
         al = bl + c->tmix * (al - bl); ar = br + c->tmix * (ar - br);
       }
@@ -407,6 +428,7 @@ static void tape_run(chops *c, float *L, float *R)
     }
     L[i] = l; R[i] = r;
     if (++c->w >= c->nring) c->w = 0;
+    if (c->whave < c->nring - 2) c->whave++;
   }
 }
 
@@ -491,6 +513,7 @@ static void render(void *me, const agm_io *io)
     }
     /* the knobs glide to where they were put, so that none of them clicks */
     for (int k = 0; k < ROWS; k++) { c->now[k] += (1 - expf(-SUB * c->irate / (k == R_SINK ? 0.09f : 0.012f))) * (c->want[k] - c->now[k]); if (fabsf(c->now[k] - c->want[k]) < 1e-5f) c->now[k] = c->want[k]; }
+    if (c->sl != 0 || c->sr != 0) { float k = expf(-c->irate / 0.0015f); for (int i = 0; i < SUB; i++) { c->sl *= k; c->sr *= k; L[i] += c->sl; R[i] += c->sr; } if (fabsf(c->sl) + fabsf(c->sr) < 1e-7f) c->sl = c->sr = 0; }
     tape_run(c, L, R);
     colours(c, L, R, from);
     float g1 = loudness(c->now[R_LEVEL]), g0 = c->out_g; c->out_g = g1;
@@ -507,7 +530,7 @@ static void render(void *me, const agm_io *io)
       for (int k = 0; k < VOICES; k++) c->v[k].on = 0;
       int n = 0; for (int k = 0; k < 4; k++) n += c->nroom[k];
       memset(c->room, 0, sizeof(float) * (size_t)n); memset(c->rl, 0, sizeof c->rl); c->ehave = 0; c->el = c->er = c->eh[0] = c->eh[1] = 0;
-      front_set(c, 0); c->tape = T_LIVE; c->tmix = 1;
+      front_set(c, 0); c->tape = T_LIVE; c->tmix = 1; c->whave = 0; c->sl = c->sr = 0;
     }
     c->kick *= expf(-SUB * c->irate / 0.12f); c->loud = pk > c->loud ? pk : c->loud * expf(-SUB * c->irate / 0.15f);
     told_run(c, SUB);

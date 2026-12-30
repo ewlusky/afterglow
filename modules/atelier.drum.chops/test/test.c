@@ -136,6 +136,18 @@ static void chance_(void)
   { cue q[1] = { EV(0.5, AGM_KNOB, 0, R_BUILD, 1) }; c = make(SR, 0); y = play_from(&c, 2.5, 120, q, 1, 1, 60, &m); free(y);
     memset(hits, 0, sizeof hits); y = play_from(&c, 0.5, 120, 0, 0, 1, 0, &m); int k = 0; for (int i = 0; i < 128; i++) k += hits[i];
     printf("  hits in half a second, late in BUILD and after the song went back: %d\n", k); ok(k >= 16, "BUILD climbs on when the song goes back"); free(y); done(&c); }
+  /* faults that two reviewers found, each heard once and then mended */
+  { float *z[2]; for (int k = 0; k < 2; k++) { cue q[4] = { EV(0.5, AGM_NOTE_ON, 1, 36, 1), EV(0.52, AGM_BEND, 1, 0, k ? 7.0f : 0), EV(0.7, AGM_NOTE_OFF, 1, 0, 0.3f), EV(3.0, AGM_KNOB, 0, R_ROLL, 0.5f) };
+      c = make(SR, 0); z[k] = play(&c, 5, 96, q, 4, 1, &m); done(&c); }
+    ok(apart(z[0], z[1], 0, 2 * SR) > 0.05f && apart(z[0], z[1], (int)(4.0 * SR), m) < 0.003f, "a finger's bend does not stay for ROLL"); free(z[0]); free(z[1]); }
+  { cue q[3] = { EV(2.0, AGM_QUIET, 0, 0, 0), EV(2.05, AGM_KNOB, 0, R_RUN, 0), EV(2.05, AGM_KNOB, 0, R_REVERSE, 0.5f) }; c = make(SR, 0);
+    tell(&c, AGM_KNOB, 0, R_ROOM, 0); y = play(&c, 2.1, 96, q, 3, 1, &m); tell(&c, AGM_PLAY, 0, 0, 0); free(y); y = play(&c, 0.6, 96, 0, 0, 1, &m); ok(peak(y, 0, m) < 1e-6f, "what was made quiet does not come back backwards"); free(y); done(&c); }
+  { cue q[2] = { EV(1.0, AGM_NOTE_ON, 1, 38, 0.9f), EV(1.0, AGM_NOTE_ON, 2, 36, 0.9f) }, f[1] = { EV(0.1, AGM_NOTE_OFF, 2, 0, 1) }; float *z[2];
+    for (int k = 0; k < 2; k++) { c = make(SR, 0); free(play(&c, 1.02, 96, q, 2, 0, &m)); z[k] = play(&c, 0.2, 96, f, k, 0, &m); done(&c); }
+    ok(peak(z[1], (int)(0.112 * SR), (int)(0.13 * SR)) < 0.3f * peak(z[0], (int)(0.112 * SR), (int)(0.13 * SR)), "a flick chops, also while another finger is down"); free(z[0]); free(z[1]); }
+  { c = make(SR, "Warehouse"); tell(&c, AGM_KNOB, 0, R_ROOM, 0); memset(hits, 0, sizeof hits);
+    y = play(&c, 1.0, 96, 0, 0, 1, &m); free(y); tell(&c, AGM_KNOB, 0, R_STOP, 1); free(play_from(&c, 0.3, 96, 0, 0, 1, 1.6, &m)); memset(hits, 0, sizeof hits);
+    free(play_from(&c, 2, 96, 0, 0, 1, 2.08, &m)); int k = 0; for (int i = 0; i < 128; i++) k += hits[i]; ok(k == 0, "a tape that stands still tells no drums"); done(&c); }
   /* the drums it tells others */
   memset(hits, 0, sizeof hits); c = make(SR, 0); y = play(&c, 4.99, 96, 0, 0, 1, &m); free(y); done(&c);
   printf("  told to others in two bars: %d kicks, %d snares, %d hats\n", hits[36], hits[38], hits[42]); int want[3] = { 0, 0, 0 }; static const int D[3] = { D_KICK, D_SNARE, D_HAT };

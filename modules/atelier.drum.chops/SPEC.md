@@ -44,7 +44,7 @@ time, also after a jump in the song, and it comes round after 2, 4, 8 or 16 bars
 - **Swap** takes the kick, the snare or all drums from another kit, hit by hit.
 - **Accent** makes some steps loud and the rest softer.
 
-None of them leaves a hole where the beat had a hit. **Human** makes hits softer and duller, never late.
+A hit may land a sixteenth away from its place, but none of them leaves a hole there. **Human** makes hits softer and duller, never late.
 
 ## How the sound is made
 
