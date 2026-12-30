@@ -82,6 +82,18 @@ low 15000 Hz, high 20 Hz, inputGain 1, driveGain 1, dc .001308141; sync default 
 24000 frames (0.5 s nearest beat); `wet=0` 4096 frames bit-exact including ±15.999, ±0, tiny;
 NaN/Inf -> 0, ±20 -> ±15.999; extreme model2 rows max finite, post-QUIET 0.
 
+Engine parity probe (MSVC C++17, 48 kHz, 80,000 frames: impulses at 16/40 + tones 220/1760/6300
+and a later 110 Hz burst, block 32 engine vs block 256 module, against actual `DelayState` from
+`C:\Projekts\afterglow-modular\apple\Core\tropic\engine\EffectRack.cpp`): free mode default
+model 0, 1 and 2, ping-pong for all three, model 1 link 0 with lengths 300/700, crossover 60 %,
+tone 30 %, width 40 %, feedback 0.3, model 2 drive 12 dB, input gain 6 dB, slew 20 %, tone 50 %,
+mix 0.8, low pass 8000 Hz, high pass 120 Hz, width 60 %, and model 0 wet 0 all exact
+80000/80000 both channels. Model 0 tone 50 % feedback 0.5 differs max 2.84e-5 L / 5.69e-5 R
+(first at frame 24140) from the deliberate `cutWords` deadband zeroing below half a word step.
+Sync parity is not compared because the module sync holds the knob's own seconds with the
+nearest beat step (review fix) while the engine quantizes the raw grid. Parity covers static
+free-mode settings only, not row/length smoothing, input sanitize, output guard or QUIET.
+
 Main kit `5ddd7b1` (PR 249 sine + PR 252 never-fades checks):
 
 ```
