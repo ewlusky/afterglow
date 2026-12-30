@@ -16,7 +16,6 @@
 #define ST_LOW 40                                    /* no voice but the bass goes under this one (E2) */
 static uint16_t st_live[AG_TRACKS];                  /* what the hands' chords are now (AGQ_STYLE) */
 static uint8_t st_hold[AG_TRACKS];                   /* the track's chords ring on until the next one */
-static int st_in;                                    /* what a loop's touch about to begin was (ag_loops.h) */
 typedef struct { int8_t root, n, tone[6]; } st_tuned; /* what a track's strings are tuned to: a chord the hands played */
 static st_tuned st_str[AG_TRACKS];
 

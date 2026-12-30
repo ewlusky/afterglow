@@ -385,6 +385,7 @@ typedef struct {
 #define MT_FROM(m, j) ((m)->slide_in > 0 && !((m)->plain >> (j) & 1u))
 static void lr_style(int s, int style);              /* (ag_loops.h) */
 static void lr_lean(int s, float press);
+static int st_in;                                    /* what a loop's touch about to begin was (ag_loops.h, arp_switch) */
 static int st_begin(int s, int src, int n, int *notes, int *iv, int *mm);
 static void st_tune(int s, const int *iv, int m);
 static void st_lean(void);
@@ -765,7 +766,13 @@ static void arp_switch(int t, int on)
     if (m->mode == MD_DIRECT) ag_note_off(id_of(s), 0.5f);
     else if (m->mode == MD_CHORD) { for (int j = 0; j < m->n; j++) if (m->started >> j & 1u) ag_note_off(ch_id(s, j), 0.5f); }
     m->mode = MD_FREE;
+#ifdef AG_QUADS
+    st_in = m->style;                                /* (a loop's chord keeps its style: the loop tells it only when it changes) */
+#endif
     sl_not = 1; tn_on(s, t, root, vel, src, cx); sl_not = 0;
+#ifdef AG_QUADS
+    st_in = 0;
+#endif
     m->bend = b; m->press = p; m->slide = sl;
     if (m->mode == MD_DIRECT) ex_all(id_of(s), m);
     else if (m->mode == MD_CHORD) { for (int j = 0; j < m->n; j++) if (m->started >> j & 1u) ex_all(ch_id(s, j), m); }

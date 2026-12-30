@@ -297,6 +297,19 @@ static void arp(void)
   lift(); run_ms(1500); eb = seen_colour(&e, 3); OK(!eb && e, "and back");
   key(60, 0); run_ms(3000); OK(is(""), "the key let go: it stops (%s)", now_is());
   done();
+  /* a loop's chord that was struck in a colour, and the arp is switched on under it */
+  begin();
+  glow_set(g, GS_CH_CPLX, T, 1); glow_set(g, GS_SOUND, T, 0);
+  post(PE_REC, T, 0); run_ms(1000); push(1); run_ms(50); key(60, 100); run_ms(1700); key(60, 0); lift(); run_ms(200); post(PE_REC, T, 0);
+  run_ms(4000);
+  { int plain = 0, seen = 0;                         /* (at eight places in its round) */
+    for (int k = 0; k < 8; k++) {
+      glow_set(g, GS_ARP_ON, T, 1); run_ms(30);
+      for (int i = 0; i < 20; i++) { int m[64], w[64]; run_ms(10); const int c = sounding(m, w); for (int j = 0; j < c; j++) { plain += m[j] % 12 == 4; seen += m[j] % 12 == 3; } }
+      glow_set(g, GS_ARP_ON, T, 0); run_ms(300);
+    }
+    OK(seen && !plain, "the arp switched on under a loop's coloured chord plays that one (%d looks with E flat, %d with E)", seen, plain); }
+  done();
 }
 /* anything at all, for a while: nothing breaks, and nothing hangs when everything is let go */
 static void mess(void)
