@@ -1,0 +1,16 @@
+{
+  "sounds": [
+    {"name": "Straight", "family": "motion", "knobs": {}},
+    {"name": "Tape Room", "family": "motion", "knobs": {"grit": 0.35, "tight": 0.1, "flick": 0.7, "again": 0.62}},
+    {"name": "Short and Dry", "family": "motion", "knobs": {"tight": 0.8, "flick": 0, "again": 0.3, "time": 1}},
+    {"name": "Falling Down", "family": "motion", "knobs": {"climb": -12, "grit": 0.2}},
+    {"name": "Up the Stairs", "family": "motion", "knobs": {"climb": 12, "tight": 0.35}},
+    {"name": "Rocket", "family": "motion", "knobs": {"climb": 24, "stay": 2, "flick": 0.9, "time": 3}},
+    {"name": "Dub Hands", "family": "motion", "knobs": {"flick": 1, "again": 0.8, "time": 2, "edge": 0.6, "grit": 0.25}},
+    {"name": "Broken Radio", "family": "motion", "knobs": {"grit": 0.7, "crush": 1, "edge": 0.75, "dice": 6}},
+    {"name": "Underneath", "family": "motion", "knobs": {"mix": 0.55, "tight": 0.4, "flick": 0.3}},
+    {"name": "Loose Dice", "family": "motion", "knobs": {"dice": 10, "touch": 0.7, "tight": 0.2}},
+    {"name": "On the Bar", "family": "motion", "knobs": {"stay": 2}},
+    {"name": "Leave It On", "family": "motion", "knobs": {"stay": 3, "mix": 0.8}}
+  ]
+}

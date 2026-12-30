@@ -80,7 +80,7 @@ A copy is one use of the module. The same module in two slots is two copies, whi
 
 - 32-bit float, stereo, in the order of the sound ports in `module.json`. No two buffers overlap.
 - `out` holds old data: write every frame. `in` without a cable is silence, never a null pointer.
-- **Level:** eight hard notes together stay at or under 1.0. One hard note peaks at about 0.1 to 0.2. If the two disagree, the first one counts.
+- **Level (an instrument; an effect has its own rule below):** eight hard notes together stay at or under 1.0. One hard note peaks at about 0.1 to 0.2. If the two disagree, the first one counts.
   The check plays the first eight different `note` squares of your Lightpad face, or a chord round middle C if there are none. Every sound of a module is about
   as loud as the others. The app has its own volume and its own limiter, so you need neither.
 - Every number you write is finite, whatever the knobs do.
@@ -139,6 +139,7 @@ all the time, with that sound in `in[0]` and `in[1]`, whether or not a note is h
   player's own echo and room as they were, and makes them from the effect's output as soon as that differs.
 - On one player it hears the dry sound, before echo and room. On everything it hears the whole mix, in blocks of 32 frames.
 - One that takes notes is played like an instrument: a held pad is a note, with press and slide, and loops play it again.
+- A sound of an effect should be about as loud as what comes in. The check warns, and does not fail, when one peaks more than 9 dB above it.
 - What comes in may be over full scale, up to about 4 when much plays, and the app turns it down later. So don't cut it off at 1: a loud
   song would crackle in an effect that does nothing. What goes out stays under 16, whatever the knobs do.
 - It adds no delay of its own to what it passes on. If it fails, the app lets the sound through as it came.
