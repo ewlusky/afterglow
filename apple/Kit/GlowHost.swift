@@ -157,6 +157,10 @@ public final class GlowHost {
     loops = GlowLoops(engine: engine, file: file, tell: tell)
   }
 
+  /// The key the app starts with is on the engine: from now on the recorded loops (not the drums') move when it does. Until
+  /// then a key moves nothing, for it is the one the loops were made in.
+  public func loopsFollowKey() { engine?.set(GS_LOOPS_FULL, 0, 1) }
+
   /// All that is heard from now on, but the loops' click, goes into a sound file too, until `endTake`. False: one is being made already, or
   /// there is no sound to take. `done`: the file, or why there is none, on the main thread; also when the file ends by
   /// itself, because the device is full. Until it is finished it is at `part`.
@@ -234,6 +238,9 @@ public final class GlowHost {
           unit.engine.set(GS_VOICE_SPARE, 0, GlowHost.voicesKeptBack)
           unit.engine.set(GS_PRESS, 0, GlowHost.leansIn)
           unit.engine.set(GS_HEADROOM, 0, 1)           // (chords stay clean: ag_engine.c, headroom_sub)
+          unit.engine.set(GS_FX_LINE, 0, 1)            // (Emulsion and Wobbler come on without a click: ag_fx_dsp.h)
+          unit.engine.set(GS_LOOPS_FULL, 0, 2)         // (the loops as the apps have them: ag_play.h, lp_full; once the
+                                                       //  app has set its key they go with it: loopsFollowKey)
         }
         if self.lostMeanwhile {                        // (what was just made is dead already: once more)
           self.lostMeanwhile = false

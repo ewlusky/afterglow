@@ -1510,7 +1510,7 @@ final class StageTests: XCTestCase {
     _ = render(engine, frames: 480)
     let snap = try XCTUnwrap(engine.snapshot())
     let hub = snap.count - HubSnap.hubN
-    XCTAssertEqual(hub, 16 + Int(engine.get(GS_N_VOICES)) * 8 + Int(engine.get(GS_N_FX_SLOTS)) * 2 + 52 + 4 * 14 + 9)
+    XCTAssertEqual(hub, 16 + Int(engine.get(GS_N_VOICES)) * 8 + Int(engine.get(GS_N_FX_SLOTS)) * 2 + HubSnap.hubBase, "after the slots and the four of the punch-ins")
     XCTAssertEqual(snap[hub + HubSnap.hubMacro], 1.0, accuracy: 0.002)
     XCTAssertEqual(snap[1], 0, "the driving source's note does not play")
     glow_source_drive(engine.raw, 7, -1, -1, -1)

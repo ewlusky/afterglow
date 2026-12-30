@@ -261,12 +261,21 @@ if [ "$kind" = plain ] || [ "$kind" = asan ]; then
   $CC $FLAGS -I "$core" -I "$core/include" -I "$root/app" -I "$root/ipad/core" -o "$out/hub_control" "$here/hub_control.c" "$e"/*.o $LIBS
   # shellcheck disable=SC2086
   $RUN "$out/hub_control" || fails=$((fails + 1))
+  # The hub under pressure: more movement than the queue holds, writes among edits, panic, a number used again, and that
+  # every written loop can be saved and opened.
+  # shellcheck disable=SC2086
+  $CC $FLAGS -I "$core" -I "$core/include" -I "$root/app" -I "$root/ipad/core" -o "$out/hub_audit" "$here/hub_audit.c" "$e"/*.o $LIBS
+  $RUN "$out/hub_audit" || fails=$((fails + 1))
   # The hub's FX mask (AG_HUB, ADR-001 Slice 3 / D8): GS_FX_MASK, a bit a track; 0xF is the default and today's sound,
   # a track's bit clear is the dry voice summed after the FX pad.
   # shellcheck disable=SC2086
   $CC $FLAGS -I "$core" -I "$core/include" -I "$root/app" -I "$root/ipad/core" -o "$out/hub_fx_mask" "$here/hub_fx_mask.c" "$e"/*.o $LIBS
   # shellcheck disable=SC2086
   $RUN "$out/hub_fx_mask" || fails=$((fails + 1))
+  # An effect that comes on under a soft low chord: no click as the apps start their engine (GS_FX_LINE).
+  # shellcheck disable=SC2086
+  $CC $FLAGS -I "$core" -I "$core/include" -I "$root/app" -I "$root/ipad/core" -o "$out/clicktest" "$here/clicktest.c" "$core/glowcore.c" "$core"/copies/*.c $LIBS
+  $RUN "$out/clicktest" || fails=$((fails + 1))
 fi
 if [ "$kind" != tsan ]; then
   # The loops' file (glow_keep.c): damaged, cut short, no room for it, and its writer ended at every step and at any moment.

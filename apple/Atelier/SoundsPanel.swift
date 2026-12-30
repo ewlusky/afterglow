@@ -20,6 +20,8 @@ struct SoundsPanel: View {
   @State private var search = ""
   @State private var adding = false
   @State private var removing: GlowPack?
+  /// What the player in front had when it came there.
+  @State private var before = ""
 
   var body: some View {
     let ink = Ink.track(desk.front)
@@ -76,7 +78,14 @@ struct SoundsPanel: View {
     }
     .onDisappear {
       desk.stopTrying()
-      desk.shelve { $0.stayed(with: ref) }
+      desk.shelve { $0.stayed(with: given(desk.front)) }
+    }
+    .onAppear { before = ref }
+    // (the next player's turn, while this stays open: the one that was in front stays with what it was given)
+    .onChange(of: desk.front) { old, _ in
+      let left = given(old)
+      if left != before { desk.shelve { $0.stayed(with: left) } }
+      before = ref
     }
   }
 
@@ -91,9 +100,14 @@ struct SoundsPanel: View {
 
   private var searching: Bool { !search.trimmingCharacters(in: .whitespaces).isEmpty }
   /// The sound of the player in front by its name on the shelf.
-  private var ref: String {
-    if let id = model.packSound(track: desk.front) { return SoundShelf.mine(GlowPackSound.base(of: id)) }
-    return SoundShelf.own(model.engine?.soundName(desk.strip(desk.front)?.sound ?? 0) ?? "")
+  private var ref: String { ref(desk.front) }
+  private func ref(_ t: Int) -> String {
+    if let id = model.packSound(track: t) { return SoundShelf.mine(GlowPackSound.base(of: id)) }
+    return SoundShelf.own(model.engine?.soundName(desk.strip(t)?.sound ?? 0) ?? "")
+  }
+  /// The same, or a pack's that is still on its way to that player.
+  private func given(_ t: Int) -> String {
+    model.loadingTrack == t ? model.loading.map { SoundShelf.mine(GlowPackSound.base(of: $0)) } ?? ref(t) : ref(t)
   }
   /// Every sound there is, the app's own first.
   private var every: [FoundSound] {
