@@ -31,7 +31,7 @@ struct BenchSynth: View {
               }
             }
             .scrollIndicators(.hidden)
-            if s.of.isEffect { EffectAim(track: desk.front, ink: ink, words: words) }
+            if s.of.isEffect { EffectAim(track: desk.front, ink: ink, words: words, short: w < 560) }
             if s.of.face != nil {
               Button { desk.synthFace = true } label: { Image(systemName: "arrow.up.left.and.arrow.down.right").font(.system(size: 15, weight: .semibold)).foregroundColor(words.color).frame(width: 44, height: 44).contentShape(Rectangle()) }
                 .accessibilityLabel("The face of \(s.of.name), large")
@@ -116,6 +116,8 @@ struct EffectAim: View {
   let track: Int
   let ink: Ink
   let words: RGB
+  /// Little room: one word, and no arrow.
+  var short = false
 
   var body: some View {
     let on = desk.dials.aim(track), says = on == 0 ? "Everything" : Seats.name(on - 1)
@@ -123,8 +125,11 @@ struct EffectAim: View {
       Way(words: "Everything", on: on == 0) { set(0) }
       ForEach((0..<GlowStage.tracks).filter { $0 != track }, id: \.self) { t in Way(words: Seats.name(t), on: on == t + 1) { set(t + 1) } }
     } label: {
-      Label(says, systemImage: "arrow.right").font(.look(15)).foregroundColor(words.color).lineLimit(1)
-        .padding(.horizontal, 14)
+      Group {
+        if short { Text(on == 0 ? "All" : ["Left", "Keys", "Right", "Fourth"][min(3, on - 1)]) } else { Label(says, systemImage: "arrow.right") }
+      }
+        .font(.look(15)).foregroundColor(words.color).lineLimit(1)
+        .padding(.horizontal, short ? 10 : 14)
         .frame(height: 44)
         .background(Capsule().fill(ink.button.color))
         .contentShape(Rectangle())

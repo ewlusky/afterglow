@@ -29,6 +29,17 @@ final class LookTests: XCTestCase {
   // MARK: a loop by ear
 
   /// Four bars laid, one note on the first beat of each: the ring shows it there, and nowhere else.
+  /// An effect's picture is drawn from its id: always the same, not empty, and mostly unlike the others'.
+  func testAnEffectHasAPictureOfItsOwn() {
+    let all = ["Straight", "Tape Room", "Short and Dry", "Rocket", "Falling Down", "Underneath"].map { SoundPicture.effect("/module/a.eff.b/" + $0) }
+    XCTAssertEqual(all[0], SoundPicture.effect("/module/a.eff.b/Straight"))
+    for p in all {
+      XCTAssertTrue(p.ink.allSatisfy { $0 >= 0 && $0 <= 1 })
+      XCTAssertGreaterThan(p.ink.reduce(0, +) / Float(p.ink.count), 0.1)
+    }
+    XCTAssertTrue(all.dropFirst().contains { $0 != all[0] })
+  }
+
   func testATakeBecomesARing() {
     var ear = LoopEar()
     for k in 0..<32 { ear.lay(bars: Double(k) / 8 + 0.01, peak: k % 8 == 0 ? 0.5 : 0, notes: k % 8 == 0 ? [60: 0.8] : [:]) }
