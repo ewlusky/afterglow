@@ -73,7 +73,7 @@ extension PadTile {
     case .none: return (Ink.board.mix(Ink.raised, 0.5), Ink.edge, 0, ink.main)
     case .drum(let heavy):
       let own = Ink.part(DrumPart.of(label))
-      return (own.deep.mix(own.rest, 0.5 + 0.2 * heavy), own.main, 0.14 + 0.16 * heavy, own.main)
+      return (own.deep.mix(own.rest, 0.62 + 0.18 * heavy), own.main, 0.14 + 0.16 * heavy, own.main)
     }
   }
   var isDrum: Bool { if case .drum = kind { return true } else { return false } }

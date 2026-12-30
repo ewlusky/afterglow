@@ -70,7 +70,8 @@ enum EffectScene {
     var cream: RGB { tone(Ink.cream) }
     func tone(_ c: RGB) -> RGB { Ink.board.mix(c, 0.5 + 0.5 * on) }
 
-    mutating func line(_ a: Spot, _ b: Spot, _ c: RGB, _ w: Double? = nil, alpha: Double = 1) { list.string(a.x, a.y, b.x, b.y, line: w ?? thick, c, alpha: alpha) }
+    /// (a fainter line is a darker one: see-through pieces would show where they meet)
+    mutating func line(_ a: Spot, _ b: Spot, _ c: RGB, _ w: Double? = nil, alpha: Double = 1) { list.string(a.x, a.y, b.x, b.y, line: w ?? thick, alpha < 1 ? Ink.board.mix(ink.deep, 0.35).mix(c, max(0, alpha)) : c) }
 
     mutating func path(_ all: [Spot], _ c: RGB, _ w: Double? = nil, alpha: Double = 1, closed: Bool = false) {
       guard all.count > 1 else { return }
@@ -119,8 +120,10 @@ enum EffectScene {
       let lean = bite * w * 1.1 * (i % 2 == 0 ? 1 : -1), tip = m.y - w * (0.9 + 1.4 * bite)
       p.path([(b.x - w, b.y), (m.x - w, m.y), (m.x + lean, tip), (m.x + w, m.y), (b.x + w, b.y)], c, alpha: 0.35 + 0.65 * k)
     }
-    let hop = mouth(s.called), at = p.at(2 * cut - 1, top(cut))
-    bird((at.x, at.y - w * 1.6 - p.k * 0.05 * hop), p.k * 0.12, faces: high ? 1 : -1, open: hop, shut: blinks(s.time), &p)
+    // (the bird sits on the last slat that stands)
+    let held = min(n - 1, max(0, Int((high ? (cut * Double(n) + 0.5).rounded(.down) : (cut * Double(n) - 0.5).rounded(.down)))))
+    let sits = (Double(held) + 0.5) / Double(n), hop = mouth(s.called), at = p.at(2 * sits - 1, top(sits))
+    bird((at.x, at.y - w * (0.9 + 1.4 * bite) - p.k * 0.05 * hop), p.k * 0.12, faces: high ? 1 : -1, open: hop, shut: blinks(s.time), &p)
   }
 
   private static func bird(_ f: Spot, _ r: Double, faces d: Double, open: Double, shut: Bool, _ p: inout Pen) {
@@ -129,9 +132,9 @@ enum EffectScene {
     p.line((f.x + r * 0.25, f.y), (f.x + r * 0.2, m.y + r * 0.8), p.cream)
     p.list.dot(m.x, m.y, r, Ink.board)
     p.list.ring(m.x, m.y, r, line: p.thick, p.cream)
-    p.path([(m.x - d * r * 0.85, m.y + r * 0.3), (m.x - d * r * 1.9, m.y - r * 0.15), (m.x - d * r * 0.95, m.y - r * 0.2)], p.cream)
+    for t in [0.0, 0.32] { p.line((m.x - d * r * 0.95, m.y - r * 0.1 + r * t), (m.x - d * r * 1.5, m.y - r * 0.5 + r * t), p.cream) }
     p.arc((m.x - d * r * 0.25, m.y + r * 0.1), r * 0.42, r * 0.34, 0, 0.5, 5, p.main)
-    p.path([(m.x + d * r * 0.95, m.y - r * 0.35), (m.x + d * r * 1.6, m.y - r * (0.1 + 0.4 * open)), (m.x + d * r * 1.0, m.y - r * 0.05)], p.main)
+    p.path([(m.x + d * r * 0.98, m.y - r * 0.3), (m.x + d * r * 1.65, m.y - r * (0.12 + 0.4 * open)), (m.x + d * r * 1.02, m.y - r * 0.08)], p.main, p.thick * 1.5, closed: true)
     if open > 0.05 { p.line((m.x + d * r * 1.0, m.y), (m.x + d * r * 1.5, m.y + r * 0.35 * open), p.main) }
     p.eye((m.x + d * r * 0.42, m.y - r * 0.35), r * 0.14, shut: shut, p.cream)
   }
@@ -159,8 +162,8 @@ enum EffectScene {
   private static func snail(_ f: Spot, _ r: Double, up: Double, shut: Bool, _ p: inout Pen) {
     p.path([(f.x - r * 1.5, f.y), (f.x + r * 1.1, f.y), (f.x + r * 1.55, f.y - r * 0.6), (f.x + r * 1.45, f.y - r * 1.0)], p.cream, p.thick * 1.2)
     p.list.dot(f.x - r * 0.1, f.y - r * 0.95, r * 0.95, Ink.board)
-    p.path((0...20).map { i in
-      let a = Double(i) / 20 * 2.1 * 2 * Double.pi + 1.4, q = r * (1 - 0.042 * Double(i))
+    p.path((0...36).map { i in
+      let a = Double(i) / 36 * 2.1 * 2 * Double.pi + 1.4, q = r * (1 - 0.0233 * Double(i))
       return (f.x - r * 0.1 + q * cos(a), f.y - r * 0.95 + q * sin(a))
     }, p.main)
     for d in [-0.3, 0.35] {
@@ -185,13 +188,13 @@ enum EffectScene {
       p.list.box(x: a.x, y: a.y - h / 2, width: b.x - a.x, height: h, corner: h / 2, p.main.mix(p.quiet, 0.35), lift: 0.12, rim: 0.3)
     }
     func body(_ u: Double) -> Spot {
-      let v = loud * sin(2 * Double.pi * (2.25 * u - 0.35 * s.time)) + 0.09 * s.y * sin(2 * Double.pi * 17 * u), g = gap - 0.05
+      let v = loud * sin(2 * Double.pi * (2.25 * u - 0.35 * s.time)) + 0.09 * s.y * sin(2 * Double.pi * 11 * u), g = gap - 0.05
       return p.at(1.66 * u - 0.92, soft ? g * tanh(v / g) : min(g, max(-g, v)))
     }
-    let worm = (0...72).map { body(Double($0) / 72) }
+    let worm = (0...110).map { body(Double($0) / 110) }
     p.path(worm, p.ink.deep.mix(p.cream, 0.25), fat + 3)
     p.path(worm, p.cream, fat)
-    let h = worm[72], r = max(p.k * 0.075, fat * 0.95)
+    let h = worm[110], r = max(p.k * 0.075, fat * 0.95)
     p.list.dot(h.x, h.y, r, p.cream)
     let shut = s.x > 0.75 || blinks(s.time)
     for e in [-0.35, 0.4] { p.eye((h.x + r * e, h.y - r * 0.15), r * 0.17, shut: shut, Ink.onLight) }
@@ -203,8 +206,8 @@ enum EffectScene {
   private static func pond(_ s: Now, _ p: inout Pen) {
     for l in 0..<4 {
       let y = -0.62 + 0.42 * Double(l)
-      p.path((0...26).map { i in
-        let u = Double(i) / 26, sway = (0.03 + 0.1 * s.x) * sin(2 * Double.pi * (1.5 * u + 0.12 * s.time) + Double(l) * 1.3)
+      p.path((0...44).map { i in
+        let u = Double(i) / 44, sway = (0.03 + 0.1 * s.x) * sin(2 * Double.pi * (1.5 * u + 0.12 * s.time) + Double(l) * 1.3)
         // (an old one is uneven)
         return p.at(2 * u - 1, y + sway + 0.09 * s.y * sin(2 * Double.pi * 4.3 * u + Double(l) * 2 + s.time * 0.7))
       }, l % 2 == 0 ? p.main : p.quiet)
@@ -218,7 +221,7 @@ enum EffectScene {
   }
 
   private static func fish(_ m: Spot, _ r: Double, _ c: RGB, open: Double, shut: Bool, alpha: Double, _ p: inout Pen) {
-    p.arc(m, r * 1.2, r * 0.62, 0.03 + 0.04 * open, 0.97 - 0.04 * open, 18, c, alpha: alpha)
+    p.arc(m, r * 1.2, r * 0.62, 0.03 + 0.04 * open, 0.97 - 0.04 * open, 28, c, alpha: alpha)
     p.path([(m.x - r * 1.15, m.y), (m.x - r * 1.85, m.y - r * 0.55), (m.x - r * 1.7, m.y), (m.x - r * 1.85, m.y + r * 0.55), (m.x - r * 1.15, m.y)], c, alpha: alpha)
     p.arc((m.x - r * 0.1, m.y + r * 0.05), r * 0.28, r * 0.24, 0.05, 0.45, 4, c, alpha: alpha)
     if alpha > 0.3 { p.eye((m.x + r * 0.62, m.y - r * 0.14), r * 0.12, shut: shut, c) }
@@ -229,7 +232,9 @@ enum EffectScene {
   private static func cassette(_ s: Now, _ p: inout Pen) {
     let h = min(p.hh * 0.78, p.hw * 0.6), w = h * 1.5, x = p.cx - w, y = p.cy - h, edge = p.thick
     p.list.box(x: x, y: y, width: 2 * w, height: 2 * h, corner: h * 0.16, p.main)
-    p.list.box(x: x + edge, y: y + edge, width: 2 * (w - edge), height: 2 * (h - edge), corner: h * 0.15, Ink.board.mix(p.ink.deep, 0.75), lift: 0.12)
+    p.list.box(x: x + edge, y: y + edge, width: 2 * (w - edge), height: 2 * (h - edge), corner: h * 0.15, Ink.board.mix(p.ink.deep, 0.5), lift: 0.14)
+    for d in [-1.0, 1.0] { for v in [-1.0, 1.0] { p.list.dot(p.cx + d * w * 0.92, p.cy + v * h * 0.88, p.thick, p.quiet) } }
+    p.path([(p.cx - w * 0.66, p.cy + h), (p.cx - w * 0.58, p.cy + h * 0.78), (p.cx + w * 0.58, p.cy + h * 0.78), (p.cx + w * 0.66, p.cy + h)], p.main)
     // (the reels stop now and then, the more so the more it stops, and it looks sleepy)
     let turned = s.time * 0.7 + 0.7 * s.z / 1.6 * sin(1.6 * s.time), lid = 0.15 + 0.6 * s.z, r = h * 0.36
     for d in [-1.0, 1.0] {
@@ -242,14 +247,19 @@ enum EffectScene {
       }
       p.list.dot(m.x, m.y, r * 0.3, p.cream)
       let drop = m.y - r + 2 * r * min(0.95, lid + (blinks(s.time) ? 1 : 0))
-      p.arc((m.x, m.y), r * 1.12, r * 1.12, 0.53, 0.97, 8, p.main, p.thick * 1.6)
-      p.line((m.x - r * 1.05, drop), (m.x + r * 1.05, drop), p.main, p.thick * 1.6)
+      let step = r / 9
+      for j in 0..<18 {
+        let v = m.y - r + step * (Double(j) + 0.5)
+        if v < drop { let q = max(0, r * r - (v - m.y) * (v - m.y)).squareRoot(); p.line((m.x - q, v), (m.x + q, v), p.quiet, step * 1.5) }
+      }
+      p.arc((m.x, m.y), r * 1.08, r * 1.08, 0.5, 1, 20, p.main, p.thick * 1.4)
+      p.line((m.x - r * 1.02, drop), (m.x + r * 1.02, drop), p.main, p.thick * 1.4)
     }
     // (its mouth is the tape)
     let open = mouth(s.called)
     p.path((0...22).map { i in
       let u = Double(i) / 22, bend = sin(Double.pi * u)
-      return (p.cx + (2 * u - 1) * w * 0.55, p.cy + h * (0.48 + 0.12 * open * bend + (0.03 + 0.17 * s.x) * bend * sin(2 * Double.pi * (2.5 * u - 0.6 * s.time))))
+      return (p.cx + (2 * u - 1) * w * 0.55, p.cy + h * (0.42 + 0.12 * open * bend + (0.03 + 0.17 * s.x) * bend * sin(2 * Double.pi * (2.5 * u - 0.6 * s.time))))
     }, p.cream, p.thick * 1.3)
     for i in 0..<Int((16 * s.y).rounded()) {
       let a: Spot = (p.cx + (1.8 * own(i, 1) - 0.9) * w, p.cy + (1.7 * own(i, 2) - 0.85) * h), l = h * (0.05 + 0.1 * own(i, 3))
@@ -279,8 +289,8 @@ enum EffectScene {
 
   private static func frog(_ m: Spot, _ r: Double, open: Double, shut: Bool, first: Bool, alpha: Double, _ p: inout Pen) {
     let c = first ? p.cream : p.main, w = max(1.1, p.thick * min(1, r / (p.k * 0.2)))
-    p.arc((m.x, m.y + r * 0.72), r * 1.12, r * 0.24, 0, 1, 14, p.quiet, w, alpha: alpha)
-    p.arc((m.x, m.y + r * 0.1), r * 0.9, r * 0.62, 0, 1, 16, c, w, alpha: alpha)
+    p.arc((m.x, m.y + r * 0.72), r * 1.12, r * 0.24, 0, 1, 18, p.quiet, w, alpha: alpha)
+    p.arc((m.x, m.y + r * 0.1), r * 0.9, r * 0.62, 0, 1, 24, c, w, alpha: alpha)
     for d in [-1.0, 1.0] {
       let e: Spot = (m.x + d * r * 0.45, m.y - r * 0.55)
       p.list.dot(e.x, e.y, r * 0.27, Ink.board)
@@ -291,7 +301,7 @@ enum EffectScene {
       p.list.glow(m.x, m.y + r * 0.2, r * 1.5, p.ink.main, alpha: 0.35 * open * alpha)
       p.arc((m.x, m.y + r * 0.16), r * 0.34, r * 0.3 * open, 0, 1, 10, c, w, alpha: alpha)
     } else {
-      p.arc((m.x, m.y - r * 0.02), r * 0.5, r * 0.24, 0.03, 0.47, 6, c, w, alpha: alpha)
+      p.arc((m.x, m.y - r * 0.02), r * 0.5, r * 0.24, 0.03, 0.47, 9, c, w, alpha: alpha)
     }
   }
 
@@ -400,7 +410,7 @@ enum EffectScene {
     for i in 0..<rings {
       let age = s.called - 0.16 * Double(i), u = age < 0 ? 0 : min(1, age / (0.7 + 1.6 * s.x)), quiet = age < 0 || u >= 1
       let q = quiet ? 0.32 + 0.17 * Double(i) : 0.2 + 0.85 * u
-      p.arc((f.x, f.y - r * 0.2), p.hw * q, p.hh * q * 0.3, 0, 1, 26, p.cream, p.thick * 0.8, alpha: quiet ? 0.13 : 0.13 + 0.6 * (1 - u))
+      p.arc((f.x, f.y - r * 0.2), p.hw * q, p.hh * q * 0.3, 0, 1, 40, p.cream, p.thick * 0.8, alpha: quiet ? 0.13 : 0.13 + 0.6 * (1 - u))
     }
     kitty(f, r, open: mouth(s.called), wag: sin(s.time * 1.7), shut: blinks(s.time), &p)
   }
@@ -417,7 +427,7 @@ enum EffectScene {
     p.path([(f.x - r * 0.5, f.y - r * 1.5), (f.x - r * 0.88, f.y - r * 0.6), (f.x - r * 0.82, f.y), (f.x + r * 0.82, f.y), (f.x + r * 0.88, f.y - r * 0.6), (f.x + r * 0.5, f.y - r * 1.5)], c)
     for d in [-0.24, 0.24] { p.line((f.x + d * r, f.y), (f.x + d * r, f.y - r * 0.6), c) }
     p.list.dot(h.x, h.y, r * 0.86, Ink.board)
-    p.arc((h.x, h.y), r * 0.88, r * 0.76, -0.12, 0.62, 14, c)
+    p.arc((h.x, h.y), r * 0.88, r * 0.76, -0.12, 0.62, 24, c)
     p.path([(h.x - r * 0.64, h.y - r * 0.52), (h.x - r * 0.72, h.y - r * 1.25), (h.x - r * 0.22, h.y - r * 0.74), (h.x + r * 0.22, h.y - r * 0.74), (h.x + r * 0.72, h.y - r * 1.25), (h.x + r * 0.64, h.y - r * 0.52)], c)
     for d in [-1.0, 1.0] {
       p.eye((h.x + d * r * 0.34, h.y - r * 0.12), r * 0.1, shut: shut || open > 0.3, c)
