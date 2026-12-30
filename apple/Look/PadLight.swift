@@ -38,6 +38,11 @@ enum DrumPart: Int, CaseIterable {
   }
 }
 
+// (here, not in Ink.swift: ATELIER Synth has that file and not this one)
+extension Ink {
+  static func part(_ p: DrumPart) -> Ink { parts[p.rawValue] }
+}
+
 /// A pad at rest.
 struct PadTile: Equatable {
   enum Kind: Equatable {
