@@ -1,0 +1,32 @@
+# The module kit (modules/): checks every module with clang, with and without memory tests, and that the check itself still
+# catches broken ones. It plays nothing, releases nothing and writes nothing back.
+name: modules
+on:
+  push:
+    branches: ['main', 'claude/**']
+    paths: ['modules/**', '.github/workflows/modules.yml']
+  pull_request:
+    paths: ['modules/**', '.github/workflows/modules.yml']
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      CC: clang
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Every module
+        run: python3 modules/kit/check.py --all
+      - name: Every module, with memory tests
+        run: python3 modules/kit/check.py --all --asan --timeout 1200
+      - name: Broken modules are refused
+        run: python3 modules/kit/test_kit.py
+      - name: The faces can be drawn
+        run: for m in modules/*/module.json; do python3 modules/kit/face.py "$(dirname "$m")" "$RUNNER_TEMP/face.html"; done

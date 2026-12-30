@@ -372,7 +372,31 @@ typedef struct {
                                                         seconds (0: it is just played), and that chord's age (ag_note_on_from) */
   int32_t wait[CH_MAX];                              /* frames until note j starts */
   float vel, bend, press, slide;
+#ifdef AG_QUADS
+  uint8_t hole, plain;                               /* (ag_style.h) bit j: note j is none; note j slides in from nowhere */
+  float nv[CH_MAX];                                  /* how hard note j starts */
+  int8_t pl[CH_MAX], pl_iv[6]; uint8_t pl_n, pl_m, pl_bass;   /* the chord as it was struck: its voices, its tones, a bass */
+  uint16_t style; uint8_t lean, lean_to; uint32_t born, lean_at;
+  uint8_t alone;                                     /* it was struck as one note, the chords off: the arp's switch makes no chord of it */
+#endif
 } mtouch;
+#ifdef AG_QUADS
+#define MT_HOLE(m) (m)->hole
+#define MT_VEL(m, j) (m)->nv[j]
+#define MT_FROM(m, j) ((m)->slide_in > 0 && !((m)->plain >> (j) & 1u))
+static void lr_style(int s, int style);              /* (ag_loops.h) */
+static void lr_lean(int s, float press);
+static int st_alone;                                 /* the touch about to begin again was one note (arp_switch) */
+static int st_in;                                    /* what a loop's touch about to begin was (ag_loops.h, arp_switch) */
+static int st_begin(int s, int src, int n, int *notes, int *iv, int *mm);
+static void st_tune(int s, const int *iv, int m);
+static void st_lean(void);
+static void st_reset(void);
+#else
+#define MT_HOLE(m) 0
+#define MT_VEL(m, j) (m)->vel
+#define MT_FROM(m, j) ((m)->slide_in > 0)
+#endif
 static mtouch MT[AG_TOUCH];
 static uint32_t ch_id(int s, int j) { return 0x100u + ((uint32_t)s << 3) + (uint32_t)j; }
 static void ex_apply(uint32_t id, int k, float v)    /* k: 0 bend, 1 press, 2 slide */
@@ -432,8 +456,8 @@ static void chord_let_go(int s) { for (int t = 0; t < AG_TRACKS; t++) for (int i
 static void chord_note(int s, int j)                 /* note j of touch s's chord starts */
 {
   mtouch *m = &MT[s];
-  if (m->slide_in > 0) ag_note_on_from(ch_id(s, j), m->track, m->note[j], m->vel, m->from[j], m->slide_in, m->before);
-  else ag_note_on(ch_id(s, j), m->track, m->note[j], m->vel);
+  if (MT_FROM(m, j)) ag_note_on_from(ch_id(s, j), m->track, m->note[j], MT_VEL(m, j), m->from[j], m->slide_in, m->before);
+  else ag_note_on(ch_id(s, j), m->track, m->note[j], MT_VEL(m, j));
   m->started |= (uint8_t)(1u << j);
 }
 
@@ -672,7 +696,16 @@ static void tn_on(int s, int t, int note, float vel, int src, int cx)
   m->track = (uint8_t)t; m->src = (uint8_t)src; m->root = (int16_t)note; m->vel = vel; m->cx = (uint8_t)cx;
   m->bend = m->press = m->slide = 0; m->n = 0; m->started = 0;
   notes[0] = note;
+#ifdef AG_QUADS
+  if (st_alone) chords = 0;
+  m->alone = (uint8_t)!chords;
+  m->pl_n = 0; m->style = 0; m->hole = m->plain = 0;
+  for (int j = 0; j < CH_MAX; j++) m->nv[j] = vel;
+#endif
   if (chords) n = chord_build(t, note, vel, cx, notes, iv, &mm, &deg);
+#ifdef AG_QUADS
+  if (chords && (arp || (n > 1 && !ag_sound_mono(ag_prm.tr[t].sound)))) { n = st_begin(s, src, n, notes, iv, &mm); st_tune(s, iv, mm); }
+#endif
   if (arp) {
     m->mode = MD_ARP;
     for (int j = 0; j < n; j++) arp_add(t, s, notes[j], vel);
@@ -737,7 +770,14 @@ static void arp_switch(int t, int on)
     if (m->mode == MD_DIRECT) ag_note_off(id_of(s), 0.5f);
     else if (m->mode == MD_CHORD) { for (int j = 0; j < m->n; j++) if (m->started >> j & 1u) ag_note_off(ch_id(s, j), 0.5f); }
     m->mode = MD_FREE;
+#ifdef AG_QUADS
+    st_alone = m->alone;                             /* (a chord sent note by note, while the chords rested, stays those notes) */
+    st_in = m->style;                                /* (a loop's chord keeps its style: the loop tells it only when it changes) */
+#endif
     sl_not = 1; tn_on(s, t, root, vel, src, cx); sl_not = 0;
+#ifdef AG_QUADS
+    st_in = st_alone = 0;
+#endif
     m->bend = b; m->press = p; m->slide = sl;
     if (m->mode == MD_DIRECT) ex_all(id_of(s), m);
     else if (m->mode == MD_CHORD) { for (int j = 0; j < m->n; j++) if (m->started >> j & 1u) ex_all(ch_id(s, j), m); }
@@ -747,6 +787,9 @@ static void arp_switch(int t, int on)
 /* ---- every block ------------------------------------------------------------------------------------------------- */
 static void mods_block(int frames)
 {
+#ifdef AG_QUADS
+  st_lean();
+#endif
   for (int t = 0; t < AG_TRACKS; t++) {              /* the settings the main loop changed */
     atrack *a = &AT[t];
     int on = agp_set.arp[t].on != 0, lat = agp_set.arp[t].latch != 0;
@@ -755,9 +798,9 @@ static void mods_block(int frames)
   }
   for (int s = 0; s < AG_TOUCH; s++) {               /* the strums' later notes */
     mtouch *m = &MT[s];
-    if (m->mode != MD_CHORD || m->started == (uint8_t)((1u << m->n) - 1u)) continue;
+    if (m->mode != MD_CHORD || (m->started | MT_HOLE(m)) == (uint8_t)((1u << m->n) - 1u)) continue;
     for (int j = 0; j < m->n; j++) {
-      if (m->started >> j & 1u) continue;
+      if ((m->started | MT_HOLE(m)) >> j & 1u) continue;
       m->wait[j] -= frames;
       if (m->wait[j] <= 0) { chord_note(s, j); ex_all(ch_id(s, j), m); }
     }
@@ -813,6 +856,9 @@ static void mods_reset(void)                         /* everything stops (the no
     SL[t][0].n = SL[t][1].n = 0; SL[t][0].held = SL[t][1].held = 0;
   }
   agp_st.arp_run = 0;
+#ifdef AG_QUADS
+  st_reset();
+#endif
 }
 static void mods_init(void)                          /* (power-on) no chord before the first: it sounds as played */
 {
@@ -832,3 +878,8 @@ static void mods_track_off(int t)                    /* track t's sound changed:
     m->mode = MD_FREE; m->n = 0; m->started = 0;
   }
 }
+#ifdef AG_QUADS
+
+/* ================================================================ colours, shapes, strings ======================= */
+#include "ag_style.h"
+#endif

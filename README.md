@@ -38,6 +38,7 @@ cd apple && xcodegen generate && open Afterglow.xcodeproj      # the apps: a Mac
 | `app/`, `bench/`, `pad/` | the engine (`ag_engine.c`, `ag_play.c`), the FM-1 firmware round it, its tests, and the program that runs on the Lightpad |
 | `apple/` | the native apps, the synth and the preset engines |
 | `ipad/` | the web pages: the same engine as WebAssembly |
+| `modules/` | the kit for making an instrument or effect for Atelier: [the guide](modules/README.md), the rules, a test and an example |
 | `tools/` | sample banks for the FM-1 (`bank`), packs of your own (`glowpack`), open sample sets into zips for the apps (`openpacks`) |
 | `docs/`, `parked/` | notes behind the code, and finished work that waits for a test or a decision |
 

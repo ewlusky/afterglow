@@ -23,6 +23,8 @@ struct PlayerDials: Equatable, Codable {
   var voicing = 1
   /// How far a chord slides into the next, 0 ... 100.
   var slide = 0
+  /// Pressing into a chord adds its seventh, harder its ninth. (nil: a song from before there was this)
+  var lean: Bool? = false
   var arp = false
   var rhythm = 9
   /// 0: the rhythm's own; else up, down ... (g_arp_pat_name).
@@ -47,6 +49,7 @@ extension PlayerDials {
     bass = number(GS_CH_BASS) != 0
     voicing = number(GS_CH_INVERT)
     slide = number(GS_CH_SLIDE)
+    lean = number(GS_CH_LEAN) != 0
     arp = number(GS_ARP_ON) != 0
     rhythm = number(GS_ARP_PRESET)
     order = number(GS_ARP_PATTERN)
@@ -67,6 +70,7 @@ extension PlayerDials {
     set(GS_CH_BASS, bass, o?.bass, flag(bass))
     set(GS_CH_INVERT, voicing, o?.voicing, Float(voicing))
     set(GS_CH_SLIDE, slide, o?.slide, Float(slide))
+    set(GS_CH_LEAN, lean ?? false, o.map { $0.lean ?? false }, flag(lean ?? false))
     set(GS_ARP_ON, arp, o?.arp, flag(arp))
     set(GS_ARP_PRESET, rhythm, o?.rhythm, Float(rhythm))
     set(GS_ARP_PATTERN, order, o?.order, Float(order))
@@ -124,6 +128,7 @@ enum Effects {
   static func shares(_ a: Int, _ b: Int, _ engine: GlowEngine) -> Bool { family(a, engine) == family(b, engine) }
   static func family(_ kind: Int, _ engine: GlowEngine) -> Int { Int(glow_names_of(engine.raw).pointee.g_fx_family(Int32(kind))) }
   static func name(_ kind: Int, _ engine: GlowEngine) -> String { said(glow_names_of(engine.raw).pointee.g_fx_name(Int32(kind))) }
+  static func colour(_ kind: Int, _ engine: GlowEngine) -> RGB { RGB(glow_names_of(engine.raw).pointee.g_fx_col(Int32(kind), 0) & 0xFFFFFF) }
   /// The word for across, for up, and for its third knob.
   static func knob(_ kind: Int, _ i: Int, _ engine: GlowEngine) -> String {
     let s = said(glow_names_of(engine.raw).pointee.g_fx_macro(Int32(kind), Int32(i)))

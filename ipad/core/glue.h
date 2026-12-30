@@ -9,6 +9,17 @@
 #define AG_GLUE_H
 #include <stdint.h>
 
+/* (AG_HUB, ADR-001) one written note for a loop slot: on and len in the loops' clock units (U_BEAT; a sixteenth is
+   U_BEAT/4), note 0..127, vel the 8-bit strike (0..255), pad the groove pad it came from (0..15). Shared with
+   app/ag_play.h under the same guard. */
+#ifndef GLOW_NOTE_T
+#define GLOW_NOTE_T
+#ifndef GLOW_LOOP_MAX_NOTES
+#define GLOW_LOOP_MAX_NOTES 256
+#endif
+typedef struct glow_note { uint32_t on, len; uint8_t note, vel, pad, flags; } glow_note;
+#endif
+
 /* ---- g_set(what, a, v) and g_get(what, a) -------------------------------------------------------------------- */
 enum {
   GS_SOUND = 1,                /* a track's sound (a = the track) */
@@ -27,10 +38,12 @@ enum {
   /* Smart Chords, track a */
   GS_CH_ON = 30, GS_CH_TYPE = 31, GS_CH_CPLX = 32, GS_CH_STRUM = 33, GS_CH_BASS = 34, GS_CH_INVERT = 35,
   GS_CH_SLIDE = 36,            /* a chord slides in from the one before, 0..100 */
+  GS_CH_LEAN = 37,             /* (AG_QUADS: the native apps) 1: pressing into a chord adds its seventh, harder its ninth */
   /* the arp, track a */
   GS_ARP_ON = 40, GS_ARP_PRESET = 41, GS_ARP_PATTERN = 42, GS_ARP_DENSITY = 43, GS_ARP_OCTAVES = 44, GS_ARP_LATCH = 45,
   /* an FX slot: a = the slot */
   GS_FX_KIND = 50, GS_FX_X = 51, GS_FX_Y = 52, GS_FX_Z = 53, GS_FX_LATCH = 54,
+  GS_FX_MASK = 55,             /* (AG_HUB) the FX pad's whole-pad mask: a bit a track, 1 through the effects, 0 dry after them */
   GS_VOICE_LIMIT = 60,
   GS_VOICE_SPARE = 61,         /* (AG_SPARE: the native apps) voices kept back, so that a note which gives way to another
                                   fades out in its own voice instead of being cut off: 0 none, as ever; at most 8 */
@@ -125,6 +138,12 @@ enum {
 #define GLUE_GROOVE(X) \
   X(const char *, g_groove_style_name, (int i))
 
+/* ---- (AG_HUB, ADR-001) the groove's notes for a write (screens' copy); one written loop staged for the next block
+   (play copy); the table and its users guard these with AG_HUB ------------------------------------------------ */
+#define GLUE_HUB(X) \
+  X(int, g_groove_notes, (int bars, glow_note *out, int cap)) \
+  X(int, g_loop_stage, (const glow_note *notes, int n, int track, int slot, int bars, int flags))
+
 /* ---- (AG_LOOP_SLOTS: the native apps) every slot's loop as bytes (ag_play.h agp_song_*), where g_render runs or while
    nothing does ---- */
 #define GLUE_SLOTS(X) \
@@ -145,6 +164,13 @@ enum {
   X(void, g_pad_colours, (unsigned root, unsigned scale, unsigned out)) \
   X(int, g_pad_info, (int i))
 
+/* (AG_QUADS: the native apps) the pad as a screen of the host's own (ag_grid.h agrid_mode 1): it draws the 25 words as they
+   are, and every touch comes to the host instead of playing. g_pad_touch: the next touch into out (1 down, 2 moved,
+   3 up; its finger; x, y; z) -> 1, or 0 none */
+#define GLUE_HOSTPAD(X) \
+  X(void, g_pad_mode, (int screen)) \
+  X(int, g_pad_touch, (int *out))
+
 /* the functions themselves (a host that only wants the lists and the numbers defines GLUE_NO_DECL first) */
 #define GLUE_DECL(r, n, p) r n p;
 #ifndef GLUE_NO_DECL
@@ -160,6 +186,9 @@ GLUE_GROOVE(GLUE_DECL)
 #endif
 #ifdef AG_LOOP_SLOTS
 GLUE_SLOTS(GLUE_DECL)
+#endif
+#ifdef AG_QUADS
+GLUE_HOSTPAD(GLUE_DECL)
 #endif
 #if defined(__wasm__) && defined(AG_PCM)
 /* a page writes a sound's tables into the scratch (wasm32's sizes) and its samples past g_heap_base; a native host

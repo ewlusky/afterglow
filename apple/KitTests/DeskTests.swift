@@ -42,6 +42,144 @@ final class DeskTests: XCTestCase {
     }
   }
 
+  // MARK: the bench
+
+  /// The room its modules have in a window.
+  private func bench(_ setup: BenchSetup, _ w: Double, _ h: Double, folded: Bool = false) -> (layout: BenchLayout, width: Double, room: Double) {
+    let l = StageLayout(width: w, height: h, touched: true), width = w - 2 * l.margin
+    let height = h - StageLayout.header - (l.lineBelow ? 44 : 0) - StageLayout.foot - 8, b = BenchLayout(setup, folded: folded, width: width, height: height)
+    return (b, width, height - BenchLayout.bar - 8 - (setup.keys ? b.keysHeight + BenchLayout.gap : 0))
+  }
+
+  /// Every setup that comes ready, with keys along the foot and without, in every window: each module once, none lower than
+  /// it can be, and nothing over the edge.
+  func testEverySetupFitsInEveryWindow() {
+    for (w, h) in DeskTests.windows {
+      for ready in BenchBook.ready {
+        for keys in [true, false] {
+          var setup = ready
+          setup.keys = keys
+          for folded in [false, true] {
+            let (l, width, room) = bench(setup, w, h, folded: folded), at = "\(ready.name) \(Int(w))x\(Int(h)) keys \(keys) folded \(folded)"
+            let cells = l.screens.flatMap { $0.flatMap { $0 } }
+            XCTAssertEqual(cells.map { $0.index }, Array(setup.slots.indices), at)
+            XCTAssertEqual(Set(cells.map { $0.module }).count, cells.count, "none is there twice \(at)")
+            for c in cells { XCTAssertGreaterThanOrEqual(c.height + 0.01, c.module.least(c.face), "\(c.module) \(at)") }
+            for s in l.screens {
+              let n = Double(s.count)
+              XCTAssertTrue(s.count == 1 || (width - (n - 1) * BenchLayout.gap) / n >= BenchLayout.column, at)
+              for c in s { XCTAssertLessThanOrEqual(c.reduce(0) { $0 + $1.height } + Double(c.count - 1) * BenchLayout.gap, room, at) }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  /// The sounds give their very place to what is behind them: nothing else moves under anybody's hand.
+  func testFoldingTheSoundsMovesNothingElse() {
+    for (w, h) in DeskTests.windows {
+      for setup in BenchBook.ready where setup.has(.sounds) {
+        let open = bench(setup, w, h).layout, away = bench(setup, w, h, folded: true).layout
+        let a = open.screens.map { $0.map { $0.map { $0.height } } }, b = away.screens.map { $0.map { $0.map { $0.height } } }
+        XCTAssertEqual(a, b, setup.name)
+        XCTAssertNil(away.screen(of: .sounds))
+        XCTAssertEqual(away.screen(of: setup.behind!.module), open.screen(of: .sounds))
+      }
+    }
+  }
+
+  /// On the smallest iPad on its side the first setup has the sounds, what alters one, the effects and the chords in sight at once.
+  func testTheFirstSetupOnASmallIPad() {
+    let l = bench(BenchBook.ready[0], 1133, 700).layout
+    XCTAssertEqual(l.modules(on: 0), [.sounds, .shape, .effects, .chords])
+    XCTAssertEqual(l.modules(on: 1), [.arp, .mixer])
+  }
+
+  func testModulesAreSwapped() {
+    var s = BenchBook.ready[0]
+    s.put(.chords, at: 0)
+    XCTAssertEqual(s.slots.map { $0.module }, [.chords, .shape, .effects, .sounds, .arp, .mixer], "two that are there change places")
+    XCTAssertTrue(s.slots[0].alone, "a place stays as wide as it was")
+    s.put(.leftPad, at: 1)
+    XCTAssertFalse(s.has(.shape))
+    XCTAssertEqual(s.behind?.module, .loops)
+    s.add(.loops)
+    XCTAssertEqual(s.behind?.module, .shape, "what is on the bench is not behind it as well")
+    s.setBehind(.sounds)
+    s.setBehind(.arp)
+    XCTAssertEqual(s.behind?.module, .shape)
+    s.look(.rings, at: 0)
+    XCTAssertEqual(s.slots[0].face, .settings, "a look that the module has not")
+    for m in BenchModule.allCases { s.add(m) }
+    XCTAssertNil(s.behind)
+    XCTAssertFalse(bench(s, 1133, 700, folded: true).layout.screens.isEmpty)
+    for _ in 0..<20 { s.remove(at: 0) }
+    XCTAssertEqual(s.slots.count, 1)
+  }
+
+  func testSetupsAreKept() throws {
+    let name = "bench-tests-\(getpid())", store = try XCTUnwrap(UserDefaults(suiteName: name))
+    defer { store.removePersistentDomain(forName: name) }
+    XCTAssertNil(BenchBook.kept(in: store))
+    var b = BenchBook()
+    b.change { $0.look(.field, at: 1) }
+    XCTAssertTrue(b.isChanged)
+    b.choose("loops")
+    XCTAssertFalse(b.isChanged)
+    b.choose("play")
+    XCTAssertEqual(b.now.slots[1].face, .field, "it keeps what was changed in it")
+    b.copy(as: "  Friday  ", id: "x")
+    XCTAssertEqual(b.now.name, "Friday")
+    XCTAssertEqual(b.now.slots[1].face, .field)
+    b.keep(in: store)
+    XCTAssertEqual(BenchBook.kept(in: store), b)
+    b.delete()
+    XCTAssertEqual(b.now, BenchBook.ready[0], "as it came")
+    b.delete()
+    XCTAssertEqual(b.all, BenchBook.ready)
+
+    // what a later version kept: a module, a look and a setup that this one does not know
+    let later = """
+    {"on":"y","own":[{"id":"y","name":"Y","slots":[{"module":"theremin","face":"plain"},{"module":"arp","face":"cogs","alone":true},{"module":"arp"}],"picked":"gong"},
+    {"id":"z","name":"Z","slots":[{"module":"theremin"}]}]}
+    """
+    store.set(Data(later.utf8), forKey: "desk.bench.v1")
+    let got = try XCTUnwrap(BenchBook.kept(in: store))
+    XCTAssertEqual(got.own.count, 1)
+    XCTAssertEqual(got.now.slots, [BenchSlot(.arp, alone: true)])
+  }
+
+  /// The arp's rows: all of the longest pattern fits the list, within its edges, and the step that plays is lit.
+  func testTheArpAsRowsOfSteps() {
+    let rings = [ArpRing(on: true, steps: 32, hits: .max), ArpRing(on: true, steps: 7, hits: 0b1010101), ArpRing(on: false, steps: 16, hits: 1)]
+    func drawn(_ at: [Int]) -> [LightShape] {
+      var list = LightList(room: ArpLight.room)
+      ArpLight.rows(rings, at: at, fresh: [1, 1, 1], width: 330, height: 80, ink: .sky, in: &list)
+      return list.shapes
+    }
+    let still = drawn([]), plays = drawn([3, 1, 0])
+    XCTAssertEqual(still.count, 32 + 7 + 16)
+    XCTAssertEqual(plays.count, still.count + 1, "a note that is played shines, a rest does not")
+    XCTAssertLessThan(plays.count, ArpLight.room)
+    for s in still {
+      XCTAssertTrue(s.centre.x - s.extent.x >= 0 && s.centre.x + s.extent.x <= 330 && s.centre.y - s.extent.y >= 0 && s.centre.y + s.extent.y <= 80)
+    }
+  }
+
+  /// What is read on ATELIER's dark glass can be read (as LookTests asks of the iPhone's page).
+  func testWordsCanBeReadOnTheGlass() {
+    for ink in Ink.of + Ink.effects + [Ink.bone] {
+      for ground in [Ink.table, Ink.board, Ink.raised, ink.panel, ink.button] { XCTAssertGreaterThan(Ink.cream.contrast(ground), 4.5) }
+      for ground in [Ink.table, ink.panel] {
+        XCTAssertGreaterThan(ink.say.contrast(ground), 4.5)
+        XCTAssertGreaterThan(Ink.quiet.contrast(ground), 4.5)
+        XCTAssertGreaterThan(Ink.dim.contrast(ground), 4.5)
+      }
+      XCTAssertGreaterThan(Ink.onLight.contrast(ink.high), 4.5)
+    }
+  }
+
   // MARK: the line
 
   private func stage() throws -> StageGuide.Moment {
@@ -154,12 +292,25 @@ final class DeskTests: XCTestCase {
         XCTAssertLessThanOrEqual(l.rows + LoopsLayout.over + LoopsLayout.foot, height + 0.01, at)
         XCTAssertGreaterThanOrEqual(l.row, 44, at)
         XCTAssertGreaterThanOrEqual(l.tile, 44, at)
-        XCTAssertGreaterThan(l.main - LoopsLayout.faces, 130, "the loop that plays can be read \(at)")
+        XCTAssertGreaterThan(l.main - l.faces, 130, "the loop that plays can be read \(at)")
         XCTAssertGreaterThanOrEqual(l.shown, min(l.whole, 2 * (l.tile + LoopsLayout.column)), at)
         if l.shown < l.whole {
           let cut = l.shown.truncatingRemainder(dividingBy: l.tile + LoopsLayout.column)
           XCTAssertTrue(cut > 10 && cut < l.tile - 5, "a column is cut in its middle, \(at): \(cut)")
         }
+      }
+    }
+  }
+
+  /// The loops as a module of the bench, a column wide: what stands in it fits, and the long tiles stay long enough for words.
+  func testTheLoopsFitAModule() {
+    for width in stride(from: BenchLayout.column - 24, through: 760, by: 4) {
+      for parts in 1...Parts.most {
+        let l = LoopsLayout(width: width, height: 266, parts: parts), at = "\(width), \(parts) parts"
+        XCTAssertEqual(l.main + l.side + (l.tiles ? l.shown + 2 * LoopsLayout.between : LoopsLayout.between), width, accuracy: 0.01, at)
+        XCTAssertGreaterThan(l.main - l.faces, 130, at)
+        XCTAssertEqual(l.tiles, l.shown > 0, at)
+        XCTAssertLessThanOrEqual(l.rows + LoopsLayout.over + LoopsLayout.foot, 266.01, at)
       }
     }
   }
@@ -1001,6 +1152,169 @@ final class DeskTests: XCTestCase {
   }
 
   // MARK: the punch-ins
+
+  // MARK: the chord pad
+
+  /// What a finger touches on the glass is what it would touch on a Lightpad.
+  func testTheChordPadIsUnderItsFinger() {
+    for (w, h) in [(208.0, 208.0), (300, 300), (420, 260), (640, 700)] {
+      let b = Quad.Board(width: w, height: h)
+      for q in 0..<4 {
+        let at = b.corner(q), mid = b.pad(at.x + b.cell.w / 2, at.y + b.cell.h / 2)
+        XCTAssertEqual(mid.x, q & 1 == 0 ? 400 : 1600, "\(q)")
+        XCTAssertEqual(mid.y, q < 2 ? 400 : 1600, "\(q)")
+        XCTAssertEqual(b.quad(at.x + b.cell.w / 2, at.y + b.cell.h / 2), q)
+      }
+      XCTAssertEqual(b.quad(w / 2, h / 2), Quad.hold)
+      XCTAssertEqual([b.pad(0, 0).x, b.pad(w, h).x, b.pad(-9, h + 9).y], [0, 2000, 2000])
+      var last = -1
+      for i in 0...400 {
+        let x = b.pad(w * Double(i) / 400, 0).x
+        XCTAssertGreaterThanOrEqual(x, last)
+        last = x
+      }
+    }
+    XCTAssertEqual(Quad.colours.count, 9)
+    XCTAssertEqual([Quad.shape(turn: 0, wide: 0), Quad.shape(turn: 2, wide: 0), Quad.shape(turn: -1, wide: 2), Quad.shape(turn: 0, wide: 1)], ["As played", "Up 2", "Down 1, wide", "Low voice"])
+  }
+
+  /// The joystick's words touch neither each other nor its ring nor HOLD, on every iPad's pads.
+  func testTheChordPadsWordsHaveRoom() {
+    var seen = 0
+    for (w, h) in [(1133.0, 744.0), (744, 1133), (1194, 834), (834, 1194), (1376, 1032), (1032, 1376)] {
+      for touched in [true, false] {
+        let pad = StageLayout(width: w, height: h, touched: touched).pad - 12, b = Quad.Board(width: pad, height: pad)
+        guard b.words else { continue }
+        seen += 1
+        let high = b.small * 1.1, cx = b.cell.w / 2, cy = b.cell.h / 2
+        let boxes = (1...8).map { c -> (x0: Double, x1: Double, y0: Double, y1: Double) in
+          let at = b.word(c)
+          return (at.x - b.wide(c) / 2, at.x + b.wide(c) / 2, at.y - high / 2, at.y + high / 2)
+        }
+        func off(_ r: (x0: Double, x1: Double, y0: Double, y1: Double), _ x: Double, _ y: Double) -> Double { hypot(max(r.x0 - x, 0, x - r.x1), max(r.y0 - y, 0, y - r.y1)) }
+        for (i, r) in boxes.enumerated() {
+          let said = "\(Quad.colour(i + 1)) on \(w) x \(h)"
+          XCTAssertTrue(r.x0 >= 0 && r.x1 <= b.cell.w && r.y0 >= 0 && r.y1 <= b.cell.h, said)
+          XCTAssertGreaterThan(off(r, cx, cy), b.ring, said)
+          XCTAssertGreaterThan(off(r, b.width / 2, b.height / 2), b.middle, said)
+          for o in boxes[(i + 1)...] { XCTAssertTrue(r.x1 + 2 < o.x0 || o.x1 + 2 < r.x0 || r.y1 < o.y0 || o.y1 < r.y0, said) }
+        }
+      }
+    }
+    XCTAssertGreaterThanOrEqual(seen, 6, "every iPad has them where its glass is played")
+  }
+
+  func testTheChordPadsPictureFits() {
+    var s = Quad.Scene(), list = LightList(room: Quad.room + 1)
+    s.lit = [Double](repeating: 1, count: Quad.count)
+    s.ring = [Double](repeating: 1, count: GlowQuads.strings)
+    s.state.hold = true
+    for c in 0...8 {
+      s.state.colour = c
+      list.clear()
+      Quad.draw(s, in: &list)
+      XCTAssertLessThanOrEqual(list.shapes.count, Quad.room)
+      XCTAssertEqual(list.shapes.filter { $0.kind == LightShape.tile }.count, 4)
+    }
+  }
+
+  /// Fingers on the glass alter the chord that the keys hold, and it is itself again when they leave.
+  func testTheChordPadAltersWhatSounds() throws {
+    let engine = try XCTUnwrap(GlowEngine()), stage = GlowStage(engine: engine, keep: nil), t = GlowStage.Seat.keys.rawValue
+    let quads = try XCTUnwrap(GlowQuads(engine: engine, track: t, slot: 2, runs: false)), b = Quad.Board(width: 300, height: 300)
+    var ms: UInt32 = 1000, changes = 0
+    quads.onChange = { changes += 1 }
+    var d = Dials(reading: engine)
+    d.scale = 0
+    d.tracks[t].chords = true
+    d.tracks[t].type = 1
+    d.tracks[t].voicing = 0
+    d.put(on: engine)
+    // (five seconds: a note that was let go sounds on for a while)
+    func later() -> [Int] {
+      var l = [Float](repeating: 0, count: 480), r = l
+      for _ in 0..<500 {
+        ms += 10
+        quads.tick(ms: ms)
+        engine.pump()
+        glow_render(engine.raw, &l, &r, 480, 0)
+      }
+      return stage.picture().strips[t].sounding.sorted()
+    }
+    func at(_ phase: GlowQuads.Phase, _ x: Double, _ y: Double) {
+      let p = b.pad(x, y)
+      quads.finger(phase, 1, x: p.x, y: p.y, z: 0.5, ms: ms)
+    }
+    engine.midi(.screen, from: GlowStage.surface(.keys), pad: true, 0x91, 60, 100)
+    let plain = later()
+    XCTAssertEqual(plain.count, 3, "\(plain)")
+    at(.down, 73, 73)
+    at(.moved, 73, 20)
+    let other = later()
+    XCTAssertEqual(quads.state.colour, 1)
+    XCTAssertNotEqual(other, plain, "the third is the other one")
+    XCTAssertEqual(zip(plain, other).map { abs($0 - $1) }.reduce(0, +), 1)
+    at(.up, 73, 20)
+    XCTAssertEqual(later(), plain)
+    // the effect is on while the finger is there
+    at(.down, 290, 160)
+    _ = later()
+    XCTAssertTrue(quads.state.effect)
+    XCTAssertGreaterThan(Dials(reading: engine).slots[2].x, 0.9)
+    XCTAssertGreaterThan(Dials(reading: engine).slots[2].y, 0.9)
+    at(.up, 290, 160)
+    _ = later()
+    XCTAssertFalse(quads.state.effect)
+    // HOLD keeps it after the key
+    quads.hold = true
+    _ = later()
+    engine.midi(.screen, from: GlowStage.surface(.keys), pad: true, 0x81, 60, 0)
+    XCTAssertEqual(later(), plain)
+    quads.hold = false
+    _ = later()
+    XCTAssertEqual(later(), [])
+    XCTAssertGreaterThan(changes, 5)
+  }
+
+  /// A Lightpad's side button: a tap turns the pad over or ends the take, held it records; turned over, the keys' loop.
+  func testTheSideButton() throws {
+    let engine = try XCTUnwrap(GlowEngine()), stage = GlowStage(engine: engine, keep: nil)
+    let pad = GlowSource(id: 1, name: "Lightpad", kind: .lightpad, shows: .lit, detail: "", port: 20, serial: "LPMMADEUP0000001")
+    stage.update([pad])
+    stage.setClick(3)
+    func later() -> Int {
+      var l = [Float](repeating: 0, count: 4800), r = l
+      engine.pump()
+      glow_render(engine.raw, &l, &r, 4800, 0)
+      return stage.picture().recording
+    }
+    XCTAssertEqual(later(), -1)
+    XCTAssertTrue(stage.sideTap(pad, turned: false))
+    XCTAssertEqual(later(), -1, "a tap records nothing")
+    stage.sideButton(pad, turned: true)
+    XCTAssertEqual(later(), GlowStage.Seat.keys.rawValue)
+    XCTAssertFalse(stage.sideTap(pad, turned: true), "and a tap ends it")
+    stage.undo(track: GlowStage.Seat.keys.rawValue)
+    XCTAssertEqual(later(), -1)
+    stage.sideButton(pad)
+    XCTAssertEqual(later(), GlowStage.Seat.left.rawValue)
+    XCTAssertFalse(stage.sideTap(pad, turned: true), "its own take too, turned over meanwhile")
+  }
+
+  /// A song from before there was "pressing adds notes" opens, and has it off, whatever was on.
+  func testAnOlderSongHasNoLean() throws {
+    let engine = try XCTUnwrap(GlowEngine())
+    var d = Dials(reading: engine)
+    d.tracks[1].lean = true
+    d.put(on: engine)
+    XCTAssertEqual(Dials(reading: engine).tracks[1].lean, true)
+    let text = try XCTUnwrap(String(data: JSONEncoder().encode(d), encoding: .utf8))
+    let old = text.replacingOccurrences(of: "\"lean\":true,", with: "").replacingOccurrences(of: ",\"lean\":true", with: "")
+      .replacingOccurrences(of: "\"lean\":false,", with: "").replacingOccurrences(of: ",\"lean\":false", with: "")
+    XCTAssertFalse(old.contains("lean"))
+    let song = try JSONDecoder().decode(Dials.self, from: Data(old.utf8))
+    XCTAssertEqual(Dials.wear(song, engine).tracks[1].lean, false)
+  }
 
   func testThePunchInsAreTheEngines() throws {
     let engine = try XCTUnwrap(GlowEngine())

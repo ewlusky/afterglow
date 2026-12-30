@@ -125,7 +125,7 @@ EXPORT("g_post") void g_post(int ev, int a, int b) { agp_post(ev, a, b); }
 /* ---- settings (the page applies each to both copies) ---------------------------------------------------------- */
 EXPORT("g_set") void g_set(int what, int a, float v)
 {
-  int t = a & 3, iv = (int)(v < 0 ? v - 0.5f : v + 0.5f);
+  int t = a & 3, iv = v > -2.0e9f && v < 2.0e9f ? (int)(v < 0 ? v - 0.5f : v + 0.5f) : 0;
   switch (what) {
   case GS_SOUND: ag_prm.tr[t].sound = iv; break;                       /* a track's sound */
   case GS_MACRO: ag_prm.tr[t].m[(a >> 2) % 3] = v; break;              /* a macro: a = track | macro << 2, 0..1 */
@@ -170,6 +170,9 @@ EXPORT("g_set") void g_set(int what, int a, float v)
   case GS_CH_BASS: agp_set.ch[t].bass = iv; break;
   case GS_CH_INVERT: agp_set.ch[t].invert = iv; break;
   case GS_CH_SLIDE: agp_set.ch[t].slide = iv; break;
+#ifdef AG_QUADS
+  case GS_CH_LEAN: agp_set.ch[t].lean = iv != 0; break;
+#endif
   /* the arp, track t */
   case GS_ARP_ON: agp_set.arp[t].on = iv; break;
   case GS_ARP_PRESET: agp_set.arp[t].preset = iv; break;
@@ -178,11 +181,18 @@ EXPORT("g_set") void g_set(int what, int a, float v)
   case GS_ARP_OCTAVES: agp_set.arp[t].octaves = iv; break;
   case GS_ARP_LATCH: agp_set.arp[t].latch = iv; break;
   /* an FX slot: a = slot */
-  case GS_FX_KIND: if (a >= 0 && a < AG_FX_SLOTS) { int l = ag_prm.fx[a].latch; ag_fx_kind_default(iv, &ag_prm.fx[a]); ag_prm.fx[a].latch = l; } break;
+  case GS_FX_KIND: if (a >= 0 && a < AG_FX_SLOTS) { int l = ag_prm.fx[a].latch; ag_fx_kind_default(iv, &ag_prm.fx[a]); ag_prm.fx[a].latch = l;
+#ifdef AG_HUB
+      ag_prm.fx[a].press = ag_mod[AGM_FX_Z + a] > 0.0f ? ag_mod[AGM_FX_Z + a] : 0.0f;   /* (a finger that leans in stays leaning in) */
+#endif
+    } break;
   case GS_FX_X: if (a >= 0 && a < AG_FX_SLOTS) ag_prm.fx[a].x = v; break;
   case GS_FX_Y: if (a >= 0 && a < AG_FX_SLOTS) ag_prm.fx[a].y = v; break;
   case GS_FX_Z: if (a >= 0 && a < AG_FX_SLOTS) ag_prm.fx[a].z = v; break;
   case GS_FX_LATCH: if (a >= 0 && a < AG_FX_SLOTS) ag_prm.fx[a].latch = iv; break;
+#ifdef AG_HUB
+  case GS_FX_MASK: ag_prm.fx_mask = iv & 15; break;              /* (AG_HUB) a bit a track: 1 through the effects, 0 dry after them */
+#endif
   case GS_VOICE_LIMIT: ag_voice_limit = iv; break;
 #ifdef AG_SPARE
   case GS_VOICE_SPARE: ag_prm.spare = iv < 0 ? 0 : iv > 8 ? 8 : iv; break;
@@ -228,6 +238,9 @@ EXPORT("g_get") float g_get(int what, int a)
   case GS_CH_BASS: return (float)agp_set.ch[t].bass;
   case GS_CH_INVERT: return (float)agp_set.ch[t].invert;
   case GS_CH_SLIDE: return (float)agp_set.ch[t].slide;
+#ifdef AG_QUADS
+  case GS_CH_LEAN: return (float)agp_set.ch[t].lean;
+#endif
   case GS_ARP_ON: return (float)agp_set.arp[t].on;
   case GS_ARP_PRESET: return (float)agp_set.arp[t].preset;
   case GS_ARP_PATTERN: return (float)agp_set.arp[t].pattern;
@@ -239,6 +252,9 @@ EXPORT("g_get") float g_get(int what, int a)
   case GS_FX_Y: return ag_prm.fx[a % AG_FX_SLOTS].y;
   case GS_FX_Z: return ag_prm.fx[a % AG_FX_SLOTS].z;
   case GS_FX_LATCH: return (float)ag_prm.fx[a % AG_FX_SLOTS].latch;
+#ifdef AG_HUB
+  case GS_FX_MASK: return (float)ag_prm.fx_mask;
+#endif
 #ifdef AG_PARTS
   case GS_PARTS_ON: return (float)ag_parts_are_on(t);
   case GS_PART_SOUND: case GS_PART_PAD: case GS_PART_PITCH: case GS_PART_DECAY: case GS_PART_TONE: case GS_PART_LEVEL: case GS_PART_ROLE: return ag_part_get(t, (a >> 2) & 15, what - GS_PART_SOUND);
@@ -304,6 +320,10 @@ EXPORT("g_fx_family") int g_fx_family(int k) { return ag_fx_family(k); }
 #ifdef AG_GROOVE
 EXPORT("g_groove_style_name") const char *g_groove_style_name(int i) { return i >= 0 && i < AGG_STYLES ? AGG_STYLE_NAME[i] : ""; }
 #endif
+#ifdef AG_HUB
+EXPORT("g_groove_notes") int g_groove_notes(int bars, glow_note *out, int cap) { return agp_groove_notes(bars, out, cap); }
+EXPORT("g_loop_stage") int g_loop_stage(const glow_note *notes, int n, int track, int slot, int bars, int flags) { return agp_loop_stage(notes, n, track, slot, bars, flags); }
+#endif
 
 /* ---- the grid, chords and the arp, for the screens -------------------------------------------------------------- */
 EXPORT("g_grid_n") int g_grid_n(void) { return agp_grid_n(); }
@@ -340,12 +360,17 @@ EXPORT("g_arp_len96") int g_arp_len96(void) { return i32b; }
 #else
 #define SNAP_SLOTS 0
 #endif
+#ifdef AG_HUB
+#define SNAP_HUB 28                             /* (AG_HUB) the live modulation offsets, after the slots and the punch-ins */
+#else
+#define SNAP_HUB 0
+#endif
 #ifdef AG_PUNCH
 #define SNAP_PUNCH 4                            /* (native) the punch-ins, after the slots */
 #else
 #define SNAP_PUNCH 0
 #endif
-static float SNAP[16 + AG_VOICES * SNAP_V + AG_FX_SLOTS * 2 + SNAP_TAIL + SNAP_SLOTS + SNAP_PUNCH];
+static float SNAP[16 + AG_VOICES * SNAP_V + AG_FX_SLOTS * 2 + SNAP_TAIL + SNAP_SLOTS + SNAP_PUNCH + SNAP_HUB];
 EXPORT("g_snap_len") int g_snap_len(void) { return (int)(sizeof SNAP / sizeof SNAP[0]); }
 EXPORT("g_snap") float *g_snap(void)
 {
@@ -412,6 +437,16 @@ EXPORT("g_snap") float *g_snap(void)
   /* the punch-ins: the pads that are held (a bit each), the one that plays (-1: none), how far it is leaned into (0..3),
      how often it cut so far */
   *p++ = (float)ag_st.punch_down; *p++ = (float)ag_st.punch_now; *p++ = (float)ag_st.punch_step; *p++ = (float)ag_st.punch_n;
+#endif
+#ifdef AG_HUB
+  /* (AG_HUB, ADR-001 D3) the live modulation offsets: 12 macros, 4 levels, 4 pans, 7 FX Z, and how many modulation
+     events were applied */
+  p = SNAP + 16 + AG_VOICES * SNAP_V + AG_FX_SLOTS * 2 + SNAP_TAIL + SNAP_SLOTS + SNAP_PUNCH;
+  for (int i = 0; i < 12; i++) *p++ = ag_mod[AGM_MACRO + i];
+  for (int i = 0; i < AG_TRACKS; i++) *p++ = ag_mod[AGM_LEVEL + i];
+  for (int i = 0; i < AG_TRACKS; i++) *p++ = ag_mod[AGM_PAN + i];
+  for (int i = 0; i < AG_FX_SLOTS; i++) *p++ = ag_mod[AGM_FX_Z + i];
+  *p++ = (float)(ag_mod_n & 0xFFFFFFu);
 #endif
   return SNAP;
 }
@@ -511,3 +546,13 @@ EXPORT("g_pad_info") int g_pad_info(int i)     /* what the page shows and decide
   }
   return 0;
 }
+#ifdef AG_QUADS
+void g_pad_mode(int screen) { agrid_mode(screen); }
+int g_pad_touch(int *out)
+{
+  agrid_tch t;
+  if (!agrid_touch_get(&t)) return 0;
+  out[0] = t.kind; out[1] = t.id; out[2] = t.x; out[3] = t.y; out[4] = t.z;
+  return 1;
+}
+#endif

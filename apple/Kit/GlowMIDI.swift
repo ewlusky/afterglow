@@ -30,6 +30,14 @@ public final class GlowMIDI {
   /// The same, with the Lightpad it was (a stage: REC for the loop of that pad's own track). When this is set and
   /// the pad is known, `onSide` is not called.
   public var onSideOf: ((Source) -> Void)?
+  /// The chord pad, for an app that has one: every Lightpad can be turned over to it (`turn`). Then a side button that is
+  /// held for half a second is `onHoldOf` while it is still down, and what is `onSide` or `onSideOf` is a shorter press, told
+  /// as it is let go.
+  public var quads: GlowQuads? {
+    didSet { for pad in pads { glow_pad_quads(pad, quads?.raw) } }
+  }
+  /// (with nil for a pad that has not told which one it is)
+  public var onHoldOf: ((Source?) -> Void)?
   /// How many tracks the app has (a new track sweeps onto the Lightpad from the side it came from).
   public var tracks = 4
 
@@ -294,6 +302,7 @@ public final class GlowMIDI {
       }
       let flags = glow_cable_tick(cable, ms, Int32(tracks))
       if flags & Int32(GLOW_PAD_SIDE) != 0 { sideButton(link, cable) }
+      if flags & Int32(GLOW_PAD_HELD) != 0 { sideHeld(link, cable) }
       if flags & Int32(GLOW_PAD_CHANGED) != 0 { changed = true }
       if let keys = glow_cable_keys(cable), Int32(glow_keys_state(keys)) == Int32(GLOW_KEYS_ON) {
         let serial = String(cString: glow_keys_serial(keys))
@@ -303,6 +312,7 @@ public final class GlowMIDI {
         }
       }
     }
+    quads?.look()                                      // (fingers on a Lightpad may have altered it)
     if changed || ms &- published >= 1000 { publish() }
   }
 
@@ -348,22 +358,38 @@ public final class GlowMIDI {
       onSide?()
       return
     }
-    let which = glow_cable_sided(cable)
+    let which = whose(glow_cable_sided(cable), on: link, cable)
+    which.forEach(told)
+    if which.isEmpty { onSide?() }
+  }
+
+  private func sideHeld(_ link: Link, _ cable: OpaquePointer) {
+    let which = whose(glow_cable_held(cable), on: link, cable)
+    if which.isEmpty { onHoldOf?(nil) } else { which.forEach { onHoldOf?($0) } }
+  }
+
+  /// The Lightpads of a cable's drivers, a bit each.
+  private func whose(_ which: Int32, on link: Link, _ cable: OpaquePointer) -> [Source] {
     let now = GlowMIDI.instruments(on: link)
-    var known = false
-    for place in 0..<Int32(GLOW_CABLE_PADS) where which & (1 << place) != 0 {
-      if let source = GlowSource.sided(now, port: link.from, cable: cable, place: place) {
-        known = true
-        told(source)
-      }
-    }
-    if !known { onSide?() }
+    return (0..<Int32(GLOW_CABLE_PADS)).filter { which & (1 << $0) != 0 }.compactMap { GlowSource.sided(now, port: link.from, cable: cable, place: $0) }
+  }
+
+  /// A Lightpad shows the chord pad (`quads`) in place of its grid, or its grid again.
+  public func turn(_ source: Source, on: Bool) {
+    GlowSource.turn(source, on: on, cable: links.first { $0.from == source.port }?.cable)
   }
 
   /// An instrument plays `track` from now on, whichever track is selected, and shows it on its own lights; nil: the
   /// selected track again (`selected` says which that is). GlowStage's `seat` is given this.
   public func play(_ source: Source, track: Int?, selected: Int) {
     GlowSource.play(source, track: track, selected: selected, engine: engine.raw, cable: links.first { $0.from == source.port }?.cable)
+  }
+
+  /// An instrument becomes a control for hardware (AG_HUB, ADR-001 D7): its notes do not play; its bend, CC 74 and
+  /// pressure drive the three AGM_* destinations (app/glow_hub.gen.h; -1: an axis not used; all -1: its notes play
+  /// again). GlowStage's `drive` is given this.
+  public func drive(_ source: Source, x: Int = -1, y: Int = -1, z: Int = -1) {
+    GlowSource.drive(source, x: x, y: y, z: z, engine: engine.raw)
   }
 
   /// The destination that belongs to a source: the one of its own device, else one of the same name.
