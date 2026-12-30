@@ -42,6 +42,10 @@ file. The instruments' drivers have run on real ones, by cable from a Windows PC
   played from pads or keys (the wheel has it); shaping each layer of the arpeggiator; chord and arpeggio lights on the LUMI keys.
 - **Atelier's bench** ([docs/bench.md](docs/bench.md)): modules are moved from their menus, not dragged; the arp's steps are shown, not edited.
 
+**How both apps draw** (`apple/Look`): `Shapes.swift` has the few shapes and `Light.metal` paints them; pads are `PadLight.swift`, the 14 effects'
+drawings `EffectScene.swift`, a sound's landscape `TerrainLight.swift`, chords made by hand `ChordHand.swift`. The owner chose these from mockups on
+26 December: depth or a little glow instead of flat shapes, a colour says what a part is, the effects between cute and weird. Ask before one is taken away.
+
 **Nobody has listened yet** to the glide and to how built-in sounds answer to pressure: they were measured. Nor to the punch-ins inside
 Atelier, and no real Lightpad or Pencil has played them.
 The rest is in ["Not checked yet"](apple/README.md#not-checked-yet); the trials that need real instruments are in
@@ -115,7 +119,8 @@ On Ubuntu they need `apt install clang lld ffmpeg python3-numpy` and Node; the s
   neither the apps nor the synth are.
 - **A merge to `main` reaches the owner's phone.** `apple.yml` tests it; if something in an app changed, `testflight.yml` signs both apps and
   sends them. The first lines of the commits are the notes the owner reads there, so write them in plain words. Merge when `apple` (or
-  `synth`) has run and is green. Each merge needs the owner's own yes.
+  `synth`) has run and is green; a pass on the owner's MacBook can stand for GitHub's Mac job ([CLAUDE.md](CLAUDE.md) says when). Naps and
+  Duet merge without asking (the owner, 30 December 2026).
 - **A red Mac job may only mean that no Mac came.** [docs/ci-and-builds.md](docs/ci-and-builds.md) has the traps of GitHub's Macs,
   TestFlight and work without a Mac.
 
@@ -155,6 +160,7 @@ firmware is at 0.10. Names such as `rack-q8` or `cypher2-q6` in comments are que
 ## Waiting on the owner
 
 - **Both apps on the real iPhone and iPad:** play them, and say what is right and what is wrong. In Atelier the punch-ins too: Effects, then the pads.
+  Since 30 December also the effects' drawings, the landscape on the Sound page, and a chord made by hand while the arp goes on and off.
 - **The chord pad with a real Lightpad and LUMI keys:** a tap on the pad's side button turns it over. Do the colours come at the right moment, and do the four quadrants sit well under the fingers?
 - **Steer:** may it be built? (That a tap on the Lightpad's side button flips the slot, and holding it records, is settled.)
 - **The work on the PC that is not pushed:** the Lightpad as key caps, and the edit of `SourceProcessor.cpp`.
