@@ -157,7 +157,7 @@ final class AtelierTaps: Taps {
     XCTAssertNotEqual(parts(0).name, was)
   }
 
-  /// S5 of the third round: Recent takes only the sound of the player in front when the page closes.
+  /// S5 of the third round: Recent took only the sound of the player in front when the page closed.
   func testRecentHasEverySoundOneStayedWith() throws {
     try open()
     spot(try XCTUnwrap(player(0)).middle).tap()
@@ -183,9 +183,7 @@ final class AtelierTaps: Taps {
     let all = tiles.filter { t in !AtelierTaps.seats.contains { t.contains(", \($0), ") } }
     note("stayed with \(stayed), Recent has \(all)")
     picture("recent")
-    XCTExpectFailure("S5: Recent takes only the sound of the player in front when the page closes") {
-      for s in stayed { XCTAssertTrue(all.contains { $0.hasPrefix(s) }, "\(s) is not in Recent: \(all)") }
-    }
+    for s in stayed { XCTAssertTrue(all.contains { $0.hasPrefix(s) }, "\(s) is not in Recent: \(all)") }
   }
 
   // MARK: songs
