@@ -25,7 +25,7 @@ Defaults are in `module.json`; the app sends every row as `AGM_KNOB` before the 
 | index | key | name | default | law / effect |
 |---:|---|---|---:|---|
 | 0 | `material` | Material | 0.35 | Mode ratio `BAR[m]*(1-material) + BELL[m]*material` (BAR = 1, 2.756, 5.404, 8.933, 13.344, 18.638, 24.81, 31.87, 39.8, 48.6, 58.3, 68.9; BELL = 1, 2.32, 3.61, 5.18, 6.85, 8.91, 11.10, 13.6, 16.4, 19.7, 23.3, 27.2). Also sets high-mode damping `0.45 - 0.20*material`. |
-| 1 | `damp` | Damp | 0.45 | Base ring `tau_base = 0.05 + 6.0*(1-damp)^2` s; mode `m` decay `tau_m = tau_base / (1 + (0.45-0.20*material)*m)`, radius `d_m = exp(-1/(tau_m*sr))` clamped 1e-4..0.99995. |
+| 1 | `damp` | Damp | 0.45 | Base ring `tau_base = 0.05 + 6.0*(1-damp)^2` s; mode `m` decay `tau_m = tau_base / (1 + (0.45-0.20*material)*m)`, radius `d_m = exp(-1/(tau_m*sr))` clamped 1e-4..0.9999995 (the old 0.99995 cap limited every mode to about 0.42 s at 48 kHz; raised 30 Dec 2026 so Damp spans its full 0.05..6 s range). |
 | 2 | `tone` | Tone | 0.55 | Mode gains `base[m]*tilt^m` with `base = {1.0, .71, .53, .41, .33, .27, .22, .18, .15, .12, .10, .08}`, `tilt = 0.20 + 0.80*tone`. |
 | 3 | `bow` | Bow | 0.15 | Sustained excitation `bow_amt = 0.80*bow`; noise injection per sample `env*bow_amt*(0.45 + 0.55*press)*u`. |
 | 4 | `noise` | Noise | 0.25 | Burst noise amount `noise_amt = 0.80*noise`; burst starts at `0.7*strike` and decays `exp(-1/(0.015*sr))` per sample; injects `burst*noise_amt*1.5*u` (`u` uniform -1..1 from the voice LCG). |
@@ -85,14 +85,21 @@ Values are in `sounds.json` (knob deltas only) and the matching table in `src/kn
 `test/check_files.py` checks agreement. `sound(name)` returns 0 for unknown names and 1 for known
 names, resetting voices and rows.
 
-## Common test result (module kit on main `fd0b513`, 29 Dec 2026)
+**Damp fix (30 Dec 2026):** with the decay cap raised, the sixteen sounds' Damp values were retuned
+to the new law and levels rebalanced (measurements at 48 kHz, held C3, strike 0.7 gave RMS in the
+first 0.5 s within 0.0125-0.0127 for the sustained sounds; the short Woodblock/Clay Drum stay about
+0.009-0.010 with comparable peaks). Damp now runs from very short (Woodblock 0.82, Clay Drum 0.78)
+through mallets and chimes (0.56-0.68) to long bells and bowed bodies (0.16-0.43).
+
+## Common test result (module kit on main `ffa5d5b` + claude/three-synths, 30 Dec 2026)
 
 `python modules/kit/check.py modules/atelier.syn.knell` (Python 3.13 + `ziglang` 0.17.1):
 
 ```
 == atelier.syn.knell
-      one copy: 7.8 KB
-      load: 2.17 % of one core of THIS computer with eight notes, in "Music Box" (loadQ8 6 here; not the iPad's number)
+      one copy: 8.8 KB
+      a note that is held does not hear these knobs (right for an attack or a release, seldom for others): noise, attack, release, glide
+      load: 2.44 % of one core of THIS computer with eight notes, in "Woodblock" (loadQ8 7 here; not the iPad's number)
 PASSED: 16 sounds, 0 problems, 0 warnings
 OK: 0 problems, 0 warnings
 ```
@@ -100,11 +107,12 @@ OK: 0 problems, 0 warnings
 Covers files/JSON/faces/look/phrase, symbols/no mutable globals, 16 sounds, phrase loudness, eight
 hard notes <= 1.0, release/quiet tails (including `AGM_QUIET` at 96 kHz), determinism, 32/128/256
 block equality, copy independence, knob clicks across all 16 sounds and knob effect, rough handling
-at 44.1/48/96 kHz, and hidden includes. Local load measured 2.2-4.1 % of one core across runs
-(loadQ8 6-11 here, not the iPad); `loadQ8 24` is a provisional guess below the 38 ceiling; measure on iPad mini 7 at
-48 kHz, 128-frame host buffer before default-on. A single hard note peaks 0.10-0.22 across the 16
-sounds (Bowed Cymbal / Silver Bell / Music Box slightly above 0.2; guide is about 0.1-0.2; eight hard
-notes stay <= 1.0). Phrase WAVs can be written with
+at 44.1/48/96 kHz, and hidden includes. Local load 2.44 % of one core (loadQ8 7 here, not the
+iPad); `loadQ8 24` is a provisional guess below the 38 ceiling; measure on iPad mini 7 at
+48 kHz, 128-frame host buffer before default-on. With the retuned sounds, a local probe at 48 kHz
+(strike 1.0, C4, first 0.9 s) peaks 0.05-0.08 across the 16 sounds; held C3 with strike 0.7 gives
+first-0.5 s RMS 0.0125-0.0127 for the sustained sounds and 0.009-0.010 for the short Woodblock/Clay
+Drum. Phrase WAVs can be written with
 `modules/kit/check.py modules/atelier.syn.knell --wav OUT`; they are not in the repo.
 
 ## Look
