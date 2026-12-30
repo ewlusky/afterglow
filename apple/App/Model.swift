@@ -7,34 +7,6 @@ import UIKit
 import GlowKit
 import GlowCore
 
-/// The player's events (app/ag_play.h PE_*), as the pages number them (ipad/core/engine.js PE).
-enum PE {
-  static let select = 3
-  static let sustain = 6
-  static let trackOff = 7
-  static let demo = 8
-  static let rec = 10
-  static let undo = 11
-  static let clear = 12
-  static let clearAll = 13
-  static let btnPlay = 16
-  static let panic = 17
-  /// (AG_GROOVE) the drummer plays (1) or stops (0), and a fill while it is held (App/Beat.swift)
-  static let groove = 22
-  static let fill = 23
-  /// (the native engine's loop slots, AG_LOOP_SLOTS) a track's slot in on the next bar line; a set of them
-  static let queue = 24
-  static let queueSet = 25
-  /// "Keep that": what was just played on a track becomes a loop
-  static let keep = 26
-  /// a slot's loop goes, the one that plays or one that waits
-  static let clearSlot = 27
-  /// the last change to the loops undone (0), or done again (1)
-  static let step = 28
-  /// right after a Keep that which set the speed: the one there was before
-  static let stay = 29
-}
-
 /// A built-in sound, as the browser lists it.
 struct BuiltIn: Identifiable, Equatable {
   let id: Int
