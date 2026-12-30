@@ -359,13 +359,13 @@ EXPORT("g_arp_len96") int g_arp_len96(void) { return i32b; }
 #define SNAP_TAIL 52                            /* (glue's order below; engine.js readSnap reads it) */
 #ifdef AG_LOOP_SLOTS
 #define SNAP_SLOTS (AG_TRACKS * (2 + AGL_SLOTS) + 9)   /* (native) the loop slots, after the tail */
-#define SNAP_LETTERS AGL_SNAP                   /* (native) the letters and the arrangement (ag_letters.h), the last of all */
+#define SNAP_LETTERS AGL_SNAP                   /* (native) the letters and the arrangement (ag_letters.h), after the punch-ins */
 #else
 #define SNAP_SLOTS 0
 #define SNAP_LETTERS 0
 #endif
 #ifdef AG_HUB
-#define SNAP_HUB 28                             /* (AG_HUB) the live modulation offsets, after the slots and the punch-ins */
+#define SNAP_HUB 28                             /* (AG_HUB) the live modulation offsets, the last of the picture */
 #else
 #define SNAP_HUB 0
 #endif
@@ -374,7 +374,7 @@ EXPORT("g_arp_len96") int g_arp_len96(void) { return i32b; }
 #else
 #define SNAP_PUNCH 0
 #endif
-static float SNAP[16 + AG_VOICES * SNAP_V + AG_FX_SLOTS * 2 + SNAP_TAIL + SNAP_SLOTS + SNAP_PUNCH + SNAP_HUB + SNAP_LETTERS];
+static float SNAP[16 + AG_VOICES * SNAP_V + AG_FX_SLOTS * 2 + SNAP_TAIL + SNAP_SLOTS + SNAP_PUNCH + SNAP_LETTERS + SNAP_HUB];
 EXPORT("g_snap_len") int g_snap_len(void) { return (int)(sizeof SNAP / sizeof SNAP[0]); }
 EXPORT("g_snap") float *g_snap(void)
 {
@@ -442,18 +442,18 @@ EXPORT("g_snap") float *g_snap(void)
      how often it cut so far */
   *p++ = (float)ag_st.punch_down; *p++ = (float)ag_st.punch_now; *p++ = (float)ag_st.punch_step; *p++ = (float)ag_st.punch_n;
 #endif
+#ifdef AG_LOOP_SLOTS
+  p = agp_letters_snap(p);
+#endif
 #ifdef AG_HUB
   /* (AG_HUB, ADR-001 D3) the live modulation offsets: 12 macros, 4 levels, 4 pans, 7 FX Z, and how many modulation
      events were applied */
-  p = SNAP + 16 + AG_VOICES * SNAP_V + AG_FX_SLOTS * 2 + SNAP_TAIL + SNAP_SLOTS + SNAP_PUNCH;
+  p = SNAP + 16 + AG_VOICES * SNAP_V + AG_FX_SLOTS * 2 + SNAP_TAIL + SNAP_SLOTS + SNAP_PUNCH + SNAP_LETTERS;
   for (int i = 0; i < 12; i++) *p++ = ag_mod[AGM_MACRO + i];
   for (int i = 0; i < AG_TRACKS; i++) *p++ = ag_mod[AGM_LEVEL + i];
   for (int i = 0; i < AG_TRACKS; i++) *p++ = ag_mod[AGM_PAN + i];
   for (int i = 0; i < AG_FX_SLOTS; i++) *p++ = ag_mod[AGM_FX_Z + i];
   *p++ = (float)(ag_mod_n & 0xFFFFFFu);
-#endif
-#ifdef AG_LOOP_SLOTS
-  agp_letters_snap(SNAP + sizeof SNAP / sizeof SNAP[0] - SNAP_LETTERS);
 #endif
   return SNAP;
 }

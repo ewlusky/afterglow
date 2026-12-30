@@ -268,9 +268,41 @@ static void keys_and_rec(void)
   for (int i = 0; i < LK[2].nev; i++) in_order &= LEV_T(lev_at(&LK[2], i)) < L_of(&LK[2]);
   OK(in_order, "a layer over 3 bars in a letter of 4 keeps its laps in order (%d laps)", LK[2].nlap);
 }
+static void counted_in(void)                         /* what is asked for while REC counts in leaves the take alone */
+{
+  for (int how = 0; how < 2; how++) {
+    two(); ask(PE_TRANSPORT, 0, 0); block();
+    ask(PE_LOOPS, AGLT_INSERT, 255); ask(PE_LOOPS, AGLT_INSERT, 255 | 1 << 8); ask(PE_LOOPS, AGLT_LETTER, 2); block();
+    agp_set.click = AGL_CLICK_REC; ask(PE_REC, 0, 0); block();
+    const int counts = rec_t == 0 && tp_cin > 0 && LK[0].st == AGL_ARMED;
+    ask(PE_LOOPS, AGLT_SONG, how ? 1 | 256 | 1 << 8 : 1); block();
+    ask(PE_LOOPS, how ? AGLT_LETTER : AGLT_NEW, how ? 0 : 255); block();
+    const int stays = lt_now == 2 && rec_t == 0 && LK[0].st == AGL_ARMED;
+    for (int i = 0; tp_cin > 0 && i < 9000; i++) block();
+    block(); const int lays = LK[0].st == AGL_REC;
+    for (int b = 0; b < 4; b++) tap(0, 60 + b, 0.5f, 0.5f);
+    if (rec_t >= 0) ask(PE_REC, 0, 0);
+    for (int i = 0; rec_t >= 0 && i < 9000; i++) block();
+    OK(counts && stays && lays && rec_t < 0 && sl_bars(0, 2) >= 1, "the arrangement turned on while REC counts in (%d): the take is laid all the same (%d %d %d, %d bars)", how, counts, stays, lays, sl_bars(0, 2));
+    int went = 0; for (int i = 0; i < 60000 && !went; i++) { block(); went = lt_now != 2; }
+    OK(went, "and the letters go on after it");
+  }
+}
+static void early(void)                              /* nothing goes round, the clock runs: a take begun just before the line has its top on it */
+{
+  begin(1); take(0, 1, 60); ask(PE_LOOPS, AGLT_LETTER, 1); to_line(); block();
+  while (in_bar() < 3 * U_BEAT + U_BEAT * 3 / 4) block();
+  ask(PE_REC, 0, 0); while (in_bar() > U_BEAT) block();
+  for (int b = 0; b < 8; b++) tap(0, 72 + b, 0.5f, 0.5f);
+  if (rec_t >= 0) ask(PE_REC, 0, 0);
+  while (rec_t >= 0) block();
+  int32_t at = -1; for (int i = 0; i < LK[0].nev && at < 0; i++) at = LEV_T(lev_at(&LK[0], i));
+  OK(LK[0].bars == 2 && at >= 0 && at < U_BEAT / 8, "a take begun a quarter of a beat early has its top on the line (%d bars, its first note at %d)", LK[0].bars, (int)at);
+}
 static void keep_that(void)
 {
-  begin(1); take(0, 4, 48); to_line(); run(1.0f); run(1.0f);
+  for (int odd = 0; odd < 2; odd++) {
+  begin(1); take(0, 4, 48); to_line(); run(1.0f + (float)odd);
   to_line(); const int p = (int)(tp_pos / U_BAR);
   for (int b = 0; b < 8; b++) tap(1, 72 + b, 0.5f, 0.5f);
   ask(PE_KEEP, 1, 0); block();
@@ -278,6 +310,7 @@ static void keep_that(void)
   hn = 0; const int64_t f = top(); run(4.1f); const int n = starts(f, 4, A, 4096); int first = -1;
   for (int i = 0; i < n && first < 0; i++) if (A[i].t == 1) first = A[i].note;
   OK(first == (p % 2 ? 76 : 72), "it keeps its place in the letter (played from bar %d; its top has %d)", p + 1, first);
+  }
   begin(1); take(0, 6, 48); to_line(); for (int b = 0; b < 19; b++) tap(1, 60 + b % 12, 0.5f, 0.5f);
   ask(PE_KEEP, 1, 0); block(); OK(LK[1].bars == 6, "5 bars in a letter of 6 are kept as 6 (%d)", LK[1].bars);
 }
@@ -304,9 +337,10 @@ static void full(void)                               /* the room runs out: what 
 static void anything(int rounds)                     /* random playing: nothing is lost, nothing hangs, what is kept opens */
 {
   static uint8_t I[4 << 20];
-  int bad = 0, hang = 0, refuse = 0, late = 0;
+  int bad = 0, lost = 0, hang = 0, refuse = 0, late = 0;
   for (int r = 0; r < rounds; r++) {
     begin(1); seed = 1000u + (unsigned)r; ag_prm.tempo = 60 + (float)rnd(180);
+    agp_set.click = r & 1 ? AGL_CLICK_REC : AGL_CLICK_OFF;   /* (every other time REC counts in) */
     int held = 0;
     for (int i = 0; i < 900; i++) {
       switch (rnd(17)) {
@@ -335,6 +369,7 @@ static void anything(int rounds)                     /* random playing: nothing 
           if (x->bars && x->st == AGL_PLAY && tp_run && !lt_alone[t] && lk_in[t] < 0 && lt_tp < 0 && x->ph != tp_pos % L_of(x)) late++;
         }
         if (used != LP_CHUNKS) bad++;
+        if (rec_t >= 0 && LK[rec_t].st != AGL_ARMED && LK[rec_t].st != AGL_REC && LK[rec_t].st != AGL_DUB) lost++;
       }
       if (!(i % 90)) { const int n = agp_song_size(); if (agp_song_read(0, I, n) != n) bad++; static ltrack z; (void)z; }
     }
@@ -343,11 +378,11 @@ static void anything(int rounds)                     /* random playing: nothing 
     for (int t = 0; t < AG_TRACKS; t++) for (int j = 0; j < LP_POLY; j++) if (LN[t][j].on == 1) hang++;
     const int n = agp_song_size(); agp_song_read(0, I, n); if (!agp_song_load(I, n)) refuse++;
   }
-  OK(!bad && !hang && !refuse && !late, "%d rounds of anything: memory whole and places sane (%d not), nothing hangs (%d), every song opens (%d not), every loop where its letter is (%d not)", rounds, bad, hang, refuse, late);
+  OK(!bad && !lost && !hang && !refuse && !late, "%d rounds of anything: memory whole and places sane (%d not), REC on its track (%d not), nothing hangs (%d), every song opens (%d not), every loop where its letter is (%d not)", rounds, bad, lost, hang, refuse, late);
 }
 int main(int argc, char **argv)
 {
-  lengths(); round_in_letter(); ways(); arrangement(); a_copy(); kept(); keys_and_rec(); keep_that(); full(); anything(argc > 1 ? atoi(argv[1]) : 40);
+  lengths(); round_in_letter(); ways(); arrangement(); a_copy(); kept(); keys_and_rec(); counted_in(); early(); keep_that(); full(); anything(argc > 1 ? atoi(argv[1]) : 40);
   printf(fails ? "lettertest: %d FAILED\n" : "lettertest: all as it should be\n", fails);
   return fails != 0;
 }

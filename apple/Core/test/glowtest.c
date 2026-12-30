@@ -25,7 +25,7 @@
 #include <time.h>
 
 /* ag_play.h's events, the few these tests send (the engine says what its last one is: checked in unit) */
-enum { PE_SELECT = 3, PE_SUSTAIN = 6, PE_PANIC = 17, PE_LAST_KNOWN = 33 };
+enum { PE_SELECT = 3, PE_SUSTAIN = 6, PE_PANIC = 17, PE_LAST_KNOWN = 34 };
 
 static int fails;
 #define OK(c, ...) do { int ok_ = (c); printf(ok_ ? "ok   " : "FAIL "); printf(__VA_ARGS__); printf("\n"); if (!ok_) fails++; } while (0)
@@ -250,7 +250,7 @@ static void unit(const char *golden_dir)
   /* the screens' copy */
   const glow_names *q = glow_names_of(g);
   OK(q->g_sound_count() >= 31 && !strcmp(q->g_sound_name(0), "AFTERGLOW"), "%d sounds, the first %s", q->g_sound_count(), q->g_sound_name(0));
-  OK(glow_snap_len(g) == 16 + (int)glow_get(g, GS_N_VOICES, 0) * 8 + (int)glow_get(g, GS_N_FX_SLOTS, 0) * 2 + 52 + 4 * (2 + 12) + 9 + 4 + 28, "a picture is %d floats (after the slots 4 are the punch-ins, 28 the hub's live modulation)", glow_snap_len(g));
+  OK(glow_snap_len(g) == 16 + (int)glow_get(g, GS_N_VOICES, 0) * 8 + (int)glow_get(g, GS_N_FX_SLOTS, 0) * 2 + 52 + 4 * (2 + 12) + 9 + 4 + 28 + 28, "a picture is %d floats (after the slots 4 are the punch-ins, 28 the letters, 28 the hub's live modulation)", glow_snap_len(g));
   OK((int)glow_get(g, GS_PE_LAST, 0) == PE_LAST_KNOWN, "the player's events are numbered as this test has them (the last is %d)", (int)glow_get(g, GS_PE_LAST, 0));
   { /* the loop slots in the picture, after the tail: a 1-bar loop in slot 1 of track 1, slot 2 queued, then in */
     static float s[1024];

@@ -287,11 +287,11 @@ public struct GlowLetters: Equatable {
 
   public init() {}
 
-  /// Numbers in a picture (AGL_SNAP), and the picture's last ones (glue.c g_snap).
+  /// Numbers in a picture (AGL_SNAP), and those of one, which begin at `from` (glue.c g_snap: after the punch-ins).
   static let numbers = 12 + steps / 4
-  init?(_ snap: [Float]) {
-    guard snap.count > GlowLetters.numbers + 200 else { return nil }   // (no picture yet)
-    let p = Array(snap.suffix(GlowLetters.numbers)), i = p.map { Int($0) }
+  init?(_ snap: [Float], from: Int) {
+    guard snap.count >= from + GlowLetters.numbers else { return nil }   // (no picture yet)
+    let p = Array(snap[from ..< from + GlowLetters.numbers]), i = p.map { Int($0) }
     now = max(0, min(GlowLetters.most - 1, i[0]))
     next = i[1] >= 0 && i[1] < GlowLetters.most ? i[1] : nil
     asked = Asked(rawValue: i[2]) ?? .no
