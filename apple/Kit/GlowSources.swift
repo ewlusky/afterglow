@@ -181,6 +181,12 @@ extension GlowSource {
     glow_source_drive(engine, source.port, Int32(x), Int32(y), Int32(z))
   }
 
+  /// A Lightpad that was offered a chord pad (glow_pad_quads) shows it in place of its grid, or its grid again.
+  public static func turn(_ source: GlowSource, on: Bool, cable: OpaquePointer?) {
+    guard source.kind == .lightpad, let cable = cable, let pad = driver(of: source.serial, on: cable) else { return }
+    glow_pad_turn(pad, on ? 1 : 0)
+  }
+
   private static func padDetail(_ pad: OpaquePointer) -> String {
     let words = ["off", "setting it up", "asking for its memory", "loading our grid", "saying hello", "our grid", "it took no program of ours"]
     let state = Int(glow_pad_state(pad))

@@ -186,6 +186,11 @@ what decides is C in `Core/glow_roli.c` (`include/glow_roli.h`), so it is the sa
   `app/ag_grid.c`): set to MPE, given the track's grid, key and scale, and our pad program is put into its memory (RAM
   only: never its firmware, never its default program; let go, it runs its own again). The screen's grid is painted on
   it in the sound's colours, and its side button steps the tracks. One Lightpad for each view of the engine: one in AFTERGLOW, two in ATELIER.
+- **The chord pad** (ATELIER; `Core/glow_quads.c`, `include/glow_quads.h`, `app/ag_style.h`) alters the chords that the keys play. A tap
+  on a Lightpad's side button turns the pad over to it, half a second is REC (`glow_pad_quads`, `glow_pad_turn`). Its quadrants: a colour
+  (a joystick), a shape, six strings, an effect, and HOLD in the middle. `Kit/GlowQuads.swift` is the one thing that both a Lightpad and
+  the glass play; `Look/QuadLight.swift` says where everything stands, and `Atelier/QuadPad.swift` is a view that needs nothing else of
+  the stage. A loop keeps a chord's style as an event of its own (`LE_STYLE`), which the FM-1 and the web do not have: they refuse such a song.
 - **A packet is read to its end.** A block in API mode tells of every touch in ROLI's own words too (its protocol's
   messages 0x10 to 0x15, a button of its own as 0x20 and 0x21), beside whatever its program makes of the touch, and a
   packet is a run of messages. Both drivers used to stop at the first such word, so what stood behind it in the same
