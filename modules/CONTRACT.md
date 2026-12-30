@@ -142,6 +142,9 @@ all the time, with that sound in `in[0]` and `in[1]`, whether or not a note is h
 - A sound of an effect should be about as loud as what comes in. The check warns, and does not fail, when one peaks more than 9 dB above it.
 - What comes in may be over full scale, up to about 4 when much plays, and the app turns it down later. So don't cut it off at 1: a loud
   song would crackle in an effect that does nothing. What goes out stays under 16, whatever the knobs do.
+- Three things that are easy to miss and that the check looks for with a plain sine: a **place that is read from** (a delay's length, a room's
+  pre-delay) must fade over to the new place, about 20 ms, one move at a time, and not jump; an effect must **start at the level it goes on
+  with**; and what a distortion pushes **to one side** has to be taken out again, or it thumps.
 - It adds no delay of its own to what it passes on. If it fails, the app lets the sound through as it came.
 - Useful extras: an envelope, an LFO, how loud it is, the notes of its own sequencer.
 - The order in this list is the order in `agm_io` and in `emit`, counted for each kind and direction by itself.
