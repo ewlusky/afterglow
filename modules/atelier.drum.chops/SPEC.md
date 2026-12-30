@@ -76,5 +76,5 @@ sounds and drawings were made for this module. The mode ratios of a membrane are
 ## Tests
 
 `python3 modules/kit/check.py modules/atelier.drum.chops` for what every module needs. `python3 test/run.py` here for the rest: the same beat
-after every hold, all 64 pieces answering within 12 ms, dice that repeat, jumps, no clicks from eight knobs. After a change
+after every hold, all 64 pieces answering within 12 ms, dice that repeat, jumps, two random hands after which the beat is back exactly, no clicks from eight knobs. After a change
 to `module.json` or `sounds.json`, run `python3 test/gen.py`.

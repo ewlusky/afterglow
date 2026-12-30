@@ -6,6 +6,7 @@
 #include "../src/chops_rows.h"
 #include "rows.h"
 #include <math.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -144,6 +145,31 @@ static void chance_(void)
   { cue q[3] = { EV(0, AGM_KNOB, 0, R_RUN, 0), EV(2, AGM_NOTE_ON, 1, 36, 1), EV(2.1, AGM_NOTE_OFF, 1, 0, 0) }; c = make(SR, 0); y = play(&c, 5, 96, q, 3, 1, &m); ok(peak(y, 0, 2 * SR) < 1e-9f && peak(y, 2 * SR, 3 * SR) > 0.1f && peak(y, 4 * SR, m) < 0.003f, "beat off: only the fingers"); free(y); done(&c); }
 }
 
+/* two hands at random, ten seconds: strikes, presses, flicks, every hold square, some of them together, the song stopped and started. Then
+ * all is let go, and it has to be the beat that nobody touched; and each drum told to others has ended */
+static uint32_t dice;
+static float rnd(void) { dice = dice * 1664525u + 1013904223u; return (float)(dice >> 8) / 16777216.0f; }
+static void hands(void)
+{
+  for (int seed = 1; seed <= 24; seed++) {
+    dice = (uint32_t)seed * 7919u; enum { N = 400 }; cue q[N]; int k = 0, m, on[4] = { 0, 0, 0, 0 }, id = 1; float held[9] = { 0 }; double t = 0.2;
+    while (t < 10 && k < N - 20) {
+      int f = (int)(rnd() * 4), h = (int)(rnd() * 9); t += 0.12 * rnd();
+      if (rnd() < 0.6f) { if (!on[f]) { on[f] = id++; q[k++] = (cue)EV(t, AGM_NOTE_ON, on[f], 36 + (int)(rnd() * 16), rnd()); }
+                          else if (rnd() < 0.5f) { q[k++] = (cue)EV(t, AGM_PRESS, on[f], 0, rnd()); }
+                          else { q[k++] = (cue)EV(t, AGM_NOTE_OFF, on[f], 0, rnd()); on[f] = 0; } }
+      else { held[h] = held[h] > 0 && rnd() < 0.6f ? 0 : rnd(); q[k++] = (cue)EV(t, AGM_KNOB, 0, R_ROLL + h, held[h]); }
+    }
+    for (int f = 0; f < 4; f++) if (on[f]) q[k++] = (cue)EV(10.1, AGM_NOTE_OFF, on[f], 0, 0.5f);
+    for (int h = 0; h < 9; h++) q[k++] = (cue)EV(10.1, AGM_KNOB, 0, R_ROLL + h, 0);
+    float bpm = 70 + 110 * rnd(); char w[90]; copy_t c = make(SR, 0), d = make(SR, 0); int was = ons - offs;
+    float *x = play(&c, 20, bpm, 0, 0, 1, &m), *y = play(&d, 20, bpm, q, k, 1, &m); float late = apart(x, y, (int)(17.5 * SR), m);
+    tell(&c, AGM_STOP, 0, 0, 0); tell(&d, AGM_STOP, 0, 0, 0); free(play(&c, 1, bpm, 0, 0, 0, &m)); free(play(&d, 1, bpm, 0, 0, 0, &m));
+    snprintf(w, sizeof w, "hands %d: %.5f from the beat nobody touched, %d drums without an end", seed, late, ons - offs - was); ok(late < 0.004f && ons - offs == was, w);
+    free(x); free(y); done(&c); done(&d);
+  }
+}
+
 /* the demo: two bars plain, then what one hand can do, two bars at a time */
 static void demo(const char *path)
 {
@@ -164,9 +190,9 @@ static void demo(const char *path)
 int main(int argc, char **argv)
 {
   if (argc > 2 && !strcmp(argv[1], "demo")) { demo(argv[2]); return 0; }
-  static const struct { const char *name; void (*run)(void); } PART[] = { { "knobs", knobs }, { "remix", remix }, { "squares", squares }, { "chance", chance_ } };
+  static const struct { const char *name; void (*run)(void); } PART[] = { { "knobs", knobs }, { "remix", remix }, { "squares", squares }, { "chance", chance_ }, { "hands", hands } };
   setvbuf(stdout, 0, _IOLBF, 0);
-  for (int i = 0; i < 4; i++) if (argc < 2 || !strcmp(argv[1], PART[i].name)) { printf("%s\n", PART[i].name); PART[i].run(); }
+  for (int i = 0; i < 5; i++) if (argc < 2 || !strcmp(argv[1], PART[i].name)) { printf("%s\n", PART[i].name); PART[i].run(); }
   printf("%d checks, %d not right\n", checks, bad);
   return bad != 0;
 }
