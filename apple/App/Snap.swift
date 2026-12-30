@@ -33,6 +33,8 @@ struct Snap {
   var peak: [Float] = [0, 0, 0, 0]
   /// The clock: it runs, the beat (1 ... 4), beats of count-in to go, the bar.
   var running = false
+  /// The drummer plays (App/Beat.swift).
+  var groove = false
   var beat = 1
   var count = 0
   var bar = 1
@@ -87,6 +89,7 @@ struct Snap {
     }
     o += fxSlots * 2 + 3 + 5
     peak = [s[o], s[o + 1], s[o + 2], s[o + 3]]
+    groove = s[o + 5] != 0
     running = s[o + 9] != 0
     beat = i(o + 10)
     count = i(o + 12)
@@ -129,6 +132,7 @@ struct Snap {
 /// screens are drawn again only when it does.
 struct Transport: Equatable {
   var running = false
+  var groove = false
   var phrase = false
   var beat = 1
   var count = 0
@@ -147,6 +151,7 @@ struct Transport: Equatable {
 
   init(_ s: Snap) {
     running = s.running
+    groove = s.groove
     phrase = s.phrase
     beat = s.beat
     count = s.count

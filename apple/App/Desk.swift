@@ -65,6 +65,8 @@ final class Desk: ObservableObject {
   @Published fileprivate var at = [Int](repeating: 0, count: Afterglow.tracks)
   fileprivate var beats = 0
 
+  // where the drummer sits: the track, and the number of the kit there
+  fileprivate var seat: (track: Int, sound: Int)?
   // what fingers hold on the wheel and on the rings
   fileprivate var struck = Strikes()
   // the phrase was started so that an effect is heard on something
@@ -136,6 +138,7 @@ final class Desk: ObservableObject {
     rings?.wake()
     if shelf.lays != nil { pads?.wake() }
     read(app)
+    follow(kit: app)
     var m = Guide.Moment()
     m.page = app.showMixer ? .pads : page
     m.mixer = app.showMixer
@@ -330,6 +333,8 @@ extension Desk {
     kept?.cancel()
     strings.silence()
     letGo()
+    if let s = seat { engine.set(GS_PARTS_ON, s.track, 0) }
+    seat = nil
     page = .pads
     app.showMixer = false
     extras = Extras.wear(song, engine)
@@ -372,6 +377,70 @@ extension Desk {
     let t = app.song.selected
     guard let engine = app.engine, !app.song.tracks[t].arp, !app.looks[t].loading else { return false }
     return engine.soundIsMono(Int(engine.get(GS_SOUND, t)))
+  }
+
+  // the beat
+
+  var beat: Beat { extras.beat ?? Beat() }
+
+  /// The drummer plays the kit in front.
+  func beating(_ app: Afterglow) -> Bool { app.transport.groove && seat?.track == app.song.selected }
+
+  func kit(_ app: Afterglow) -> Beat.Kit { kit(app, app.song.selected) }
+  private func kit(_ app: Afterglow, _ t: Int) -> Beat.Kit {
+    guard let engine = app.engine else { return Beat.Kit([]) }
+    let sound = Int(engine.get(GS_SOUND, t))
+    return Beat.Kit((0..<16).map { engine.kitPadName(sound, pad: $0) })
+  }
+
+  func beat(_ change: (inout Beat) -> Void) {
+    guard let app = app, let engine = app.engine else { return }
+    var b = beat
+    change(&b)
+    b.put(on: engine)
+    read(app)
+    keepSoon()
+  }
+
+  /// The drummer starts on the kit in front, with the loops when they play; or stops, and the loops play on.
+  func beat(on: Bool) {
+    guard let app = app, let engine = app.engine else { return }
+    if on {
+      if app.transport.phrase { app.phrase(false) }
+      sit(app, app.song.selected)
+    }
+    engine.post(.screen, PE.groove, on ? 1 : 0, 0)
+    speak()
+  }
+
+  func fill(_ on: Bool) { app?.engine?.post(.screen, PE.fill, on ? 1 : 0, 0) }
+
+  /// A finger on a colour's pad.
+  func drum(_ g: Beat.Group, on: Bool) {
+    guard on else { return lift(300 + g.rawValue) }
+    guard let app = app, let pad = kit(app).pad(g) else { return }
+    if app.transport.phrase { app.phrase(false) }
+    struck.down(300 + g.rawValue, [36 + pad], track: app.song.selected, press: 45, velocity: 104) { a, b, c, _ in app.screen(a, b, c) }
+  }
+
+  private func sit(_ app: Afterglow, _ t: Int) {
+    guard let engine = app.engine else { return }
+    if let old = seat, old.track != t { engine.set(GS_PARTS_ON, old.track, 0) }
+    seat = (t, Int(engine.get(GS_SOUND, t)))
+    Beat.seat(kit(app, t), track: t, on: engine)
+  }
+
+  /// Another sound came to the drummer's track: another kit, whose drums are elsewhere, or no kit, and it stops.
+  fileprivate func follow(kit app: Afterglow) {
+    guard let engine = app.engine else { return }
+    if let s = seat, Int(engine.get(GS_SOUND, s.track)) != s.sound {
+      if engine.soundIsKit(Int(engine.get(GS_SOUND, s.track))) { sit(app, s.track) } else {
+        engine.post(.screen, PE.groove, 0, 0)
+        engine.set(GS_PARTS_ON, s.track, 0)
+        seat = nil
+      }
+    }
+    if page == .beat, !app.looks[app.song.selected].isKit { page = .pads }
   }
 
   // the wheel and the rings

@@ -164,6 +164,7 @@ struct PlayScreen: View {
         case .pads: Pads()
         case .chords, .arp: HandsMain().padding(16)
         case .effects: EffectsMain().padding(16)
+        case .beat: BeatMain().padding(16)
         }
       }
       .frame(width: l.pads, height: l.pads)
@@ -417,6 +418,8 @@ struct PadsPage: View {
         Spacer(minLength: 0)
         EffectsMain().frame(width: l.pads, height: l.pads).padding(.vertical, 4).modifier(Arrives())
         Spacer(minLength: 0)
+      case .beat:
+        BeatMain().frame(maxWidth: .infinity, maxHeight: .infinity).padding(.horizontal, 14).padding(.top, 4).modifier(Arrives())
       case .chords, .arp:
         // (as large as the settings under it leave it)
         HandsMain().frame(maxWidth: .infinity, maxHeight: .infinity).padding(.horizontal, 12).padding(.top, 4).modifier(Arrives())
@@ -434,6 +437,7 @@ struct PageHead: View {
     case .pads: PadsHead()
     case .chords, .arp: HandsHead()
     case .effects: EffectsHead()
+    case .beat: BeatHead()
     }
   }
 }
@@ -447,6 +451,7 @@ struct PageFoot: View {
     case .pads: Switches(touch: $touch)
     case .chords, .arp: HandsFoot()
     case .effects: EffectsFoot()
+    case .beat: BeatFoot()
     }
   }
 }
@@ -618,8 +623,14 @@ struct Switches: View {
       }
       .frame(width: 124, height: 44)
       .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(ink.button.color))
-      hand("Chords", tr.chords && !kit, .chords, ink) { app.toggleChords() }.disabled(kit)
-      hand("Arp", tr.arp && !kit, .arp, ink) { app.toggleArp() }.disabled(kit)
+      if kit {
+        Button { desk.page = .beat } label: { Label("Beat", systemImage: "metronome.fill") }
+          .buttonStyle(chip(desk.beating(app), ink))
+          .accessibilityHint("A drummer for this kit")
+      } else {
+        hand("Chords", tr.chords, .chords, ink) { app.toggleChords() }
+        hand("Arp", tr.arp, .arp, ink) { app.toggleArp() }
+      }
       Button { app.sustain(!app.transport.sustain) } label: { Text("Hold") }
         .buttonStyle(chip(app.transport.sustain, ink)).accessibilityAddTraits(app.transport.sustain ? .isSelected : [])
       Button { touch = true } label: { Text("Touch") }

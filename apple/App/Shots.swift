@@ -132,6 +132,10 @@ enum Shots {
         app.toggleArp()
         desk.page = .arp
         after(0.8) { desk.ring(on: true) }
+      case "beat":
+        app.select(0)
+        desk.page = .beat
+        after(0.8) { desk.beat(on: true) }
       case "effects":
         app.select(1)
         desk.page = .effects

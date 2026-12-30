@@ -19,6 +19,9 @@ enum PE {
   static let clearAll = 13
   static let btnPlay = 16
   static let panic = 17
+  /// (AG_GROOVE) the drummer plays (1) or stops (0), and a fill while it is held (App/Beat.swift)
+  static let groove = 22
+  static let fill = 23
   /// (the native engine's loop slots, AG_LOOP_SLOTS) a track's slot in on the next bar line; a set of them
   static let queue = 24
   static let queueSet = 25
@@ -353,6 +356,7 @@ final class Afterglow: ObservableObject {
     kept.replace(with: loops, old: old) { [weak self] ok in
       guard let self = self, ok, let engine = self.engine else { return done(false) }
       self.sustain(false)
+      engine.post(.screen, PE.groove, 0, 0)
       engine.letGo()
       for t in 0..<Afterglow.tracks {
         engine.post(.screen, PE.trackOff, t, 0)
