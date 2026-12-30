@@ -693,6 +693,20 @@ void agp_init(float sr)
 #endif
   agp_st.bend_st = (int32_t)bend_learned;
 }
+#ifdef AG_HOST_SLOTS
+static void song_said(void)                          /* where the song is, for the instruments of the host's */
+{
+  int scale = 0, root = 0, chord = 0, held = 0;
+  for (int i = 0; i < 12; i++) if (agp_in_scale(agp_set.key + i)) scale |= 1 << i;
+  for (int s = 0; s < AG_TOUCH; s++) held |= st_is(&MT[s]);
+  if (agp_st.ch_root >= 0) {                         /* (an arp that is latched plays its chord with no finger there) */
+    if (!held) held = (agp_st.arp_run >> agp_st.ch_track & 1u) && agp_set.ch[agp_st.ch_track & 3].on;
+    if (held) { root = mod12(agp_st.ch_root); chord = 1; for (int i = 0; i < agp_st.ch_m && i < 6; i++) chord |= 1 << mod12((int)(agp_st.ch_ivs >> 5 * i & 31u)); }
+  }
+  const int run = tp_run && tp_cin <= 0;
+  ag_host_song(run, run ? (float)tp_pos * (1.0f / (float)U_BEAT) : 0.0f, mod12(agp_set.key), scale, root, chord);
+}
+#endif
 void agp_block(int frames)
 {
   now += (uint32_t)frames;
@@ -780,6 +794,9 @@ void agp_block(int frames)
   if (tp_cin > 0) ag_punch_clock(1, 0, (float)(U_BAR - tp_cin));
   else if (tp_run) ag_punch_clock(1, (int)(tp_pos / U_BAR), (float)(tp_beat * U_BEAT + beat_u));
   else ag_punch_clock(0, 0, agp_st.arp_run ? ((float)(ar_ph % AR_PPQ) + ar_frac) * (float)U_TICK : 0.0f);
+#endif
+#ifdef AG_HOST_SLOTS
+  song_said();
 #endif
   mods_block(frames);
 }

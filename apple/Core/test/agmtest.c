@@ -3,6 +3,7 @@
  *   with -DTHE_MODULE, round one of modules/ (gen.h is what modules/kit/check.py --header writes of its JSON): every sound of it
  * SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky). */
 #include "glow_agm.h"
+#include "ag_play.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -39,7 +40,7 @@ static void choose(glow *g, int slot) { glow_set(g, GS_SOUND, 0, (float)(glow_na
 #ifndef THE_MODULE
 /* ---- a module that plays a sine for its newest note and writes down what it hears ---- */
 enum { K_LEVEL, K_HZ, K_KIND, K_N };
-typedef struct { float rate, knob[K_N], ph, bend, env; int id, key, held, max_held, on, off, stray, early, rendered, unfit; float tempo, press, slide; int quiet, name; } probe;
+typedef struct { float rate, knob[K_N], ph, bend, env; int id, key, held, max_held, on, off, stray, early, rendered, unfit; float tempo, press, slide; int quiet, name, plays, stops, beats, blocks, root, scale, croot, chord; float beat; } probe;
 static probe *newest; static int opened, closed;
 static size_t p_size(float rate, const agm_files *f) { (void)rate; (void)f; return sizeof(probe); }
 static int p_open(void *me, float rate, const agm_files *f)
@@ -63,6 +64,11 @@ static void p_say(void *me, const agm_event *e)
   case AGM_SLIDE: if (e->id == p->id) p->slide = e->v; else p->stray++; break;
   case AGM_KNOB: p->knob[e->index] = e->v; if (!p->rendered) p->early |= 1 << e->index; break;
   case AGM_TEMPO: p->tempo = e->v; break;
+  case AGM_PLAY: p->plays++; p->blocks = p->beats = 0; break;
+  case AGM_STOP: p->stops++; break;
+  case AGM_BEAT: p->beats++; p->beat = e->v; break;
+  case AGM_KEY: p->root = e->index; p->scale = e->id; break;
+  case AGM_CHORD: p->croot = e->index; p->chord = e->id; break;
   case AGM_QUIET: p->quiet++; p->env = 0; break;
   default: break;
   }
@@ -72,7 +78,7 @@ static void p_render(void *me, const agm_io *io)
   probe *p = (probe *)me;
   if (!p->rendered && p->early != (1 << K_N) - 1) p->unfit++;                       /* (every knob before the first block) */
   if (io->frames % AGM_STEP || io->frames < AGM_STEP || io->frames > AGM_BLOCK || io->in[1][io->frames - 1] != 0) p->unfit++;
-  p->rendered++;
+  p->rendered++; p->blocks++;
   float w = 440 * powf(2, ((float)p->key + p->bend - 69) / 12) / p->rate;
   for (int i = 0; i < io->frames; i++) {
     io->out[0][i] = io->out[1][i] = p->env * p->knob[K_LEVEL] * 0.2f * sinf(6.2831853f * p->ph); p->ph += w; p->ph -= floorf(p->ph);
@@ -154,6 +160,23 @@ int main(void)
   glow_set(g, GS_MACRO, 0, 1); listen(g, 24064); OK(p->knob[K_LEVEL] > 0.999f, "and to the other");
   glow_set(g, GS_MACRO, 0, 0.5f); glow_set(g, GS_MACRO, 1 << 2, 0.75f); listen(g, 24064);
   OK(fabsf(p->knob[K_LEVEL] - 0.5f) < 0.001f && fabsf(p->knob[K_HZ] / 10000 - 1) < 0.01f, "in the middle it is as made, and halfway up is halfway in ratios: %.0f", p->knob[K_HZ]);
+  /* the song: its key, its chord, its place */
+  glow_set(g, GS_MACRO, 1 << 2, 0.5f); glow_set(g, GS_KEY, 0, 2); listen(g, 1280);
+  OK(p->root == 2 && (p->scale & 1) && p->scale < 4096 && p->chord == 0, "it knows the key (%d, %x) and that there is no chord", p->root, p->scale);
+  OK(!p->plays && !p->stops && !p->beats, "and that the song stands");
+  say3(g, 0x81, 69, 0); listen(g, 1280);
+  glow_set(g, GS_CH_ON, 0, 1); say3(g, 0x91, 62, 100); listen(g, 1280);
+  OK(p->croot == 2 && (p->chord & 1) && (p->chord & 0x80) && __builtin_popcount((unsigned)p->chord) >= 3, "a chord that is held: on %d, %x", p->croot, p->chord);
+  say3(g, 0x81, 62, 0); listen(g, 1280);
+  OK(p->chord == 0, "and let go");
+  glow_set(g, GS_CH_ON, 0, 0); glow_set(g, GS_CLICK, 0, AGL_CLICK_OFF);
+  glow_post(g, GLOW_PORT_SCREEN, 0, PE_REC, 0, 0); listen(g, 1280);
+  say3(g, 0x91, 69, 100); listen(g, 48000);
+  float b0 = p->beat; listen(g, 48000);
+  OK(p->plays == 1 && p->beats == p->blocks && fabsf(p->beat - b0 - p->tempo / 60) < 0.01f, "it runs: %.3f beats in a second at %.0f, told before each of %d blocks", p->beat - b0, p->tempo, p->blocks);
+  say3(g, 0x81, 69, 0); glow_post(g, GLOW_PORT_SCREEN, 0, PE_TRANSPORT, 0, 0); listen(g, 1280);
+  int n = p->beats; listen(g, 1280);
+  OK(p->stops == 1 && p->beats == n && !p->unfit, "and stops");
   glow_close(g); glow_agm_drop(h1);
   OK(opened == closed, "all closed");
 

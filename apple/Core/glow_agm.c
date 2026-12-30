@@ -27,7 +27,8 @@ struct glow_agm {
   void *raw, *me;
   int32_t id_of[17], ids;                /* the note each channel holds (0: none) */
   float bend[17], press[17], slide[17];  /* the finger on each channel */
-  float mac[3];
+  float mac[3], rate, tempo, beat;       /* beat: the song's place at the next frame */
+  int run, was_run, key, scale, root, chord, told;   /* the song; told: bit 0 the key, bit 1 the chord is to be told */
   int n; word w[WAITING];
   float spare[SOCKETS][2][AGM_BLOCK];    /* the outputs after the first */
   /* between the threads */
@@ -109,7 +110,7 @@ static void hear(glow_agm *a, const word *w)
     a->mac[w->note] = w->v < -1 ? -1 : w->v > 1 ? 1 : w->v;
     if (a->macro[w->note] >= 0) tell(a, AGM_KNOB, 0, a->macro[w->note], stands(a, a->macro[w->note]));
     break;
-  case AGH_TEMPO: tell(a, AGM_TEMPO, 0, 0, w->v); break;
+  case AGH_TEMPO: a->tempo = w->v; tell(a, AGM_TEMPO, 0, 0, w->v); break;
   default: break;
   }
 }
@@ -117,6 +118,12 @@ static void hear(glow_agm *a, const word *w)
 static void say(void *ctx, int what, int at, int ch, int note, float v)
 {
   glow_agm *a = (glow_agm *)ctx;
+  switch (what) {                         /* (the song's place is the whole block's: it goes before the notes) */
+  case AGH_SONG: a->run = note; if (note) a->beat = v; return;
+  case AGH_KEY: a->key = note; a->scale = ch; a->told |= 1; return;
+  case AGH_CHORD: a->root = note; a->chord = ch; a->told |= 2; return;
+  default: break;
+  }
   if (a->n == WAITING) { for (int i = 0; i < a->n; i++) hear(a, &a->w[i]); a->n = 0; }   /* (more than any hand: at once) */
   at = at < 0 ? 0 : at & ~(AGM_STEP - 1);
   if (a->n && at < a->w[a->n - 1].at) at = a->w[a->n - 1].at;                            /* (in the order they were said) */
@@ -131,6 +138,7 @@ static void play(glow_agm *a, float *l, float *r, int n)
   out[0] = l; out[1] = r;
   if (sl) memset(light, 0, sizeof light);
   if (sv) memset(view, 0, sizeof view);
+  if (a->run) { tell(a, AGM_BEAT, 0, 0, a->beat); a->beat += (float)n * a->tempo / (60 * a->rate); }
   agm_io io = { sizeof io, n, in, out, control, a, no_notes_out, sl ? light : 0, sv ? view : 0 };
   a->m->render(a->me, &io);
   if (sl) for (int i = 0; i < AGM_SQUARES; i++) atomic_store_explicit(&a->light[i], light[i], memory_order_relaxed);
@@ -141,6 +149,10 @@ static void render(void *ctx, float *l, float *r, int n)
   glow_agm *a = (glow_agm *)ctx;
   if (atomic_load_explicit(&a->failed, memory_order_relaxed)) { a->n = 0; memset(l, 0, (size_t)n * sizeof *l); memset(r, 0, (size_t)n * sizeof *r); return; }
   turn(a);
+  if (a->told & 1) tell(a, AGM_KEY, a->scale, a->key, 0);
+  if (a->told & 2) tell(a, AGM_CHORD, a->chord, a->root, 0);
+  if (a->run != a->was_run) tell(a, a->run ? AGM_PLAY : AGM_STOP, 0, 0, 0);
+  a->told = 0; a->was_run = a->run;
   int k = 0;
   for (int pos = 0; pos < n;) {
     while (k < a->n && a->w[k].at <= pos) hear(a, &a->w[k++]);
@@ -175,7 +187,7 @@ static int rate_of(void *ctx, float rate)
   void *me = (void *)(((uintptr_t)raw + 63) & ~(uintptr_t)63);
   if (!a->m->open(me, rate, f) || (a->m->sound && !a->m->sound(me, a->name))) { if (a->m->close) a->m->close(me); free(raw); return 0; }
   shut(a);
-  a->raw = raw; a->me = me; a->n = 0;
+  a->raw = raw; a->me = me; a->n = 0; a->rate = rate; a->tempo = 120; a->run = a->was_run = a->told = 0;
   memset(a->id_of, 0, sizeof a->id_of); memset(a->bend, 0, sizeof a->bend); memset(a->press, 0, sizeof a->press); memset(a->slide, 0, sizeof a->slide);
   atomic_store(&a->failed, 0);
   for (int i = 0; i < WORDS; i++) atomic_store(&a->turned[i], 0);
@@ -217,7 +229,7 @@ glow_sound *glow_agm_prepare(const glow_agm_kind *k, const glow_agm_sound *s, co
   a->files = files ? *files : (agm_files){ sizeof a->files, 0, no_file, no_ahead };
   if (!rate_of(a, rate)) return refuse(a, why, why_size, "it does not open");
   /* brought to the level of the others, as TROPIC's are (glow_tropic.c) */
-  ag_host h = { a, say, render };
+  ag_host h = { a, say, render, 1 };
   float load = 0;
   double lu = glow_host_loudness(&h, rate, 1.5, 0, &load);
   if (lu < -30 && rate_of(a, rate)) lu = glow_host_loudness(&h, rate, 6, 1, &load);

@@ -3,8 +3,8 @@
 Every rule of a module. [README.md](README.md) shows the way through them, [agm.h](agm.h) is the interface in C, and
 [kit/check.py](kit/check.py) tests nearly all of this. "The app" is Atelier, "Evan" its owner.
 
-**State on 30 December 2026: a draft.** The kit works, and instruments play in the app's engine. There a copy still hears C major, no
-chord and no beats, and nothing saves, draws faces or connects cables yet. Until the first module is in the app, names may still change.
+**State on 30 December 2026: a draft.** The kit works, and instruments play in the app, with the song's
+place, key and chord. Nothing saves a module's knobs, draws its face or connects cables yet. Until the first module is in the app, names may still change.
 
 ## The folder
 
@@ -67,6 +67,7 @@ A copy is one use of the module. The same module in two slots is two copies, whi
 - **Beat.** While the song plays, `AGM_BEAT` comes before every `render`. The song can jump, so take it as it comes. With
   `AGM_STOP` the beats stop, and held notes stay held.
 - **Key and chord** are a root and a set of notes. Bit 0 is the root, bit 7 the fifth: C major is `0xAB5`, a minor chord `0x89`.
+  The chord is the one that Atelier's chords make, on any instrument, for as long as it is held or an arp plays it.
 - **A copy made while the song plays** hears `AGM_PLAY` and then `AGM_BEAT` before its first `render`, with the song's place at that moment. So don't wait
   for beat 0 to begin.
 - `AGM_QUIET` stops everything, echoes too: silent within 960 frames at any rate (10 ms at 96,000), without a click.

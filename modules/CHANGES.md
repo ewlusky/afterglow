@@ -2,6 +2,7 @@
 
 ## 30 December 2026, later
 
+- A copy hears the song: `AGM_PLAY`, `AGM_BEAT`, `AGM_STOP`, `AGM_KEY` and `AGM_CHORD` come from the player.
 - Atelier has a module's sounds in its list of sounds, under "Instruments". `apple/tools/modules.py` builds a module in (INTAKE.md, step 8).
 - The app's engine plays instruments: `apple/Core/glow_agm.c`. `apple/Core/test/run.sh` plays every sound of every module in it.
 - New: the unit `count` for plain whole numbers, and `show` for a picture that starts hidden and lights up.

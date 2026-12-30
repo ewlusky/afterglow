@@ -8,7 +8,9 @@
  * Who may call what: glow_agm_prepare any thread; the sound's life is the screens' thread's, as every sound's; a hand
  * (glow_agm) works from the screens' thread while the copy plays, and nothing in it waits for the audio thread.
  *
- * Not yet: the song's place, key and chord (a copy is told C major and no chord), cables, notes out, effects, save. */
+ * A copy is told the song's place, its key and the chord that is held (ag_engine.h AGH_SONG and on).
+ *
+ * Not yet: cables, notes out, effects, save. */
 #ifndef GLOW_AGM_H
 #define GLOW_AGM_H
 #include "glowcore.h"
