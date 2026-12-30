@@ -996,6 +996,8 @@ final class DeskTests: XCTestCase {
     }
     for i in d.slots.indices { d.slots[i] = Dials.Card(kind: Effects.first[i], x: 0.25 * Double(i), y: 0.75, z: 0.625, stays: i == 2) }
     (d.key, d.scale, d.volume, d.tone, d.space, d.tempo, d.click) = (9, 3, 0.75, 0.25, 0.875, 132, 2)
+    d.aim(3, at: 1)
+    d.aim(1, at: 4)
     return d
   }
 
@@ -1004,6 +1006,18 @@ final class DeskTests: XCTestCase {
     d.put(on: engine)
     _ = render(engine)
     XCTAssertEqual(Dials(reading: engine), d)
+  }
+
+  /// What an effect works on: a song from before there was this has none, and what makes no sense is everything.
+  func testWhatAnEffectWorksOn() throws {
+    var d = Dials()
+    XCTAssertFalse(String(decoding: try JSONEncoder().encode(d), as: UTF8.self).contains("aims"))
+    d.aim(2, at: 4)
+    XCTAssertEqual((0..<5).map { d.aim($0) }, [0, 0, 4, 0, 0])
+    XCTAssertEqual(try JSONDecoder().decode(Dials.self, from: try JSONEncoder().encode(d)), d)
+    d.aim(2, at: 9)
+    d.aim(7, at: 1)
+    XCTAssertEqual(d, Dials())
   }
 
   func testOnlyWhatChangedIsSaidAgain() throws {

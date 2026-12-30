@@ -194,6 +194,9 @@ EXPORT("g_set") void g_set(int what, int a, float v)
 #ifdef AG_HUB
   case GS_FX_MASK: ag_prm.fx_mask = iv & 15; break;              /* (AG_HUB) a bit a track: 1 through the effects, 0 dry after them */
 #endif
+#ifdef AG_HOST_SLOTS
+  case GS_FX_AIM: ag_prm.fx_aim[a & 3] = iv < 0 || iv > AG_TRACKS ? 0 : iv; break;
+#endif
   case GS_VOICE_LIMIT: ag_voice_limit = iv; break;
 #ifdef AG_SPARE
   case GS_VOICE_SPARE: ag_prm.spare = iv < 0 ? 0 : iv > 8 ? 8 : iv; break;
@@ -255,6 +258,9 @@ EXPORT("g_get") float g_get(int what, int a)
   case GS_FX_LATCH: return (float)ag_prm.fx[a % AG_FX_SLOTS].latch;
 #ifdef AG_HUB
   case GS_FX_MASK: return (float)ag_prm.fx_mask;
+#endif
+#ifdef AG_HOST_SLOTS
+  case GS_FX_AIM: return (float)ag_prm.fx_aim[t];
 #endif
 #ifdef AG_PARTS
   case GS_PARTS_ON: return (float)ag_parts_are_on(t);

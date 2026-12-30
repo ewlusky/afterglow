@@ -35,6 +35,7 @@ static glow *player(void)
   if (g) glow_set(g, GS_SPACE, 0, 0);
   return g;
 }
+static void pick(glow *g, int track) { glow_post(g, GLOW_PORT_SCREEN, 0, PE_SELECT, track, 0); glow_view(g, track); }   /* who plays */
 static void choose(glow *g, int slot) { glow_set(g, GS_SOUND, 0, (float)(glow_names_of(g)->g_builtin_count() + slot)); listen(g, 4736); }
 
 #ifndef THE_MODULE
@@ -92,6 +93,83 @@ static void p_render(void *me, const agm_io *io)
 static void p_close(void *me) { (void)me; closed++; }
 static const agm_module PROBE = { sizeof(agm_module), AGM_ABI, "test.probe", p_size, p_open, p_sound, p_say, p_render, p_close, 0, 0 };
 static const glow_agm_row ROWS[K_N] = { { 0.5f, 0, 1, 0, 0 }, { 1000, 10, 100000, 1, 0 }, { 0, 0, 2, 0, 1 } };
+/* ---- an effect: while a note is held it makes the sound K_LEVEL times as loud, else it leaves it alone; K_KIND 1: an echo of its own ---- */
+typedef struct { int held, n; float level, kind, line[4800]; } bend_t;
+static bend_t *newest_fx;
+static size_t f_size(float rate, const agm_files *f) { (void)rate; (void)f; return sizeof(bend_t); }
+static int f_open(void *me, float rate, const agm_files *f) { (void)rate; (void)f; newest_fx = (bend_t *)me; return 1; }
+static void f_say(void *me, const agm_event *e)
+{
+  bend_t *p = (bend_t *)me;
+  if (e->what == AGM_NOTE_ON) p->held++;
+  if (e->what == AGM_NOTE_OFF) p->held--;
+  if (e->what == AGM_KNOB && e->index == K_LEVEL) p->level = e->v;
+  if (e->what == AGM_KNOB && e->index == K_KIND) p->kind = e->v;
+}
+static void f_render(void *me, const agm_io *io)
+{
+  bend_t *p = (bend_t *)me;
+  for (int i = 0; i < io->frames; i++) {
+    float g = p->held ? p->level : 1, back = p->line[p->n];
+    p->line[p->n] = io->in[0][i]; p->n = (p->n + 1) % 4800;
+    for (int c = 0; c < 2; c++) { io->out[c][i] = g == 1 ? io->in[c][i] : io->in[c][i] * g; if (p->kind == 1) io->out[c][i] += back; }
+    if (p->kind == 2) io->out[0][i] = NAN;
+  }
+}
+static const agm_module BENDER = { sizeof(agm_module), AGM_ABI, "test.bender", f_size, f_open, 0, f_say, f_render, 0, 0, 0 };
+static const glow_agm_kind BKIND = { &BENDER, ROWS, K_N, 1, 1, 0 };
+static float WL[96000], WR[96000];
+static void at_track(glow *g, int t, int st, int a, int b) { glow_set(g, GS_CH_ON, t, 0); glow_midi(g, GLOW_PORT_SCREEN, 0, 1, st, a, b); }
+/* player 1 plays a built-in sound with its echo and room; the effect is on track 4. what: 0 no effect there, 1 idle, 2 held, 3 held and muted, 4 held, and a second one like it held on track 3 */
+static glow_agm *fx_scene(int what, int aim, float level, float kind, int other)
+{
+  char why[200]; glow_agm *h = 0; glow_config cfg = { 48000, 0, 0 }; glow *g = glow_open(&cfg);
+  const float K[K_N] = { level, 1000, kind }; glow_agm_sound s = { "Bender", K, { -1, -1, -1 }, { 0, 0, 0 }, 1, { 0, 0 } };
+  glow_sound *a = kind == 2 ? 0 : glow_agm_prepare_effect(&BKIND, &s, 0, 48000, &h, 0, why, sizeof why);
+  int slot = glow_names_of(g)->g_builtin_count();
+  if (kind == 2) { const float K0[K_N] = { level, 1000, 0 }; s.knobs = K0; a = glow_agm_prepare_effect(&BKIND, &s, 0, 48000, &h, 0, why, sizeof why); }
+  if (!a) { printf("     no effect: %s\n", why); fails++; return 0; }
+  glow_put(g, 0, a);
+  glow_set(g, GS_SPACE, 0, 1); glow_set(g, GS_FX_AIM, 3, (float)aim);
+  if (what) glow_set(g, GS_SOUND, 3, (float)(slot + 0));
+  if (what == 3) glow_set(g, GS_MUTE, 3, 1);
+  glow_set(g, GS_LEVEL, other, 0.25f);                     /* (far below the output's knee) */
+  listen(g, 4736);
+  if (what >= 2) { pick(g, 3); listen(g, 1280); at_track(g, 3, 0x91, 60, 100); listen(g, 1280); }
+  if (what == 4) {
+    glow_agm *h2 = 0; glow_sound *b = glow_agm_prepare_effect(&BKIND, &s, 0, 48000, &h2, 0, why, sizeof why);
+    if (b) glow_put(g, 1, b);
+    glow_set(g, GS_FX_AIM, 2, (float)aim); glow_set(g, GS_SOUND, 2, (float)(slot + 1)); listen(g, 4736);
+    pick(g, 2); listen(g, 1280); at_track(g, 2, 0x94, 60, 100); listen(g, 1280); glow_agm_drop(h2);
+  }
+  pick(g, other); listen(g, 1280);
+  if (kind == 2) { glow_agm_knob(h, K_KIND, 2); listen(g, 1280); }
+  at_track(g, other, 0x92, 57, 100); at_track(g, other, 0x93, 64, 90); listen(g, 48000);
+  glow_close(g);
+  return h;
+}
+static double keep(void) { memcpy(WL, L, sizeof WL); memcpy(WR, R, sizeof WR); return loud; }
+static float differs(void) { float d = 0; for (int i = 0; i < 48000; i++) { float a = fabsf(L[i] - WL[i]), b = fabsf(R[i] - WR[i]); if (a > d) d = a; if (b > d) d = b; } return d; }
+static void effects(void)
+{
+  glow_agm_drop(fx_scene(0, 0, 0, 0, 0)); double dry = keep();
+  OK(dry > 0.003, "a player with its echo and room: %.4f", dry);
+  glow_agm_drop(fx_scene(1, 0, 0, 0, 0)); OK(differs() == 0, "an effect on everything that does nothing changes not one bit");
+  glow_agm_drop(fx_scene(1, 1, 0, 0, 0)); OK(differs() < 1e-6f, "nor does one on that player (%g)", differs());
+  glow_agm_drop(fx_scene(1, 2, 0, 0, 0)); OK(differs() == 0, "nor one on another player");
+  glow_agm_drop(fx_scene(2, 0, 0, 0, 0)); OK(loud < 1e-4 && peak < 1e-3, "held at nothing, on everything: silence (%.6f)", loud);
+  glow_agm_drop(fx_scene(2, 1, 0, 0, 0)); OK(loud < 1e-4 && peak < 1e-3, "on that player: silence, its echo and room too (%.6f, top %.5f)", loud, peak);
+  glow_agm_drop(fx_scene(2, 2, 0, 0, 0)); OK(differs() == 0, "on another player: this one plays on");
+  glow_agm_drop(fx_scene(3, 1, 0, 0, 0)); OK(differs() < 1e-6f, "muted, the sound passes it by (%g)", differs());
+  glow_agm_drop(fx_scene(2, 1, 0.5f, 0, 0)); OK(fabs(loud / dry - 0.5) < 0.06, "held at half: %.3f of it, echo and room with it", loud / dry);
+  glow_agm_drop(fx_scene(4, 1, 0.5f, 0, 0)); OK(fabs(loud / dry - 0.25) < 0.04, "two on one player work one after the other: %.3f of it", loud / dry);
+  glow_agm_drop(fx_scene(4, 0, 0.5f, 0, 0)); OK(fabs(loud / dry - 0.25) < 0.04, "and two on everything: %.3f", loud / dry);
+  glow_agm_drop(fx_scene(1, 1, 0, 1, 0)); OK(differs() > 0.01f && isfinite(loud), "one with an echo of its own is heard");
+  glow_agm *h = fx_scene(1, 1, 0, 2, 0); OK(h && glow_agm_failed(h) && differs() < 1e-6f, "one that breaks lets the player through (%g)", differs()); glow_agm_drop(h);
+  h = fx_scene(1, 0, 0, 2, 0); OK(h && glow_agm_failed(h) && differs() == 0, "on everything too"); glow_agm_drop(h);
+  char why[200]; glow_agm_kind k = BKIND; k.sound_in = 0; glow_agm_sound s = { "Bender", 0, { -1, -1, -1 }, { 0, 0, 0 }, 1, { 0, 0 } };
+  OK(!glow_agm_prepare_effect(&k, &s, 0, 48000, 0, 0, why, sizeof why) && why[0], "one that hears nothing: %s", why);
+}
 static const glow_agm_kind KIND = { &PROBE, ROWS, K_N, 1, 2, 1 };
 
 int main(void)
@@ -188,6 +266,7 @@ int main(void)
   OK(!glow_agm_prepare(&k, &s, 0, 48000, 0, 0, why, sizeof why) && why[0], "another version's: %s", why);
   k = KIND; k.sound_out = 0; OK(!glow_agm_prepare(&k, &s, 0, 48000, 0, 0, why, sizeof why) && why[0], "one without a sound: %s", why);
   OK(opened == closed, "and nothing is left behind");
+  effects();
   printf(fails ? "agmtest: %d FAILED\n" : "agmtest: all fine\n", fails);
   return fails != 0;
 }
@@ -200,6 +279,23 @@ int main(void)
   const glow_agm_kind k = { &M, row, N_ROWS, N_SOUND_IN, N_SOUND_OUT, N_CONTROL_OUT };
   char why[200]; double low = 1e9, high = -1e9;
   quiet_ok = 1;
+  if (N_SOUND_IN && N_SOUND_OUT) {                         /* an effect: on a player that plays, let be, then with notes of its own */
+    for (int i = 0; i < N_SOUNDS; i++) for (int aim = 0; aim < 2; aim++) {
+      glow_config cfg = { 48000, 0, 0 }; glow *g = glow_open(&cfg); if (!g) return 1;
+      glow_agm_sound s = { SOUND_NAME[i], SOUND_KNOBS[i], { 0, 1, 2 }, { 0, 0, 0 }, 0, { 0, 0 } }; glow_agm *h = 0;
+      glow_sound *a = glow_agm_prepare_effect(&k, &s, 0, 48000, &h, 0, why, sizeof why);
+      OK(a && glow_put(g, 0, a), "%s, \"%s\": goes into a slot %s", MODULE_ID, SOUND_NAME[i], a ? "" : why);
+      if (!a) { glow_close(g); continue; }
+      glow_set(g, GS_FX_AIM, 3, (float)aim); glow_set(g, GS_SOUND, 3, (float)glow_names_of(g)->g_builtin_count()); listen(g, 4736);
+      say3(g, 0x91, 57, 100); listen(g, 48000);
+      OK(loud > 0.0003 && peak <= 1.01 && !glow_agm_failed(h), "%s, \"%s\": lets a player be heard (%.4f, top %.2f)", MODULE_ID, SOUND_NAME[i], loud, peak);
+      pick(g, 3); listen(g, 1280);
+      for (int n = 0; n < 16 && N_NOTES_IN; n++) { say3(g, 0x92, 36 + n, 110); listen(g, 6400); if (!(peak <= 1.01) || glow_agm_failed(h)) { OK(0, "%s, \"%s\": note %d goes wrong (top %.2f)", MODULE_ID, SOUND_NAME[i], 36 + n, peak); break; } say3(g, 0x82, 36 + n, 0); }
+      glow_close(g); glow_agm_drop(h);
+    }
+    printf(fails ? "%s: %d FAILED as an effect\n" : "ok   %s works in the slots as an effect, %d sounds, on one player and on everything\n", MODULE_ID, fails ? fails : N_SOUNDS);
+    return fails != 0;
+  }
   if (!N_NOTES_IN) { printf("     %s is no instrument: not played here yet\n", MODULE_ID); return 0; }
   glow *g = player(); if (!g) return 1;
   for (int i = 0; i < N_SOUNDS; i++) {

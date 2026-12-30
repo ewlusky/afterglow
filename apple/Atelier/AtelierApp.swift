@@ -138,8 +138,10 @@ final class AtelierModel: ObservableObject {
   private var slots: GlowSlots?
   /// What a person turned on a module's sound, by its id (the desk keeps it).
   var synthKnobs: ((String) -> [String: Double])?
+  /// A hand on the copy of a module that plays a sound, while a slot has it.
+  func hand(_ sound: String) -> GlowHand? { (slots?.held ?? []).compactMap { $0 }.first { $0.id == sound }?.hand }
   /// One of its knobs, now; all of every module's, as the desk has them.
-  func turn(_ sound: String, row: Int, to v: Double) { (slots?.held ?? []).compactMap { $0 }.first { $0.id == sound }?.hand?.turn(row, v) }
+  func turn(_ sound: String, row: Int, to v: Double) { hand(sound)?.turn(row, v) }
   func wearSynthKnobs() { for case let h? in slots?.held ?? [] { h.hand?.wear(synthKnobs?(h.id) ?? [:]) } }
   private var builtIn: [Choice] = []
   private var watching: [NSObjectProtocol] = []

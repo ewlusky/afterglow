@@ -49,6 +49,11 @@ typedef struct glow_agm glow_agm;        /* a hand on one copy */
 glow_sound *GLOW_NULLABLE glow_agm_prepare(const glow_agm_kind *k, const glow_agm_sound *s, const agm_files *GLOW_NULLABLE files, float rate,
                                            glow_agm *GLOW_NULLABLE *GLOW_NULLABLE hand,
                                            glow_tropic_made *GLOW_NULLABLE made, char *GLOW_NULLABLE why, size_t why_size);
+/* The same for a module of kind "effect". It goes into a slot with glow_put and onto a track with GS_SOUND like an instrument:
+   that track's notes and loops play it. GS_FX_AIM says what it works on, another player or everything (ag_engine.h ag_host.fx). */
+glow_sound *GLOW_NULLABLE glow_agm_prepare_effect(const glow_agm_kind *k, const glow_agm_sound *s, const agm_files *GLOW_NULLABLE files, float rate,
+                                                  glow_agm *GLOW_NULLABLE *GLOW_NULLABLE hand,
+                                                  glow_tropic_made *GLOW_NULLABLE made, char *GLOW_NULLABLE why, size_t why_size);
 void glow_agm_drop(glow_agm *GLOW_NULLABLE a);
 void glow_agm_knob(glow_agm *a, int row, float v);       /* turned: the copy hears of it before its next 32 frames or so */
 float glow_agm_knob_at(const glow_agm *a, int row);      /* where the hand left it (a track's knob does not show here) */

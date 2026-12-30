@@ -65,6 +65,8 @@ public struct GlowPackSound: Identifiable {
   let raw: UnsafePointer<glow_psound>!
   /// The instrument that is built into the app and plays it, and which of its sounds it is.
   public var instrument: (of: GlowInstrument, sound: Int)?
+  /// A setting of an effect: silent by itself.
+  public var isEffect: Bool { instrument?.of.isEffect ?? false }
 
   /// What was put into it, in that order. `id` names them too, so a sound with them is another sound than the one without.
   public let modules: [GlowModule]
@@ -139,6 +141,15 @@ public final class GlowHand {
 
   public func turn(_ row: Int, _ v: Double) { glow_agm_knob(raw, Int32(row), Float(v)) }
   public func value(_ row: Int) -> Double { Double(glow_agm_knob_at(raw, Int32(row))) }
+  /// Somebody looks at its face, or nobody any more: only then does the module write what moves on it.
+  public func watch(_ on: Bool) { glow_agm_watch(raw, 0, on ? 1 : 0) }
+  /// The numbers that move its face, 0 ... 1.
+  public var view: [Float] {
+    [Float](unsafeUninitializedCapacity: Int(AGM_VIEW)) { b, n in
+      glow_agm_view(raw, b.baseAddress!)
+      n = Int(AGM_VIEW)
+    }
+  }
   /// Every knob as the sound has it, but for those a person turned (by the rows' keys).
   public func wear(_ turned: [String: Double]) {
     for (i, r) in of.rows.enumerated() {
@@ -663,7 +674,10 @@ public final class GlowLibrary {
     return folder.path.withCString { glow_store_open($0, UInt64(most), 16 * 1_048_576) }
   }()
 
-  /// The instruments built into this app, each with its sounds as a pack has them. (Cacophony has none.)
+  /// A file of a module that is built in: "art/back.png".
+  public static func file(of module: String, _ name: String) -> URL? { Bundle.main.resourceURL?.appendingPathComponent("modules/" + module + "/" + name) }
+
+  /// The instruments and effects built into this app, each with its sounds as a pack has them. (Cacophony has none.)
   public static let instruments: [GlowPack] = Bundle.main.resourceURL.map { instruments(in: $0.appendingPathComponent("modules", isDirectory: true)) } ?? []
   /// The ones whose files are in that folder.
   public static func instruments(in folder: URL) -> [GlowPack] {
@@ -696,7 +710,8 @@ public final class GlowLibrary {
         var one = glow_agm_sound(name: UnsafePointer(named), knobs: k.baseAddress, macro: (Int32(macros[0]), Int32(macros[1]), Int32(macros[2])),
                                  macro_name: (UnsafePointer(words[1]), UnsafePointer(words[2]), UnsafePointer(words[3])),
                                  cat: Int32(sound.category), col: (i.colours[0], i.colours[1]))
-        return glow_agm_prepare(&kind, &one, nil, 48_000, &hand, &made, &why, why.count)
+        return i.isEffect ? glow_agm_prepare_effect(&kind, &one, nil, 48_000, &hand, &made, &why, why.count)
+          : glow_agm_prepare(&kind, &one, nil, 48_000, &hand, &made, &why, why.count)
       }
     }
     guard let raw = raw else { throw Failure(String(cString: why)) }
