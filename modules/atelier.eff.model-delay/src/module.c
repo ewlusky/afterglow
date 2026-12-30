@@ -107,7 +107,7 @@ static double md_rate_or_default(float rate)
 
 static size_t md_cap_frames(double rate)
 {
-    size_t frames = (size_t)ceil(rate * 32.0) + 3;
+    size_t frames = (size_t)ceil(rate * 2.002) + 3;   /* longest Time 2 s (+ model 2's .00125 s) */
     return frames < 3 ? 3 : frames;
 }
 
@@ -201,6 +201,22 @@ static void md_write(md_state *st, float *ring, double left, double right)
     if (st->valid < st->cap) ++st->valid;
 }
 
+/* Beat step nearest to the knob's own seconds, no longer than `most`. */
+static double md_nearest(double bpm, double wanted, double most)
+{
+    double best = 0.0, off = 0.0;
+    if (wanted <= 0.0) return 0.0;
+    for (int i = 1; i <= 28; ++i) {
+        double s = md_delay_beats((double)i / 28.0) * 60.0 / bpm;
+        double d = fabs(log(s / wanted));
+        if (s <= most && (best == 0.0 || d < off)) {
+            best = s;
+            off = d;
+        }
+    }
+    return best > 0.0 ? best : wanted;
+}
+
 static void md_prepare_tempo(md_state *st)
 {
     double bpm = (st->bpm > 0.0 && fabs(st->bpm) <= 1.7976931348623157e308)
@@ -215,7 +231,8 @@ static void md_prepare_tempo(md_state *st)
         int side = link ? 1 : ch;
         float len = side == 0 ? (float)st->rows_s[MD_LEN_L] : (float)st->rows_s[MD_LEN_R];
         double raw = (double)md_clamp(len, 0.0f, 2000.0f, 500.0f) / 2000.0;
-        double sec = sync ? md_delay_beats(raw) * 60.0 / bpm : 2.0 * raw;
+        double sec = 2.0 * raw;
+        if (sync) sec = md_nearest(bpm, sec, 2.0);
         if (st->model_type == 2) sec = fmin(4.0, fmax(0.005, sec + 0.00125));
         else sec = fmax(0.005, sec);
         seconds[ch] = sec;

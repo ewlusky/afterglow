@@ -13,9 +13,9 @@
 
 | key | index | name | unit | range | curve | default | source mapping / meaning |
 |---|---|---|---|---|---|---|---|
-| `lengthL` | 0 | Length L | `ms` | 0..2000 | lin | 500 | Left length when unlinked; `raw=ms/2000`; free seconds `2*raw`, sync `delayBeats(raw)*60/bpm`. |
-| `lengthR` | 1 | Length R | `ms` | 0..2000 | lin | 500 | Right length, and both sides when linked. |
-| `sync` | 2 | Sync | `bool` | 0..1 | lin | 0 | Delay BPM Sync Enabled. |
+| `lengthL` | 0 | Length L | `ms` | 0..2000 | lin | 500 | Left length when unlinked; free seconds `= ms/1000`. In sync mode the beat step nearest to this time within 2 s is used. |
+| `lengthR` | 1 | Length R | `ms` | 0..2000 | lin | 500 | Right length, and both sides when linked; same sync-nearest rule. |
+| `sync` | 2 | Sync | `bool` | 0..1 | lin | 0 | Delay BPM Sync Enabled. Sync picks the beat step nearest to the knob's own time (within 2 s), so the knob's seconds hold; free mode is bit-identical. |
 | `link` | 3 | Link | `bool` | 0..1 | lin | 1 | 1 both use right length; 0 independent left/right. |
 | `model` | 4 | Model | `enum` | 0..2 | lin | 0 | 0 word-cut/DC model, 1 held digital model, 2 tape/reverse model. |
 | `pingpong` | 5 | Ping Pong | `bool` | 0..1 | lin | 0 | Ping-pong routing. |
@@ -32,14 +32,15 @@
 
 ## Laws (DelayState ModelDelay)
 
-- Ring: `ceil(sr*32)+3` frames (sync 16 beats at 30 bpm reserve): 1,536,003 at 48 kHz;
-  stereo float ring stored after state header. `read(ch, frames, currentBlock, cubic)` clamps
-  `[1,size-2]`, linear interpolation, four-point Lagrange for model 2, valid/current-block
+- Ring: `ceil(sr*2.002)+3` frames (longest Time 2 s, plus model 2's .00125 s): 96,099 at
+  48 kHz; stereo float ring stored after state header. `read(ch, frames, currentBlock, cubic)`
+  clamps `[1,size-2]`, linear interpolation, four-point Lagrange for model 2, valid/current-block
   guards; write finiteSample at head.
 - `prepareTempo`: bpm positive finite else 120 floored at 30; sync ignored when free and already
-  prepared; target frames `sr*modelSeconds(seconds, model)` (model 2 clamps `seconds+.00125` to
-  .005..4 s; models 0/1 floor .005 s; sync raw 1 = 16 beats = 32 s at 30 bpm); holdFrames
-  `int(64*seconds[1]*holdShare + 1e-9)`.
+  prepared; free seconds = knob ms/1000; sync picks `nearest(bpm, knob_seconds, 2.0)` scanning
+  the 28 `delayBeats(i/28)*60/bpm` steps and minimizing `|log(step/wanted)|`; target frames
+  `sr*modelSeconds(seconds, model)` (model 2 clamps `seconds+.00125` to .005..4 s; models 0/1
+  floor .005 s); holdFrames `int(64*seconds[1]*holdShare + 1e-9)`.
 - Per frame: `distance=target-tap`; step `ceil(|distance|*speed*1000)/1000` updated each frame
   for models 0/1 and on 32-frame edges for model 2; `tap += copysign(min(step,|distance|),distance)`
   (taps start at 0 and glide to target, as source reset); read line at tap (cubic for model 2);
@@ -65,29 +66,30 @@
 - Input sanitize; output guarded ±15.999; `wet=0` returns finite input under ±15.999 bit for bit
   (including signed zero) while line runs; `AGM_QUIET` clears line valid/write, taps to 0, DC,
   filter histories, held/previous, tape frame, scope; `open` relies on zeroed copy. No allocation.
-- **Memory:** state 1888 bytes; copy 11,291,512 bytes at 44.1 kHz, 12,289,912 bytes at 48 kHz
-  (12,001.9 KB), 24,577,912 bytes at 96 kHz; all under 32 MB.
+- **Memory:** state 1888 bytes; ring `ceil(sr*2.002)+3`; copy 708,224 bytes at 44.1 kHz,
+  770,680 bytes at 48 kHz (752.6 KB), 1,539,448 bytes at 96 kHz; all under 32 MB. Sync uses the
+  nearest beat step inside the knob's own 0..2 s range (review suggestion), so no 32 s grid or
+  96 kHz clamp is needed.
 - **View:** scope 256 x 4 history + peak. **Look:** charcoal/lime, cap knobs, mono letters; face
   1000x700 with 4x4 control grid; panel Echo/Tone/Out; Lightpad lengthR/feedback.
-- Declared `loadQ8 = 16` guess; kit local 0.82 % (loadQ8 3 here). No iPad measurement yet.
+- Declared `loadQ8 = 16` guess; kit local 0.75 % (loadQ8 2 here). No iPad measurement yet.
 
 ## Probe and kit result (30 Dec 2026)
 
-MSVC probe: state 1888 bytes; copy sizes as above; defaults target 24000 frames (0.5 s), tap 0,
-feedback .1, dry/wet .5, low 15000 Hz, high 20 Hz, inputGain 1, driveGain 1, dc .001308141;
-sync default bpm120 target 3000 frames (0.0625 s, raw .25 -> 1/8 beat); `wet=0` 4096 frames
-bit-exact including ±15.999, ±0, tiny; NaN/Inf -> 0, ±20 -> ±15.999; extreme model2 rows max
-finite, post-QUIET 0.
+MSVC probe: state 1888 bytes; copy 708,224 / 770,680 / 1,539,448 bytes at 44.1/48/96 kHz; cap
+96,099 frames at 48 kHz. Defaults target 24000 frames (0.5 s), tap 0, feedback .1, dry/wet .5,
+low 15000 Hz, high 20 Hz, inputGain 1, driveGain 1, dc .001308141; sync default bpm 120 target
+24000 frames (0.5 s nearest beat); `wet=0` 4096 frames bit-exact including ±15.999, ±0, tiny;
+NaN/Inf -> 0, ±20 -> ±15.999; extreme model2 rows max finite, post-QUIET 0.
 
 Main kit `5ddd7b1` (PR 249 sine + PR 252 never-fades checks):
 
 ```
 == atelier.eff.model-delay
-      one copy: 12001.9 KB
-      load: 0.76 % of one core of THIS computer with eight notes, in "Model 1 Digital" (loadQ8 2 here; not the iPad's number)
+      one copy: 752.6 KB
+      load: 0.75 % of one core of THIS computer with eight notes, in "Model 0 Echo" (loadQ8 2 here; not the iPad's number)
 PASSED: 5 sounds, 0 problems, 0 warnings
 OK: 0 problems, 0 warnings
 ```
 
-An earlier run on the same commit reported load 0.82 % in "Broken Radio" (loadQ8 3 here), timing
-noise. `check_files.py`: 5 sounds, 0 problems. Module-factory checker: 16 modules, 0 problems.
+`check_files.py`: 5 sounds, 0 problems. Module-factory checker: 16 modules, 0 problems.
