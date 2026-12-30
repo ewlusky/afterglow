@@ -1,7 +1,9 @@
 /* Bitcrusher effect module for the Atelier module kit (agm.h, ABI 1).
  * SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky).
- * Clean-room stereo bitcrusher: reduced clock, drive ramp, soft clip, bit quantizer,
- * sample-and-hold and a one-step band-pass tone filter. No externals; all state lives in the copy. */
+ * Stereo bitcrusher: reduced clock, drive, soft clip, bit quantizer, sample-and-hold and a
+ * one-step band-pass tone filter. Its laws and constants follow EffectRack.cpp from TROPIC,
+ * part of Solstice (MIT, Copyright (c) 2026 Ahmed Sabbour), with our fixes. No externals; all
+ * state lives in the copy. */
 #include <math.h>
 #include <stdint.h>
 #include <string.h>
@@ -11,7 +13,6 @@
 #define BC_LIMIT 15.999f
 #define BC_SCOPE_KEPT 256
 #define BC_PI 3.14159265358979323846
-#define BC_INITIAL_DRIVE 21.1348904
 
 enum { BC_DRIVE = 0, BC_CRUSH = 1, BC_REDUCE = 2, BC_TONE = 3, BC_MIX = 4, BC_LEVEL = 5 };
 
@@ -24,12 +25,9 @@ typedef struct {
     float phase_step;
     float dry_gain, wet_gain;
     double drive;
-    double drive_step;
     double drive_target;
     double resolution;
     double coefficient;
-    int drive_ticks;
-    int remaining;
     double low[2];
     double band[2];
     float scope_x[BC_SCOPE_KEPT];
@@ -167,14 +165,8 @@ static void bc_recompute(bc_state *st)
     if (tone < bc_min[BC_TONE]) tone = bc_min[BC_TONE];
     if (tone > bc_max[BC_TONE]) tone = bc_max[BC_TONE];
 
-    if (target != st->drive_target) {
-        /* a live knob move jumps to the new target, like the source set(); only
-         * open/AGM_QUIET start the 5 ms drive ramp. */
-        st->drive_target = target;
-        st->drive = target;
-        st->drive_step = 0.0;
-        st->remaining = 0;
-    }
+    st->drive_target = target;
+    st->drive = target;
     st->resolution = exp2(16.0 - 15.9 * (double)crush);
     st->phase_step = bc_reduction_rate(reduce);
     st->coefficient = bc_tone_coefficient((double)tone, st->sr);
@@ -186,9 +178,6 @@ static void bc_reset_dsp(bc_state *st)
     st->low[0] = st->low[1] = 0.0;
     st->band[0] = st->band[1] = 0.0;
     st->phase = 0.0f;
-    st->drive = BC_INITIAL_DRIVE;
-    st->remaining = st->drive_ticks;
-    st->drive_step = (st->drive_target - BC_INITIAL_DRIVE) / (double)st->drive_ticks;
 }
 
 static size_t bc_size(float rate, const agm_files *files)
@@ -206,8 +195,6 @@ static int bc_open(void *me, float rate, const agm_files *files)
     memset(st, 0, sizeof(*st));
     if (!(rate == rate) || rate < 8000.0f || rate > 192000.0f) rate = 48000.0f;
     st->sr = (double)rate;
-    st->drive_ticks = (int)(0.005 * st->sr);
-    if (st->drive_ticks < 1) st->drive_ticks = 1;
     for (i = 0; i < BC_ROWS; ++i) {
         st->rows[i] = bc_defaults[i];
         st->rows_s[i] = bc_defaults[i];
@@ -267,10 +254,6 @@ static void bc_process_sample(bc_state *st, float in_l, float in_r, float *out_l
     st->phase += st->phase_step;
     if (st->phase >= 1.0f) {
         st->phase -= 1.0f;
-        if (st->remaining > 0) {
-            st->remaining -= 1;
-            st->drive = (st->remaining == 0) ? st->drive_target : st->drive + st->drive_step;
-        }
         bc_tick(st, bc_finite_value((double)in_l), 0);
         bc_tick(st, bc_finite_value((double)in_r), 1);
     }
