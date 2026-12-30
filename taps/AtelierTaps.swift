@@ -89,6 +89,29 @@ final class AtelierTaps: Taps {
     XCTAssertTrue(until(10) { surfaces("Chord pad").isEmpty }, "it is still there")
   }
 
+  /// Loops as letters: B begun as a copy of A, both put in a row, and the row played.
+  func testLettersAndTheArrangement() throws {
+    try open()
+    try lay(0)
+    try tap("Loops")
+    try see("Tap + for a new part")
+    try tap("B")
+    try see("Hold a letter or a loop for more.", within: 20)
+    picture("letters")
+    try tap("Write the arrangement")
+    for l in ["A", "A", "B"] { try tap(l) }
+    try see("B, place 3 of 3")
+    try tap("Take the last letter out")
+    try tap("B")
+    try tap("Done with the arrangement")
+    try tap("Play the arrangement")
+    try see("Stay")
+    try see("A, place 2 of 3")
+    picture("arrangement")
+    try tap("Stage")
+    XCTAssertTrue(state(0, within: 25, goes), "the loop goes on: \(parts(0))")
+  }
+
   func testUndoAndRedo() throws {
     try open()
     try lay(0)

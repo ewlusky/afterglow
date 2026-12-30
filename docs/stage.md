@@ -24,6 +24,7 @@ published when it changes. `model.live.now` moves 30 times a second.
 | one REC button | `model.record()`: the loop being laid (then REC closes it), else who played last, else the selected track. Which one that is now: `live.now.recordTrack`. Who played last: `live.now.playedLast`, -1 for nobody yet; a person's notes only |
 | REC for a second track | the engine closes the first on its bar line and begins the second there. `picture.next` (closing, asked, was) while that waits |
 | a loop's place in time | `live.now.bars[t]`, `live.now.bar`, `strip.loop.bars`, `closesAt`, `barsLeft(in:)`, `closesNow` (the bars it would have if REC came now), `closesAlone`, `picture.firstBars` |
+| the letters and the arrangement (Atelier) | `picture.letters` (`GlowLetters`): the one that plays and the next, the order, where it is |
 | twelve loops a track | `strip.slots`: `at`, `queued`, `bars[12]` (0 is empty), `playing`, `free` (where "Keep that" would go) |
 | to switch, keep, clear | `queue(track:slot:again:)`, `queueSet(_:)` (the same place on every track that has a loop there), `keep(track:bars:)`, `clear(track:slot:)`. `undo()` and `redo()` go over every change to the loops on any track (`picture.canUndo`, `canRedo`); `undo(track:)` is only that track's last layer. `stay()` right after a keep that set the tempo (`picture.tempoBefore`). `live.now.beatsToSwitch` counts down |
 | pan | `strip.pan` -1 to 1, `model.setPan(_:track:)` |

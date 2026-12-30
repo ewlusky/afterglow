@@ -1,7 +1,7 @@
 # Atelier as a modular live instrument: the design
 
-What the owner wants Atelier to become, worked out at the end of December 2026. **Nothing of it is built but the punch-ins.** The owner has approved the
-direction and the look; the first slice (Steer) is designed and waits for the word to build it. Line numbers are from the merge of the punch-ins: look again.
+What the owner wants Atelier to become, worked out at the end of December 2026. **Built: the punch-ins, the letters and the arrangement (slices 3 and 4).** The owner has approved the
+direction and the look. Line numbers are from the merge of the punch-ins: look again.
 
 Up to four instruments (two Lightpads, the LUMI keys, the screen), each with two slots, over loops launched by letter. Everything you play, hear or
 steer with is a module, so the app grows one module at a time. It is for playing live: looping, improvising, punching effects in. It is not a recorder of songs
@@ -101,8 +101,8 @@ Each is something to play, with a check that is not an opinion.
 
 - **2:** a track number is cut with `& 3` in about 60 places, there are the macros' addresses too, and a loop's file packs four positions into one word (`ag_loops.h`, `agp_song_read`). `GlowStage.update()`
   sends every instrument back to its seat's track on any change of the list, even a battery reading. The fourth track is not spare: instruments without a seat and saved songs use it.
-- **3:** a loop is 8 bars at most, its length is tied to the first loop's, a track that records does not switch loops, and all loops share 512 KB: two of 32 bars played with five
-  moving fingers fill it. "The same audio" cannot be tested between two rounds of a
+- **3 and 4 are built** (`app/ag_letters.h` has the rules, `app/ag_loops.h` the work, `apple/Arrange` the screen, `lettertest.c` the checks). The clock counts from the letter's top and a loop's place is
+  that count round its own length. A letter asked for during a take waits for it. The loops have 2 MB: 32 bars of five fingers that never rest take 11 % of it. "The same audio" cannot be tested between two rounds of a
   loop, because voices carry random state: compare notes and times.
 - **5:** the engine adds the players' voices up before the effects they share. The four steps to a bus for each player are [below](#punch-ins-on-one-instrument). An imported sound exists once, so the
   same one cannot be on two instruments. RACK's 29 effects can be made many times and are the way to effects of one instrument.
