@@ -19,6 +19,7 @@
 # golden.mjs: the page's engine made golden/*.expect, and `node apple/Core/test/golden.mjs` checks that it still does.
 # The judge of the pack reader is packgold.mjs: Node makes the made-up packs and the pages' answers afresh each run.
 set -e
+python3 "$(dirname "$0")/../../tools/modules.py" --check
 here=$(cd "$(dirname "$0")" && pwd)
 core=$(cd "$here/.." && pwd)
 root=$(cd "$core/../.." && pwd)
@@ -221,6 +222,20 @@ if [ "$kind" = plain ] || [ "$kind" = asan ]; then
   wait
   # shellcheck disable=SC2086
   if $cxx $san "$o"/*.o "$e"/*.o -o "$out/tropicslot" $LIBS && rm -rf "$out/store" && mkdir -p "$out/store" && $RUN "$out/tropicslot" "$core/tropic/test/made" "$out/store"; then :; else echo "FAIL tropicslot"; fails=$((fails + 1)); fi
+  # modules in the player's slots (glow_agm.c): one made up in agmtest.c, then every sound of every module in modules/
+  a="$out/agm"; rm -rf "$a"; mkdir -p "$a"; rm "$o/tropicslot.o"; I="-I $core -I $core/include -I $root/app -I $root/ipad/core"
+  # shellcheck disable=SC2086
+  if $CC $FLAGS $I -c "$core/glow_agm.c" -o "$o/glow_agm.o" && $CC $FLAGS $I -c "$here/agmtest.c" -o "$a/agmtest.o" \
+     && $cxx $san "$a/agmtest.o" "$o"/*.o "$e"/*.o -o "$a/agmtest" $LIBS && $RUN "$a/agmtest"; then :; else echo "FAIL agmtest"; fails=$((fails + 1)); fi
+  for m in "$root"/modules/*/module.json; do
+    m=$(dirname "$m"); n=$(basename "$m"); src="$m/src/module.c"; std=
+    [ -f "$src" ] || { src="$m/src/module.cpp"; std="-x c++ -std=c++17 -fno-exceptions -fno-rtti"; }
+    # shellcheck disable=SC2086
+    if python3 "$root/modules/kit/check.py" --header "$a/gen.h" "$m" > "$a/$n.log" \
+       && $CC ${std:--std=c11} -O2 -ffp-contract=off -w $san -I "$root/modules" -c "$src" -o "$a/m.o" \
+       && $CC $FLAGS -w -DTHE_MODULE $I -I "$root/modules" -I "$a" -c "$here/agmtest.c" -o "$a/t.o" \
+       && $cxx $san "$a/t.o" "$a/m.o" "$o"/*.o "$e"/*.o -o "$a/$n" $LIBS && $RUN "$a/$n"; then :; else echo "FAIL $n in the player's slots"; cat "$a/$n.log"; fails=$((fails + 1)); fi
+  done
 fi
 if [ "$kind" != tsan ]; then
   # SOLO (the engine for ".Strobe2" presets, solo/) and RACK (the effects of ".Strobe2" and ".Cypher2" presets, rack/)
