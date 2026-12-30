@@ -62,6 +62,8 @@ set without it.
 Playing is two layers of voices. The beat runs on unheard while something stands in front of it, so letting go only makes it heard
 again. A tape loop (Reverse, Stop) and the effects come after the mix.
 
+**Comes round** says after how many bars the dice begin again, so it is heard from the third bar on, later than the kit's check listens.
+
 Outputs besides the sound: every drum that is heard, as a note (36 kick, 38 snare, 42 and 46 hats, 51 ride, 45 tom, 39 clap, 63
 percussion), so the remix can play any other instrument; a pulse on each kick, to duck a pad with; and the loudness.
 
