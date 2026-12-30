@@ -43,8 +43,12 @@ Envelope follower: `attack = 1 - exp(-1/(0.057*sr))`, `release = 1 - exp(-1/(0.0
 4. `wet = clip(drive * (wet + fuzz * env), history)`.
 5. `wet = shelf(wet)`; `wet = peak(wet)`.
 6. State-variable filter: `low += toneCoeff * band`; `band += toneCoeff * (wet - low - damping * band)`.
-7. Output `finiteSample(dryGain*dry + wetGain*low)`, guarded to ±15.999. At `mix = 0`, `level = 1`,
-   finite input in range is copied bit for bit.
+7. Wet-side offset blocker (module addition): `lean += level_out * (low - lean)` where
+   `level_out = 1 - exp(-2*pi*12/sr)`, then `wetOut = low - lean`. This is a 12 Hz one-pole
+   high-pass on the wet side only; it removes the DC lean from the envelope injection and low shelf
+   (offset ~0.000, settled level within 0.1 dB), and does not affect the dry path.
+8. Output `finiteSample(dryGain*dry + wetGain*wetOut)`, guarded to ±15.999. At `mix = 0`,
+   `level = 1`, finite input in range is copied bit for bit.
 
 ### `clip(input, history)` (aliased 8x clip + 5-point interpolation)
 
@@ -64,6 +68,10 @@ Envelope follower: `attack = 1 - exp(-1/(0.057*sr))`, `release = 1 - exp(-1/(0.0
 Notes:
 - Defaults (`drive 16 dB, bass .5, tone 15000, fuzz .75, bite .2, mix 1, level .4`): mix 1 gives
   `dryGain = 0`, `wetGain = leak * panGain(0) * 10^-0.9 = mixerGain(.4) * 0.1259`; not transparent.
+- The 12 Hz wet-side offset blocker is one step more than the source has; it was added on review
+  (30 Dec 2026) to remove the thump/headroom loss from the source's positive envelope injection
+  plus +19.2 dB low shelf (offset was up to 0.249 on Fuzz Wall). `AGM_QUIET` clears `lean` with the
+  rest of the channel history; `mix = 0` excitation path is unchanged.
 - **View:** `io->view` shows a 256-entry x 4-frame history from the latest rising zero crossing plus
   peak meter at 64.
 - **Look:** midnight navy with hot coral/cream accents; own `art/face.svg` and `art/emblem.svg`.
@@ -86,19 +94,14 @@ Run `python modules/kit/check.py modules/atelier.eff.simple-dist` with Python 3.
 
 ```
 == atelier.eff.simple-dist
-      one copy: 2.1 KB
-warn  [Warm Drive] it leans to one side (DC 0.064)
-warn  [Bass Growl] it leans to one side (DC 0.071)
-warn  [Bite Lead] it leans to one side (DC 0.094)
-warn  [Fuzz Wall] it leans to one side (DC 0.079)
-      load: 0.83 % of one core of THIS computer with eight notes, in "Bite Lead" (loadQ8 3 here; not the iPad's number)
-PASSED: 5 sounds, 0 problems, 4 warnings
-OK: 0 problems, 4 warnings
+      one copy: 2.2 KB
+      load: 0.62 % of one core of THIS computer with eight notes, in "Bass Growl" (loadQ8 2 here; not the iPad's number)
+PASSED: 5 sounds, 0 problems, 0 warnings
+OK: 0 problems, 0 warnings
 ```
 
-The four warnings are the kit's DC check (0.02 limit): the source's positive envelope injection
-(`wet + fuzz*env`) and +19.2 dB low shelf leave a small DC lean on the four full-wet presets, as
-the source does; `Gentle Grit` stays below it. Local probe: `drive` 0/16/80 dB -> 1 / 6.3096 /
-10000; `bassGain` 0.5 -> 3; `fuzz` 0.75 -> 1.875; `biteGain` 0.2 -> 3.1698; `mix=0, level=1`
-copies finite input bit for bit; extreme settings finite. Local load 0.83 % of one core (not the
-iPad); `loadQ8 = 24` is a provisional guess.
+The wet-side 12 Hz offset blocker removed the kit's DC warnings (offset was 0.064-0.094 before the
+review patch, now within the 0.02 check; Claude measured 0.000). Local probe: `drive` 0/16/80 dB ->
+1 / 6.3096 / 10000; `bassGain` 0.5 -> 3; `fuzz` 0.75 -> 1.875; `biteGain` 0.2 -> 3.1698;
+`mix=0, level=1` copies finite input bit for bit; extreme settings finite. Local load 0.62 % of one
+core (not the iPad); `loadQ8 = 24` is a provisional guess.

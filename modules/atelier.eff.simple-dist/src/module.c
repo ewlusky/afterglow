@@ -26,7 +26,7 @@ typedef struct {
 
 typedef struct {
     sd_bq_hist input, bass, bite, shelf, peak;
-    double envelope, low, band;
+    double envelope, low, band, lean;
     double samples[5];
     double clipped[33];
 } sd_hist;
@@ -37,7 +37,7 @@ typedef struct {
     float rows[SD_ROWS];
     float rows_s[SD_ROWS];
     double drive, bass_gain, bite_gain, fuzz;
-    double attack, release;
+    double attack, release, level_out;
     double dry_gain, wet_gain;
     double tone, damping;
     sd_biquad input_filter, bass_filter, bite_filter, shelf_filter, peak_filter;
@@ -255,6 +255,8 @@ static int sd_open(void *me, float rate, const agm_files *files)
     st->sr = (double)rate;
     st->attack = 1.0 - exp(-1.0 / (0.057 * st->sr));
     st->release = 1.0 - exp(-1.0 / (0.0095 * st->sr));
+    /* Fuzz pushes the wave to one side; what stands still (under 12 Hz) is taken out again, or it thumps and eats headroom. */
+    st->level_out = 1.0 - exp(-2.0 * SD_PI * 12.0 / st->sr);
     st->input_filter = sd_biquad_make(SD_LOWPASS, sd_frequency_angle(875.51, st->sr), pow(10.0, 0.475), 0.0);
     st->bass_filter = sd_biquad_make(SD_BANDPASS, sd_frequency_angle(93.69, st->sr), 0.478, 0.0);
     st->bite_filter = sd_biquad_make(SD_BANDPASS, sd_frequency_angle(861.24, st->sr), 0.947, 0.0);
@@ -324,11 +326,12 @@ static float sd_process_sample(sd_state *st, float raw, int ch)
     wet = sd_biquad_run(&st->peak_filter, wet, &h->peak);
     h->low += st->tone * h->band;
     h->band += st->tone * (wet - h->low - st->damping * h->band);
+    h->lean = sd_clean(h->lean + st->level_out * (h->low - h->lean));
     if (st->wet_gain == 0.0 && st->dry_gain == 1.0) {
         if (raw == raw && fabsf(raw) <= SD_LIMIT) return raw;
         return sd_limit(sd_finite_sample(dry));
     }
-    return sd_limit(sd_finite_sample(st->dry_gain * dry + st->wet_gain * h->low));
+    return sd_limit(sd_finite_sample(st->dry_gain * dry + st->wet_gain * (h->low - h->lean)));
 }
 
 static void sd_scope(sd_state *st, const float *l, const float *r, int frames, float *view)
