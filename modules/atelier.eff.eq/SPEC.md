@@ -54,11 +54,15 @@ return limit(finiteSample(out))
 - Flat identity: at all gains 0 dB, `b0 = a0 = 1+alpha`, `b1 = a1`, `b2 = a2`; after normalization
   `b0 = 1` and `b1 = a1`, `b2 = a2` exactly, so zero history gives bit-exact pass-through. The
   flat path preserves the sign of zero (`-0.0` stays `-0.0`).
-- Module addition: 20 ms row smoothing per 32-frame block (snap on open, before the first render
-  and on `AGM_QUIET`), rebuilding the five biquads and the response curve while rows settle. The
-  source has no smoothing and recomputes immediately; smoothing avoids knob zipper on jumps. A
-  jump from 0 dB to +24 dB at a band center measured a bend of 0.0003 and settled to 1.584 on a
-  0.1 sine (expected 1.585).
+- Module additions: 20 ms row smoothing per 32-frame block (snap on open, before the first render
+  and on `AGM_QUIET`) computes target biquads and the response curve while rows settle. Within
+  each 32-frame block the five active biquad coefficients glide linearly per sample from the
+  previous coefficients to the new target (then become the active set). The source has no
+  smoothing and recomputes immediately; the per-sample coefficient glide avoids knob zipper and
+  the discrete coefficient-step edges that the plain-sine check caught on `band5.gain` (edge
+  0.0387 on Smile and 0.0280 on Air Lift before the glide, gone after). A jump from 0 dB to
+  +24 dB at a band center measured a bend of 0.0003 and settled to 1.584 on a 0.1 sine (expected
+  1.585).
 - `AGM_QUIET` clears all 5 biquad histories per channel, snaps rows and rebuilds; output is
   silent immediately. No allocation, lock or system call in `render`; all state is in the copy.
 - **View:** `io->view` shows the computed magnitude response of the five bands sampled at 64
@@ -75,7 +79,7 @@ return limit(finiteSample(out))
 
 Local C probe built with MSVC (`cl /O2`) against `module.c`:
 
-- `sizeof(eq_state)` = 1840 bytes; kit reports one copy 1.8 KB.
+- `sizeof(eq_state)` = 2040 bytes; kit reports one copy 2.0 KB.
 - Defaults: frequencies 60.2847, 181.7121, 547.7225, 1650.9636, 4976.3896 Hz; Q 2.0800.
 - Frequency angles: 20 Hz -> 0.002617994; 547.722558 Hz -> 0.071696715, matching source
   `20*750^0.5`; 15000 Hz -> 1.963495408.
@@ -98,11 +102,25 @@ Run `python modules/kit/check.py modules/atelier.eff.eq` with Python 3.13 + `zig
 
 ```
 == atelier.eff.eq
-      one copy: 1.8 KB
-      load: 0.33 % of one core of THIS computer with eight notes, in "Smile" (loadQ8 1 here; not the iPad's number)
+      one copy: 2.0 KB
+      load: 0.41 % of one core of THIS computer with eight notes, in "Smile" (loadQ8 2 here; not the iPad's number)
 PASSED: 5 sounds, 0 problems, 0 warnings
 OK: 0 problems, 0 warnings
 ```
 
-Timing noise between runs varied 0.33 to 0.37 % and named a different sound each time (loadQ8 1
-here on every run). `test/check_files.py`: 5 sounds, 0 problem(s).
+Timing noise between runs varied 0.38 to 0.41 % and named a different sound each time (loadQ8 1-2
+here). `test/check_files.py`: 5 sounds, 0 problem(s).
+
+Also run against the stronger kit on PR #249 (`claude/kit-sine`, commit 751481e, 30 Dec 2026),
+which plays a plain sine through every effect and warns on loud starts, lean or knob/tempo edges:
+
+```
+== atelier.eff.eq
+      one copy: 2.0 KB
+      load: 0.38 % of one core of THIS computer with eight notes, in "Smile" (loadQ8 1 here; not the iPad's number)
+PASSED: 5 sounds, 0 problems, 0 warnings
+OK: 0 problems, 0 warnings
+```
+
+Before the per-sample coefficient glide, that kit flagged `band5.gain` on Smile (edge 0.0387) and
+Air Lift (edge 0.0280); after it, no warnings.

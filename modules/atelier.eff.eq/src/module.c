@@ -28,7 +28,7 @@ typedef struct {
     int dirty;
     float rows[EQ_ROWS];
     double rows_s[EQ_ROWS];
-    eq_biquad bands[EQ_BANDS];
+    eq_biquad active[EQ_BANDS], goal[EQ_BANDS];
     eq_hist hist[2][EQ_BANDS];
     float curve[EQ_CURVE];
     double curve_cw[EQ_CURVE], curve_sw[EQ_CURVE];
@@ -136,7 +136,7 @@ static void eq_make_curve(eq_state *st)
         double nre = 1.0, nim = 0.0, dre = 1.0, dim = 0.0;
         double mag, db;
         for (b = 0; b < EQ_BANDS; ++b) {
-            const eq_biquad *f = &st->bands[b];
+            const eq_biquad *f = &st->goal[b];
             double nr = f->b0 + f->b1 * cw + f->b2 * c2;
             double ni = -(f->b1 * sw + f->b2 * s2);
             double dr = 1.0 + f->a1 * cw + f->a2 * c2;
@@ -165,9 +165,22 @@ static void eq_recompute(eq_state *st)
                                     eq_defaults[base]);
         double q = (double)eq_clamp((float)st->rows_s[base + 2], 0.1f, 10.0f, 2.08f);
         double db = (double)eq_clamp((float)st->rows_s[base + 1], -24.0f, 24.0f, 0.0f);
-        st->bands[b] = eq_peaking(eq_frequency_angle(hz, st->sr), q, db);
+        st->goal[b] = eq_peaking(eq_frequency_angle(hz, st->sr), q, db);
     }
     eq_make_curve(st);
+}
+
+static void eq_settle_bands(eq_state *st)
+{
+    memcpy(st->active, st->goal, sizeof(st->active));
+}
+
+static int eq_bands_differ(const eq_biquad *a, const eq_biquad *b)
+{
+    for (int i = 0; i < EQ_BANDS; ++i)
+        if (a[i].b0 != b[i].b0 || a[i].b1 != b[i].b1 || a[i].b2 != b[i].b2 ||
+            a[i].a1 != b[i].a1 || a[i].a2 != b[i].a2) return 1;
+    return 0;
 }
 
 static size_t eq_size(float rate, const agm_files *files)
@@ -197,6 +210,7 @@ static int eq_open(void *me, float rate, const agm_files *files)
         st->rows_s[i] = (double)eq_defaults[i];
     }
     eq_recompute(st);
+    eq_settle_bands(st);
     return 1;
 }
 
@@ -216,6 +230,7 @@ static void eq_say(void *me, const agm_event *e)
     case AGM_QUIET:
         for (int i = 0; i < EQ_ROWS; ++i) st->rows_s[i] = (double)st->rows[i];
         eq_recompute(st);
+        eq_settle_bands(st);
         memset(st->hist, 0, sizeof(st->hist));
         st->dirty = 0;
         break;
@@ -224,12 +239,12 @@ static void eq_say(void *me, const agm_event *e)
     }
 }
 
-static float eq_process_sample(eq_state *st, float raw, int ch)
+static float eq_process_sample(eq_state *st, const eq_biquad *coeff, float raw, int ch)
 {
     double out = eq_finite_value((double)raw);
     float y;
     for (int b = 0; b < EQ_BANDS; ++b)
-        out = eq_biquad_run(&st->bands[b], out, &st->hist[ch][b]);
+        out = eq_biquad_run(&coeff[b], out, &st->hist[ch][b]);
     y = eq_limit(eq_finite_sample(out));
     if (raw == 0.0f && y == 0.0f) return raw;   /* keep the sign of zero on the flat path */
     return y;
@@ -251,6 +266,7 @@ static void eq_render(void *me, const agm_io *io)
     if (!st->started) {
         for (int k = 0; k < EQ_ROWS; ++k) st->rows_s[k] = (double)st->rows[k];
         eq_recompute(st);
+        eq_settle_bands(st);
         st->dirty = 0;
         st->started = 1;
     }
@@ -274,10 +290,29 @@ static void eq_render(void *me, const agm_io *io)
             if (changed) eq_recompute(st);
             else st->dirty = 0;
         }
-        for (int sy = 0; sy < n; ++sy) {
-            int i = done + sy;
-            out_l[i] = eq_process_sample(st, in_l[i], 0);
-            out_r[i] = eq_process_sample(st, in_r[i], 1);
+        if (eq_bands_differ(st->active, st->goal)) {
+            eq_biquad use[EQ_BANDS];
+            for (int sy = 0; sy < n; ++sy) {
+                double t = (double)(sy + 1) / (double)n;
+                int i = done + sy;
+                for (int b = 0; b < EQ_BANDS; ++b) {
+                    const eq_biquad *a = &st->active[b], *g = &st->goal[b];
+                    use[b].b0 = a->b0 + t * (g->b0 - a->b0);
+                    use[b].b1 = a->b1 + t * (g->b1 - a->b1);
+                    use[b].b2 = a->b2 + t * (g->b2 - a->b2);
+                    use[b].a1 = a->a1 + t * (g->a1 - a->a1);
+                    use[b].a2 = a->a2 + t * (g->a2 - a->a2);
+                }
+                out_l[i] = eq_process_sample(st, use, in_l[i], 0);
+                out_r[i] = eq_process_sample(st, use, in_r[i], 1);
+            }
+            eq_settle_bands(st);
+        } else {
+            for (int sy = 0; sy < n; ++sy) {
+                int i = done + sy;
+                out_l[i] = eq_process_sample(st, st->active, in_l[i], 0);
+                out_r[i] = eq_process_sample(st, st->active, in_r[i], 1);
+            }
         }
         done += n;
     }
