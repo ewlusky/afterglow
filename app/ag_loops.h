@@ -53,6 +53,30 @@ enum { LE_ON = 1, LE_OFF, LE_BEND, LE_PRESS, LE_SLIDE, LE_ONX };   /* (0.6) LE_O
    and the strike (note | strike * 255 << 7), OFF the lift, BEND semitones * 256 + 32768, PRESS 0..65535, SLIDE
    -1..1 as 0..65535 */
 typedef struct { uint32_t w0, w1; } lev;
+#ifdef AG_QUADS
+/* (native) a chord's style (ag_play.h AGQ_STYLE), whenever it changes. A chord that began in one is an ON with its value's
+   top bit set, and the style right after it, at the same time: it is played as one (lp_event). Builds without styles, the
+   FM-1's and the pages', refuse a loop that has one in it. */
+#define LE_STYLE (LE_ONX + 4)
+#define LE_STYLED 0x8000
+#define LE_LAST LE_STYLE
+#define LE_DIMS 4                                    /* what of a touch moves: glide, press, slide, and its style */
+#define LE_DIM(k) ((k) == LE_STYLE ? 3 : (k) - LE_BEND)
+#define LE_OF(d) ((d) == 3 ? LE_STYLE : LE_BEND + (d))
+#define LE_IS_ON(k) ((k) == LE_ON || ((k) >= LE_ONX && (k) < LE_STYLE))
+#define LE_IS_MOVE(k) (((k) >= LE_BEND && (k) <= LE_SLIDE) || (k) == LE_STYLE)
+#define LE_ORDER(i) ((i) == 0 ? 3 : (i) - 1)         /* (the style first: it is the note's) */
+#define LE_AS(w1, has) (((w1) & ~(uint32_t)LE_STYLED) | ((has) >> 3 & 1 ? (uint32_t)LE_STYLED : 0u))
+#else
+#define LE_LAST (LE_ONX + 3)
+#define LE_DIMS 3
+#define LE_DIM(k) ((k) - LE_BEND)
+#define LE_OF(d) (LE_BEND + (d))
+#define LE_IS_ON(k) ((k) == LE_ON || (k) >= LE_ONX)
+#define LE_IS_MOVE(k) ((k) >= LE_BEND && (k) <= LE_SLIDE)
+#define LE_ORDER(i) (i)
+#define LE_AS(w1, has) (w1)
+#endif
 #define LEV_T(e) ((int32_t)((e)->w0 & 0xFFFFFFu))
 #define LEV_K(e) ((int)((e)->w0 >> 24))
 #define LEV_S(e) ((int)((e)->w1 >> 16))
@@ -84,7 +108,7 @@ typedef struct {
   uint8_t on, layer; uint16_t ser;                   /* a loop's touch that sounds: the player's touch of SRC_LOOP on
                                                         channel = the track, key = its place here */
 #ifdef AG_LOOP_SLOTS
-  uint8_t k, has; uint16_t v, x[3];                  /* (native) on 2: one that is down on a muted track, unheard: what it
+  uint8_t k, has; uint16_t v, x[LE_DIMS];                  /* (native) on 2: one that is down on a muted track, unheard: what it
                                                         began as, and where its glide, press and slide are (has: bit each) */
 #endif
 } lnote;
@@ -247,6 +271,9 @@ static void kr_thin(int t)                           /* the ring is full: room i
   for (uint32_t i = kr_t[t]; i != kr_w[t]; i++) {
     const krev e = *KR(t, i);
     const int q = KR_S(&e) & 63, move = e.k >= LE_BEND && e.k <= LE_SLIDE;
+#ifdef AG_QUADS
+    if (e.k == LE_STYLE) { *KR(t, o++) = e; continue; }   /* (a chord's colour is neither a move nor a note's end) */
+#endif
     if (move && (int32_t)(i - old) < 0) {
       const int d = e.k - LE_BEND;
       M3[q][d].skip ^= 1;
@@ -282,7 +309,13 @@ static void kr_on(int s, int t, int note, float vel, int src, int cx)
   int v8 = (int)(vel * 255.0f + 0.5f);
   v8 = v8 < 1 ? 1 : v8 > 255 ? 255 : v8;
   KS[s].ser = kr_ser[t]++; KS[s].t = t; KS[s].last[0] = KS[s].last[1] = KS[s].last[2] = -1000.0f;
+#ifdef AG_QUADS
+  const int st = MT[s].style;
+  kr_put(t, cx >= 1 && cx <= 4 ? LE_ONX + cx - 1 : LE_ON, KS[s].ser, (note & 127) | v8 << 7 | (st ? LE_STYLED : 0));
+  if (st) kr_put(t, LE_STYLE, KS[s].ser, st);
+#else
   kr_put(t, cx >= 1 && cx <= 4 ? LE_ONX + cx - 1 : LE_ON, KS[s].ser, (note & 127) | v8 << 7);
+#endif
 }
 static void kr_end(int s, float lift)
 {
@@ -315,7 +348,13 @@ static void lr_on(int s, int t, int note, float vel, int src, int cx)   /* touch
   int v8 = (int)(vel * 255.0f + 0.5f);
   if (v8 < 1) v8 = 1;
   if (v8 > 255) v8 = 255;
+#ifdef AG_QUADS
+  const int st = MT[s].style;
+  if (!lev_put(t, cx >= 1 && cx <= 4 ? LE_ONX + cx - 1 : LE_ON, k->ser, (note & 127) | v8 << 7 | (st ? LE_STYLED : 0), lay_time(t))) return;
+  if (st) lev_put(t, LE_STYLE, k->ser, st, lay_time(t));
+#else
   if (!lev_put(t, cx >= 1 && cx <= 4 ? LE_ONX + cx - 1 : LE_ON, k->ser, (note & 127) | v8 << 7, lay_time(t))) return;
+#endif
   lrec *r = &LR[s];
   r->ser = k->ser++; r->t = t; r->last[0] = r->last[1] = r->last[2] = -1000.0f;
 }
@@ -344,6 +383,14 @@ static void lr_expr(int s, int kd, float v)          /* touch s moved: kd 0 glid
   int val = kd == 0 ? (int)(v * 256.0f) + 32768 : kd == 1 ? (int)(v * 65535.0f) : (int)(v * 32767.0f) + 32768;
   if (lev_put(r->t, LE_BEND + kd, r->ser, val, lay_time(r->t))) r->last[kd] = v;
 }
+#ifdef AG_QUADS
+static void lr_style(int s, int style)               /* touch s's chord has another style */
+{
+  const lrec *r = &LR[s];
+  if (KS[s].ser >= 0) kr_put(KS[s].t, LE_STYLE, KS[s].ser, style);
+  if (r->ser >= 0 && laying(r->t)) lev_put(r->t, LE_STYLE, r->ser, style, lay_time(r->t));
+}
+#endif
 static void lay_release(int t)                       /* a layer ends: what is still held ends in it too */
 {
 #ifdef AG_LOOP_SLOTS
@@ -410,39 +457,72 @@ static void lp_notes_off(int t, int layer)           /* a track's loop touches l
   for (int j = 0; j < LP_POLY; j++) if (LN[t][j].on && (layer < 0 || LN[t][j].layer == layer)) ln_end(t, j, 0.5f);
 }
 static int32_t lp_clock(void) { return tp_pos; }
-static void lp_event(int t, int layer, const lev *e, int32_t u, float fpu)   /* u: units into the block */
+static void lp_begin(int t, int layer, int ser, int kd, int val, int style, int32_t u, int at)   /* a loop's touch begins */
 {
-  int at = (int)((float)u * fpu);
-  int kd = LEV_K(e), ser = LEV_S(e), val = LEV_V(e), j = ln_find(t, layer, ser);
-  if (kd == LE_ON || kd >= LE_ONX) {
+  int j = ln_find(t, layer, ser);
 #ifdef AG_LOOP_SLOTS
-    if (ag_prm.tr[t].mute || lp_ghost) {             /* (a muted track's loop goes round unheard, and takes no voices; but
-                                                        what is down in it is known, for when it is let back in) */
-      if (j >= 0) ln_end(t, j, 0.5f);
-      for (j = 0; j < LP_POLY && LN[t][j].on; j++) {}
-      if (j >= LP_POLY) { j = 0; ln_end(t, 0, 0.5f); }
-      LN[t][j].on = 2; LN[t][j].layer = (uint8_t)layer; LN[t][j].ser = (uint16_t)ser;
-      LN[t][j].k = (uint8_t)kd; LN[t][j].v = (uint16_t)val; LN[t][j].has = 0;
-      return;
-    }
-#else
-    if (ag_prm.tr[t].mute) return;                   /* (a muted track's loop goes round unheard) */
-#endif
+  if (ag_prm.tr[t].mute || lp_ghost) {             /* (a muted track's loop goes round unheard, and takes no voices; but
+                                                      what is down in it is known, for when it is let back in) */
     if (j >= 0) ln_end(t, j, 0.5f);
     for (j = 0; j < LP_POLY && LN[t][j].on; j++) {}
     if (j >= LP_POLY) { j = 0; ln_end(t, 0, 0.5f); }
-    ag_note_delay(at); ar_u = u; ar_at = at;        /* (an arp it starts: from where it falls) */
-    ct_on_cx(SRC_LOOP, t, j, val & 127, t, (float)(val >> 7) * (1.0f / 255.0f), kd >= LE_ONX ? kd - LE_ONX + 1 : 0);
-    ag_note_delay(0); ar_u = 0; ar_at = 0;
-    LN[t][j].on = 1; LN[t][j].layer = (uint8_t)layer; LN[t][j].ser = (uint16_t)ser;
-    lp_nn++;
+    LN[t][j].on = 2; LN[t][j].layer = (uint8_t)layer; LN[t][j].ser = (uint16_t)ser;
+    LN[t][j].k = (uint8_t)kd; LN[t][j].v = (uint16_t)val; LN[t][j].has = 0;
+#ifdef AG_QUADS
+    if (style) { LN[t][j].x[3] = (uint16_t)style; LN[t][j].has = 8; }
+#endif
     return;
   }
+#else
+  if (ag_prm.tr[t].mute) return;                   /* (a muted track's loop goes round unheard) */
+#endif
+  if (j >= 0) ln_end(t, j, 0.5f);
+  for (j = 0; j < LP_POLY && LN[t][j].on; j++) {}
+  if (j >= LP_POLY) { j = 0; ln_end(t, 0, 0.5f); }
+  ag_note_delay(at); ar_u = u; ar_at = at;        /* (an arp it starts: from where it falls) */
+#ifdef AG_QUADS
+  st_in = style;
+#endif
+  ct_on_cx(SRC_LOOP, t, j, val & 127, t, (float)(val >> 7) * (1.0f / 255.0f), kd >= LE_ONX ? kd - LE_ONX + 1 : 0);
+#ifdef AG_QUADS
+  st_in = 0;
+#endif
+  ag_note_delay(0); ar_u = 0; ar_at = 0;
+  LN[t][j].on = 1; LN[t][j].layer = (uint8_t)layer; LN[t][j].ser = (uint16_t)ser;
+  lp_nn++;
+}
+#ifdef AG_QUADS
+static struct { int t, layer, ser, kd, val, at; int32_t u; } lp_w = { -1, 0, 0, 0, 0, 0, 0 };   /* a chord that began in a
+                                                        style, until that comes (the very next event of its touch; t -1: none) */
+static void lp_waits(int style)
+{
+  const int t = lp_w.t;
+  lp_w.t = -1;
+  if (t >= 0) lp_begin(t, lp_w.layer, lp_w.ser, lp_w.kd, lp_w.val, style, lp_w.u, lp_w.at);
+}
+#endif
+static void lp_event(int t, int layer, const lev *e, int32_t u, float fpu)   /* u: units into the block */
+{
+  int at = (int)((float)u * fpu);
+  int kd = LEV_K(e), ser = LEV_S(e), val = LEV_V(e), j;
+#ifdef AG_QUADS
+  if (lp_w.t >= 0) {
+    const int its = lp_w.t == t && lp_w.layer == layer && lp_w.ser == ser && kd == LE_STYLE;
+    lp_waits(its ? val : 0);
+    if (its) return;
+  }
+  if (LE_IS_ON(kd) && val & LE_STYLED) {
+    lp_w.t = t; lp_w.layer = layer; lp_w.ser = ser; lp_w.kd = kd; lp_w.val = val & ~LE_STYLED; lp_w.at = at; lp_w.u = u;
+    return;
+  }
+#endif
+  if (LE_IS_ON(kd)) { lp_begin(t, layer, ser, kd, val, 0, u, at); return; }
+  j = ln_find(t, layer, ser);
   if (j < 0) return;
 #ifdef AG_LOOP_SLOTS
   if (LN[t][j].on == 2) {
     if (kd == LE_OFF) LN[t][j].on = 0;
-    else { LN[t][j].x[kd - LE_BEND] = (uint16_t)val; LN[t][j].has |= (uint8_t)(1 << (kd - LE_BEND)); }
+    else { LN[t][j].x[LE_DIM(kd)] = (uint16_t)val; LN[t][j].has |= (uint8_t)(1 << LE_DIM(kd)); }
     return;
   }
 #endif
@@ -452,6 +532,9 @@ static void lp_event(int t, int layer, const lev *e, int32_t u, float fpu)   /* 
   else if (kd == LE_BEND) tn_bend(s, (float)(val - 32768) * (1.0f / 256.0f));
   else if (kd == LE_PRESS) tn_press(s, (float)val * (1.0f / 65535.0f));
   else if (kd == LE_SLIDE) tn_slide(s, (float)(val - 32768) * (1.0f / 32767.0f));
+#ifdef AG_QUADS
+  else if (kd == LE_STYLE) st_to(s, val);
+#endif
 }
 /* the events of track t's laps with a phase in [a, b), in time order (a block's few, sorted); off: units into the block
    where a falls; fpu: frames a unit */
@@ -477,6 +560,9 @@ static void lp_range(int t, int32_t a, int32_t b, int32_t off, float fpu)
     }
   }
   for (int i = 0; i < n; i++) lp_event(t, ly[i], ev[i], off + LEV_T(ev[i]) - a, fpu);
+#ifdef AG_QUADS
+  lp_waits(0);
+#endif
 }
 static void laps_top(ltrack *k) { for (int i = 0; i < k->nlap; i++) if (!k->lp[i].open) k->lp[i].cur = 0; }
 static void laps_seek(ltrack *k, int first, int32_t from)   /* laps first.. to their first event at from or later */
@@ -507,8 +593,14 @@ static void ln_wake(int t)
     lnote *n = &LN[t][j];
     if (n->on != 2) continue;
     if (is_kit(t) || ln_left(t, n) < U_BEAT / 2) { n->on = 0; continue; }
+#ifdef AG_QUADS
+    st_in = n->has & 8 ? n->x[3] : 0;
+#endif
     int s = ct_on_cx(SRC_LOOP, t, j, n->v & 127, t, (float)(n->v >> 7) * (1.0f / 255.0f), n->k >= LE_ONX ? n->k - LE_ONX + 1 : 0);
     n->on = 1; lp_nn++;
+#ifdef AG_QUADS
+    st_in = 0;
+#endif
     if (n->has & 1) tn_bend(s, (float)(n->x[0] - 32768) * (1.0f / 256.0f));
     if (n->has & 2) tn_press(s, (float)n->x[1] * (1.0f / 65535.0f));
     if (n->has & 4) tn_slide(s, (float)(n->x[2] - 32768) * (1.0f / 32767.0f));
@@ -591,15 +683,15 @@ static void lay_early(int t)
   while (i != kr_t[t] && (int32_t)(kc_now - KR(t, i - 1)->u) <= KP_EARLY) i--;
   for (; i != kr_w[t] && ld_n < 8; i++) {
     const krev *e = KR(t, i);
-    if (e->k != LE_ON && e->k < LE_ONX) continue;
+    if (!LE_IS_ON(e->k)) continue;
     const int ser = KR_S(e);
-    uint32_t x[3]; int has = 0;
+    uint32_t x[LE_DIMS]; int has = 0;
     for (uint32_t j = i + 1; j != kr_w[t]; j++) {
       const krev *o = KR(t, j);
       if (KR_S(o) != ser) continue;
-      if (o->k != LE_OFF) { if (o->k >= LE_BEND && o->k <= LE_SLIDE) { x[o->k - LE_BEND] = o->w1 & 0xFFFFu; has |= 1 << (o->k - LE_BEND); } continue; }
-      if (!lev_put(t, e->k, k->ser, (int)(e->w1 & 0xFFFFu), base)) return;
-      for (int d = 0; d < 3; d++) if (has >> d & 1) lev_put(t, LE_BEND + d, k->ser, (int)x[d], base);
+      if (o->k != LE_OFF) { if (LE_IS_MOVE(o->k)) { x[LE_DIM(o->k)] = o->w1 & 0xFFFFu; has |= 1 << LE_DIM(o->k); } continue; }
+      if (!lev_put(t, e->k, k->ser, (int)(LE_AS(e->w1, has) & 0xFFFFu), base)) return;
+      for (int i = 0; i < LE_DIMS; i++) { const int d = LE_ORDER(i); if (has >> d & 1) lev_put(t, LE_OF(d), k->ser, (int)x[d], base); }
       int32_t held = (int32_t)(o->u - e->u);
       int q = ld_n++;
       if (held < 1) held = 1;
@@ -1249,7 +1341,7 @@ static float kp_speed(int t, uint32_t pb, float bpm)
   const uint32_t w = kr_w[t], f0 = KR(t, pb)->f;
   for (uint32_t i = pb; i != w; i++) {
     const krev *e = KR(t, i);
-    if (e->k != LE_ON && e->k < LE_ONX) continue;
+    if (!LE_IS_ON(e->k)) continue;
     float at = (float)(e->f - f0) / SR;
     if (at - xl <= 0.07f) continue;
     if (at - xl > wide) wide = at - xl;
@@ -1257,7 +1349,7 @@ static float kp_speed(int t, uint32_t pb, float bpm)
   }
   for (uint32_t i = pb; i != w && n < KS_ON; i++) {
     const krev *e = KR(t, i);
-    if (e->k != LE_ON && e->k < LE_ONX) continue;
+    if (!LE_IS_ON(e->k)) continue;
     float at = (float)(e->f - f0) / SR;
     if (n && at - last <= 0.07f) continue;
     if (n >= 5 && at > 14.0f) break;
@@ -1300,7 +1392,7 @@ static float kp_speed(int t, uint32_t pb, float bpm)
   int first = 1;
   for (uint32_t i = pb; i != w; i++) {
     const krev *e = KR(t, i);
-    if (e->k != LE_ON && e->k < LE_ONX) continue;
+    if (!LE_IS_ON(e->k)) continue;
     float at = (float)(e->f - f0) / SR;
     if (!first && at - was <= 0.07f) continue;
     if (!first) k += (float)(int)((at - was) * st + 0.5f);
@@ -1341,7 +1433,7 @@ static int kp_keep(int t, int ask)
   for (uint32_t i = i0; i != w; i++) {
     const krev *e = KR(t, i);
     int ser = KR_S(e);
-    if (e->k == LE_ON || e->k >= LE_ONX) {
+    if (LE_IS_ON(e->k)) {
       if (!nh && (!has || (int32_t)(e->u - last_up) >= U_BAR)) { pb = i; has = 1; }
       if (nh < AG_TOUCH) held[nh++] = (uint16_t)ser;
       on_last = i;
@@ -1377,7 +1469,7 @@ static int kp_keep(int t, int ask)
     uint32_t top[4] = { 0, 0, 0, 0 }; int same = 1; uint32_t at = w;
     for (uint32_t i = pb; i != w; i++) {
       const krev *e = KR(t, i);
-      if (e->k != LE_ON && e->k < LE_ONX) continue;
+      if (!LE_IS_ON(e->k)) continue;
       const int32_t ph = KP_T(e) - S; const int note = (int)(e->w1 & 127u);
       if (ph <= KP_EARLY) top[note >> 5] |= 1u << (note & 31);
       else if (ph >= line - KP_EARLY) { if (at == w) at = i; if (!(top[note >> 5] >> (note & 31) & 1u)) same = 0; }
@@ -1402,21 +1494,21 @@ static int kp_keep(int t, int ask)
      sounding there begins at the top, as it was at S: its last bend, press and slide before S with it. */
   static ltrack nk; memset(&nk, 0, sizeof nk);
   uint16_t on[64]; int non = 0, n = 0, kept = 0, turn = 0;   /* (on: its touches still down, as the loop is made) */
-  struct { uint16_t ser; uint8_t k, has; uint32_t w1, x[3]; } pre[64];   /* (begun before S, not let go yet) */
+  struct { uint16_t ser; uint8_t k, has; uint32_t w1, x[LE_DIMS]; } pre[64];   /* (begun before S, not let go yet) */
   int npre = 0;
 #define KP_ROOM() do { if (nk.nev >= nk.nch * LP_CH) nk.ch[nk.nch++] = piece(); } while (0)
   for (uint32_t i = pb; ; i++) {
     const krev *e = i != w ? KR(t, i) : 0;
     int32_t ph = e ? KP_T(e) - S : L;
-    if (e && ph < 0 && !(e->k == LE_ON || e->k >= LE_ONX)) {   /* (before S: a held touch's moves and ends) */
+    if (e && ph < 0 && !LE_IS_ON(e->k)) {   /* (before S: a held touch's moves and ends) */
       int ser = KR_S(e), q = 0;
       while (q < npre && pre[q].ser != ser) q++;
       if (q < npre) {
         if (e->k == LE_OFF) { pre[q] = pre[--npre]; continue; }
-        pre[q].x[e->k - LE_BEND] = e->w1; pre[q].has |= (uint8_t)(1 << (e->k - LE_BEND)); continue;
+        pre[q].x[LE_DIM(e->k)] = e->w1; pre[q].has |= (uint8_t)(1 << LE_DIM(e->k)); continue;
       }
     }
-    if (e && ph < -KP_EARLY && (e->k == LE_ON || e->k >= LE_ONX)) {
+    if (e && ph < -KP_EARLY && LE_IS_ON(e->k)) {
       if (npre < 64) { pre[npre].ser = (uint16_t)KR_S(e); pre[npre].k = e->k; pre[npre].w1 = e->w1;
         pre[npre].has = 0; npre++; }
       continue;
@@ -1424,12 +1516,13 @@ static int kp_keep(int t, int ask)
     if (npre && (!e || ph >= 0)) {                   /* (at S: what is held there begins) */
       for (int q = 0; q < npre; q++) {
         if (non >= 64) break;
-        for (int x = -1; x < 3; x++) {
+        for (int i = -1; i < LE_DIMS; i++) {
+          const int x = i < 0 ? -1 : LE_ORDER(i);
           if (x >= 0 && !(pre[q].has >> x & 1)) continue;
           KP_ROOM();
           lev *v = lev_at(&nk, nk.nev);
-          v->w0 = x < 0 ? (uint32_t)pre[q].k << 24 : (uint32_t)(LE_BEND + x) << 24;
-          v->w1 = x < 0 ? pre[q].w1 : pre[q].x[x];
+          v->w0 = x < 0 ? (uint32_t)pre[q].k << 24 : (uint32_t)LE_OF(x) << 24;
+          v->w1 = x < 0 ? LE_AS(pre[q].w1, pre[q].has) : pre[q].x[x];
           nk.nev++; n++;
           if (x < 0) { on[non++] = pre[q].ser; kept++; }
         }
@@ -1439,7 +1532,7 @@ static int kp_keep(int t, int ask)
     if (!e) break;
     int ser = KR_S(e), j = -1;
     for (int q = 0; q < non; q++) if (on[q] == ser) j = q;
-    if (e->k == LE_ON || e->k >= LE_ONX) {
+    if (LE_IS_ON(e->k)) {
       if (ph >= L || non >= 64 || (int32_t)(i - stop) >= 0) continue;
       j = non++; on[j] = (uint16_t)ser; kept++;
     } else if (j < 0) continue;
@@ -1845,7 +1938,7 @@ static int kp_track(int t, int m, agp_keep_get get, void *ctx, uint32_t n, uint3
     for (int j = 0; j < k->lp[i].n; j++) {
       const lev *e = lev_at(k, k->lp[i].ev0 + j);
       int kd = LEV_K(e);
-      if (LEV_T(e) >= L || LEV_T(e) < last || kd < LE_ON || kd > LE_ONX + 3) return 0;
+      if (LEV_T(e) >= L || LEV_T(e) < last || kd < LE_ON || kd > LE_LAST) return 0;
       last = LEV_T(e);
     }
   }

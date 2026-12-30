@@ -84,6 +84,14 @@ static void tn_left(int s);
 static void lr_on(int s, int t, int note, float vel, int src, int cx);
 static void lr_end(int s, float lift);
 static void lr_expr(int s, int kd, float v);
+#ifdef AG_QUADS
+static int st_rings(int s);                          /* (ag_style.h) a chord let go stays until the next */
+static void st_struck(int t, int src, int cx);
+static int st_string(int t, int i);
+#define RINGS(s) (sustain || st_rings(s))
+#else
+#define RINGS(s) sustain
+#endif
 static void lp_track_cut(int t);
 static void scr_reset(void);                         /* (0.6) the CHORDS screen's strings waiting: none */
 
@@ -102,7 +110,7 @@ static void ct_off(int s, float lift)
 static void ct_let_go(int s, float lift)             /* a finger or a key lets go: under SUSTAIN the note rings on */
 {
   if (s < 0 || !CT[s].on) return;
-  if (sustain) {
+  if (RINGS(s)) {
     CT[s].sus = 1; CT[s].lift = lift;
 #ifdef AG_PRESS
     tn_left(s);
@@ -114,10 +122,13 @@ static void ct_let_go(int s, float lift)             /* a finger or a key lets g
 static void sustain_set(int on)
 {
   sustain = on; agp_st.sustain = on;
-  if (!on) for (int i = 0; i < AG_TOUCH; i++) if (CT[i].on && CT[i].sus) ct_off(i, CT[i].lift);
+  if (!on) for (int i = 0; i < AG_TOUCH; i++) if (CT[i].on && CT[i].sus && !RINGS(i)) ct_off(i, CT[i].lift);
 }
 static int ct_on_cx(int src, int ch, int key, int note, int track, float vel, int cx)   /* key: who it is; note: what it plays */
 {
+#ifdef AG_QUADS
+  st_struck(track & 3, src, cx);
+#endif
   int s = ct_find(src, ch, key);
   if (s < 0) {
     for (int i = 0; i < AG_TOUCH && s < 0; i++) if (!CT[i].on) s = i;
@@ -352,7 +363,7 @@ static void scr_let_go(int id, float lift)
   for (int s = 0; s < AG_TOUCH; s++) if (CT[s].on && !CT[s].sus && CT[s].src == SRC_SCREEN && CT[s].ch == id) ct_let_go(s, lift);
   agp_st.tm[TM_LIFT] = lift; agp_st.tm[TM_PRESS] = 0;
 }
-static void sw_add(int id, int note, int off, float v)
+static void sw_add(int id, int t, int note, int off, float v)
 {
   int32_t at = sw_last[id] + sw_gap[id];
   if (at < 0) at = 0;
@@ -363,7 +374,7 @@ static void sw_add(int id, int note, int off, float v)
     if (w0.off) scr_let_go(w0.id, w0.v); else scr_string(w0.id, w0.t, w0.note, w0.v);
   }
   swait *w = &SW[sw_n++];
-  w->at = at; w->id = (uint8_t)id; w->note = (uint8_t)note; w->off = (uint8_t)off; w->t = (uint8_t)sel; w->v = v;
+  w->at = at; w->id = (uint8_t)id; w->note = (uint8_t)note; w->off = (uint8_t)off; w->t = (uint8_t)t; w->v = v;
   if (!off) sw_last[id] = at;
 }
 static void sw_flush(int id)                         /* finger id's strings and let-go waiting: now, in turn */
@@ -377,11 +388,15 @@ static void sw_flush(int id)                         /* finger id's strings and 
   sw_n = k;
   sw_last[id] = -0x40000000;
 }
-static void scr_on(int id, int cx, int note, float vel)
+static void scr_new(int id)
 {
   for (int i = 0; i < sw_n; i++) if (SW[i].id == id && SW[i].off) { sw_flush(id); break; }   /* (a new touch: the last
                                                         one under this finger is over, its strings and let-go first) */
-  if (cx == 1) { sw_add(id, note, 0, vel); return; }
+}
+static void scr_on(int id, int cx, int note, float vel)
+{
+  scr_new(id);
+  if (cx == 1) { sw_add(id, sel, note, 0, vel); return; }
   ct_on_cx(SRC_SCREEN, id, SCR_CHORD, note, sel, vel, cx);
   agp_st.tm[TM_STRIKE] = vel;
 }
@@ -398,7 +413,7 @@ static void scr_off(int id, float lift)
 {
   int waiting = 0;
   for (int i = 0; i < sw_n; i++) if (SW[i].id == id && !SW[i].off) waiting = 1;
-  if (waiting) sw_add(id, 0, 1, lift);               /* (after its strings still to come) */
+  if (waiting) sw_add(id, sel, 0, 1, lift);               /* (after its strings still to come) */
   else scr_let_go(id, lift);
   sw_gap[id] = 0;
 }
@@ -648,6 +663,14 @@ void agp_block(int frames)
 #endif
 #ifdef AG_PUNCH
     else if (ev == PE_PUNCH) ag_punch(a, b > 0, (float)(b - 1) * 0.001f);
+#endif
+#ifdef AG_QUADS
+    else if (ev == PE_STYLE) st_set(a, b);
+    else if (ev == PE_RING) st_holds(a, b != 0);
+    else if (ev == PE_PLUCK) {
+      const int n = st_string(a >> 4 & 3, b & 127);
+      if (n >= 0) { scr_new(a & 15); sw_add(a & 15, a >> 4 & 3, n, 0, (float)((b >> 7) & 255) * (1.0f / 255.0f)); }
+    }
 #endif
     else if (ev == PE_BTN_REC) lp_btn_rec(a != 0, b != 0);
     else if (ev == PE_BTN_PLAY) lp_btn_play(a != 0, b != 0);

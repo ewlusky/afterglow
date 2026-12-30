@@ -183,6 +183,15 @@ static void fp_press(fpad *p, int down)
   if (p->api) { wb_t w; fp_begin(p, &w, p->now); wput(&w, down ? 0x20 : 0x21, 7); wput(&w, 0, 5); wput(&w, 0, 12); dev_end(&p->out, p->index, &w); return; }
   if (down) { static const int G[4] = { 1, 2, 4, 5 }; int g = p->cfg[20] ? p->cfg[20] : 5, i = 0; while (i < 3 && G[i] != g) i++; p->cfg[20] = G[(i + 1) % 4]; }
 }
+/* a finger on a screen of the host's own ('MODE' 1, pad/AfterglowGrid): the program tells of it instead of playing it */
+static int fp_mode(const fpad *p) { int m = 0; for (int i = 0; i < p->ev_n; i++) if (p->ev[i].a == FC('M', 'O', 'D', 'E')) m = (int)p->ev[i].b; return m; }
+static void fp_touch(fpad *p, int kind, int id, int x, int y, int z)   /* kind 1 down, 2 moved, 3 up; x, y 0..2000; z 0..1000 */
+{
+  wb_t w;
+  if (!p->api || !p->running) return;
+  fp_begin(p, &w, p->now); wput(&w, 0x28, 7); wput(&w, FC('T', 'O', 'U', 0) | (uint32_t)kind, 32);
+  wput(&w, (uint32_t)id | (uint32_t)x << 8 | (uint32_t)y << 20, 32); wput(&w, (uint32_t)z, 32); dev_end(&p->out, p->index, &w);
+}
 /* what our program would paint: the 25 words AFTERGLOW put into its heap, and how many screens it has been given */
 static uint32_t fp_word(const fpad *p, int i) { const uint8_t *m = p->mem + p->program_n + HEAP_PAD + i * 4; return (uint32_t)m[0] | (uint32_t)m[1] << 8 | (uint32_t)m[2] << 16 | (uint32_t)m[3] << 24; }
 static int fp_screens(const fpad *p) { return p->mem[p->program_n + HEAP_PAD + 100]; }
