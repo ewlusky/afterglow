@@ -1,6 +1,6 @@
 # Handoff: where the project stands
 
-State of 29 December 2026. For whoever picks the work up, a person or an AI, with no history here. "The owner" is the owner of this
+State of 30 December 2026. For whoever picks the work up, a person or an AI, with no history here. "The owner" is the owner of this
 repo. Where this page and the code differ, the code is right; where it and an older note differ, this page is newer.
 
 ## The short version
@@ -40,6 +40,7 @@ file. The instruments' drivers have run on real ones, by cable from a Windows PC
 - **Cacophony:** the seven touch layouts.
 - **Atelier:** pages on the Lightpad; five controls named by each sound; a chord's own shape when it is
   played from pads or keys (the wheel has it); shaping each layer of the arpeggiator; chord and arpeggio lights on the LUMI keys.
+- **Atelier's bench** ([docs/bench.md](docs/bench.md)): modules are moved from their menus, not dragged; the arp's steps are shown, not edited.
 
 **Nobody has listened yet** to the glide and to how built-in sounds answer to pressure: they were measured. Nor to the punch-ins inside
 Atelier, and no real Lightpad or Pencil has played them.
@@ -118,6 +119,15 @@ On Ubuntu they need `apt install clang lld ffmpeg python3-numpy` and Node; the s
 - **A red Mac job may only mean that no Mac came.** [docs/ci-and-builds.md](docs/ci-and-builds.md) has the traps of GitHub's Macs,
   TestFlight and work without a Mac.
 
+## Who owns which files
+
+Two sessions work here side by side, and both merge to `main` when the checks are green. If you need a change in the other's files, open an issue
+whose title starts with "For Duet:" or "For Naps:".
+
+- **Duet** (from 29 December 2026): Cacophony (`apple/App`, `taps/CacophonyTaps.swift`), and the loops: `app/ag_loops.h`,
+  `apple/Kit/GlowLoops.swift`, `apple/Atelier/LoopsPage.swift` and a new `apple/Arrange`.
+- **Naps:** everything else, with the module kit in `modules/`. A module's own folder belongs to whoever makes the module.
+
 ## What comes next
 
 In this order. A **PC** marks what waits for work that is on the owner's Windows PC and not pushed: ask for it to be pushed before touching the same files.
@@ -145,6 +155,7 @@ firmware is at 0.10. Names such as `rack-q8` or `cypher2-q6` in comments are que
 ## Waiting on the owner
 
 - **Both apps on the real iPhone and iPad:** play them, and say what is right and what is wrong. In Atelier the punch-ins too: Effects, then the pads.
+- **The chord pad with a real Lightpad and LUMI keys:** a tap on the pad's side button turns it over. Do the colours come at the right moment, and do the four quadrants sit well under the fingers?
 - **Steer:** may it be built? (That a tap on the Lightpad's side button flips the slot, and holding it records, is settled.)
 - **The work on the PC that is not pushed:** the Lightpad as key caps, and the edit of `SourceProcessor.cpp`.
 - **The App Store Connect entry for ATELIER Synth,** then which of its 23 sounds to keep.

@@ -250,7 +250,7 @@ static void unit(const char *golden_dir)
   /* the screens' copy */
   const glow_names *q = glow_names_of(g);
   OK(q->g_sound_count() >= 31 && !strcmp(q->g_sound_name(0), "AFTERGLOW"), "%d sounds, the first %s", q->g_sound_count(), q->g_sound_name(0));
-  OK(glow_snap_len(g) == 16 + (int)glow_get(g, GS_N_VOICES, 0) * 8 + (int)glow_get(g, GS_N_FX_SLOTS, 0) * 2 + 52 + 4 * (2 + 12) + 9 + 4, "a picture is %d floats", glow_snap_len(g));
+  OK(glow_snap_len(g) == 16 + (int)glow_get(g, GS_N_VOICES, 0) * 8 + (int)glow_get(g, GS_N_FX_SLOTS, 0) * 2 + 52 + 4 * (2 + 12) + 9 + 4 + 28, "a picture is %d floats (after the slots 4 are the punch-ins, 28 the hub's live modulation)", glow_snap_len(g));
   OK((int)glow_get(g, GS_PE_LAST, 0) == PE_LAST_KNOWN, "the player's events are numbered as this test has them (the last is %d)", (int)glow_get(g, GS_PE_LAST, 0));
   { /* the loop slots in the picture, after the tail: a 1-bar loop in slot 1 of track 1, slot 2 queued, then in */
     static float s[1024];
@@ -1219,7 +1219,7 @@ static void song(void)
   free(b);
   static float snap[1024];
   render(o, 9600); while (glow_snapshot(o, snap, 1024)) { }
-  const int tail = glow_snap_len(o) - 4 * 14 - 9 - 4; int bars = 0;
+  const int tail = 16 + (int)glow_get(o, GS_N_VOICES, 0) * 8 + (int)glow_get(o, GS_N_FX_SLOTS, 0) * 2 + 52; int bars = 0;
   for (int t = 0; t < 4; t++) for (int s = 0; s < 12; s++) bars += snap[tail + t * 14 + 2 + s] == 1.0f;
   int plays = 0;                                      /* (each track's loop has its finger somewhere in the bar) */
   for (int i = 0; i < 12; i++) { for (int t = 0; t < 4; t++) if (voices_on(o, t) > 0) plays |= 1 << t; render(o, 4800); }

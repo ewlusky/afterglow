@@ -9,6 +9,17 @@
 #define AG_GLUE_H
 #include <stdint.h>
 
+/* (AG_HUB, ADR-001) one written note for a loop slot: on and len in the loops' clock units (U_BEAT; a sixteenth is
+   U_BEAT/4), note 0..127, vel the 8-bit strike (0..255), pad the groove pad it came from (0..15). Shared with
+   app/ag_play.h under the same guard. */
+#ifndef GLOW_NOTE_T
+#define GLOW_NOTE_T
+#ifndef GLOW_LOOP_MAX_NOTES
+#define GLOW_LOOP_MAX_NOTES 256
+#endif
+typedef struct glow_note { uint32_t on, len; uint8_t note, vel, pad, flags; } glow_note;
+#endif
+
 /* ---- g_set(what, a, v) and g_get(what, a) -------------------------------------------------------------------- */
 enum {
   GS_SOUND = 1,                /* a track's sound (a = the track) */
@@ -32,6 +43,7 @@ enum {
   GS_ARP_ON = 40, GS_ARP_PRESET = 41, GS_ARP_PATTERN = 42, GS_ARP_DENSITY = 43, GS_ARP_OCTAVES = 44, GS_ARP_LATCH = 45,
   /* an FX slot: a = the slot */
   GS_FX_KIND = 50, GS_FX_X = 51, GS_FX_Y = 52, GS_FX_Z = 53, GS_FX_LATCH = 54,
+  GS_FX_MASK = 55,             /* (AG_HUB) the FX pad's whole-pad mask: a bit a track, 1 through the effects, 0 dry after them */
   GS_VOICE_LIMIT = 60,
   GS_VOICE_SPARE = 61,         /* (AG_SPARE: the native apps) voices kept back, so that a note which gives way to another
                                   fades out in its own voice instead of being cut off: 0 none, as ever; at most 8 */
@@ -125,6 +137,12 @@ enum {
 /* ---- (AG_GROOVE) ---------------------------------------------------------------------------------------------- */
 #define GLUE_GROOVE(X) \
   X(const char *, g_groove_style_name, (int i))
+
+/* ---- (AG_HUB, ADR-001) the groove's notes for a write (screens' copy); one written loop staged for the next block
+   (play copy); the table and its users guard these with AG_HUB ------------------------------------------------ */
+#define GLUE_HUB(X) \
+  X(int, g_groove_notes, (int bars, glow_note *out, int cap)) \
+  X(int, g_loop_stage, (const glow_note *notes, int n, int track, int slot, int bars, int flags))
 
 /* ---- (AG_LOOP_SLOTS: the native apps) every slot's loop as bytes (ag_play.h agp_song_*), where g_render runs or while
    nothing does ---- */

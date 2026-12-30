@@ -125,6 +125,12 @@ final class AtelierModel: ObservableObject {
     didSet { engine?.set(GS_ROOM_DENSE, 0, smoothRoom ? 1 : 0) }
   }
 
+  /// The chord pad: what it is, what it says, and where it is shown (`place(of:)`).
+  private(set) var quads: GlowQuads?
+  let quadWords = QuadWords()
+  @Published private(set) var turned: Set<Int> = []
+  private static let quadsKept = "stage.chordpad.v1"
+
   private let host = GlowHost()
   /// What is heard, as a sound file (Look/TakeViews.swift).
   private(set) lazy var takes = Takes(host) { [weak self] in self?.note = $0 }
@@ -207,13 +213,27 @@ final class AtelierModel: ObservableObject {
     })
     let midi = GlowMIDI(engine: engine)
     midi?.tracks = AtelierModel.tracks
+    beginQuads(engine)
+    midi?.quads = quads
     // what the stage decides an instrument plays goes to the instrument's port and to its own lights
-    stage.seat = { [weak self] source, track, selected in self?.midi?.play(source, track: track, selected: selected) }
+    stage.seat = { [weak self] source, track, selected in
+      self?.midi?.play(source, track: track, selected: selected)
+      self?.midi?.turn(source, on: self?.turned.contains(track ?? -1) ?? false)
+    }
     midi?.onChange = { [weak self] in self?.readSources() }
-    midi?.onSideOf = { [weak self] source in self?.stage?.sideButton(source) }
-    midi?.onSide = { [weak self] in                     // (a pad that has not told which one it is)
-      guard let stage = self?.stage else { return }
-      stage.record(track: stage.selected)
+    // (a tap turns the pad over, or ends its take; held, it is REC. One that has not told which it is can only record)
+    midi?.onSideOf = { [weak self] source in
+      guard let self = self, let stage = self.stage else { return }
+      let place = self.place(of: source)
+      if stage.sideTap(source, turned: self.turned.contains(place)) { self.turnOver(place) }
+    }
+    midi?.onSide = { [weak self] in
+      guard let self = self, let stage = self.stage, stage.laying >= 0 else { return }
+      stage.record(track: stage.laying)
+    }
+    midi?.onHoldOf = { [weak self] source in
+      guard let self = self, let stage = self.stage else { return }
+      if let s = source { stage.sideButton(s, turned: self.turned.contains(self.place(of: s))) } else { stage.record(track: stage.selected) }
     }
     self.midi = midi
     readSources()
@@ -275,6 +295,43 @@ final class AtelierModel: ObservableObject {
       self.frame()
       done(true)
     }
+  }
+
+  // MARK: the chord pad
+
+  private func beginQuads(_ engine: GlowEngine) {
+    let kept = UserDefaults.standard.dictionary(forKey: AtelierModel.quadsKept) ?? [:]
+    // (it alters the keys' chords, whoever plays them; the third effect a song comes with is the one that repeats)
+    let q = GlowQuads(engine: engine, track: GlowStage.Seat.keys.rawValue, slot: kept["slot"] as? Int ?? 2)
+    q?.turn = kept["turn"] as? Int ?? 0
+    q?.wide = kept["wide"] as? Int ?? 0
+    turned = Set((kept["places"] as? [Int] ?? []).filter { $0 >= -1 && $0 < AtelierModel.tracks })
+    quads = q
+    if let q = q { quadWords.read(q.state) }
+  }
+
+  func keepQuads() {
+    guard let q = quads else { return }
+    UserDefaults.standard.set(["slot": q.slot, "turn": q.turn, "wide": q.wide, "places": turned.sorted()] as [String: Any], forKey: AtelierModel.quadsKept)
+  }
+
+  /// Where an instrument is turned over: its seat, or -1 for those that sit in none.
+  private func place(of source: GlowSource) -> Int { stage?.seats[source.id]?.rawValue ?? -1 }
+
+  /// The pad at a seat shows the chord pad in place of its own, or its own again: a Lightpad, and the glass.
+  func turnOver(_ place: Int) {
+    turned.formSymmetricDifference([place])
+    for s in sources where self.place(of: s) == place { midi?.turn(s, on: turned.contains(place)) }
+    // (a chord that was held would ring on with nothing in sight to end it)
+    endHold()
+    keepQuads()
+  }
+
+  /// HOLD is over when the chord pad is nowhere to be seen: not on the glass, and on no Lightpad (it was unplugged).
+  private func endHold() {
+    guard let q = quads, q.hold else { return }
+    let glass = turned.contains { $0 >= 0 && $0 != GlowStage.Seat.keys.rawValue }
+    if !glass, !sources.contains(where: { $0.kind == .lightpad && turned.contains(place(of: $0)) }) { q.hold = false }
   }
 
   // MARK: the stage
@@ -358,6 +415,16 @@ final class AtelierModel: ObservableObject {
   @discardableResult
   func keep(track: Int, bars: Int? = nil) -> Int? { stage?.keep(track: track, bars: bars) }
 
+  // The Drums generator (ADR-001 Slice 1b): the groove's settings, its transport and fill, and writing it as a loop.
+  func groove() -> HubDrums? { stage?.groove() }
+  func setGroove(_ drums: HubDrums) { stage?.setGroove(drums) }
+  @discardableResult
+  func startGroove(track: Int) -> Bool { stage?.startGroove(track: track) ?? false }
+  func stopGroove() { stage?.stopGroove() }
+  func grooveFill(_ on: Bool) { stage?.setFill(on) }
+  @discardableResult
+  func writeGroove(track: Int, bars: Int) -> Int? { stage?.write(track: track, bars: bars) }
+
   func setTempo(_ beats: Double) {
     stage?.setTempo(beats)
     frame()
@@ -388,6 +455,7 @@ final class AtelierModel: ObservableObject {
   private func readSources() {
     sources = midi?.sources ?? []
     stage?.update(sources)
+    endHold()
     frame()
   }
 

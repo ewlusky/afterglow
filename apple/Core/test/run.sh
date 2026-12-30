@@ -263,6 +263,36 @@ if [ "$kind" = plain ] || [ "$kind" = asan ]; then
   # shellcheck disable=SC2086
   $CC $FLAGS -I "$core" -I "$core/include" -I "$root/app" -I "$root/ipad/core" -o "$out/knocktest" "$here/knocktest.c" "$e"/*.o $LIBS
   $RUN "$out/knocktest" || fails=$((fails + 1))
+  # The module hub's first path (AG_HUB, ADR-001 Slice 1a): the groove's twin and a written loop from its notes. The
+  # engine's copies are built again with the note hook (AG_NOTE_HOOK) so every note-on and note-off played is seen.
+  eh="$out/hub"; rm -rf "$eh"; mkdir -p "$eh"; pids=
+  for f in "$core/glowcore.c" "$core"/copies/*.c; do
+    # shellcheck disable=SC2086
+    $CC $FLAGS -DAG_NOTE_HOOK=hub_note_hook -I "$core" -I "$core/include" -I "$root/app" -I "$root/ipad/core" -c "$f" -o "$eh/$(basename "$f" .c).o" &
+    pids="$pids $!"
+  done
+  for pid in $pids; do wait "$pid"; done
+  # shellcheck disable=SC2086
+  $CC $FLAGS -I "$core" -I "$core/include" -I "$root/app" -I "$root/ipad/core" -o "$out/hub_groove" "$here/hub_groove.c" "$eh"/*.o $LIBS
+  # shellcheck disable=SC2086
+  $RUN "$out/hub_groove" || fails=$((fails + 1))
+  # The hub's live modulation (PE_MOD / PE_MOD_REST) and hardware source drive (AG_HUB, ADR-001 Slice 2): the offsets in
+  # the picture and in the sound, last finger up rest, and a second thread's port.
+  # shellcheck disable=SC2086
+  $CC $FLAGS -I "$core" -I "$core/include" -I "$root/app" -I "$root/ipad/core" -o "$out/hub_control" "$here/hub_control.c" "$e"/*.o $LIBS
+  # shellcheck disable=SC2086
+  $RUN "$out/hub_control" || fails=$((fails + 1))
+  # The hub under pressure: more movement than the queue holds, writes among edits, panic, a number used again, and that
+  # every written loop can be saved and opened.
+  # shellcheck disable=SC2086
+  $CC $FLAGS -I "$core" -I "$core/include" -I "$root/app" -I "$root/ipad/core" -o "$out/hub_audit" "$here/hub_audit.c" "$e"/*.o $LIBS
+  $RUN "$out/hub_audit" || fails=$((fails + 1))
+  # The hub's FX mask (AG_HUB, ADR-001 Slice 3 / D8): GS_FX_MASK, a bit a track; 0xF is the default and today's sound,
+  # a track's bit clear is the dry voice summed after the FX pad.
+  # shellcheck disable=SC2086
+  $CC $FLAGS -I "$core" -I "$core/include" -I "$root/app" -I "$root/ipad/core" -o "$out/hub_fx_mask" "$here/hub_fx_mask.c" "$e"/*.o $LIBS
+  # shellcheck disable=SC2086
+  $RUN "$out/hub_fx_mask" || fails=$((fails + 1))
   # An effect that comes on under a soft low chord: no click as the apps start their engine (GS_FX_LINE).
   # shellcheck disable=SC2086
   $CC $FLAGS -I "$core" -I "$core/include" -I "$root/app" -I "$root/ipad/core" -o "$out/clicktest" "$here/clicktest.c" "$core/glowcore.c" "$core"/copies/*.c $LIBS

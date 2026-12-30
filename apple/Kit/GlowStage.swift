@@ -238,6 +238,9 @@ public final class GlowStage {
     public var memory = 0
     /// The hold pedal is down.
     public var hold = false
+    /// The Drums generator (the groove) plays; its FILL is held.
+    public var grooveOn = false
+    public var grooveFill = false
     /// The punch-ins that are held. They change with every finger: `Live.punches`.
     public var punches = Punches()
 
@@ -359,8 +362,10 @@ public final class GlowStage {
   private var saidAt = Date.distantPast
   private var foundCount = 0
   /// The track being laid and every track's slots, as the newest picture had them.
-  private var laying = -1
+  public private(set) var laying = -1
   private var slotsNow = [Slots](repeating: Slots(), count: GlowStage.tracks)
+  /// The first loop's bars in the last picture; 0: there is none.
+  private var firstNow = 0
   /// The seats' surfaces on the screen as touch layouts, each made when it is first asked for.
   private var glass = [GlowTouch?](repeating: nil, count: Seat.allCases.count)
 
@@ -375,16 +380,19 @@ public final class GlowStage {
     static let packs = "stage.packs.v1"
   }
 
-  /// The player's events (app/ag_play.h PE_*).
+  /// The player's events (app/ag_play.h PE_*): the numbers are generated (apple/tools/hubgen.py -> GlowHub.gen.swift).
   private enum Event {
-    static let sustain = 6, trackOff = 7, record = 10, undo = 11, clear = 12, clearAll = 13, transport = 14
+    static let sustain = HubPE.sustain, trackOff = HubPE.trackOff, record = HubPE.rec, undo = HubPE.undo
+    static let clear = HubPE.clear, clearAll = HubPE.clearAll, transport = HubPE.transport
     /// (the loop slots: a track's slot in on the next bar line, one slot on every track, "Keep that", a slot's
     /// loop gone)
-    static let queue = 24, queueSet = 25, keep = 26, clearSlot = 27
+    static let queue = HubPE.queue, queueSet = HubPE.queueSet, keep = HubPE.keep, clearSlot = HubPE.clearSlot
     /// (the last change to the loops undone, 0, or done again, 1; the tempo there was before a keep set it)
-    static let step = 28, stay = 29
+    static let step = HubPE.step, stay = HubPE.stay
+    /// (the Drums generator: the groove plays, 0 or 1; its FILL while held, 1 or 0)
+    static let groove = HubPE.groove, fill = HubPE.fill
     /// (a finger of the screen's own on a punch-in)
-    static let punch = 30
+    static let punch = HubPE.punch
   }
 
   /// `keep`: where the seats, the mixer and the sounds are kept between launches; nil keeps nothing.
@@ -517,10 +525,18 @@ public final class GlowStage {
     for source in sources where seats[source.id] == nil { seat?(source, nil, selected) }
   }
 
-  /// A Lightpad's side button (GlowMIDI's `onSideOf`): REC for the loop of the track that pad plays, its seat's or,
-  /// in no seat, the selected one. (Without a stage the button is the next track; a stage has seats for that.)
-  public func sideButton(_ source: GlowSource) {
-    record(track: seats[source.id]?.rawValue ?? selected)
+  /// REC for the loop of the track that a Lightpad plays, its seat's or, in no seat, the selected one; of a pad that is
+  /// turned over to the chord pad, the loop of the keys, whose chords it alters.
+  public func sideButton(_ source: GlowSource, turned: Bool = false) { record(track: takes(source, turned)) }
+
+  private func takes(_ source: GlowSource, _ turned: Bool) -> Int { turned ? Seat.keys.rawValue : seats[source.id]?.rawValue ?? selected }
+
+  /// A tap on it, where holding it is REC: it ends the take of the track it plays or alters. True: there is none, and the
+  /// pad is to turn over.
+  public func sideTap(_ source: GlowSource, turned: Bool) -> Bool {
+    guard laying >= 0, laying == takes(source, turned) || laying == takes(source, false) else { return true }
+    record(track: laying)
+    return false
   }
 
   // MARK: the screen's own surfaces
@@ -758,6 +774,96 @@ public final class GlowStage {
   /// When the loops' click sounds (GS_CLICK: recording, always, the count-in only, off).
   public func setClick(_ mode: Int) { engine.set(GS_CLICK, 0, Float(mode)) }
 
+  /// The FX pad's whole-pad mask (GS_FX_MASK, AG_HUB, ADR-001 D8): one bit a track, 1 = that track's dry goes through the
+  /// shared effects and the FX pad, 0 = its dry after them. 15 (all through) as it comes; only the four tracks' bits are kept.
+  public var fxMask: Int {
+    get { engine.fxMask }
+    set { engine.fxMask = newValue }
+  }
+
+  // MARK: the Drums generator (the groove; AG_HUB, ADR-001 Slice 1)
+
+  /// The groove's settings as the engine has them (GS_GV_*).
+  public func groove() -> HubDrums {
+    var d = HubDrums()
+    d.track = max(0, min(GlowStage.tracks - 1, Int(engine.get(GS_GV_TRACK))))
+    d.style = Int(engine.get(GS_GV_STYLE))
+    for g in 0..<HubDrums.groups { d.density[g] = Double(engine.get(GS_GV_DENS, g)) }
+    d.swing = Double(engine.get(GS_GV_SWING))
+    d.vary = Double(engine.get(GS_GV_VARY))
+    d.lanes = UInt32(max(0, engine.get(GS_GV_LANES))) & 0xFFFF
+    return d
+  }
+
+  /// Sets the groove's style, four faders, swing, vary and lanes (GS_GV_*): the screens' copy has them at once, the
+  /// audio thread before its next 32 frames.
+  public func setGroove(_ d: HubDrums) {
+    let styles = max(1, Int(engine.get(GS_N_GROOVE_STYLES)))
+    engine.set(GS_GV_TRACK, 0, Float(max(0, min(GlowStage.tracks - 1, d.track))))
+    engine.set(GS_GV_STYLE, 0, Float(max(0, min(styles - 1, d.style))))
+    for g in 0..<HubDrums.groups {
+      engine.set(GS_GV_DENS, g, Float(max(0, min(1, g < d.density.count ? d.density[g] : 0))))
+    }
+    engine.set(GS_GV_SWING, 0, Float(max(0, min(1, d.swing))))
+    engine.set(GS_GV_VARY, 0, Float(max(0, min(1, d.vary))))
+    engine.set(GS_GV_LANES, 0, Float(d.lanes & 0xFFFF))
+  }
+
+  /// A kit track's pads as parts (GS_PARTS_ON and each pad's role from its name), so that the groove can play it.
+  /// The screens' copy has them at once: glow_groove_notes reads that one.
+  public func prepareDrums(track: Int) {
+    guard track >= 0, track < GlowStage.tracks else { return }
+    let sound = Int(engine.get(GS_SOUND, track))
+    guard engine.soundIsKit(sound) else { return }
+    engine.set(GS_PARTS_ON, track, 1)
+    for pad in 0..<HubDrums.pads {
+      let role = HubDrums.role(forPadName: engine.kitPadName(sound, pad: pad), pad: pad)
+      engine.set(GS_PART_ROLE, track | (pad << 2), Float(role.rawValue))
+    }
+  }
+
+  /// The groove plays the kit track's parts from the top (PE_GROOVE 1: the clock starts, or the groove joins it).
+  /// The track's parts are made ready first. False: that track's sound is not a kit.
+  @discardableResult
+  public func startGroove(track: Int) -> Bool {
+    guard track >= 0, track < GlowStage.tracks else { return false }
+    guard engine.soundIsKit(Int(engine.get(GS_SOUND, track))) else { return false }
+    prepareDrums(track: track)
+    engine.set(GS_GV_TRACK, 0, Float(track))
+    engine.post(.screen, Event.groove, 1, 0)
+    return true
+  }
+
+  /// The groove stops (PE_GROOVE 0); the loops on the clock play on.
+  public func stopGroove() { engine.post(.screen, Event.groove, 0, 0) }
+
+  /// The groove's fill while held (PE_FILL).
+  public func setFill(_ on: Bool) { engine.post(.screen, Event.fill, on ? 1 : 0, 0) }
+
+  /// Writes the groove's notes over `bars` bars into the track's next free slot, as one undo step (SAY_WRITTEN says
+  /// which; SAY_SLOTS_FULL if every slot is full): the slot the track is at when it is empty, and the groove stops in
+  /// the block the loop starts; else the next empty slot, where it waits. The slot written; nil: none (being laid,
+  /// no kit, nothing played, more notes than a loop holds, or the engine busy).
+  @discardableResult
+  public func write(track: Int, bars: Int) -> Int? {
+    guard track >= 0, track < GlowStage.tracks, bars >= 1, bars <= 64, laying != track else { return nil }
+    // (every loop is one, two, four or eight times as long as the first one: any other length is no loop here)
+    guard firstNow == 0 || [1, 2, 4, 8].contains(where: { bars == firstNow * $0 }) else { return nil }
+    guard engine.soundIsKit(Int(engine.get(GS_SOUND, track))) else { return nil }
+    prepareDrums(track: track)
+    // (the notes are asked for this track; a groove that plays another player's kit goes on doing that)
+    let before = engine.get(GS_GV_TRACK)
+    engine.set(GS_GV_TRACK, 0, Float(track))
+    defer { if before != Float(track) { engine.set(GS_GV_TRACK, 0, before) } }
+    guard let notes = engine.grooveNotes(bars: bars) else { return nil }
+    let at = slotsNow[track].at
+    let free = slotsNow[track].free
+    let slot = free ?? at
+    let live: Int32 = free != nil && free! == at ? 1 : 0      // (the live slot when empty: the groove hands over)
+    let sent = engine.putLoop(track: track, slot: slot, bars: bars, notes: notes, flags: live)
+    return free != nil && sent == 1 ? slot : nil
+  }
+
   // MARK: for the screen
 
   /// What the screen shows now, read from the engine and its newest picture of what plays.
@@ -815,6 +921,8 @@ public final class GlowStage {
       o += effects * 2 + 3 + 5
       for t in 0..<n { strips[t].peak = max(0, min(1, snap[o + t])) }
       p.playing = snap[o + 9] != 0
+      p.grooveOn = snap[o + 5] != 0
+      p.grooveFill = snap[o + 8] != 0
       p.beat = Int(snap[o + 10])
       p.countIn = Int(snap[o + 12])
       p.bar = Int(snap[o + 13])
@@ -876,6 +984,7 @@ public final class GlowStage {
         if snap.count >= past + 12 { p.punches = Punches(down: Int(snap[past + 9]), now: Int(snap[past + 10]), step: Int(snap[past + 11])) }
         let first = Int(snap[past + 1]), take = Int(snap[past + 2]), to = Int(snap[past + 3])
         p.firstBars = first
+        firstNow = first
         if p.recording >= 0 && p.recording < n {
           let was = strips[p.recording].loop.state
           if was == .recording {
@@ -943,6 +1052,7 @@ public final class GlowStage {
     case 23: return who + "KEPT IN SLOT \((argument >> 4 & 15) + 1) · " + bars(argument >> 8 & 255)
     case 24: return who + "EVERY SLOT FULL"
     case 25: return who + (argument >> 8 & 1 != 0 ? "DONE AGAIN" : "UNDONE")
+    case 26: return who + "WRITTEN IN SLOT \((argument >> 4 & 15) + 1) · " + bars(argument >> 8 & 255)
     default: return ""
     }
   }

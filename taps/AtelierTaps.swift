@@ -71,6 +71,24 @@ final class AtelierTaps: Taps {
     picture("seat")
   }
 
+  /// The left pad turned over to the chord pad: the keys play chords, it alters them, and its own pads come back.
+  func testChordPad() throws {
+    try open()
+    try tap("Left pad: chord pad")
+    XCTAssertTrue(until(10) { !surfaces("Chord pad").isEmpty }, "no chord pad")
+    XCTAssertEqual(surfaces("Pads").count, 1, "it stands in place of the left pad's own")
+    let pad = try XCTUnwrap(surfaces("Chord pad").first)
+    place(pad, 0.5, 0.5).press(forDuration: 0.1)       // (HOLD: the chord rings on while the pad is played)
+    try play(1, 1)
+    place(pad, 0.25, 0.12).press(forDuration: 0.8)
+    for x in [0.06, 0.2, 0.4] { place(pad, x, 0.75).press(forDuration: 0.1) }
+    place(pad, 0.9, 0.6).press(forDuration: 0.8)
+    picture("chordpad")
+    place(pad, 0.5, 0.5).press(forDuration: 0.1)
+    try tap("Left pad: its own pads")
+    XCTAssertTrue(until(10) { surfaces("Chord pad").isEmpty }, "it is still there")
+  }
+
   func testUndoAndRedo() throws {
     try open()
     try lay(0)

@@ -73,6 +73,9 @@ jobs:
       - name: The generated files are what the engine's sources make
         if: matrix.part == 'plain'
         run: sh apple/Core/tools/gen.sh --check
+      - name: The module hub's generated numbers are what its sources make
+        if: matrix.part == 'plain'
+        run: python3 apple/tools/hubgen.py --check
       - name: Every required-reason API the app calls is in its privacy manifest
         if: matrix.part == 'plain'
         run: sh apple/tools/privacy.sh

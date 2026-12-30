@@ -28,7 +28,7 @@
 #define HEARD (1u << 17)                /* frames of what is heard that wait for their reader (a power of two) */
 #define ACKS 64                         /* sounds on their way to the audio thread at once, at most (a power of two) */
 
-enum { CMD_MIDI = 1, CMD_MIDI_PAD, CMD_POST, CMD_SET, CMD_SLOT, CMD_SOURCE, CMD_TRACK, CMD_LINK, CMD_WAITS, CMD_SONG };
+enum { CMD_MIDI = 1, CMD_MIDI_PAD, CMD_POST, CMD_SET, CMD_SLOT, CMD_SOURCE, CMD_TRACK, CMD_LINK, CMD_WAITS, CMD_SONG, CMD_LOOP, CMD_DRIVE };
 #define WAIT_BIN_US 125                 /* a note's wait is counted to this */
 #define WAIT_BINS 512                   /* (64 ms: what waited longer is in the last) */
 #define TRACKS 4                        /* (AG_TRACKS: as the engine has them) */
@@ -96,6 +96,19 @@ struct glow {
   glow_sound *ui_slot[SLOTS];           /* the sound last put in each slot */
   uint8_t out_slot[ACKS]; uint32_t out_head, out_n;   /* the slots of what is on its way, in the order sent */
   uint16_t coming[SLOTS];               /* and how many of them are each slot's */
+
+#ifdef AG_HUB
+  /* (AG_HUB, ADR-001) a written loop on its way to the audio thread: four fixed slots, screens write tail, the audio
+     thread acks head after the block that took it. lq_busy is the audio thread's (-1: none). */
+  struct { glow_note notes[GLOW_LOOP_MAX_NOTES]; int n, track, slot, bars, flags; } lq[4];
+  _Atomic uint32_t lq_tail, lq_head;
+  uint32_t lq_done, lq_acked;
+  /* (AG_HUB, ADR-001 D7) a source as a hardware control: the AGM_* destination of its bend, CC 74 and pressure (-1:
+     that axis is not used); only the audio thread reads and writes it */
+  int16_t drive[GLOW_SOURCES][3];
+  uint16_t drive_at[GLOW_SOURCES][3];   /* where each axis has it (32768: at rest) */
+  uint32_t drive_when[GLOW_SOURCES][3], drive_n;   /* and the turn it last moved in: the newest has a shared one */
+#endif
 
   /* ---- the audio thread ---- */
   _Alignas(CACHE) const float *left_l;  /* what the last 32 frames made and the host has not taken yet */
@@ -241,6 +254,12 @@ static int start(glow *g, const glow_config *cfg, int q)
   g->snap_every = cfg->snap_frames ? cfg->snap_frames : 384;
   g->snap_w = 0; g->snap_r = 2;
   g->song_at = -1;
+#ifdef AG_HUB
+  g->lq_done = g->lq_acked = 0;
+  atomic_store_explicit(&g->lq_tail, 0u, memory_order_relaxed);
+  atomic_store_explicit(&g->lq_head, 0u, memory_order_relaxed);
+  for (int s = 0; s < GLOW_SOURCES; s++) for (int a = 0; a < 3; a++) { g->drive[s][a] = -1; g->drive_at[s][a] = 32768; }
+#endif
   atomic_store(&g->snap_mid, 1u);
   for (int p = 0; p < GLOW_PORTS; p++) { atomic_store(&g->port[p].head, 0u); atomic_store(&g->port[p].tail, 0u); }
   return 1;
@@ -426,9 +445,49 @@ void glow_waits_reset(glow *g)
 }
 int glow_post(glow *g, int port, uint64_t when_ns, int ev, int a, int b)
 {
+#ifdef AG_HUB
+  /* (the player packs a into 8 bits and b into 16: what is no destination must not become another one) */
+  if (ev == PE_MOD || ev == PE_MOD_REST) {
+    if ((a < 0 || a >= AGM_N) && !(ev == PE_MOD_REST && a == 255)) return 0;
+    b = b < 0 ? 0 : b > 65535 ? 65535 : b;
+  }
+#endif
   cmd_t c = { when_ns, ev, a, b, 0.0f, CMD_POST, 0, 0 };
   return put(g, port, &c);
 }
+
+#ifdef AG_HUB
+void glow_source_drive(glow *g, int src, int ax, int ay, int az)
+{
+  if (!g || src <= 0 || src >= GLOW_SOURCES) return;
+  cmd_t c = { 0, ax, ay, az, 0.0f, CMD_DRIVE, (uint16_t)src, 0 };
+  screen_put(g, &c);
+}
+int glow_groove_notes(const glow *g, int bars, glow_note *out, int cap)
+{
+  if (!g || !g->ui || !g->ui->g_groove_notes) return -1;
+  return g->ui->g_groove_notes(bars, out, cap);
+}
+int glow_loop_put(glow *g, int track, int slot, int bars, const glow_note *notes, int n, int flags)
+{
+  if (!g || !notes || track < 0 || track >= TRACKS || slot < 0 || slot >= AGL_SLOTS || bars < 1 || bars > 8 * AGL_MAX_BARS ||
+      n < 1 || n > GLOW_LOOP_MAX_NOTES) return -1;
+  int whole = 0;                                      /* (every loop is 1, 2, 4 or 8 times the first one's bars, which are 8 at most) */
+  for (int x = 1; x <= 8; x <<= 1) if (bars % x == 0 && bars / x <= AGL_MAX_BARS) whole = 1;
+  if (!whole) return -1;
+  uint32_t tail = atomic_load_explicit(&g->lq_tail, memory_order_relaxed);
+  uint32_t head = atomic_load_explicit(&g->lq_head, memory_order_acquire);
+  if (tail - head >= 4) return 0;
+  int idx = (int)(tail & 3u);
+  glow_note *to = g->lq[idx].notes;                   /* (in time order: the audio thread then has next to nothing to sort) */
+  for (int i = 0; i < n; i++) { int j = i; while (j > 0 && to[j - 1].on > notes[i].on) { to[j] = to[j - 1]; j--; } to[j] = notes[i]; }
+  g->lq[idx].n = n; g->lq[idx].track = track; g->lq[idx].slot = slot; g->lq[idx].bars = bars; g->lq[idx].flags = flags;
+  cmd_t c = { 0, idx, 0, 0, 0.0f, CMD_LOOP, 0, 0 };
+  atomic_store_explicit(&g->lq_tail, tail + 1u, memory_order_release);
+  if (!screen_put(g, &c)) { atomic_store_explicit(&g->lq_tail, tail, memory_order_release); return 0; }
+  return 1;
+}
+#endif
 void glow_set(glow *g, int what, int a, float v)
 {
   cmd_t c = { 0, what, a, 0, v, CMD_SET, 0, 0 };
@@ -737,8 +796,85 @@ static int finger_channel(const glow *g, int src, int pad, int ch)   /* the engi
   for (int c = 1; c < 16; c++) if (!g->busy[c] && (best < 0 || g->let_go[c] < g->let_go[best])) best = c;
   return best < 0 ? ch : best;                        /* (fifteen fingers down already: two share, as they would have) */
 }
+#ifdef AG_HUB
+static int driving(const glow *g, int src) { return src > 0 && src < GLOW_SOURCES && (g->drive[src][0] >= 0 || g->drive[src][1] >= 0 || g->drive[src][2] >= 0); }
+static int drive_fingers(const glow *g, int src) { int n = 0; for (int ch = 0; ch < 16; ch++) n += g->finger[src][ch].n; return n; }
+static void drive_clear(glow *g, int src) { memset(g->finger[src], 0, sizeof g->finger[src]); }
+/* rest the destinations this source drives (the last finger up); one that another source holds too goes to where that
+   one has it */
+static void drive_rest(glow *g, int src)
+{
+  for (int a = 0; a < 3; a++) {
+    const int dest = g->drive[src][a];
+    int to = -1; uint32_t age = 0;
+    g->drive_at[src][a] = 32768;
+    if (dest < 0) continue;
+    for (int s = 1; s < GLOW_SOURCES; s++) if (s != src && driving(g, s) && drive_fingers(g, s))
+      for (int k = 0; k < 3; k++) if (g->drive[s][k] == dest) {
+        const uint32_t ago = g->drive_n - g->drive_when[s][k];
+        if (to < 0 || ago < age) { to = g->drive_at[s][k]; age = ago; }
+      }
+    if (to < 0) g->rt->g_post(PE_MOD_REST, dest, 0); else g->rt->g_post(PE_MOD, dest, to);
+  }
+}
+static void drive_emit(glow *g, int src, int axis, int b)
+{
+  const int dest = g->drive[src][axis];
+  if (dest < 0) return;
+  if (b < 0) b = 0; else if (b > 65535) b = 65535;
+  g->drive_at[src][axis] = (uint16_t)b;
+  g->drive_when[src][axis] = ++g->drive_n;
+  g->rt->g_post(PE_MOD, dest, b);
+}
+/* how many of the player's events a command makes, at most: it is taken only when there is room for them all */
+static int makes(const glow *g, const cmd_t *c)
+{
+  if (c->op == CMD_MIDI || c->op == CMD_MIDI_PAD || c->op == CMD_SOURCE || c->op == CMD_DRIVE) return driving(g, c->src) ? 3 : 0;
+  if (c->op == CMD_LOOP) return 1;
+  if (c->op != CMD_POST) return 0;
+  int n = 1;
+  if (c->x == PE_LINK_LOST) for (int s = 1; s < GLOW_SOURCES; s++) if (driving(g, s)) n += 3;
+  return n;
+}
+static void drive_midi(glow *g, int src, int status, int d1, int d2)
+{
+  const int st = status & 0xF0, ch = status & 15;
+  finger_t *f = &g->finger[src][ch];
+  if (st == 0x90 && d2) {                             /* a finger down: counted, not played */
+    const uint32_t bit = 1u << (d1 & 31);
+    if (!(f->held[d1 >> 5] & bit)) { f->held[d1 >> 5] |= bit; f->n++; }
+    return;
+  }
+  if (st == 0x80 || st == 0x90) {                     /* a finger up: the last one rests all three */
+    const uint32_t bit = 1u << (d1 & 31);
+    if (!(f->held[d1 >> 5] & bit)) {                  /* (one that stayed down through a panic, and may have moved since) */
+      if (drive_fingers(g, src) == 0) drive_rest(g, src);
+      return;
+    }
+    f->held[d1 >> 5] &= ~bit;
+    if (f->n && !--f->n && drive_fingers(g, src) == 0) drive_rest(g, src);
+    return;
+  }
+  if (st == 0xE0) {                                   /* pitch bend: 14 bits, centre 8192: -1..1 */
+    const int v = ((d2 & 127) << 7) | (d1 & 127);
+    drive_emit(g, src, 0, v >= 8192 ? 32768 + (v - 8192) * 32767 / 8191 : 32768 - (8192 - v) * 32767 / 8192);
+  } else if (st == 0xB0 && (d1 & 127) == 74) {        /* CC 74: 0..127, centre 64: -1..1 */
+    const int v = d2 & 127;
+    drive_emit(g, src, 1, v >= 64 ? 32768 + (v - 64) * 32767 / 63 : 32768 - (64 - v) * 32767 / 64);
+  } else if (st == 0xD0) {                            /* channel pressure: 0..127: 0..1 */
+    drive_emit(g, src, 2, 32768 + (d1 & 127) * 32767 / 127);
+  } else if (st == 0xA0) {                            /* poly pressure on a held note: 0..1 */
+    if (f->held[(d1 & 127) >> 5] >> (d1 & 31) & 1u) drive_emit(g, src, 2, 32768 + (d2 & 127) * 32767 / 127);
+  } else if (st == 0xB0 && ((d1 & 127) == 120 || (d1 & 127) == 123)) {   /* all notes off */
+    drive_clear(g, src); drive_rest(g, src);
+  }
+}
+#endif
 static void source_off(glow *g, int src)              /* every note it holds lets go */
 {
+#ifdef AG_HUB
+  if (driving(g, src)) { drive_clear(g, src); drive_rest(g, src); return; }
+#endif
   for (int ch = 0; ch < 16; ch++) {
     finger_t *f = &g->finger[src][ch];
     if (f->n) {
@@ -759,6 +895,9 @@ static void midi_in(glow *g, int src, int pad, int status, int d1, int d2)
   const int st = status & 0xF0, ch = status & 15;
   finger_t *f = &g->finger[src][ch];
   if (g->gone[src]) return;
+#ifdef AG_HUB
+  if (driving(g, src)) { drive_midi(g, src, status, d1, d2); return; }
+#endif
   g->cur = g->seat[src][ch];                          /* (the track this channel of the source plays: midi_out) */
   if (st == 0x80 || st == 0x90) {
     const uint32_t bit = 1u << (d1 & 31);
@@ -824,7 +963,12 @@ static void play(glow *g, const cmd_t *c)
   switch (c->op) {
   case CMD_MIDI: midi_in(g, c->src, 0, c->x, c->y, c->z); break;
   case CMD_MIDI_PAD: midi_in(g, c->src, 1, c->x, c->y, c->z); break;
-  case CMD_SOURCE: source_off(g, c->src); g->gone[c->src] = c->x == 0; g->link[c->src] = GLOW_LINK_OTHER; break;
+  case CMD_SOURCE:
+    source_off(g, c->src);
+#ifdef AG_HUB
+    for (int a = 0; a < 3; a++) g->drive[c->src][a] = -1;   /* (the number may be another instrument's next: that one plays) */
+#endif
+    g->gone[c->src] = c->x == 0; g->link[c->src] = GLOW_LINK_OTHER; break;
   case CMD_LINK: g->link[c->src] = (uint8_t)c->x; break;
   case CMD_WAITS:
     for (int k = 0; k < GLOW_LINKS; k++) {
@@ -840,7 +984,16 @@ static void play(glow *g, const cmd_t *c)
     /* (the track it will have selected, as ag_play.c agp_block reads these two: nothing else of the engine's changes it) */
     if (c->x == PE_SELECT) g->focus_next = (uint8_t)((c->y & 255) >= TRACKS ? TRACKS - 1 : c->y & 255);
     else if (c->x == PE_SIDE) g->focus_next = (uint8_t)((g->focus_next + 1) & (TRACKS - 1));
-    if (c->x == PE_LINK_LOST) for (int s = 0; s < GLOW_SOURCES; s++) for (int ch = 0; ch < 16; ch++) { if (g->finger[s][ch].n) finger_left(g, &g->finger[s][ch]); g->finger[s][ch].said = 0; }
+#ifdef AG_HUB
+    /* (the player rests every destination itself: the fingers that drove them are forgotten with that) */
+    if (c->x == PE_PANIC) for (int s = 1; s < GLOW_SOURCES; s++) if (driving(g, s)) { drive_clear(g, s); for (int a = 0; a < 3; a++) g->drive_at[s][a] = 32768; }
+#endif
+    if (c->x == PE_LINK_LOST) {
+#ifdef AG_HUB
+      for (int s = 1; s < GLOW_SOURCES; s++) if (driving(g, s)) { drive_clear(g, s); drive_rest(g, s); }
+#endif
+      for (int s = 0; s < GLOW_SOURCES; s++) for (int ch = 0; ch < 16; ch++) { if (g->finger[s][ch].n) finger_left(g, &g->finger[s][ch]); g->finger[s][ch].said = 0; }
+    }
     break;
   case CMD_SET: e->g_set(c->x, c->y, c->v); break;
   case CMD_SLOT: {                                    /* a sound into a slot, or the slot empty: what it held, and a
@@ -857,6 +1010,22 @@ static void play(glow *g, const cmd_t *c)
     atomic_store_explicit(&g->song_rev, e->g_song_rev(), memory_order_release);
     atomic_store_explicit(&g->song_taken, 1, memory_order_release);
     break;
+#ifdef AG_HUB
+  case CMD_LOOP: {                                    /* a written loop: staged for the block that starts now */
+    int idx = c->x & 3;
+    g->lq_done++;
+    if (e->g_loop_stage) e->g_loop_stage(g->lq[idx].notes, g->lq[idx].n, g->lq[idx].track, g->lq[idx].slot, g->lq[idx].bars, g->lq[idx].flags);
+    break; }
+  case CMD_DRIVE: {                                   /* a source as a control: the destinations of its three axes */
+    const int src = c->src;
+    if (src <= 0 || src >= GLOW_SOURCES) break;
+    source_off(g, src);                               /* (its notes let go, or its old destinations rest) */
+    for (int a = 0; a < 3; a++) g->drive_at[src][a] = 32768;
+    g->drive[src][0] = c->x >= 0 && c->x < AGM_N ? (int16_t)c->x : -1;
+    g->drive[src][1] = c->y >= 0 && c->y < AGM_N ? (int16_t)c->y : -1;
+    g->drive[src][2] = c->z >= 0 && c->z < AGM_N ? (int16_t)c->z : -1;
+    break; }
+#endif
   default: break;
   }
 }
@@ -961,8 +1130,16 @@ void glow_render(glow *g, float *l, float *r, int32_t frames, uint64_t now_ns)
     int posts = 0;
     for (int p = 0; p < GLOW_PORTS; p++) {
       const cmd_t *c;
+      int here = 0;                                   /* (this port's own) */
       while ((c = port_next(&g->port[p])) != 0 && (c->when < due || c->when - due > FAR_NS)) {
-        if (c->op == CMD_POST && ++posts > POSTS) break;   /* (the port's later events keep their place behind it) */
+#ifdef AG_HUB
+        const int more = makes(g, c);
+        if (c->op == CMD_SONG && here) break;         /* (a song comes in place of what was asked for before it) */
+#else
+        const int more = c->op == CMD_POST;
+#endif
+        if (more && posts + more > POSTS) break;      /* (the port's later events keep their place behind it) */
+        posts += more; here += more;
         if (now_ns && (c->op == CMD_MIDI || c->op == CMD_MIDI_PAD)) waited(g, c, now_ns + (uint64_t)((double)done * g->ns_frame));
         play(g, c); port_took(&g->port[p]); played++;
       }
@@ -971,6 +1148,12 @@ void glow_render(glow *g, float *l, float *r, int32_t frames, uint64_t now_ns)
     if (apart) memset(g->click, 0, sizeof g->click);
     e->click_to(apart ? g->click : 0);
     float *L = e->g_render(q), *R = e->g_out_r();
+#ifdef AG_HUB
+    if (g->lq_done != g->lq_acked) {
+      atomic_store_explicit(&g->lq_head, g->lq_done, memory_order_release);
+      g->lq_acked = g->lq_done;
+    }
+#endif
     if (apart) heard_put(g, L, R, q);
     g->focus = g->focus_next;                         /* (the engine took its events before it made these frames) */
     song_step(g);

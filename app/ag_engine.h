@@ -16,6 +16,9 @@
 #include <stddef.h>
 #include "ag_bank.h"
 #include "ag_fx.h"
+#ifdef AG_HUB
+#include "glow_hub.gen.h"                 /* AGM_* (ADR-001 D3): the hub's modulation destinations */
+#endif
 
 #define AG_TRACKS  4
 #ifndef AG_VOICES
@@ -120,6 +123,10 @@ typedef struct {
   float room;                         /* how far past 1 the output may go before the app's output clips: 1 at MASTER's
                                          top, more below it (at most 16). The speaker's voice limits to it */
   ag_fx_slot fx[AG_FX_SLOTS];         /* the FX pad's seven slots (ag_fx.h) */
+#ifdef AG_HUB
+  int32_t fx_mask;                    /* (AG_HUB, GS_FX_MASK) a bit a track: 1 = its dry goes through the shared effects and
+                                         the FX pad; 0 = its dry, summed after the FX pad and before the click. 15 as it comes */
+#endif
 #ifdef AG_ROOM_DENSE
   int32_t dense;                      /* 1: the room is dense from its first moment (a diffuser on its way in) */
 #endif
@@ -145,6 +152,10 @@ typedef struct {
 #endif
 } ag_params;
 extern ag_params ag_prm;
+#ifdef AG_HUB
+extern float ag_mod[AGM_N];                   /* (AG_HUB) live modulation offsets, -1..1: 0 is rest (audio thread only) */
+extern uint32_t ag_mod_n;                     /* (AG_HUB) modulation events applied (the picture's counter) */
+#endif
 extern volatile int32_t ag_voice_limit;      /* voices that may sound at once (the app lowers it when the chip runs hot) */
 
 /* ---- notes (the audio interrupt only, before ag_block_begin) ---------------------------------------------------- */
