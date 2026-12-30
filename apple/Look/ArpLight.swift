@@ -64,8 +64,10 @@ enum ArpLight {
           continue
         }
         let heat = here && l < fresh.count ? fresh[l] : 0
-        if heat > 0 { list.glow(p.x, p.y, big * 3.2, ink.main, alpha: 0.7 * heat) }
+        // (each note has a little light of its own, so that none lies there flat)
+        list.glow(p.x, p.y, big * (2.1 + 1.1 * heat), colour(l, ink), alpha: 0.3 + 0.4 * heat)
         list.dot(p.x, p.y, big * (1 + 0.35 * heat), colour(l, ink).mix(ink.hot, heat))
+        list.glow(p.x, p.y - big * 0.25, big * 0.7, ink.hot, alpha: 0.35)
       }
     }
   }
