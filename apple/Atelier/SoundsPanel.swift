@@ -145,7 +145,7 @@ struct SoundsPanel: View {
         chip("All", .all, ink)
         chip("Loved", .loved, ink)
         chip("Recent", .recent, ink)
-        if !GlowLibrary.instruments.isEmpty { chip("Instruments", .instruments, ink) }
+        if !GlowLibrary.instruments.isEmpty { chip("Synths", .instruments, ink) }
         chip("Mine", .mine, ink)
         if !model.modules.isEmpty { chip("Add-ons", .addOns, ink) }
         ForEach(used, id: \.self) { c in chip(word(c), .category(c), ink) }

@@ -23,6 +23,7 @@ final class InstrumentTests: XCTestCase {
     XCTAssertEqual(m.sounds[1].knobs[ratio], 3.5)
     XCTAssertEqual(m.sounds[1].knobs[level], m.rows[level].def, "what a sound does not say is as the row has it")
     XCTAssertEqual(m.sounds[1].family, "pluck")
+    XCTAssertFalse(m.sounds[0].tags.contains("bell"), "what is said of the whole module is not said of each sound: a search would find them all")
     XCTAssertEqual(m.macros.count, 3)
     XCTAssertTrue(m.macros.allSatisfy { $0 < 0 || !m.rows[$0].steps })
     XCTAssertEqual(m.colours.count, 2)

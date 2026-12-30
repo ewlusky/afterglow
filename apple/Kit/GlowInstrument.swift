@@ -30,7 +30,6 @@ public struct GlowInstrument {
   private struct Look: Decodable { let colors: [String: String]? }
   private struct File: Decodable {
     let id: String, kind: String, family: String, name: String, about: String
-    let tags: [String]?
     let rows: [Row], ports: [Port]
     let look: Look?
   }
@@ -58,7 +57,7 @@ public struct GlowInstrument {
     (id, name, about, rows) = (m.id, m.name, m.about, m.rows)
     (soundIn, soundOut, controlOut) = (ports("sound", "in"), ports("sound", "out"), ports("control", "out"))
     sounds = l.sounds.map { s in
-      Sound(name: s.name, family: s.family ?? m.family, tags: (m.tags ?? []) + (s.tags ?? []), knobs: m.rows.map { s.knobs?[$0.key] ?? $0.def })
+      Sound(name: s.name, family: s.family ?? m.family, tags: s.tags ?? [], knobs: m.rows.map { s.knobs?[$0.key] ?? $0.def })
     }
     func colour(_ k: String, _ or: UInt32) -> UInt32 { (m.look?.colors?[k]).flatMap { UInt32($0.dropFirst(), radix: 16) } ?? or }
     colours = [colour("accent", 0x5AA9E6), colour("glow", 0xE6C35A)]
