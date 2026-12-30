@@ -13,6 +13,7 @@ which page to read before which work), `parked/` the pieces that wait for a test
 | `apple/Core/solo`, `trio`, `rack`, `band`, `tropic` | the preset engines, which play in both apps' slots | a README in each |
 | `apple/Kit`, `apple/Look`, `apple/App`, `apple/Atelier` | GlowKit (Swift), the look both apps share, and the screens of Cacophony (in the code AFTERGLOW) and Atelier | `apple/README.md` |
 | `apple/Core/synth`, `apple/Synth` | ATELIER Synth, app and plug-in. It shares no code with GlowCore | `apple/Synth/README.md` |
+| `modules` | the kit for making Atelier modules, and the modules. One folder each, checked by `modules/kit/check.py`; when one arrives from outside, follow `modules/INTAKE.md` | `modules/README.md` |
 
 ## Build and test
 
