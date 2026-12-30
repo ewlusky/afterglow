@@ -1076,6 +1076,25 @@ final class LookTests: XCTestCase {
       PadLight.draw(s, touches: [], rings: [], at: (x: 0, y: 0), in: &l)
       put(name, 360, 360, l)
     }
+    // (made-up sounds: a pluck, a pad that opens, a bell; each without and with more of a touch)
+    func sound(_ f: (Double, Double) -> Double) -> TerrainLight.Heights {
+      let nb = SoundPicture.bands, nt = SoundPicture.times
+      return TerrainLight.heights(SoundPicture((0..<SoundPicture.count).map { Float(max(0, min(1, f(Double(($0 / nt) % nb) / Double(nb - 1), Double($0 % nt) / Double(nt - 1))))) })!)
+    }
+    func pluck(_ q: Double) -> TerrainLight.Heights { sound { b, t in (0.95 - 0.5 * b) * exp(-t * (2 + 5 * b * (1.4 - q))) } }
+    func pad(_ q: Double) -> TerrainLight.Heights { sound { b, t in (0.8 - 0.75 * b * (1.3 - q)) * min(1, t * 4) * (t > 0.7 ? max(0, 1 - (t - 0.7) * 3.4) : 1) * (0.85 + 0.15 * sin(9 * t + 7 * b)) } }
+    func bell(_ q: Double) -> TerrainLight.Heights { sound { b, t in (0.3 + 0.7 * pow(sin(9 * b + 0.6), 2)) * exp(-t * (1.2 + 2 * abs(b - 0.6))) * (0.55 + 0.45 * q) } }
+    let sounds: [(String, (Double) -> TerrainLight.Heights, Ink)] = [("pluck", pluck, .sun), ("pad", pad, .sky), ("bell", bell, .orchid), ("less", { pad(1 - $0) }, .iris)]
+    for (name, f, ink) in sounds {
+      for (size, w, h, m) in [("L", 620.0, 420.0, 26.0), ("S", 340.0, 262.0, 20.0)] {
+        var s = TerrainLight.Scene(), l = LightList(room: 5000)
+        (s.width, s.height, s.margin, s.before, s.after, s.ink) = (w, h, m, f(0), f(1), ink)
+        s.at = size == "S" ? 0.35 : nil
+        l.box(x: 0, y: 0, width: w, height: h, corner: 0, Ink.ground)
+        TerrainLight.draw(s, in: &l)
+        put("t\(name)\(size)", w, h, l)
+      }
+    }
     try out.write(toFile: path, atomically: true, encoding: .utf8)
   }
 
