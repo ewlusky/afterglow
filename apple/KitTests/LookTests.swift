@@ -1095,6 +1095,11 @@ final class LookTests: XCTestCase {
         put("t\(name)\(size)", w, h, l)
       }
     }
+    var l = LightList(room: 5000)
+    l.box(x: 0, y: 0, width: 360, height: 360, corner: 0, Ink.ground)
+    ArpLight.draw([ArpRing(on: true, steps: 16, hits: 0b1001_0010_0100_1001), ArpRing(on: true, steps: 12, hits: 0b1010_0101_0101), ArpRing(on: true, steps: 8, hits: 0b1001_0001)],
+                  at: [3, 0, 2], turn: [3, 0, 2], fresh: [1, 0.4, 0], radius: 170, ink: .sky, x: 180, y: 180, in: &l)
+    put("arp", 360, 360, l)
     try out.write(toFile: path, atomically: true, encoding: .utf8)
   }
 
