@@ -5,7 +5,8 @@
 //   pads              testPads, testNoFingerLeavesANote, testFirstLoop
 //   chords, arp       testChordsPage, testChordsCanBeHit; testArpPage
 //   effects, beat     testEffectsPage; testBeat
-//   loops and mixer   testMixer, testMuteAndClear, testUndoAndRedo
+//   loops and mixer   testMixer, testMuteAndClear, testUndoAndRedo,
+//                     testALoopIsClearedWhileOthersGo
 //   sounds            testLovedSounds, testClosingSoundsKeepsTheChoice, testFindingASoundByAWord, testRecentHasEverySoundOneStayedWith
 //   touch             testTouchPage
 //   the song          testSongPage; its songs testTwoSongsKeepTheirLoops, testNamingCopyingAndDeletingASong
@@ -140,6 +141,32 @@ final class CacophonyTaps: Taps {
     XCTAssertTrue(state(kit) { $0 == "No loop" }, "cleared: \(states)")
     try tap("Undo")
     XCTAssertTrue(state(kit) { $0 != "No loop" }, "Undo after clearing all: \(states)")
+  }
+
+  /// A menu holds its choices while the loops go round and the page behind it changes on every beat.
+  func testALoopIsClearedWhileOthersGo() throws {
+    try open()
+    try lay(0)
+    try lay(kit)
+    let name = tabs[kit].label
+    try tap("Loops")
+    var lost = 0
+    let rounds = 8
+    for i in 0..<rounds {
+      try tap(name + ", loop 1")
+      try tap("Clear this loop")
+      if state(kit, within: 4, { $0 == "No loop" }) {
+        try tap("Undo")
+        XCTAssertTrue(state(kit, goes), "round \(i): Undo brings it back: \(states)")
+      } else {
+        lost += 1
+        note("round \(i): nothing was cleared, and the menu is \(sees("Clear this loop") ? "still open" : "closed")")
+        if sees("Clear this loop") { spot(CGPoint(x: app.frame.width / 2, y: 40)).tap() }
+        wait(1)
+      }
+    }
+    note("cleared \(rounds - lost) times of \(rounds)")
+    XCTAssertEqual(lost, 0, "a tap on “Clear this loop” did nothing")
   }
 
   // MARK: songs and the sound as a file

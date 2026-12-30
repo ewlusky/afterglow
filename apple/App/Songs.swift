@@ -95,14 +95,18 @@ struct SongsList: View {
             .buttonStyle(Dims())
             .accessibilityLabel("Close")
         }
-        ListRow(name: songs.name, about: "Open now", on: true) { EmptyView() } menu: {
-          Button { songs.copy() } label: { Label("Make a copy", systemImage: "plus.square.on.square") }
+        Steady(key: songs.name) {
+          ListRow(name: songs.name, about: "Open now", on: true) { EmptyView() } menu: {
+            Button { songs.copy() } label: { Label("Make a copy", systemImage: "plus.square.on.square") }
+          }
         }
         ForEach(songs.others, id: \.id) { s in
-          ListRow(name: s.name, about: about(s), tap: {
-            songs.open(s)
-            opened()
-          }) { EmptyView() } menu: { Button(role: .destructive) { going = s } label: { Label("Delete", systemImage: "trash") } }
+          Steady(key: s) {
+            ListRow(name: s.name, about: about(s), tap: {
+              songs.open(s)
+              opened()
+            }) { EmptyView() } menu: { Button(role: .destructive) { going = s } label: { Label("Delete", systemImage: "trash") } }
+          }
         }
         .disabled(songs.busy)
         TakeList()

@@ -12,17 +12,19 @@ struct BeatHead: View {
   var body: some View {
     let ink = Ink.track(app.song.selected), style = desk.beat.style, on = desk.beating(app)
     HStack(spacing: 4) {
-      Menu {
-        ForEach(Beat.styles.indices, id: \.self) { i in Way(words: Beat.styles[i], on: i == style) { desk.turnBeat { $0.style = i } } }
-      } label: {
-        HStack(alignment: .firstTextBaseline, spacing: 7) {
-          Text(Beat.styles[style]).font(.look(30, .title)).tracking(-0.4).minimumScaleFactor(0.55).foregroundColor(Ink.cream.color)
-          Image(systemName: "chevron.down").font(.system(size: 15, weight: .bold)).foregroundColor(ink.high.mix(Ink.cream, 0.3).color)
+      Steady(key: [app.song.selected, style]) {
+        Menu {
+          ForEach(Beat.styles.indices, id: \.self) { i in Way(words: Beat.styles[i], on: i == style) { desk.turnBeat { $0.style = i } } }
+        } label: {
+          HStack(alignment: .firstTextBaseline, spacing: 7) {
+            Text(Beat.styles[style]).font(.look(30, .title)).tracking(-0.4).minimumScaleFactor(0.55).foregroundColor(Ink.cream.color)
+            Image(systemName: "chevron.down").font(.system(size: 15, weight: .bold)).foregroundColor(ink.high.mix(Ink.cream, 0.3).color)
+          }
+          .lineLimit(1)
+          .frame(height: 48)
         }
-        .lineLimit(1)
-        .frame(height: 48)
+        .accessibilityLabel("The beat: \(Beat.styles[style]). All styles")
       }
-      .accessibilityLabel("The beat: \(Beat.styles[style]). All styles")
       Spacer(minLength: 4)
       Button { desk.startBeat(!on) } label: { Label(on ? "Stop beat" : "Start beat", systemImage: on ? "stop.fill" : "play.fill") }
         .buttonStyle(Chip(on: on, fill: ink.button, lit: ink.high, height: 44, wide: false, round: 22, padding: 16))
