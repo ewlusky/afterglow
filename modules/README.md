@@ -25,8 +25,11 @@ app does the rest: it plays the module from any device, saves it in songs, loops
 - **The touch is the instrument.** Strike, press, slide, bend and lift each do something you can hear, in every sound. A knob you
   could turn with a mouse is second.
 - **It sounds good in the first ten seconds**, on the first sound, with no knob touched.
-- **It looks like itself.** Different modules may look completely different: paint, metal, paper, neon, a woodcut. The app
-  keeps a thin frame round it that is the same everywhere.
+- **It looks like itself**, and like a rare instrument, not like a web page. Different modules may look completely different:
+  paint, metal, paper, neon, a woodcut. The app keeps a thin frame round it that is the same everywhere. What makes a face look
+  like a form in a browser: rows of equal knobs, rounded boxes with an outline, a title above each group, much empty flat
+  colour. What helps: one large thing in the middle that moves with the sound and says how the synth works; controls drawn as
+  part of it (style `none`, see CONTRACT.md); sizes that differ with importance; material, light and depth; few words.
 - A full instrument has dozens of sounds that differ from each other. Sixteen good ones are a fine first version.
 
 ## Seven steps
@@ -47,6 +50,7 @@ computer, and the check finds it by itself.
 5. **Make the sounds** in `sounds.json`, and listen. `--wav OUT` writes the phrase of each sound as a wav file. If you
    can't listen, look at the numbers: loudness, spectrum over time, and how both change with press and strike.
 6. **Draw it.** `python modules/kit/face.py modules/<id> face.html` makes a page to look at.
+   Its first picture is live: knobs turn, choices change, and what follows the sound moves.
 7. **Send it** when the check says `OK`. See below.
 
 ## Things that go wrong the first time
@@ -59,6 +63,8 @@ computer, and the check finds it by itself.
 | a global that changes | a table filled at start-up, or `static` state. Tables: `const` with the numbers written out, or fill them in `open` inside your own memory |
 | it calls ... | memory, files, locks, printing and clocks are not allowed anywhere in a module |
 | still sounding 30 s after | a voice that never counts as finished. End it below about 0.0001 |
+| cents sharp or flat | a delay line that forgets the delay of the filter in its loop. The error grows with the key, so test high notes |
+| a held note does not hear these knobs | the value is read once, when the note begins. Read it once per 32 frames, and walk there |
 | a different sound the second time | memory you did not set, or chance without a fixed seed |
 
 ## Sending it in

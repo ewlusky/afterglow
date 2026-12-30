@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 _Static_assert(AGM_STEP == AG_SUB && AGM_BLOCK == AG_BLOCK, "a module's blocks are the engine's");
 #define WAITING 256
@@ -31,6 +32,7 @@ struct glow_agm {
   int run, was_run, key, scale, root, chord, told;   /* the song; told: bit 0 the key, bit 1 the chord is to be told */
   int n; word w[WAITING];
   float spare[SOCKETS][2][AGM_BLOCK];    /* the outputs after the first */
+  float came[2][AGM_BLOCK];              /* (an effect) what goes in */
   /* between the threads */
   _Atomic float want[GLOW_AGM_ROWS]; _Atomic uint32_t turned[WORDS];
   _Atomic float light[AGM_SQUARES], view[AGM_VIEW];
@@ -130,12 +132,12 @@ static void say(void *ctx, int what, int at, int ch, int note, float v)
   a->w[a->n++] = (word){ what, at, ch, note, v };
 }
 static void no_notes_out(void *ctx, int socket, const agm_event *e) { (void)ctx; (void)socket; (void)e; }
-static void play(glow_agm *a, float *l, float *r, int n)
+static void play(glow_agm *a, const float *il, const float *ir, float *l, float *r, int n)
 {
   const float *in[2 * SOCKETS]; float *out[2 * SOCKETS], control[SOCKETS] = { 0 }, light[AGM_SQUARES], view[AGM_VIEW];
   int sl = atomic_load_explicit(&a->see_light, memory_order_relaxed), sv = atomic_load_explicit(&a->see_view, memory_order_relaxed);
   for (int s = 0; s < 2 * SOCKETS; s++) { in[s] = SILENCE; out[s] = a->spare[s / 2][s & 1]; }
-  out[0] = l; out[1] = r;
+  in[0] = il; in[1] = ir; out[0] = l; out[1] = r;
   if (sl) memset(light, 0, sizeof light);
   if (sv) memset(view, 0, sizeof view);
   if (a->run) { tell(a, AGM_BEAT, 0, 0, a->beat); a->beat += (float)n * a->tempo / (60 * a->rate); }
@@ -144,10 +146,10 @@ static void play(glow_agm *a, float *l, float *r, int n)
   if (sl) for (int i = 0; i < AGM_SQUARES; i++) atomic_store_explicit(&a->light[i], light[i], memory_order_relaxed);
   if (sv) for (int i = 0; i < AGM_VIEW; i++) atomic_store_explicit(&a->view[i], view[i], memory_order_relaxed);
 }
-static void render(void *ctx, float *l, float *r, int n)
+/* a block of it, from il and ir (0: silence): 1, or 0 when it is out of order (l and r are then to be made by others) */
+static int block(glow_agm *a, const float *il, const float *ir, float *l, float *r, int n)
 {
-  glow_agm *a = (glow_agm *)ctx;
-  if (atomic_load_explicit(&a->failed, memory_order_relaxed)) { a->n = 0; memset(l, 0, (size_t)n * sizeof *l); memset(r, 0, (size_t)n * sizeof *r); return; }
+  if (atomic_load_explicit(&a->failed, memory_order_relaxed)) { a->n = 0; return 0; }
   turn(a);
   if (a->told & 1) tell(a, AGM_KEY, a->scale, a->key, 0);
   if (a->told & 2) tell(a, AGM_CHORD, a->chord, a->root, 0);
@@ -157,17 +159,45 @@ static void render(void *ctx, float *l, float *r, int n)
   for (int pos = 0; pos < n;) {
     while (k < a->n && a->w[k].at <= pos) hear(a, &a->w[k++]);
     int to = k < a->n && a->w[k].at < n ? a->w[k].at : n;
-    play(a, l + pos, r + pos, to - pos);
+    play(a, il ? il + pos : SILENCE, ir ? ir + pos : SILENCE, l + pos, r + pos, to - pos);
     pos = to;
   }
   for (int i = k; i < a->n; i++) { a->w[i - k] = a->w[i]; a->w[i - k].at -= n; }
   a->n -= k;
   int bad = 0;
   for (int i = 0; i < n; i++) bad |= !(fabsf(l[i]) < LOUDEST) | !(fabsf(r[i]) < LOUDEST);
-  if (bad) {                              /* one module that goes wrong must not take the others' sound with it */
-    memset(l, 0, (size_t)n * sizeof *l); memset(r, 0, (size_t)n * sizeof *r);
-    atomic_store_explicit(&a->failed, 1, memory_order_relaxed);
+  if (bad) atomic_store_explicit(&a->failed, 1, memory_order_relaxed);
+  return !bad;
+}
+/* one module that goes wrong must not take the others' sound with it: an instrument is then silent, an effect lets all through */
+static void render(void *ctx, float *l, float *r, int n)
+{
+  if (!block((glow_agm *)ctx, 0, 0, l, r, n)) { memset(l, 0, (size_t)n * sizeof *l); memset(r, 0, (size_t)n * sizeof *r); }
+}
+static void effect(void *ctx, float *l, float *r, int n)
+{
+  glow_agm *a = (glow_agm *)ctx;
+  memcpy(a->came[0], l, (size_t)n * sizeof *l); memcpy(a->came[1], r, (size_t)n * sizeof *r);
+  if (!block(a, a->came[0], a->came[1], l, r, n)) { memcpy(l, a->came[0], (size_t)n * sizeof *l); memcpy(r, a->came[1], (size_t)n * sizeof *r); }
+}
+/* an effect tried out before anyone hears it: a second and a half of a made-up chord with gaps, a note on it. How much of
+   a core it takes */
+static float tried(glow_agm *a, float rate)
+{
+  float l[AGM_BLOCK], r[AGM_BLOCK], ph[3] = { 0, 0, 0 };
+  const float hz[3] = { 110, 277, 659 }; const int blocks = (int)(1.5f * rate) / AGM_BLOCK;
+  clock_t t0 = clock();
+  for (int b = 0; b < blocks; b++) {
+    if (b == blocks / 4) { say(a, AGH_ON, 0, 2, 36, 0.8f); say(a, AGH_PRESS, 0, 2, 0, 0.5f); }
+    if (b == blocks / 2) say(a, AGH_OFF, 0, 2, 36, 0.5f);
+    for (int i = 0; i < AGM_BLOCK; i++) {
+      float x = 0;
+      for (int k = 0; k < 3; k++) { ph[k] += hz[k] / rate; ph[k] -= floorf(ph[k]); x += 0.1f * (2 * ph[k] - 1); }
+      l[i] = r[i] = b % 40 < 30 ? x : 0;
+    }
+    effect(a, l, r, AGM_BLOCK);
   }
+  return (float)((double)(clock() - t0) / CLOCKS_PER_SEC / 1.5);
 }
 /* ---- a copy, from start to end -------------------------------------------------------------------------------------------- */
 static void shut(glow_agm *a)
@@ -208,8 +238,8 @@ static glow_sound *refuse(glow_agm *a, char *why, size_t size, const char *w)
   if (a) { atomic_store(&a->holders, 1); glow_agm_drop(a); }
   return 0;
 }
-glow_sound *glow_agm_prepare(const glow_agm_kind *k, const glow_agm_sound *s, const agm_files *files, float rate, glow_agm **hand,
-                             glow_tropic_made *made, char *why, size_t why_size)
+static glow_sound *prepare(int fx, const glow_agm_kind *k, const glow_agm_sound *s, const agm_files *files, float rate, glow_agm **hand,
+                           glow_tropic_made *made, char *why, size_t why_size)
 {
   const agm_module *m = k->code;
   if (made) memset(made, 0, sizeof *made);
@@ -217,7 +247,7 @@ glow_sound *glow_agm_prepare(const glow_agm_kind *k, const glow_agm_sound *s, co
   if (hand) *hand = 0;
   if (!m || m->bytes < (int32_t)sizeof *m || m->abi != AGM_ABI || !m->size || !m->open || !m->say || !m->render) return refuse(0, why, why_size, "it is made for another version of the app");
   if (k->nrows < 0 || k->nrows > GLOW_AGM_ROWS || (k->nrows && !k->rows) || k->sound_out < 1 || k->sound_out > SOCKETS ||
-      k->sound_in < 0 || k->sound_in > SOCKETS || k->control_out < 0 || k->control_out > SOCKETS) return refuse(0, why, why_size, "it is no instrument");
+      k->sound_in < 0 || k->sound_in > SOCKETS || k->control_out < 0 || k->control_out > SOCKETS || (fx && !k->sound_in)) return refuse(0, why, why_size, fx ? "it is no effect" : "it is no instrument");
   glow_agm *a = (glow_agm *)calloc(1, sizeof *a);
   if (!a) return refuse(0, why, why_size, "no memory");
   atomic_init(&a->holders, 1);
@@ -229,12 +259,13 @@ glow_sound *glow_agm_prepare(const glow_agm_kind *k, const glow_agm_sound *s, co
   a->files = files ? *files : (agm_files){ sizeof a->files, 0, no_file, no_ahead };
   if (!rate_of(a, rate)) return refuse(a, why, why_size, "it does not open");
   /* brought to the level of the others, as TROPIC's are (glow_tropic.c) */
-  ag_host h = { a, say, render, 1 };
+  ag_host h = { a, say, render, 1, fx ? effect : 0 };
   float load = 0;
-  double lu = glow_host_loudness(&h, rate, 1.5, 0, &load);
-  if (lu < -30 && rate_of(a, rate)) lu = glow_host_loudness(&h, rate, 6, 1, &load);
+  double lu = 0;
+  if (fx) load = tried(a, rate); else lu = glow_host_loudness(&h, rate, 1.5, 0, &load);
+  if (!fx && lu < -30 && rate_of(a, rate)) lu = glow_host_loudness(&h, rate, 6, 1, &load);
   if (atomic_load(&a->failed)) return refuse(a, why, why_size, "it makes something that is no sound");
-  double gain = lu > -100 ? pow(10, (GLOW_HOST_LEVEL - lu) / 20) : 1;
+  double gain = !fx && lu > -100 ? pow(10, (GLOW_HOST_LEVEL - lu) / 20) : 1;
   if (!(gain <= 16)) gain = 16;
   if (gain < 0.02) gain = 0.02;
   if (!rate_of(a, rate)) return refuse(a, why, why_size, "no memory");
@@ -256,6 +287,12 @@ glow_sound *glow_agm_prepare(const glow_agm_kind *k, const glow_agm_sound *s, co
   if (hand) { atomic_fetch_add(&a->holders, 1); *hand = a; }
   return snd;
 }
+glow_sound *glow_agm_prepare(const glow_agm_kind *k, const glow_agm_sound *s, const agm_files *files, float rate, glow_agm **hand,
+                             glow_tropic_made *made, char *why, size_t why_size)
+{ return prepare(0, k, s, files, rate, hand, made, why, why_size); }
+glow_sound *glow_agm_prepare_effect(const glow_agm_kind *k, const glow_agm_sound *s, const agm_files *files, float rate, glow_agm **hand,
+                                    glow_tropic_made *made, char *why, size_t why_size)
+{ return prepare(1, k, s, files, rate, hand, made, why, why_size); }
 /* ---- the hand -------------------------------------------------------------------------------------------------------------- */
 void glow_agm_knob(glow_agm *a, int row, float v)
 {

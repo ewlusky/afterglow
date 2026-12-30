@@ -1225,20 +1225,34 @@ enum { B_L, B_R, B_CHO, B_DLY, B_REV,
 #ifdef AG_HUB
        B_L2, B_R2,                                         /* (only here: they are 4 KB an instrument has no room for) */
 #endif
-       B_N };
+       B_N,
+#ifdef AG_HOST_SLOTS
+       B_ALL = B_N + 5 * AG_TRACKS                         /* a player an effect works on has these five to itself */
+#else
+       B_ALL = B_N
+#endif
+};
+#ifdef AG_HOST_SLOTS
+static uint32_t ins_on;                                    /* the players an effect of the host's works on, a bit each */
+#define INS_ON ins_on
+#define TO(track, k) (ins_on >> (track) & 1 ? B_N + 5 * (track) + (k) : (k))
+#else
+#define INS_ON 0u
+#define TO(track, k) (k)
+#endif
 #ifdef AG_HUB
 /* (AG_HUB, T10) the FX pad's whole-pad mask: a bit a track. 1: its dry goes through the shared effects and the FX pad
    (B_L/B_R), as before; 0: its dry goes to the second pair (B_L2/B_R2), summed after the FX pad and before the click.
    0xF (all through) as it comes. */
 static int fx_through(int track) { return (ag_prm.fx_mask >> (track & 3)) & 1; }
-#define FX_L(track) (fx_through(track) ? B_L : B_L2)
-#define FX_R(track) (fx_through(track) ? B_R : B_R2)
+#define FX_L(track) (TO(track, B_L) != B_L ? TO(track, B_L) : fx_through(track) ? B_L : B_L2)
+#define FX_R(track) (TO(track, B_R) != B_R ? TO(track, B_R) : fx_through(track) ? B_R : B_R2)
 #else
-#define FX_L(track) B_L
-#define FX_R(track) B_R
+#define FX_L(track) TO(track, B_L)
+#define FX_R(track) TO(track, B_R)
 #endif
 typedef struct {
-  float x[B_N][AG_BLOCK]; float pk[AG_TRACKS]; int used[B_N];
+  float x[B_ALL][AG_BLOCK]; float pk[AG_TRACKS]; int used[B_ALL];
 #ifdef AG_SYNTH_SLOTS
   float tfx[AG_TRACKS][AG_BLOCK];                              /* a preset's own effects: what goes into its track's chain */
   const agb_pfx *tp[AG_TRACKS]; int tused[AG_TRACKS];          /* (whose, the last voice's) */
@@ -1633,9 +1647,9 @@ static void voice_synth(voice *v, bus_t *b, int o, int n)
   } else
 #endif
   for (i = 0; i < n; i++) { gl0 += dgl; gr0 += dgr; L[i] += y[i] * gl0; R[i] += y[i] * gr0; }
-  if (sc > 0.001f) { float *C = b->x[B_CHO] + o; for (i = 0; i < n; i++) C[i] += y[i] * sc; b->used[B_CHO] = 1; }
-  if (sd > 0.001f) { float *E = b->x[B_DLY] + o; for (i = 0; i < n; i++) E[i] += y[i] * sd; b->used[B_DLY] = 1; }
-  if (sr > 0.001f) { float *Q = b->x[B_REV] + o; for (i = 0; i < n; i++) Q[i] += y[i] * sr; b->used[B_REV] = 1; }
+  if (sc > 0.001f) { int k = TO(v->track, B_CHO); float *C = b->x[k] + o; for (i = 0; i < n; i++) C[i] += y[i] * sc; b->used[k] = 1; }
+  if (sd > 0.001f) { int k = TO(v->track, B_DLY); float *E = b->x[k] + o; for (i = 0; i < n; i++) E[i] += y[i] * sd; b->used[k] = 1; }
+  if (sr > 0.001f) { int k = TO(v->track, B_REV); float *Q = b->x[k] + o; for (i = 0; i < n; i++) Q[i] += y[i] * sr; b->used[k] = 1; }
   v->f1 = snap0(i1); v->f2 = snap0(i2); v->f3 = snap0(i3); v->f4 = snap0(i4);
   v->ck = k; v->ca1 = A1; v->ca2 = A2; v->ca3 = A3;
   v->g = g; v->gl = gl; v->gr = gr; v->e1 = e1; v->st1 = (uint8_t)st;
@@ -1722,8 +1736,8 @@ static void voice_drum(voice *v, bus_t *b, int o, int n)
   float gl = fsin((pan + 1.0f) * 0.125f + 0.25f) * 1.41421f, gr = fsin((pan + 1.0f) * 0.125f) * 1.41421f;
   float *L = b->x[FX_L(v->track)] + o, *R = b->x[FX_R(v->track)] + o, sd = s->dly * space_g, sr = s->rev * space_g;
   for (int i = 0; i < n; i++) { L[i] += y[i] * gl; R[i] += y[i] * gr; }
-  if (sd > 0.001f) { float *E = b->x[B_DLY] + o; for (int i = 0; i < n; i++) E[i] += y[i] * sd; b->used[B_DLY] = 1; }
-  if (sr > 0.001f) { float *Q = b->x[B_REV] + o; for (int i = 0; i < n; i++) Q[i] += y[i] * sr; b->used[B_REV] = 1; }
+  if (sd > 0.001f) { int k = TO(v->track, B_DLY); float *E = b->x[k] + o; for (int i = 0; i < n; i++) E[i] += y[i] * sd; b->used[k] = 1; }
+  if (sr > 0.001f) { int k = TO(v->track, B_REV); float *Q = b->x[k] + o; for (int i = 0; i < n; i++) Q[i] += y[i] * sr; b->used[k] = 1; }
   v->amp = (d_ta > d_na * 0.5f ? d_ta : d_na * 0.5f) * g;
   if (v->amp > b->pk[v->track]) b->pk[v->track] = v->amp;
   if (d_ta < 0.0003f && d_na < 0.0003f && !(v->gate && v->press > 0.3f)) v->on = 0;
@@ -1731,22 +1745,30 @@ static void voice_drum(voice *v, bus_t *b, int o, int n)
 }
 
 #ifdef AG_HOST_SLOTS
+/* what an instrument of the host's is told before each block */
+static void host_tell(hslot *q)
+{
+  const trk_t *t = &TR[q->track];
+  for (int m = 0; m < 3; m++) if (q->mac[m] != t->mb[m]) { q->mac[m] = t->mb[m]; q->h.say(q->h.ctx, AGH_MACRO, 0, 0, m, t->mb[m]); }
+  float tempo = f_clamp(ag_prm.tempo, 40.0f, 240.0f);
+  if (q->tempo != tempo) { q->tempo = tempo; q->h.say(q->h.ctx, AGH_TEMPO, 0, 0, 0, tempo); }
+  if (q->h.song && song_now.scale) {                       /* (0: no player has said anything yet) */
+    if (q->key != song_now.key || q->scale != song_now.scale) { q->key = song_now.key; q->scale = song_now.scale; q->h.say(q->h.ctx, AGH_KEY, 0, q->scale, q->key, 0); }
+    if (q->root != song_now.root || q->chord != song_now.chord) { q->root = song_now.root; q->chord = song_now.chord; q->h.say(q->h.ctx, AGH_CHORD, 0, q->chord, q->root, 0); }
+    if (song_now.run || q->run) { q->run = song_now.run; q->h.say(q->h.ctx, AGH_SONG, 0, 0, q->run, song_now.beat); }
+  }
+}
 /* the instruments of the host's, a whole block each into the bus */
 static void host_render(bus_t *b, int nf)
 {
   static float l[AG_BLOCK], r[AG_BLOCK];
   for (int k = 0; k < AGB_SOUNDS; k++) {
     hslot *q = &HS[k];
+    if (q->h.fx) continue;                                 /* (an effect: ins_run) */
     if (!q->on || q->live <= 0) { q->at = 0; continue; }
     const trk_t *t = &TR[q->track];
-    for (int m = 0; m < 3; m++) if (q->mac[m] != t->mb[m]) { q->mac[m] = t->mb[m]; q->h.say(q->h.ctx, AGH_MACRO, 0, 0, m, t->mb[m]); }
-    float tempo = f_clamp(ag_prm.tempo, 40.0f, 240.0f), pan = f_clamp(t->pan, -1.0f, 1.0f), pk = 0;
-    if (q->tempo != tempo) { q->tempo = tempo; q->h.say(q->h.ctx, AGH_TEMPO, 0, 0, 0, tempo); }
-    if (q->h.song && song_now.scale) {                     /* (0: no player has said anything yet) */
-      if (q->key != song_now.key || q->scale != song_now.scale) { q->key = song_now.key; q->scale = song_now.scale; q->h.say(q->h.ctx, AGH_KEY, 0, q->scale, q->key, 0); }
-      if (q->root != song_now.root || q->chord != song_now.chord) { q->root = song_now.root; q->chord = song_now.chord; q->h.say(q->h.ctx, AGH_CHORD, 0, q->chord, q->root, 0); }
-      if (song_now.run || q->run) { q->run = song_now.run; q->h.say(q->h.ctx, AGH_SONG, 0, 0, q->run, song_now.beat); }
-    }
+    float pan = f_clamp(t->pan, -1.0f, 1.0f), pk = 0;
+    host_tell(q);
     float g = BANK_SND[k].gain * t->gain;                  /* (as a voice: its middle is unity on both sides) */
     float gl = g * fsin((pan + 1.0f) * 0.125f + 0.25f) * 1.41421f, gr = g * fsin((pan + 1.0f) * 0.125f) * 1.41421f;
     if (q->gl < 0) { q->gl = gl; q->gr = gr; }             /* (it starts, or on another track) */
@@ -1764,12 +1786,54 @@ static void host_render(bus_t *b, int nf)
     if (q->held > 0 || raw > HOST_QUIET) q->live = (int)(HOST_TAIL * SR); else q->live -= nf;
   }
 }
+/* ---- the effects of the host's (ag_engine.h ag_host.fx): who works on whom this block ---- */
+static int ins_n;
+static struct { int slot, aim; } INS[AG_TRACKS];           /* aim: a track, or -1: everything */
+static float ins_wet[AGB_SOUNDS];                          /* how far each is in (its track's mute takes it out) */
+static struct { float r[3], w; int known; } INT[AG_TRACKS];   /* a player's sends as parts of its dry; how far they are taken after the effect */
+static void ins_plan(void)
+{
+  uint32_t was = ins_on, there = 0;
+  ins_n = 0; ins_on = 0;
+  for (int t = 0; t < AG_TRACKS; t++) {
+    int k = host_at(track_sound(t)), aim = (int)ag_prm.fx_aim[t] - 1;
+    if (k < 0 || !HS[k].h.fx || there >> k & 1) continue;  /* (one on two tracks works for the first) */
+    there |= 1u << k; HS[k].track = t; HS[k].live = 1;
+    if (aim >= AG_TRACKS || aim < -1) aim = -1;
+    INS[ins_n].slot = k; INS[ins_n++].aim = aim;
+    if (aim >= 0) ins_on |= 1u << aim;
+  }
+  for (int k = 0; k < AGB_SOUNDS; k++) if (!(there >> k & 1)) ins_wet[k] = 0;
+  for (int t = 0; t < AG_TRACKS; t++) if ((ins_on & ~was) >> t & 1) { INT[t].known = 0; INT[t].w = 0; }
+}
+static void ins_run(int aim, float *l, float *r, int n)
+{
+  for (int i = 0; i < ins_n; i++) {
+    if (INS[i].aim != aim) continue;
+    hslot *q = &HS[INS[i].slot];
+    float *g = &ins_wet[INS[i].slot], to = ag_prm.tr[q->track].mute ? 0.0f : 1.0f, dl[AG_BLOCK], dr[AG_BLOCK];
+    const int whole = *g == 1.0f && to == 1.0f;
+    if (!whole) { memcpy(dl, l, (size_t)n * sizeof *l); memcpy(dr, r, (size_t)n * sizeof *r); }
+    q->h.fx(q->h.ctx, l, r, n); q->at = 0;
+    if (whole) continue;
+    const float d = to > *g ? 1.0f / 256.0f : -1.0f / 256.0f;   /* (in or out in 5 ms) */
+    for (int k = 0; k < n; k++) {
+      if (*g != to) { *g += d; if (*g < 0) *g = 0; if (*g > 1) *g = 1; }
+      l[k] = dl[k] + (l[k] - dl[k]) * *g; r[k] = dr[k] + (r[k] - dr[k]) * *g;
+    }
+  }
+}
 #endif
 void ag_block_voices(int first, int last, int bus)
 {
   bus_t *b = &BUS[bus & 1];
   int nf = blk_sub * AG_SUB;
-  for (int k = 0; k < B_N; k++) { for (int i = 0; i < nf; i++) b->x[k][i] = 0; b->used[k] = 0; }
+#ifdef AG_HOST_SLOTS
+  const int nb = ins_on ? B_ALL : B_N;
+#else
+  const int nb = B_N;
+#endif
+  for (int k = 0; k < nb; k++) { for (int i = 0; i < nf; i++) b->x[k][i] = 0; b->used[k] = 0; }
   for (int t = 0; t < AG_TRACKS; t++) b->pk[t] = 0;
 #ifdef AG_SYNTH_SLOTS
   for (int t = 0; t < AG_TRACKS; t++) {
@@ -2205,6 +2269,9 @@ void ag_block_begin(int frames)
     q->pan += (f_clamp(p->pan, -1.0f, 1.0f) - q->pan) * BLK_GLIDE;
 #endif
   }
+#ifdef AG_HOST_SLOTS
+  ins_plan();                                              /* the host's effects: on whom */
+#endif
   int lim = ag_voice_limit; if (lim < 1) lim = 1; if (lim > AG_VOICES) lim = AG_VOICES;
   for (int i = lim; i < AG_VOICES; i++)                    /* over the limit: let go, quickly */
     if (V[i].on) {
@@ -2260,9 +2327,10 @@ static void pfx_reset(void)                                /* (at a new rate: ev
       for (int i = 0; i < 4; i++) { int n = (int)((float)(PV_AL[i] + 23 * c) * SR * (1.0f / 44100.0f)); PFT[t].alen[c][i] = n < 8 ? 8 : n > PV_A ? PV_A : n; }
     }
 }
-static void pfx_sub(const bus_t *b0, const bus_t *b1, int o, float *dl, float *dr)
+static void pfx_sub(const bus_t *b0, const bus_t *b1, int o, uint32_t tracks, float *dl, float *dr)
 {
   for (int t = 0; t < AG_TRACKS; t++) {
+    if (!(tracks >> t & 1)) continue;
     pfx_t *T = &PFT[t];
     const int in = b0->tused[t] || b1->tused[t];
     if (in) {
@@ -2363,6 +2431,54 @@ static void pfx_sub(const bus_t *b0, const bus_t *b1, int o, float *dl, float *d
 }
 #endif
 
+#ifdef AG_HOST_SLOTS
+/* The players an effect works on: each one's dry (with its preset's own effects) through it, and then to the others. Its
+   sends to the chorus, the echo and the room are made again from what the effect gives, as strong as they were beside the
+   dry; while it changes nothing they are the voices' own. */
+static void ins_tracks(void)
+{
+  bus_t *b0 = &BUS[0], *b1 = &BUS[1];
+  const int nf = blk_sub * AG_SUB;
+  for (int t = 0; t < AG_TRACKS; t++) {
+    if (!(ins_on >> t & 1)) continue;
+    const int at = B_N + 5 * t;
+    float *L = b0->x[at + B_L], *R = b0->x[at + B_R], dl[AG_BLOCK], dr[AG_BLOCK], ed = 0, es[3] = { 0, 0, 0 };
+    for (int j = 0; j < 5; j++) { float *x = b0->x[at + j]; const float *y = b1->x[at + j]; for (int i = 0; i < nf; i++) x[i] += y[i]; }
+#ifdef AG_SYNTH_SLOTS
+    for (int o = 0; o < nf; o += AG_SUB) pfx_sub(b0, b1, o, 1u << t, L + o, R + o);
+#endif
+    for (int i = 0; i < nf; i++) { dl[i] = L[i]; dr[i] = R[i]; ed += 0.5f * (L[i] * L[i] + R[i] * R[i]); }
+    ins_run(t, L, R, nf);
+    int same = 1;
+    for (int i = 0; i < nf; i++) same &= (dl[i] == L[i]) & (dr[i] == R[i]);
+    const float w0 = INT[t].w, w1 = same ? 0.0f : 1.0f, dw = (w1 - w0) / (float)nf, loud = ed > 1e-9f * (float)nf;
+    for (int j = 0; j < 3; j++) {
+      const float *x = b0->x[at + B_CHO + j]; float r0 = INT[t].r[j], r1 = r0;
+      if (loud) {                                          /* (what rings on after the player's last note keeps its part) */
+        for (int i = 0; i < nf; i++) es[j] += x[i] * x[i];
+        float is = f_sqrt(es[j] / ed); if (is > 4.0f) is = 4.0f;
+        if (!INT[t].known) r0 = r1 = is; else r1 = r0 + (is - r0) * 0.05f;
+      }
+      INT[t].r[j] = r1;
+      const int own = b0->used[at + B_CHO + j] || b1->used[at + B_CHO + j], made = (w0 > 0 || w1 > 0) && (r0 > 0.001f || r1 > 0.001f);
+      if (!own && !made) continue;
+      float *to = b0->x[B_CHO + j], w = w0, r = r0; const float dr1 = (r1 - r0) / (float)nf;
+      if (w0 == 0 && w1 == 0) for (int i = 0; i < nf; i++) to[i] += x[i];
+      else for (int i = 0; i < nf; i++) { w += dw; r += dr1; to[i] += x[i] + (0.5f * (L[i] + R[i]) * r - x[i]) * w; }
+      b0->used[B_CHO + j] = 1;
+    }
+    if (loud) INT[t].known = 1;
+    INT[t].w = w1;
+#ifdef AG_HUB
+    float *l = b0->x[fx_through(t) ? B_L : B_L2], *r = b0->x[fx_through(t) ? B_R : B_R2];
+#else
+    float *l = b0->x[B_L], *r = b0->x[B_R];
+#endif
+    for (int i = 0; i < nf; i++) { l[i] += L[i]; r[i] += R[i]; }
+  }
+}
+#endif
+
 static void click_sub(float *dl, float *dr, int o)
 {
   if (ck_at < 0 && ck_env < 1e-4f) return;
@@ -2392,6 +2508,10 @@ void ag_block_end(float *out_l, float *out_r)
   float dtg = beat_len * 0.375f; while (dtg > AG_ECHO_N - 8) dtg *= 0.5f; if (dtg < 128) dtg = 128;
   const int half = AG_SUB / 2;
   float opk = 0;
+#ifdef AG_HOST_SLOTS
+  for (int i = 0; i < ins_n; i++) host_tell(&HS[INS[i].slot]);
+  if (ins_on) ins_tracks();
+#endif
   fx_plan();                                               /* the FX pad: who has each processor; the macros glide */
   for (int s = 0; s < blk_sub; s++) {
     float dl[AG_SUB], dr[AG_SUB], sv[AG_SUB], ev[AG_SUB];
@@ -2519,7 +2639,10 @@ void ag_block_end(float *out_l, float *out_r)
     }
 
 #ifdef AG_SYNTH_SLOTS
-    pfx_sub(b0, b1, o, dl, dr);                            /* the presets' own effects, each on its track */
+    pfx_sub(b0, b1, o, ~INS_ON, dl, dr);                            /* the presets' own effects, each on its track */
+#endif
+#ifdef AG_HOST_SLOTS
+    if (ins_n) ins_run(-1, dl, dr, AG_SUB);                /* the host's effects on everything */
 #endif
 #ifdef AG_PUNCH
     pn_sub(dl, dr, s);                                     /* the punch-ins, on all that plays (ag_punch.h) */

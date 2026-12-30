@@ -24,6 +24,16 @@ struct Dials: Equatable, Codable {
   var space = 0.5
   var tempo = 100.0
   var click = 0
+  /// What a player's effect works on, when its sound is an effect module's: 0 everything, 1 ... 4 that player. (Nil: everything,
+  /// for each of them, as in a song from before there was this.)
+  private var aims: [Int]?
+  func aim(_ t: Int) -> Int { aims.flatMap { $0.indices.contains(t) ? $0[t] : nil } ?? 0 }
+  mutating func aim(_ t: Int, at what: Int) {
+    var all = (0..<GlowStage.tracks).map { aim($0) }
+    guard all.indices.contains(t) else { return }
+    all[t] = (0...GlowStage.tracks).contains(what) ? what : 0
+    aims = all.allSatisfy { $0 == 0 } ? nil : all
+  }
 
   init() {}
 
@@ -40,6 +50,7 @@ struct Dials: Equatable, Codable {
     space = real(GS_SPACE)
     tempo = real(GS_TEMPO)
     click = number(GS_CLICK)
+    for t in 0..<GlowStage.tracks { aim(t, at: number(GS_FX_AIM, t)) }
   }
 
   /// Onto the engine: all of it, or only what is not as it was.
@@ -54,6 +65,7 @@ struct Dials: Equatable, Codable {
     set(GS_SPACE, 0, space, old?.space, Float(space))
     set(GS_TEMPO, 0, tempo, old?.tempo, Float(tempo))
     set(GS_CLICK, 0, click, old?.click, Float(click))
+    for t in 0..<GlowStage.tracks { set(GS_FX_AIM, t, aim(t), old?.aim(t), Float(aim(t))) }
   }
 
   /// A song's onto the engine, all of them; as the engine then has them.
