@@ -818,6 +818,147 @@ final class DeskTests: XCTestCase {
 
   // MARK: the punch-ins
 
+  // MARK: the chord pad
+
+  /// What a finger touches on the glass is what it would touch on a Lightpad.
+  func testTheChordPadIsUnderItsFinger() {
+    for (w, h) in [(208.0, 208.0), (300, 300), (420, 260), (640, 700)] {
+      let b = Quad.Board(width: w, height: h)
+      for q in 0..<4 {
+        let at = b.corner(q), mid = b.pad(at.x + b.cell.w / 2, at.y + b.cell.h / 2)
+        XCTAssertEqual(mid.x, q & 1 == 0 ? 400 : 1600, "\(q)")
+        XCTAssertEqual(mid.y, q < 2 ? 400 : 1600, "\(q)")
+        XCTAssertEqual(b.quad(at.x + b.cell.w / 2, at.y + b.cell.h / 2), q)
+      }
+      XCTAssertEqual(b.quad(w / 2, h / 2), Quad.hold)
+      XCTAssertEqual([b.pad(0, 0).x, b.pad(w, h).x, b.pad(-9, h + 9).y], [0, 2000, 2000])
+      var last = -1
+      for i in 0...400 {
+        let x = b.pad(w * Double(i) / 400, 0).x
+        XCTAssertGreaterThanOrEqual(x, last)
+        last = x
+      }
+      // (a word is clear of the joystick and inside its quadrant)
+      for c in 1...8 {
+        let at = b.word(c)
+        XCTAssertTrue(at.x > 0 && at.x < b.cell.w && at.y > 0 && at.y < b.cell.h, "\(c)")
+      }
+    }
+    XCTAssertEqual(Quad.colours.count, 9)
+    XCTAssertEqual([Quad.shape(turn: 0, wide: 0), Quad.shape(turn: 2, wide: 0), Quad.shape(turn: -1, wide: 2), Quad.shape(turn: 0, wide: 1)], ["As played", "Up 2", "Down 1, wide", "Low voice"])
+  }
+
+  func testTheChordPadsPictureFits() {
+    var s = Quad.Scene(), list = LightList(room: Quad.room + 1)
+    s.lit = [Double](repeating: 1, count: Quad.count)
+    s.ring = [Double](repeating: 1, count: GlowQuads.strings)
+    s.state.hold = true
+    for c in 0...8 {
+      s.state.colour = c
+      list.clear()
+      Quad.draw(s, in: &list)
+      XCTAssertLessThanOrEqual(list.shapes.count, Quad.room)
+      XCTAssertEqual(list.shapes.filter { $0.kind == LightShape.tile }.count, 4)
+    }
+  }
+
+  /// Fingers on the glass alter the chord that the keys hold, and it is itself again when they leave.
+  func testTheChordPadAltersWhatSounds() throws {
+    let engine = try XCTUnwrap(GlowEngine()), stage = GlowStage(engine: engine, keep: nil), t = GlowStage.Seat.keys.rawValue
+    let quads = try XCTUnwrap(GlowQuads(engine: engine, track: t, slot: 2, runs: false)), b = Quad.Board(width: 300, height: 300)
+    var ms: UInt32 = 1000, changes = 0
+    quads.onChange = { changes += 1 }
+    var d = Dials(reading: engine)
+    d.scale = 0
+    d.tracks[t].chords = true
+    d.tracks[t].type = 1
+    d.tracks[t].voicing = 0
+    d.put(on: engine)
+    func later() -> [Int] {
+      var l = [Float](repeating: 0, count: 4800), r = l
+      for _ in 0..<10 {
+        ms += 10
+        quads.tick(ms: ms)
+        engine.pump()
+        glow_render(engine.raw, &l, &r, 480, 0)
+      }
+      return stage.picture().strips[t].sounding.sorted()
+    }
+    func at(_ phase: GlowQuads.Phase, _ x: Double, _ y: Double) {
+      let p = b.pad(x, y)
+      quads.finger(phase, 1, x: p.x, y: p.y, z: 0.5, ms: ms)
+    }
+    engine.midi(.screen, from: GlowStage.surface(.keys), pad: true, 0x91, 60, 100)
+    let plain = later()
+    XCTAssertEqual(plain.count, 3, "\(plain)")
+    at(.down, 73, 73)
+    at(.moved, 73, 20)
+    let other = later()
+    XCTAssertEqual(quads.state.colour, 1)
+    XCTAssertNotEqual(other, plain, "the third is the other one")
+    XCTAssertEqual(zip(plain, other).map { abs($0 - $1) }.reduce(0, +), 1)
+    at(.up, 73, 20)
+    XCTAssertEqual(later(), plain)
+    // the effect is on while the finger is there
+    at(.down, 290, 160)
+    _ = later()
+    XCTAssertTrue(quads.state.effect)
+    XCTAssertGreaterThan(Dials(reading: engine).slots[2].x, 0.9)
+    XCTAssertGreaterThan(Dials(reading: engine).slots[2].y, 0.9)
+    at(.up, 290, 160)
+    _ = later()
+    XCTAssertFalse(quads.state.effect)
+    // HOLD keeps it after the key
+    quads.hold = true
+    _ = later()
+    engine.midi(.screen, from: GlowStage.surface(.keys), pad: true, 0x81, 60, 0)
+    XCTAssertEqual(later(), plain)
+    quads.hold = false
+    for _ in 0..<20 { _ = later() }
+    XCTAssertEqual(later(), [])
+    XCTAssertGreaterThan(changes, 5)
+  }
+
+  /// A Lightpad's side button: a tap turns the pad over or ends the take, held it records; turned over, the keys' loop.
+  func testTheSideButton() throws {
+    let engine = try XCTUnwrap(GlowEngine()), stage = GlowStage(engine: engine, keep: nil)
+    let pad = GlowSource(id: 1, name: "Lightpad", kind: .lightpad, shows: .lit, detail: "", port: 20, serial: "LPMMADEUP0000001")
+    stage.update([pad])
+    stage.setClick(3)
+    func later() -> Int {
+      var l = [Float](repeating: 0, count: 4800), r = l
+      engine.pump()
+      glow_render(engine.raw, &l, &r, 4800, 0)
+      return stage.picture().recording
+    }
+    XCTAssertEqual(later(), -1)
+    XCTAssertTrue(stage.sideTap(pad, turned: false))
+    XCTAssertEqual(later(), -1, "a tap records nothing")
+    stage.sideButton(pad, turned: true)
+    XCTAssertEqual(later(), GlowStage.Seat.keys.rawValue)
+    XCTAssertFalse(stage.sideTap(pad, turned: true), "and a tap ends it")
+    stage.undo(track: GlowStage.Seat.keys.rawValue)
+    XCTAssertEqual(later(), -1)
+    stage.sideButton(pad)
+    XCTAssertEqual(later(), GlowStage.Seat.left.rawValue)
+    XCTAssertFalse(stage.sideTap(pad, turned: true), "its own take too, turned over meanwhile")
+  }
+
+  /// A song from before there was "pressing adds notes" opens, and has it off, whatever was on.
+  func testAnOlderSongHasNoLean() throws {
+    let engine = try XCTUnwrap(GlowEngine())
+    var d = Dials(reading: engine)
+    d.tracks[1].lean = true
+    d.put(on: engine)
+    XCTAssertEqual(Dials(reading: engine).tracks[1].lean, true)
+    let text = try XCTUnwrap(String(data: JSONEncoder().encode(d), encoding: .utf8))
+    let old = text.replacingOccurrences(of: "\"lean\":true,", with: "").replacingOccurrences(of: ",\"lean\":true", with: "")
+      .replacingOccurrences(of: "\"lean\":false,", with: "").replacingOccurrences(of: ",\"lean\":false", with: "")
+    XCTAssertFalse(old.contains("lean"))
+    let song = try JSONDecoder().decode(Dials.self, from: Data(old.utf8))
+    XCTAssertEqual(Dials.wear(song, engine).tracks[1].lean, false)
+  }
+
   func testThePunchInsAreTheEngines() throws {
     let engine = try XCTUnwrap(GlowEngine())
     XCTAssertEqual(Punch.pads.count, Punch.count)
