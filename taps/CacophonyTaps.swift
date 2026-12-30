@@ -266,6 +266,32 @@ final class CacophonyTaps: Taps {
     XCTAssertTrue(state(kit, goes), "the loop goes on: \(states)")
   }
 
+  // MARK: the beat
+
+  /// The drummer starts and stops, is not put into a loop, and is silent in a new song.
+  func testBeat() throws {
+    try open()
+    try front(kit)
+    try tap("Beat")
+    try see("How busy: Kick")
+    try tap("Start beat")
+    try see("Stop beat")
+    try tap("Fill", for: 1)
+    picture("beat")
+    audit("beat")
+    try tap("Stop beat")
+    try see("Start beat")
+    try tap("Start beat")
+    try see("Stop beat")
+    XCTAssertEqual(states[kit], "No loop")
+    try song()
+    try tap("New song")
+    away()
+    try front(kit)
+    try tap("Beat")
+    XCTAssertTrue(sees("Start beat", within: 5), "the drummer plays on in a new song")
+  }
+
   // MARK: coming and going
 
   func testLoopsAreThereAfterTheAppWasClosed() throws {

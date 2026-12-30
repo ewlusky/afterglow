@@ -13,7 +13,7 @@ struct BeatHead: View {
     let ink = Ink.track(app.song.selected), style = desk.beat.style, on = desk.beating(app)
     HStack(spacing: 4) {
       Menu {
-        ForEach(Beat.styles.indices, id: \.self) { i in Way(words: Beat.styles[i], on: i == style) { desk.beat { $0.style = i } } }
+        ForEach(Beat.styles.indices, id: \.self) { i in Way(words: Beat.styles[i], on: i == style) { desk.turnBeat { $0.style = i } } }
       } label: {
         HStack(alignment: .firstTextBaseline, spacing: 7) {
           Text(Beat.styles[style]).font(.look(30, .title)).tracking(-0.4).minimumScaleFactor(0.55).foregroundColor(Ink.cream.color)
@@ -24,7 +24,7 @@ struct BeatHead: View {
       }
       .accessibilityLabel("The beat: \(Beat.styles[style]). All styles")
       Spacer(minLength: 4)
-      Button { desk.beat(on: !on) } label: { Label(on ? "Stop beat" : "Start beat", systemImage: on ? "stop.fill" : "play.fill") }
+      Button { desk.startBeat(!on) } label: { Label(on ? "Stop beat" : "Start beat", systemImage: on ? "stop.fill" : "play.fill") }
         .buttonStyle(Chip(on: on, fill: ink.button, lit: ink.high, height: 44, wide: false, round: 22, padding: 16))
         .fixedSize()
     }
@@ -43,11 +43,16 @@ struct BeatMain: View {
 
   private func column(_ g: Beat.Group, _ kit: Beat.Kit) -> some View {
     let ink = g.ink, pad = kit.pad(g), pads = kit.pads(g), t = app.song.selected
-    let live = { [weak app] () -> Double in Double(app?.live.snap.voices.filter { $0.track == t && pads.contains($0.note - 36) }.map { $0.amp }.max() ?? 0) }
+    let now = app.live, busy = desk.beat.busy[g.rawValue]
+    // (how loud its drums are at this moment)
+    let live: () -> Double = {
+      let loud = now.snap.voices.filter { $0.track == t && pads.contains($0.note - 36) }.map { $0.amp }.max() ?? 0
+      return min(1, Double(loud)) * busy
+    }
     return VStack(spacing: 8) {
       Text(g.name).font(.look(15)).foregroundColor(ink.high.color)
-      DotFader(label: "How busy: \(g.name)", value: desk.beat.busy[g.rawValue], ink: ink, reset: Beat().busy[g.rawValue], upright: true, steps: 12,
-               live: { min(1, live()) * desk.beat.busy[g.rawValue] }, rests: !app.transport.running) { v in desk.beat { $0.busy[g.rawValue] = v } }
+      DotFader(label: "How busy: \(g.name)", value: busy, ink: ink, reset: Beat().busy[g.rawValue], upright: true, steps: 12,
+               live: live, rests: !app.transport.running) { v in desk.turnBeat { $0.busy[g.rawValue] = v } }
         .frame(maxHeight: .infinity)
       HoldButton(changed: { desk.drum(g, on: $0) }) { down in
         RoundedRectangle(cornerRadius: 18, style: .continuous)
@@ -79,8 +84,8 @@ struct BeatFoot: View {
   var body: some View {
     let ink = Ink.track(app.song.selected), look = Chip(fill: ink.button, lit: ink.high, size: 15.5, padding: 6), on = desk.beating(app)
     HStack(spacing: 12) {
-      dial("Swing", desk.beat.swing, ink, Beat().swing) { v in desk.beat { $0.swing = v } }
-      dial("Vary", desk.beat.vary, ink, Beat().vary) { v in desk.beat { $0.vary = v } }
+      dial("Swing", desk.beat.swing, ink, Beat().swing) { v in desk.turnBeat { $0.swing = v } }
+      dial("Vary", desk.beat.vary, ink, Beat().vary) { v in desk.turnBeat { $0.vary = v } }
       HoldButton(changed: { desk.fill($0) }) { down in
         Chip(on: down, fill: look.fill, lit: look.lit, size: look.size, padding: look.padding).face(Text("Hold: fill"), pressed: down, enabled: on)
       }

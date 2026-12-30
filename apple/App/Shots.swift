@@ -135,7 +135,7 @@ enum Shots {
       case "beat":
         app.select(0)
         desk.page = .beat
-        after(0.8) { desk.beat(on: true) }
+        after(0.8) { desk.startBeat(true) }
       case "effects":
         app.select(1)
         desk.page = .effects

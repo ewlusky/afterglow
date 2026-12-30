@@ -81,7 +81,8 @@ struct Beat: Codable, Equatable {
     /// the percussion. A kit whose names say nothing is all percussion.
     var lanes: Int {
       var pads = Set(roles.indices.filter { !names[$0].isEmpty && [.tom, .percussion].contains(roles[$0]) })
-      for (role, word) in [(Role.kick, "KICK"), (.snare, "SNARE"), (.clap, "CLAP"), (.hat, "HAT"), (.open, "OPEN"), (.cymbal, "CRASH")] {
+      let main: [(Role, String)] = [(.kick, "KICK"), (.snare, "SNARE"), (.clap, "CLAP"), (.hat, "HAT"), (.open, "OPEN"), (.cymbal, "CRASH")]
+      for (role, word) in main {
         let all = roles.indices.filter { roles[$0] == role }
         if let best = all.first(where: { names[$0].uppercased().contains(word) }) ?? all.first { pads.insert(best) }
       }
@@ -94,7 +95,7 @@ struct Beat: Codable, Equatable {
     /// The one a finger plays there.
     func pad(_ g: Group) -> Int? {
       let all = pads(g)
-      return g.roles.lazy.compactMap { r in all.first { roles[$0] == r } }.first
+      return g.roles.compactMap { r in all.first { roles[$0] == r } }.first
     }
   }
 

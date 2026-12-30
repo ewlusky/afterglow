@@ -34,10 +34,11 @@ file. The instruments' drivers have run on real ones, by cable from a Windows PC
 
 **What a player would miss,** checked in the code:
 
-- **Both:** snap to the beat; a drummer (it is in the engine, `app/ag_groove.h`, and no native screen asks for it); more than the grid on a real
+- **Both:** snap to the beat; more than the grid on a real
   Lightpad (a kit shows its drums); settings for the touch's sensitivity; a way to load a Scala tuning (`apple/Kit/GlowTouch.swift` can);
   the apps as plug-ins; Ableton Link.
 - **Cacophony:** the seven touch layouts.
+- **Atelier:** a drummer (the engine's, `app/ag_groove.h`; Cacophony's Beat page plays it, `apple/App/Beat.swift`).
 - **Atelier:** pages on the Lightpad; five controls named by each sound; a chord's own shape when it is
   played from pads or keys (the wheel has it); shaping each layer of the arpeggiator; chord and arpeggio lights on the LUMI keys.
 

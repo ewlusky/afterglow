@@ -65,6 +65,7 @@ struct PlayScreen: View {
     .background(Ink.ground.color.ignoresSafeArea())
     .environmentObject(desk)
     .environmentObject(desk.pictures)
+    .environmentObject(songs)
     .dynamicTypeSize(...DynamicTypeSize.xLarge)
     .fullScreenCover(isPresented: shown(.sounds), onDismiss: uncover) {
       SoundsPage().environmentObject(app).environmentObject(desk).environmentObject(desk.pictures)
@@ -211,6 +212,7 @@ struct PanelShape: Shape {
 struct TopBar: View {
   @EnvironmentObject private var app: Afterglow
   @EnvironmentObject private var takes: Takes
+  @EnvironmentObject private var songs: Songs
   @Binding var song: Bool
   /// When the click sounds, as a player says it (GS_CLICK).
   static let clicks = ["While recording", "Always", "Only the count-in", "Never"]
@@ -229,8 +231,8 @@ struct TopBar: View {
         .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Ink.raised.color))
       }
       .buttonStyle(Dims())
-      .accessibilityLabel("Key \(TopBar.key(app)), speed \(s.tempo)")
-      .accessibilityHint("Changes the key, the scale, the speed and the volume")
+      .accessibilityLabel("Key \(TopBar.key(app)), speed \(s.tempo), \(songs.name)")
+      .accessibilityHint("Your songs, and this one's key, scale, speed and volume")
       if takes.going { TakeButton() } else { Menu {
         Picker("The click sounds", selection: Binding(get: { app.song.click }, set: { app.setClick($0) })) {
           ForEach(0..<TopBar.clicks.count, id: \.self) { i in Text(TopBar.clicks[i]).tag(i) }
@@ -270,11 +272,15 @@ struct TopBar: View {
     .frame(height: 44)
   }
 
-  /// The key and the speed, as large as there is room beside the buttons.
+  /// The song's name, and under it the key and the speed, as large as there is room beside the buttons.
   private func keyAndSpeed(_ speed: String, least: CGFloat = 1) -> some View {
-    HStack(spacing: 9) {
-      Text(TopBar.key(app)).font(.look(17)).foregroundColor(Ink.cream.color)
-      Text(speed).font(.look(15, .medium).monospacedDigit()).foregroundColor(Ink.quiet.color)
+    VStack(alignment: .leading, spacing: 0) {
+      // (a long name ends in dots: the room is measured without it)
+      Text(songs.name).font(.look(12.5, .medium)).foregroundColor(Ink.quiet.color).truncationMode(.tail).frame(minWidth: 0, idealWidth: 0, alignment: .leading)
+      HStack(spacing: 8) {
+        Text(TopBar.key(app)).font(.look(16)).foregroundColor(Ink.cream.color)
+        Text(speed).font(.look(14.5, .medium).monospacedDigit()).foregroundColor(Ink.quiet.color)
+      }
     }
     .lineLimit(1)
     .minimumScaleFactor(least)

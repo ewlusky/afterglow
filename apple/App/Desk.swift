@@ -65,8 +65,8 @@ final class Desk: ObservableObject {
   @Published fileprivate var at = [Int](repeating: 0, count: Afterglow.tracks)
   fileprivate var beats = 0
 
-  // where the drummer sits: the track, and the number of the kit there
-  fileprivate var seat: (track: Int, sound: Int)?
+  // where the drummer sits: the track, and the kit it was told of
+  fileprivate var seat: (track: Int, kit: Beat.Kit)?
   // what fingers hold on the wheel and on the rings
   fileprivate var struck = Strikes()
   // the phrase was started so that an effect is heard on something
@@ -393,7 +393,8 @@ extension Desk {
     return Beat.Kit((0..<16).map { engine.kitPadName(sound, pad: $0) })
   }
 
-  func beat(_ change: (inout Beat) -> Void) {
+  /// The beat is played another way.
+  func turnBeat(_ change: (inout Beat) -> Void) {
     guard let app = app, let engine = app.engine else { return }
     var b = beat
     change(&b)
@@ -403,7 +404,7 @@ extension Desk {
   }
 
   /// The drummer starts on the kit in front, with the loops when they play; or stops, and the loops play on.
-  func beat(on: Bool) {
+  func startBeat(_ on: Bool) {
     guard let app = app, let engine = app.engine else { return }
     if on {
       if app.transport.phrase { app.phrase(false) }
@@ -426,15 +427,19 @@ extension Desk {
   private func sit(_ app: Afterglow, _ t: Int) {
     guard let engine = app.engine else { return }
     if let old = seat, old.track != t { engine.set(GS_PARTS_ON, old.track, 0) }
-    seat = (t, Int(engine.get(GS_SOUND, t)))
-    Beat.seat(kit(app, t), track: t, on: engine)
+    let k = kit(app, t)
+    seat = (t, k)
+    Beat.seat(k, track: t, on: engine)
   }
 
   /// Another sound came to the drummer's track: another kit, whose drums are elsewhere, or no kit, and it stops.
   fileprivate func follow(kit app: Afterglow) {
     guard let engine = app.engine else { return }
-    if let s = seat, Int(engine.get(GS_SOUND, s.track)) != s.sound {
-      if engine.soundIsKit(Int(engine.get(GS_SOUND, s.track))) { sit(app, s.track) } else {
+    if let s = seat {
+      if engine.soundIsKit(Int(engine.get(GS_SOUND, s.track))) {
+        // (by its drums: another pack's kit can come under the same number)
+        if kit(app, s.track) != s.kit { sit(app, s.track) }
+      } else {
         engine.post(.screen, PE.groove, 0, 0)
         engine.set(GS_PARTS_ON, s.track, 0)
         seat = nil
