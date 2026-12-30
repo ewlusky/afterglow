@@ -31,7 +31,7 @@ final class Desk: ObservableObject {
   fileprivate var pressed: Set<Int> = []
   let strings = StringsRinging()
   private let strum = ChordStrum()
-  private var heard: DispatchWorkItem?
+  private var trying: DispatchWorkItem?
   /// The sounds that are loved, and those a person stayed with.
   @Published fileprivate(set) var finds = SoundShelf.kept(in: .standard) ?? SoundShelf()
   func shelve(_ change: (inout SoundShelf) -> Void) {
@@ -326,6 +326,24 @@ extension Desk {
     for i in touched { touch(card: i, nil) }
   }
 
+  /// Another song's chords, arp and effects, and the shapes of its chords; its own settings are on the engine already.
+  func wear(_ song: Extras, _ shapes: ChordBook) {
+    guard let app = app, let engine = app.engine else { return }
+    kept?.cancel()
+    strings.silence()
+    letGo()
+    page = .pads
+    app.showMixer = false
+    extras = Extras.wear(song, engine)
+    extras.keep(in: .standard)
+    book = shapes
+    book.keep(in: .standard)
+    chosen = nil
+    shelf = LoopShelf(tracks: Afterglow.tracks)
+    faces = [FaceLife](repeating: FaceLife(), count: Afterglow.tracks)
+    speak()
+  }
+
   /// Another page: nothing the last one started plays on.
   fileprivate func left(_ old: DeskPage) {
     stopShowing()
@@ -387,9 +405,9 @@ extension Desk {
       struck.change(finger, to: ChordWay.notes(spot, d), track: t, press: 45, velocity: 88) { a, b, c, _ in app.screen(a, b, c) }
     }
     guard !held else { return }
-    heard?.cancel()
+    trying?.cancel()
     let w = DispatchWorkItem { [weak self] in self?.lift(99) }
-    heard = w
+    trying = w
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.8, execute: w)
   }
 

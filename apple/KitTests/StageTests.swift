@@ -353,6 +353,58 @@ final class StageTests: XCTestCase {
     XCTAssertEqual(stage.packSounds, ["", "Made Up.zip/7", "", ""], "and the pack sound's id is there for the app to find it by")
   }
 
+  /// Another song's players in place of these, and back; what a song says that makes no sense; and a new song's.
+  func testAnotherSongsPlayers() throws {
+    let name = "stage.test.\(UUID().uuidString)"
+    let keep = try XCTUnwrap(UserDefaults(suiteName: name))
+    defer { keep.removePersistentDomain(forName: name) }
+    let engine = try XCTUnwrap(stageEngine()), stage = GlowStage(engine: engine, keep: keep), fresh = stage.fresh
+    XCTAssertEqual(stage.kept, fresh, "a stage starts as a new song has it")
+    let pad = source(1, .lightpad, port: 2, serial: "LPMTESTPAD00000A")
+    stage.update([pad])
+    stage.move(pad, to: .right)
+    stage.setLayout(3, seat: .right)
+    stage.setSound(fresh.sounds[1], track: 2)
+    stage.setSound(engine.builtinCount + 1, track: 1, pack: "Made Up.zip/7")
+    stage.setLevel(0.25, track: 2)
+    stage.setPan(-0.5, track: 0)
+    stage.setMuted(true, track: 3)
+    let song = stage.kept, saved = try JSONEncoder().encode(song)
+    stage.touch(.left, finger: 1, note: 40, on: true)
+    XCTAssertFalse(play(engine, stage).strips[0].sounding.isEmpty)
+
+    stage.wear(fresh)
+    var p = play(engine, stage)
+    XCTAssertEqual(stage.kept, fresh)
+    XCTAssertEqual(p.strips.map { $0.sound }, fresh.sounds)
+    XCTAssertEqual(p.strips.map { $0.level }, GlowStage.start)
+    XCTAssertEqual(p.strips.map { $0.pan }, [0, 0, 0, 0])
+    XCTAssertFalse(p.strips.contains { $0.muted })
+    XCTAssertEqual(stage.seats[pad.id], .right, "who sits where is not the song's")
+    XCTAssertEqual(stage.layouts[2], 3)
+    for _ in 0..<40 { p = play(engine, stage) }
+    XCTAssertTrue(p.strips[0].sounding.isEmpty, "a note of the old song sounds on")
+
+    stage.wear(try JSONDecoder().decode(GlowStage.Kept.self, from: saved))
+    p = play(engine, stage)
+    XCTAssertEqual(stage.kept, song, "and the first one is back")
+    XCTAssertEqual(p.strips.map { $0.sound }, song.sounds, "the pack's sound is still to come")
+    XCTAssertEqual(p.strips.map { $0.muted }, [false, false, false, true])
+    XCTAssertEqual(GlowStage(engine: engine, keep: keep).kept, song, "also after a launch")
+
+    var odd = song
+    (odd.sounds, odd.packs, odd.levels, odd.pans, odd.muted) = ([-3, 9999], [], [7, .nan, 0.5], [.infinity], [])
+    stage.wear(odd)
+    XCTAssertEqual(stage.kept.sounds, fresh.sounds)
+    XCTAssertEqual(stage.kept.packs, fresh.packs)
+    XCTAssertEqual(stage.kept.levels, [1, fresh.levels[1], 0.5, fresh.levels[3]])
+    XCTAssertEqual(stage.kept.pans, fresh.pans)
+    XCTAssertEqual(stage.kept.muted, fresh.muted)
+    stage.wear(try JSONDecoder().decode(GlowStage.Kept.self, from: Data(#"{"sounds":[2,2,2,2]}"#.utf8)))
+    XCTAssertEqual(stage.kept.sounds, [2, 2, 2, 2], "a song of another build, that says no more than that")
+    XCTAssertEqual(stage.kept.levels, fresh.levels)
+  }
+
   func testOneRecButtonForWhoeverPlayedLast() {
     guard let engine = stageEngine() else { return XCTFail("no engine of three views opened") }
     let stage = GlowStage(engine: engine, keep: nil)
@@ -1094,6 +1146,73 @@ final class StageTests: XCTestCase {
     p = play(engine, stage)
     XCTAssertNotEqual(p.strips[2].layout, -1)
     XCTAssertEqual(stage.layouts, [keyboard, keyboard, -1], "(the kit's seat keeps what was chosen for it, for a sound that is no kit)")
+  }
+
+  // MARK: the punch-ins
+
+  /// Sixteen pads on all that plays: under the screen's own fingers, which no loop records, and as a player's sound, which
+  /// it keeps after a launch and in a song, and whose loop holds them again.
+  func testThePunchIns() throws {
+    let name = "stage.test.\(UUID().uuidString)"
+    let keep = try XCTUnwrap(UserDefaults(suiteName: name))
+    defer { keep.removePersistentDomain(forName: name) }
+    let engine = try XCTUnwrap(stageEngine()), stage = GlowStage(engine: engine, keep: keep), punches = GlowEngine.punchIns
+    XCTAssertEqual(engine.soundName(punches), "PUNCH-INS", "the number is the engine's own (app/ag_engine.h AG_SOUND_PUNCH)")
+    XCTAssertTrue(engine.soundIsKit(punches))
+    XCTAssertTrue(engine.isOwn(sound: punches) && engine.isOwn(sound: 0))
+    XCTAssertFalse(engine.isOwn(sound: engine.builtinCount) || engine.isOwn(sound: -1), "a slot's sound is a person's")
+    XCTAssertEqual(engine.ownSounds.count, engine.builtinCount + 1)
+
+    // the screen's own fingers
+    var p = play(engine, stage)
+    XCTAssertEqual(p.punches, GlowStage.Punches())
+    stage.punch(1, lean: 0)
+    stage.punch(13, lean: 0.4)
+    p = play(engine, stage)
+    XCTAssertTrue(p.punches.held(1) && p.punches.held(13))
+    XCTAssertEqual(p.punches, GlowStage.Punches(down: 1 << 1 | 1 << 13, now: 1, step: 0), "one of the first twelve plays, an effect goes on top")
+    stage.punch(1, lean: 1)
+    p = play(engine, stage, frames: 96_000)
+    XCTAssertEqual(p.punches.step, 3, "a finger that leans in takes it all the way")
+    XCTAssertEqual(p.live.punches, p.punches)
+    XCTAssertEqual(p.still.punches, GlowStage.Punches(), "a finger does not make the whole screen again")
+    stage.punch(1, lean: nil)
+    stage.punch(13, lean: nil)
+    stage.punch(16, lean: 1)
+    p = play(engine, stage)
+    XCTAssertEqual(p.punches, GlowStage.Punches(), "all three let go, and there is no seventeenth")
+
+    // as the right pad's sound: a finger on its surface is a pad, and its loop holds it again
+    stage.setSound(punches, track: 2)
+    p = play(engine, stage)
+    XCTAssertEqual(p.strips[2].sound, punches)
+    XCTAssertTrue(p.strips[2].kit)
+    XCTAssertEqual(p.strips[2].notes, Array(36..<52))
+    stage.setClick(3)
+    stage.record(track: 2)
+    play(engine, stage)
+    stage.touch(.right, finger: 1, note: 36 + 4, on: true)
+    p = play(engine, stage, frames: 14_400)
+    XCTAssertEqual(p.punches.down, 1 << 4)
+    stage.touch(.right, finger: 1, note: 36 + 4, on: false)
+    XCTAssertEqual(play(engine, stage).punches.down, 0)
+    stage.record(track: 2)
+    for _ in 0..<60 where p.strips[2].loop.state != .playing { p = play(engine, stage) }
+    XCTAssertEqual(p.strips[2].loop.state, .playing)
+    var again = false
+    for _ in 0..<80 where !again { again = play(engine, stage).punches.held(4) }
+    XCTAssertTrue(again, "the loop goes round and the pad is held again")
+
+    // kept: after a launch, in a song, and gone with a new one
+    let song = try JSONDecoder().decode(GlowStage.Kept.self, from: JSONEncoder().encode(stage.kept))
+    XCTAssertEqual(song.sounds[2], punches)
+    XCTAssertEqual(GlowStage(engine: engine, keep: keep).kept.sounds[2], punches)
+    stage.wear(stage.fresh)
+    XCTAssertEqual(play(engine, stage).strips[2].sound, stage.fresh.sounds[2])
+    stage.wear(song)
+    XCTAssertEqual(play(engine, stage).strips[2].sound, punches)
+    stage.setSound(engine.builtinCount + 1, track: 2, pack: "Made Up.zip/7")
+    XCTAssertEqual(stage.kept.sounds[2], stage.fresh.sounds[2], "while a pack's sound is on its way back, one that can be heard plays")
   }
 
   // MARK: before pretend instruments

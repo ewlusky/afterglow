@@ -20,6 +20,8 @@ struct PadSeat: View {
         // (a Lightpad's own pads; else the layout that suits the sound)
         if strip.instruments.contains(where: { $0.kind == .lightpad }) {
           PadsHost(seat: seat, board: board(strip, look, ink))
+        } else if strip.sound == GlowEngine.punchIns {
+          PunchPads(track: t).padding(6)
         } else {
           LayoutHost(seat: seat, layout: Layouts.layout(max(0, strip.layout), look: look), ink: ink)
         }
@@ -103,7 +105,12 @@ struct KeySeat: View {
     let t = desk.keysTrack
     if let engine = model.engine, desk.strip(t) != nil {
       let look = NoteLook(engine: engine, track: t), ink = Ink.track(t)
-      KeysHost(board: Keys.board(low: desk.low, whites: KeySeat.whites(desk.strip(1), width), ink: ink, look: look), track: t)
+      Group {
+        // (which player's they are is settled when they come up)
+        if look.sound == GlowEngine.punchIns { PunchPads(track: t).padding(6).id(t) } else {
+          KeysHost(board: Keys.board(low: desk.low, whites: KeySeat.whites(desk.strip(1), width), ink: ink, look: look), track: t)
+        }
+      }
         .background(ink.panel.color)
         .overlay { CountOver(track: t, ink: ink) }
         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
@@ -193,13 +200,13 @@ struct SeatLabel: View {
 
   /// A pad's layout; a kit has only its drums.
   private func layout(_ strip: GlowStage.Strip?) -> some View {
-    let n = max(0, strip?.layout ?? 0)
+    let n = max(0, strip?.layout ?? 0), words = strip?.sound == GlowEngine.punchIns ? "Punch-ins" : n < Layouts.names.count ? Layouts.names[n] : ""
     return Button {
       desk.step(to: seat.rawValue)
       desk.panel = .layouts(seat)
     } label: {
       HStack(spacing: 5) {
-        Text(n < Layouts.names.count ? Layouts.names[n] : "").font(.look(15)).foregroundColor(Ink.cream.color).lineLimit(1).minimumScaleFactor(0.7)
+        Text(words).font(.look(15)).foregroundColor(Ink.cream.color).lineLimit(1).minimumScaleFactor(0.7)
         if !(strip?.kit ?? false) { Image(systemName: "chevron.down").font(.system(size: 11, weight: .bold)).foregroundColor(Ink.cream.color) }
       }
       .frame(height: StageLayout.label)
@@ -207,7 +214,7 @@ struct SeatLabel: View {
     }
     .buttonStyle(Dims())
     .disabled(strip?.kit ?? true)
-    .accessibilityLabel("Layout: \(n < Layouts.names.count ? Layouts.names[n] : "")")
+    .accessibilityLabel("Layout: \(words)")
   }
 
   /// Which keys are on the glass, and an octave down or up.

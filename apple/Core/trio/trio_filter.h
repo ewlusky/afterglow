@@ -9,9 +9,6 @@
 #define TRIO_FILTER_H
 #include "trio_int.h"
 
-#ifndef LAW_MG                   /* 1: Mgf and MgX are the code reading's ladder (cypher2-q10), 0: our TPT ladder */
-#define LAW_MG 1
-#endif
 #ifndef LAW_TAP_S                /* LAW ladder modes' levels: see TR_TAPN */
 #define LAW_TAP_S -0.29
 #endif
@@ -249,7 +246,7 @@ static inline void tr_filt_set(tr_filt *f, int modeval, double hz, double res, d
     f->out = (mode == FM_L2 || mode == FM_L4) ? 0 : (mode == FM_B2 || mode == FM_B4) ? 1 : (mode == FM_H2 || mode == FM_H4) ? 2 : mode == FM_P4 ? 3 : 4;
     /* LAW svf gain: what goes in, as Drive sets it (no make-up: Drive -30 dB is 30 dB down) */
     f->gin = drive;
-  } else if (LAW_MG && (kind == FT_MGF || kind == FT_MGX)) {
+  } else if (kind == FT_MGF || kind == FT_MGX) {
     /* LAW mg (cypher2-q10-answer.md statements 5 to 9; the lab's `filter`, `drive` and `ring`): feedback 4.02 x Res
      * (MgX 0.65 of it), held to 0..32 and running on past 100 %, made up by (1 + k) at the input, with Drive as a plain
      * gain; MgX takes a quarter of that. The modes are the plain mixes of the stages' bent outputs */
@@ -415,7 +412,7 @@ static inline double tr_jq_run(tr_filt *f, double x, double fm) {
 static inline double tr_filt_run(tr_filt *f, double x, double fm) {
   double *s = f->s;
   f->hz += f->dhz;
-  if (LAW_MG && (f->kind == FT_MGF || f->kind == FT_MGX)) return tr_mg_run(f, x, fm);
+  if (f->kind == FT_MGF || f->kind == FT_MGX) return tr_mg_run(f, x, fm);
   if (LAW_JQ && f->kind == FT_JPT) return tr_jq_run(f, x, fm);
   if (f->kind == FT_SVF || f->kind == FT_MGF || f->kind == FT_MGX || f->kind == FT_JPT) {
     if (!f->gok || f->dhz != 0 || fm != 0) {

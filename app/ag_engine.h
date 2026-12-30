@@ -135,6 +135,10 @@ typedef struct {
   int32_t headroom;                   /* 1: a mix too loud for the output's soft knee is turned down before it gets there
                                          (ag_engine.c headroom_sub) */
 #endif
+#ifdef AG_PUNCH
+  float punch[3];                     /* the punch-ins' DICE, TOUCH and TIGHT for the page's own fingers, 0..1 (0.5: as they
+                                         come); a player whose sound is PUNCH-INS has its own three knobs for them */
+#endif
 } ag_params;
 extern ag_params ag_prm;
 extern volatile int32_t ag_voice_limit;      /* voices that may sound at once (the app lowers it when the chip runs hot) */
@@ -160,7 +164,27 @@ void ag_note_delay(int frames);               /* (0.4) the notes started from no
                                                  frames into the block (to a control step: 32 frames); 0: at its start */
 void ag_click(int at, int accent);            /* (0.4) the loops' click, this many frames into the block (accent: a bar's
                                                  first beat) */
+#ifdef AG_CLICK_APART
+void ag_click_to(float *to);                  /* the click goes here, a block of it, and not into the mix (0: into the mix);
+                                                 only where it sounds is written */
+#endif
 void ag_track_off(int track);                 /* the notes of a track let go (its sound changed under them: they keep it) */
+
+#ifdef AG_PUNCH
+/* ---- the punch-ins (ag_punch.h): sixteen pads that do something to all that plays while they are held -------------
+   Two ways to them: the page's own fingers (ag_punch), and the notes of a player whose sound is PUNCH-INS, a kit whose pads
+   they are. That player's loops play them again like any other touch. The audio interrupt, before ag_block_begin. */
+#define AG_PUNCHES 16
+#define AG_SOUND_PUNCH 1000           /* PUNCH-INS as a track's sound: past every built-in one and every slot, so that no other
+                                         sound's number moves (ag_sound_count does not count it) */
+void ag_punch(int pad, int on, float lean);   /* a finger of the page's own on a pad, leaning in 0..1; on 0: it left */
+void ag_punch_fx(int slot, int on);            /* the FX pad's own finger on a slot (PE_FX): beside the pads on the same one */
+void ag_punch_clock(int run, int bar, float u);   /* each block, from the player. run 1: the loops' clock: its bar, and the units
+                                         (24576 a beat) into it where the block begins. run 0: it stands; u: how far into a beat
+                                         an arp is, if one plays (0: none, the grid begins with the touch) */
+const char *ag_punch_name(int pad);
+uint32_t ag_punch_col(int pad);
+#endif
 
 /* ---- for the screen ------------------------------------------------------------------------------------------- */
 typedef struct {
@@ -172,6 +196,10 @@ typedef struct {
   volatile float fx_lvl[AG_FX_SLOTS];          /* each FX slot: how open its effect is (0..1), and how much of it still rings */
   volatile float fx_tail[AG_FX_SLOTS];
   volatile int32_t fx_busy;                    /* bit f: processor f (FXF_*) runs */
+#ifdef AG_PUNCH
+  volatile int32_t punch_down, punch_now;      /* bit p: pad p is held; the one of the first twelve that plays (-1: none) */
+  volatile int32_t punch_step, punch_n;        /* how far it is leaned into, 0..3; how often it cut so far (16 bits) */
+#endif
 } ag_state_t;
 extern ag_state_t ag_st;
 

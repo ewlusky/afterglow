@@ -100,7 +100,7 @@ extension ChordWheel {
   /// that the key has first; downwards it is suspended, then has the other third.
   func ladder(_ s: Spot) -> [ChordShape] {
     let small = s.bare.notes.count > 1 && s.bare.notes[1] == 3, flat = own.contains((s.root + 10) % 12) && !own.contains((s.root + 11) % 12)
-    let down: [ChordShape] = [.sus4, .sus2, small ? .major : .minor, .sevenSus, .diminished, .halfDiminished, .diminishedSeven, .augmented]
+    let down: [ChordShape] = [.sus4, .sus2, small ? .minor : .major, small ? .major : .minor, .sevenSus, .diminished, .halfDiminished, .diminishedSeven, .augmented]
     let up: [ChordShape] = small ? [.minorSeven, .minorNine, .minorSix, .seven, .nine, .majorSeven, .majorNine, .addNine, .six]
       : (flat ? [.seven, .nine] : [.majorSeven, .majorNine]) + [.addNine, .six] + (flat ? [.majorSeven, .majorNine] : [.seven, .nine]) + [.minorSeven, .minorNine, .minorSix]
     // (the one it is by itself is there once, as its own)
