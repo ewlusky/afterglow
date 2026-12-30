@@ -207,6 +207,15 @@ static void arrangement(void)
   ask(PE_LOOPS, AGLT_INSERT, 255 | 7 << 8); block(); ask(PE_LOOPS, AGLT_CLEAR, 0); block();
   run(12); OK(lt_now == 1 && lt_song == AGL_SONG_ON, "a letter with nothing in it is passed over");
   ask(PE_LOOPS, AGLT_WIPE, 0); block(); OK(agp_lt.song == AGL_SONG_OFF && agp_lt.steps == 0, "wiped: it is off");
+  for (int how = 0; how < 2; how++) {                /* Stay goes with the arrangement: the next one moves on */
+    if (tp_run) ask(PE_TRANSPORT, 0, 0);
+    two(); ask(PE_LOOPS, AGLT_LETTER, 0); to_line(); block();
+    ask(PE_LOOPS, AGLT_INSERT, 255); ask(PE_LOOPS, AGLT_SONG, 1); ask(PE_LOOPS, AGLT_STAY, 1); block();
+    const int stayed = agp_lt.stay; if (how) ask(PE_LOOPS, AGLT_REMOVE, 0); else ask(PE_LOOPS, AGLT_WIPE, 0);
+    ask(PE_LOOPS, AGLT_INSERT, 255); ask(PE_LOOPS, AGLT_INSERT, 255 | 1 << 8); ask(PE_LOOPS, AGLT_SONG, 1); block();
+    run(4.5f); OK(stayed && !agp_lt.stay && lt_now == 1, "%s while it stayed: the next arrangement goes on", how ? "its last letter taken out" : "wiped");
+    ask(PE_LOOPS, AGLT_WIPE, 0); block();
+  }
   for (int i = 0; i < 70; i++) { ask(PE_LOOPS, AGLT_INSERT, 255); block(); }
   OK(agp_lt.steps == AGL_STEPS, "it holds %d", (int)agp_lt.steps);
 }

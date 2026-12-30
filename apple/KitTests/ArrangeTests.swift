@@ -39,6 +39,18 @@ final class ArrangeTests: XCTestCase {
     XCTAssertEqual(Arranging.foot(l, two, 2), .letter(plays: false, comes: true), "a new one on its way, with nothing in it yet")
   }
 
+  func testATapCallsOffTheLetterThatWasAskedFor() {
+    var l = GlowLetters()
+    l.next = 1
+    l.asked = .end
+    XCTAssertTrue(Arranging.tap(l, 1) == (atEnd: true, off: true), "asked for the end: the same once more takes it back")
+    XCTAssertTrue(Arranging.tap(l, 2) == (atEnd: false, off: false), "another one instead, on the bar")
+    l.asked = .bar
+    XCTAssertTrue(Arranging.tap(l, 1) == (atEnd: false, off: true))
+    l.asked = .no
+    XCTAssertTrue(Arranging.tap(l, 1) == (atEnd: false, off: false), "the arrangement's next one, asked for by hand")
+  }
+
   func testTheWords() {
     var l = GlowLetters()
     XCTAssertEqual(Arranging.play(l).words, "Play it")

@@ -37,6 +37,13 @@ enum Arranging {
     }
   }
 
+  /// A tap on a letter: it comes in on the next bar line. The one that was asked for already is called off, and for that it is
+  /// asked for once more just as it was: on the bar, or at the end.
+  static func tap(_ l: GlowLetters, _ letter: Int) -> (atEnd: Bool, off: Bool) {
+    let off = l.next == letter && l.asked != .no
+    return (off && l.asked == .end, off)
+  }
+
   /// The button that plays the arrangement.
   static func play(_ l: GlowLetters) -> (words: String, on: Bool) {
     switch l.song {

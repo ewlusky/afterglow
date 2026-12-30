@@ -2341,7 +2341,7 @@ static void lt_ask(int what, int b)
       }
     }
   }
-  if (!lt_n) { lt_song = AGL_SONG_OFF; lt_i = -1; }
+  if (!lt_n) { lt_song = AGL_SONG_OFF; lt_i = -1; lt_stay = 0; }
 }
 #define lp_ask lt_ask                                /* PE_LOOPS */
 static void lt_tell(void)

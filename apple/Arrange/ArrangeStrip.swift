@@ -12,12 +12,17 @@ extension StageDesk {
   /// (a letter that is asked for is heard: the clock starts if it stood)
   private func heard() { if let model = model, !model.picture.playing, model.picture.recording < 0 { model.transport(play: true) } }
 
-  func bring(letter: Int, atEnd: Bool = false) {
+  func bring(letter: Int) {
     guard let model = model else { return }
-    let off = model.letters.next == letter && model.letters.asked != .no
+    let tap = Arranging.tap(model.letters, letter)
     band.shelf.drop()
-    model.stage?.bring(letter: letter, atEnd: atEnd)
-    if !off { heard() }
+    model.stage?.bring(letter: letter, atEnd: tap.atEnd)
+    if !tap.off { heard() }
+  }
+  func bringAtEnd(letter: Int) {
+    band.shelf.drop()
+    model?.stage?.bring(letter: letter, atEnd: true)
+    heard()
   }
   func begin(letter: Int, empty: Bool) {
     band.shelf.drop()
@@ -147,7 +152,8 @@ struct LetterFoot: View {
       switch foot {
       case .letter(let plays, let comes):
         Menu {
-          Button { desk.bring(letter: row, atEnd: true) } label: { Label("Bring it in when this one ends", systemImage: "arrow.turn.down.right") }.disabled(plays)
+          Button { desk.bringAtEnd(letter: row) } label: { Label("Bring it in when this one ends", systemImage: "arrow.turn.down.right") }
+            .disabled(plays || comes && l.asked == .end)
           Button { model.stage?.arrange(row) } label: { Label("Add it to the arrangement", systemImage: "text.append") }
           Button(role: .destructive) { model.stage?.clear(letter: row) } label: { Label("Clear \(GlowLetters.name(row))", systemImage: "trash") }
             .disabled(!Parts.any(model.picture.sets, in: row))
