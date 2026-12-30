@@ -42,14 +42,14 @@ with ink contrast >= 4.5, `phrase`). `sounds.json` stores only knob values that 
 
 ## Signal flow (per voice, per sample, 32-frame sub-blocks)
 
-State per voice: 2048-frame float delay line (delay 4..2044 samples after phase compensation; pitch
+State per voice: 2048-frame float delay line (delay 2..2044 samples after phase compensation; pitch
 clamped to about 23 Hz .. 12 kHz at 48 kHz), write position, envelope `env`, smoothed bend/press/slide,
 chiff, three LFO phases, loop-filter state, sub phase, 32-bit LCG state. No allocation, no locks, no
 mutable globals; everything lives in the copy (about 194.3 KB).
 
 - **`say` events:** `AGM_NOTE_ON` (`id`, `index` = MIDI key 0..127, `v` = strike 0..1): reuse active id
-  or a free voice, else steal the quietest; clear the voice; base frequency
-  `440 * 2^((key-69)/12)`; `chiff = 0.9 * strike`; envelope starts 0; bend/press/slide 0.
+  or a free voice, else steal the quietest (released ones first); clear the voice; base frequency
+  `440 * 2^((key-69)/12)`; `chiff = 0.9 * strike`; `touch = 0.6 + 0.5 * strike`; envelope starts 0; bend/press/slide 0.
   `AGM_BEND` (any finite semitones; target clamped only at -240..240 so `exp2f` stays finite),
   `AGM_PRESS` (0..1), `AGM_SLIDE` (-1..1) set smoothed targets for that id. `AGM_NOTE_OFF` sets held=0
   and the lift-scaled release. `AGM_KNOB` stores row values (clamped 0..1). `AGM_QUIET`
@@ -64,7 +64,9 @@ mutable globals; everything lives in the copy (about 194.3 KB).
   2. Smooth bend/press/slide; vibrato `vib = sin(vib_phase) * 0.45*vibrato`;
      `freq = base_freq * 2^((bend_cur + vib)/12)` (clamped >= 8 Hz).
   3. Loop coefficient `a = loop_a * (1 + 0.5*slide)` (clamped 0.0004..0.96).
-  4. Closed-open tube with inverting reflection: `delay = sr/(2*freq) - (1-a)/a`, clamped 4..2044;
+  4. Closed-open tube with inverting reflection: `delay = sr/(2*freq) - comp`, clamped 2..2044,
+     where `comp` is the loop filter's phase delay at `freq`, `atan2((1-a)*sin w, 1-(1-a)*cos w)/w`, set per sub-block and
+     ramped over it;
      read fractional delay by linear interpolation (read before write). `lp_z += a*(delayed - lp_z)`;
      `filtered = lp_z`.
   5. Growl and pressure:
@@ -78,7 +80,7 @@ mutable globals; everything lives in the copy (about 194.3 KB).
      `w = (valve + noise - reflect*filtered) / (1 + 0.2*|...|)`; store `w` in the line and advance.
   9. Sub: `sub = sin(sub_phase) * sub_gain`; `sub_phase += pi * freq / sr` (actual delay-clamped
      frequency), wrap 2*pi.
-  10. Voice output: `(0.9*delayed + 0.10*valve + sub) * env * out_gain * (0.65 + 0.85*press_cur)`,
+  10. Voice output: `(0.9*delayed + 0.10*valve + sub) * env * touch * out_gain * (0.65 + 0.85*press_cur)`,
       panned by `pan_l/pan_r` and summed; `chiff *= exp(-1/(0.018*sr))`.
 - **Mix:** sum voices; DC blocker per channel `y = x - x1 + 0.995*y1`; final soft limiter
   `y / (1 + |y|)` bounds output to (-1, 1); every output frame is written. No sound inputs in v1.

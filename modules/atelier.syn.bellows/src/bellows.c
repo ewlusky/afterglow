@@ -30,6 +30,9 @@ typedef struct {
     float sub_phase;
     float lp_z;
     float base_freq;
+    float comp;        /* the loop filter's delay at this pitch, in samples, and its way through a sub-block */
+    float comp_step;
+    float touch;       /* how loud the strike makes it */
     unsigned rng;
 } bellows_voice;
 
@@ -212,12 +215,13 @@ static void bellows_note_on(void *mem, int id, int key, float strike)
         }
     }
     if (!v) {
-        /* All 16 sounding: steal the quietest envelope. */
-        float best = 2.0f;
+        /* All 24 sounding: steal the quietest envelope. */
+        float best = 4.0f;   /* a note still held goes last: one that began just now has no envelope yet */
         int best_i = 0;
         for (i = 0; i < BL_MAX_VOICES; ++i) {
-            if (st->voices[i].env < best) {
-                best = st->voices[i].env;
+            float e = st->voices[i].env + (st->voices[i].held ? 2.0f : 0.0f);
+            if (e < best) {
+                best = e;
                 best_i = i;
             }
         }
@@ -235,6 +239,7 @@ static void bellows_note_on(void *mem, int id, int key, float strike)
     if (base > 0.45f * st->rate) base = 0.45f * st->rate;
     v->base_freq = base;
     v->chiff = strike * 0.9f;
+    v->touch = 0.6f + 0.5f * strike;
     v->release_coeff = 1.0f - expf(-1.0f / (st->release_time * st->rate));
     v->growl_phase = (float)idx * 1.7f;
     v->vib_phase = (float)idx * 2.3f;
@@ -309,6 +314,18 @@ static void bellows_tempo(void *mem, float bpm)
     st->tempo = bpm;
 }
 
+/* What the one-pole loop filter delays a tone of `freq`, in samples: its phase there over its frequency. (1-a)/a is only true
+ * far below the cutoff; high dark notes would be up to a semitone sharp with it. */
+static void bl_tune(const struct bellows_state *st, bellows_voice *v, int n)
+{
+    float semis = bl_clamp(v->bend_cur + sinf(v->vib_phase) * st->vib_depth, -240.0f, 240.0f);
+    float w = BL_TWO_PI * bl_clamp(v->base_freq * exp2f(semis * (1.0f / 12.0f)), 8.0f, 0.45f * st->rate) / st->rate;
+    float a = bl_clamp(st->loop_a * (1.0f + 0.5f * v->slide_cur), 0.0004f, 0.96f);
+    float to = atan2f((1.0f - a) * sinf(w), 1.0f - (1.0f - a) * cosf(w)) / w;
+    if (v->comp <= 0.0f) v->comp = to;      /* a new note */
+    v->comp_step = (to - v->comp) / (float)n;
+}
+
 static void bellows_render(void *mem, float *out_l, float *out_r, int frames)
 {
     struct bellows_state *st = (struct bellows_state *)mem;
@@ -321,6 +338,8 @@ static void bellows_render(void *mem, float *out_l, float *out_r, int frames)
         int s, vi;
         if (n > 32) n = 32;
         bellows_recompute(st);
+        for (vi = 0; vi < BL_MAX_VOICES; ++vi)
+            if (st->voices[vi].active) bl_tune(st, &st->voices[vi], n);
 
         for (s = 0; s < n; ++s) {
             float mix_l = 0.0f, mix_r = 0.0f;
@@ -367,12 +386,12 @@ static void bellows_render(void *mem, float *out_l, float *out_r, int frames)
                 if (a < 0.0004f) a = 0.0004f;
 
                 /* A closed-open tube with an inverting reflection has its fundamental at
-                 * sr / (2 * round-trip half length). Compensate the one-pole loop filter's
-                 * low-frequency phase delay (1-a)/a so tuning stays close to the note. */
-                delay = st->rate / (2.0f * freq) - (1.0f - a) / a;
-                if (delay < 4.0f) delay = 4.0f;
+                 * sr / (2 * round-trip half length). The loop filter's own delay (bl_tune) counts. */
+                v->comp += v->comp_step;
+                delay = st->rate / (2.0f * freq) - v->comp;
+                if (delay < 2.0f) delay = 2.0f;
                 if (delay > (float)(BL_MAX_DELAY - 4)) delay = (float)(BL_MAX_DELAY - 4);
-                freq = st->rate / (2.0f * (delay + (1.0f - a) / a));
+                freq = st->rate / (2.0f * (delay + v->comp));
 
                 rp = (float)v->pos - delay;
                 while (rp < 0.0f) rp += (float)BL_MAX_DELAY;
@@ -417,7 +436,7 @@ static void bellows_render(void *mem, float *out_l, float *out_r, int frames)
                 v->sub_phase += BL_PI * freq / st->rate;
                 if (v->sub_phase >= BL_TWO_PI) v->sub_phase -= BL_TWO_PI;
 
-                voice_out = (delayed * 0.9f + valve * 0.10f + sub) * v->env * out_gain *
+                voice_out = (delayed * 0.9f + valve * 0.10f + sub) * v->env * v->touch * out_gain *
                             (0.65f + 0.85f * v->press_cur);
                 v->chiff *= st->chiff_coeff;
 
