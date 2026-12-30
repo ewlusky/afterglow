@@ -75,13 +75,19 @@ int ag_pcm_slot_synth(int slot, const agb_sound *b, const agb_synth *o);
      AGH_BEND   v semitones from the note          AGH_PRESS  v 0..1          AGH_SLIDE  v -1..1 from where it landed
      AGH_QUIET  every voice silent at once         AGH_MACRO  note the macro 0..2, v -1..1 (0: as it was made)
      AGH_TEMPO  v beats a minute
+   and to one that asks for it (song): where the song is, before anything it plays there; `at` is 0
+     AGH_SONG   note 1 the loops' clock runs, v its place in beats where the block begins (every block); 0 it stands (once)
+     AGH_KEY    note the root's pitch class, ch the scale's notes as bits (bit 0 the root): when it changes
+     AGH_CHORD  the same for the chord that is held or played now; ch 0: none
    render: n frames (32 .. AG_BLOCK, by 32) into l and r. */
-enum { AGH_ON, AGH_OFF, AGH_BEND, AGH_PRESS, AGH_SLIDE, AGH_QUIET, AGH_MACRO, AGH_TEMPO };
+enum { AGH_ON, AGH_OFF, AGH_BEND, AGH_PRESS, AGH_SLIDE, AGH_QUIET, AGH_MACRO, AGH_TEMPO, AGH_SONG, AGH_KEY, AGH_CHORD };
 typedef struct {
   void *ctx;
   void (*say)(void *ctx, int what, int at, int ch, int note, float v);
   void (*render)(void *ctx, float *l, float *r, int n);
+  int song;                                     /* 1: it is told the song's place, key and chord */
 } ag_host;
+void ag_host_song(int run, float beat, int key, int scale, int root, int chord);   /* each block, from the player */
 /* b as above (its name, kind, colours, macros' names and gain are read). h = 0: the sound's name and colours only, for a
    copy of the engine that never plays. 1, or 0 (the slot is then empty) */
 int ag_pcm_slot_host(int slot, const agb_sound *b, const ag_host *h);

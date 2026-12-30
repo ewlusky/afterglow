@@ -1,5 +1,15 @@
 # Changes in the module kit
 
+## 30 December 2026, later
+
+- Atelier shows a module's standard pages in its colours, as **Synth** on the bench. What a player turns is kept with the song by the rows' keys.
+- A copy hears the song: `AGM_PLAY`, `AGM_BEAT`, `AGM_STOP`, `AGM_KEY` and `AGM_CHORD` come from the player.
+- Atelier has a module's sounds in its list of sounds, under "Synths". `apple/tools/modules.py` builds a module in (INTAKE.md, step 8).
+- The app's engine plays instruments: `apple/Core/glow_agm.c`. `apple/Core/test/run.sh` plays every sound of every module in it.
+- New: the unit `count` for plain whole numbers, and `show` for a picture that starts hidden and lights up.
+- Said more clearly: what a copy hears when it is made in the middle of a song, and how long `open` may take (the check warns).
+- The check's warning about a knob that is not heard says that it listens to the first seconds only.
+
 ## 30 December 2026: version 1, first draft
 
 The first kit: `agm.h`, the check, the face page, the example. The app can't load a module yet, so names may still change until

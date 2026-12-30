@@ -27,6 +27,7 @@ settings:
       - $(SRCROOT)/Core/tropic/engine
       - $(SRCROOT)/../app
       - $(SRCROOT)/../ipad/core
+      - $(SRCROOT)/../modules
     SWIFT_INCLUDE_PATHS:
       - $(SRCROOT)/Core/include
       - $(SRCROOT)/AU/include
@@ -88,6 +89,9 @@ targets:
       - path: Core/glow_tropic.c
       - path: Core/glow_store.c
       - path: Core/glow_keep.c
+      # modules (modules/) in a slot
+      - path: Core/glow_agm.c
+      - path: Core/modules
       # SOLO and TRIO, the engines for Strobe2 and Cypher2 presets, their effects, and what puts them in a slot
       - path: Core/glow_synth.c
       - path: Core/solo
@@ -199,6 +203,11 @@ targets:
       - path: Atelier
       - path: Look            # (the same look as AFTERGLOW's, with its type)
       - path: App/PrivacyInfo.xcprivacy       # (one manifest: both apps are the same Kit and Core)
+    postCompileScripts:
+      # (into the app beside its other resources: Kit/GlowLibrary.swift `instruments`)
+      - name: What the modules say of themselves, and their pictures
+        script: python3 "$SRCROOT/tools/modules.py" --into "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/modules" "$CONFIGURATION"
+        basedOnDependencyAnalysis: false
     info:
       path: Made/Atelier-Info.plist
       properties:
