@@ -60,6 +60,8 @@ computer, and the check finds it by itself.
 | clicks | a value that jumps. Let it walk: once per 32 frames work out where it should be, and go there in a straight line over the 32. The example does this with every knob |
 | blocks of 128 sound different from blocks of 32 | slow work done once per `render`. Split the block into steps of 32 and do it once per step |
 | too loud | eight hard notes add up. One hard note should peak at about 0.1 to 0.2 |
+| may crackle | a delay whose reading place moves in steps. Read the old and the new place and fade between them in about 20 ms, one move at a time |
+| leans to one side | a lopsided distortion. Take out what lies under about 12 Hz at its end |
 | a global that changes | a table filled at start-up, or `static` state. Tables: `const` with the numbers written out, or fill them in `open` inside your own memory |
 | it calls ... | memory, files, locks, printing and clocks are not allowed anywhere in a module |
 | still sounding 30 s after | a voice that never counts as finished. End it below about 0.0001 |

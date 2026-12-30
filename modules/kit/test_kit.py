@@ -2,9 +2,11 @@
 """Does the check catch bad modules? Breaks the example in one way at a time, and each must be refused for the right reason.
 SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky)."""
 import concurrent.futures, os, shutil, subprocess, sys, tempfile
-HERE = os.path.dirname(os.path.abspath(__file__)); EX = os.path.join(os.path.dirname(HERE), 'atelier.syn.example')
+HERE = os.path.dirname(os.path.abspath(__file__))
 C, J, S = 'src/module.c', 'module.json', 'sounds.json'
 OUT = 'io->control[0] = m->loud;'
+EFF, END = 'atelier.eff.punch:src/module.c', '  show(p, io);\n}\n\nAGM_EXPORT'          # an effect is broken at the end of its render
+EACH = '  for (int k = 0; k < io->frames; k++) for (int s = 0; s < 2; s++) io->out[s][k] '
 BAD = [  # file, old, new, what the check must say
     (C, OUT, OUT + ' io->out[0][3] = 0.0f / (io->frames - io->frames);', 'broken number'),
     (C, 'f < io->frames; f += AGM_STEP', 'f < 32; f += AGM_STEP', 'did not write'),
@@ -45,15 +47,18 @@ BAD = [  # file, old, new, what the check must say
     (S, '"ratio": 3.5', '"ratio": 35', 'outside'),
     (S, '"Small Bell"', '"Glass Organ"', 'name of its own'),
     ('art/sun.svg', '<circle', '<image href="http://x/y.png"/><circle', 'plain drawing'),
+    (EFF, END, EACH + '+= 0.1f;\n' + END, 'it leans to one side on a plain sine'),
+    (EFF, END, EACH + '*= p->pos < 0.1 ? 1.0f : 0.1f;\n' + END, 'louder than it goes on'),
+    (EFF, END, EACH + '*= p->row[R_GRIT] < 0.5f ? 1.0f : 0.4f;\n' + END, 'may crackle'),
 ]
 
-WARNS = ('cents sharp', 'press changes nothing', 'dB louder than a soft one', 'may not draw')   # these pass, with a warning
+WARNS = ('cents sharp', 'press changes nothing', 'dB louder than a soft one', 'may not draw', 'it leans to one side on a plain sine', 'louder than it goes on', 'may crackle')   # these pass, with a warning
 
 
 def one(case):
-    f, old, new, want = case
+    f, old, new, want = case; name, _, f = f.rpartition(':'); name = name or 'atelier.syn.example'
     with tempfile.TemporaryDirectory() as t:
-        d = os.path.join(t, 'atelier.syn.example'); shutil.copytree(EX, d); p = os.path.join(d, f)
+        d = os.path.join(t, name); shutil.copytree(os.path.join(os.path.dirname(HERE), name), d); p = os.path.join(d, f)
         with open(p, encoding='utf-8') as h: s = h.read()
         if s.count(old) < 1: return f'the example no longer has: {old}'
         with open(p, 'w', encoding='utf-8') as h: h.write(s.replace(old, new, 1))
