@@ -45,7 +45,7 @@ enum FieldLight {
     list.box(x: 4, y: margin, width: 2, height: s.height - 2 * margin, corner: 1, ink.deep)
     list.box(x: p.x - 12, y: s.height - 7, width: 24, height: 4, corner: 2, mark)
     list.box(x: 3, y: p.y - 12, width: 4, height: 24, corner: 2, mark)
-    list.glow(p.x, p.y, 30, .white, alpha: 0.12 + 0.4 * on)
+    list.glow(p.x, p.y, 26, ink.hot, alpha: 0.06 + 0.26 * on)
   }
 }
 
