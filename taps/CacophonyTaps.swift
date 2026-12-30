@@ -151,7 +151,7 @@ final class CacophonyTaps: Taps {
     let name = tabs[kit].label
     try tap("Loops")
     var lost = 0
-    let rounds = 8
+    let rounds = 40
     for i in 0..<rounds {
       try tap(name + ", loop 1")
       try tap("Clear this loop")

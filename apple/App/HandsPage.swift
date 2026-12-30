@@ -124,24 +124,16 @@ struct HandsFoot: View {
 
   var body: some View {
     let t = app.song.selected, ink = Ink.track(t), now = desk.extras.tracks[t]
-    if app.looks[t].isKit { Color.clear.frame(height: 50) } else {
-      Steady(key: Key(now: now, ink: ink, arp: desk.page == .arp)) {
-        if desk.page == .arp {
-          ArpSettings(now: now, ink: ink) { desk.turn($0) }
-        } else {
-          HStack(spacing: 6) {
-            ChordPill(what: .all, now: now, ink: ink) { desk.turn($0) }
-            ChordPill(what: .strum, now: now, ink: ink) { desk.turn($0) }
-            ChordPill(what: .bass, now: now, ink: ink) { desk.turn($0) }
-          }
+    Group {
+      if app.looks[t].isKit { Color.clear.frame(height: 50) } else if desk.page == .arp {
+        ArpSettings(now: now, ink: ink) { desk.turn($0) }
+      } else {
+        HStack(spacing: 6) {
+          ChordPill(what: .all, now: now, ink: ink) { desk.turn($0) }
+          ChordPill(what: .strum, now: now, ink: ink) { desk.turn($0) }
+          ChordPill(what: .bass, now: now, ink: ink) { desk.turn($0) }
         }
       }
     }
-  }
-
-  private struct Key: Equatable {
-    let now: PlayerDials
-    let ink: Ink
-    let arp: Bool
   }
 }

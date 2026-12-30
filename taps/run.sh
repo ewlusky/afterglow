@@ -53,7 +53,7 @@ rm -rf "/tmp/taps/$scheme.xcresult"
 # (a test that hangs is ended after seven minutes, and the others still run)
 # shellcheck disable=SC2086
 xcodebuild test-without-building -project Afterglow.xcodeproj -scheme "$scheme" -derivedDataPath DerivedData -destination "id=$dev" \
-  -parallel-testing-enabled NO -test-timeouts-enabled YES -maximum-test-execution-time-allowance 420 \
+  -parallel-testing-enabled NO -test-timeouts-enabled YES -maximum-test-execution-time-allowance 1500 \
   -resultBundlePath "/tmp/taps/$scheme.xcresult" $only > /tmp/taps/test.log 2>&1 &
 job=$!
 # (which test it is at, as it goes: a job that is ended from outside still leaves a log)

@@ -94,15 +94,13 @@ private struct LoopPlace: View {
       switch place {
       case .at:
         if loop.bars > 0 && app.transport.recording != t {
-          Steady(key: [t, loop.bars, loop.layers]) {
-            Menu {
-              Section("\(LoopTalk.bars(loop.bars)), \(layers)") {
-                Button { app.rec(track: t) } label: { Label("Add a layer", systemImage: "plus") }
-                Button { app.takeOff(t) } label: { Label("Take the last layer off", systemImage: "minus.circle") }
-                Button(role: .destructive) { app.clear(t) } label: { Label("Clear this loop", systemImage: "trash") }
-              }
-            } label: { Color.clear.contentShape(Rectangle()) }
-          }
+          Menu {
+            Section("\(LoopTalk.bars(loop.bars)), \(layers)") {
+              Button { app.rec(track: t) } label: { Label("Add a layer", systemImage: "plus") }
+              Button { app.takeOff(t) } label: { Label("Take the last layer off", systemImage: "minus.circle") }
+              Button(role: .destructive) { app.clear(t) } label: { Label("Clear this loop", systemImage: "trash") }
+            }
+          } label: { Color.clear.contentShape(Rectangle()) }
         } else {
           // (a button, not a pad: a finger that pushes the rows up records nothing)
           Button { app.rec(track: t) } label: { Color.clear }
@@ -114,7 +112,7 @@ private struct LoopPlace: View {
             }
         }
       case .waits, .comes(lays: false):
-        Steady(key: [t, row]) { WaitingLoop(tap: { desk.bring(t, row) }, clear: { app.clear(t, slot: row) }) }
+        WaitingLoop(tap: { desk.bring(t, row) }, clear: { app.clear(t, slot: row) })
       default:
         Button { desk.bring(t, row) } label: { Color.clear }.buttonStyle(Pressed())
       }
