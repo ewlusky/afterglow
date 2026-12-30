@@ -40,4 +40,4 @@ jobs:
           SCHEME: ${{ matrix.scheme }}
           SIMULATOR: ${{ matrix.simulator }}
           TAPS_PICTURES: '1'
-        run: sh taps/run.sh "$SCHEME" "$SIMULATOR" testALoopIsClearedWhileOthersGo testMixer
+        run: sh taps/run.sh "$SCHEME" "$SIMULATOR" testALoopIsClearedWhileOthersGo testALoopIsClearedWithTheOldMenus testMixer

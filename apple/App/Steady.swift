@@ -9,7 +9,9 @@ import SwiftUI
 struct Steady<Key: Equatable, Content: View>: View {
   let key: Key
   @ViewBuilder let content: () -> Content
-  var body: some View { Held(key: key, content: content).equatable() }
+  // (the trial: -oldMenus is the app as it was)
+  private static var old: Bool { ProcessInfo.processInfo.arguments.contains("-oldMenus") }
+  var body: some View { if Self.old { content() } else { Held(key: key, content: content).equatable() } }
 
   private struct Held: View, Equatable {
     let key: Key

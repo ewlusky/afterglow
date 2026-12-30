@@ -144,8 +144,10 @@ final class CacophonyTaps: Taps {
   }
 
   /// A menu holds its choices while the loops go round and the page behind it changes on every beat.
-  func testALoopIsClearedWhileOthersGo() throws {
-    try open()
+  func testALoopIsClearedWhileOthersGo() throws { try menus([]) }
+  func testALoopIsClearedWithTheOldMenus() throws { try menus(["-oldMenus"]) }
+  private func menus(_ arguments: [String]) throws {
+    try open(arguments)
     try lay(0)
     try lay(kit)
     let name = tabs[kit].label
