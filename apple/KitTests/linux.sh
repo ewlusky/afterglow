@@ -31,7 +31,7 @@ mkdir -p "$out/o"
 INC="-I $apple/Core -I $apple/Core/include -I $root/app -I $root/ipad/core"
 CFLAGS="-std=c11 -O2 -ffp-contract=off -Wall -Wextra -Wno-unused-parameter -Wno-unused-function"
 # the core as the apps have it, and the pretend instruments
-for f in "$apple"/Core/copies/*.c "$apple/Core/glowcore.c" "$apple/Core/glow_roli.c" "$apple/Core/glow_picture.c" "$apple/Core/glow_keep.c" "$apple"/Core/touch/*.c; do
+for f in "$apple"/Core/copies/*.c "$apple/Core/glowcore.c" "$apple/Core/glow_roli.c" "$apple/Core/glow_quads.c" "$apple/Core/glow_picture.c" "$apple/Core/glow_keep.c" "$apple"/Core/touch/*.c; do
   # shellcheck disable=SC2086
   $CC $CFLAGS $INC -c -o "$out/o/$(basename "$f" .c).o" "$f" &
 done

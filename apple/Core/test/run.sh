@@ -47,16 +47,20 @@ for f in "$core/glowcore.c" "$core"/copies/*.c; do
 done
 for pid in $pids; do wait "$pid"; done   # (one that did not compile stops the script; a bare wait would not)
 # shellcheck disable=SC2086
-$CC $FLAGS -I "$core" -I "$core/include" -I "$root/app" -I "$root/ipad/core" -o "$out/glowtest" "$here/glowtest.c" "$core/glow_roli.c" "$e"/*.o $LIBS
+$CC $FLAGS -I "$core" -I "$core/include" -I "$root/app" -I "$root/ipad/core" -o "$out/glowtest" "$here/glowtest.c" "$core/glow_roli.c" "$core/glow_quads.c" "$e"/*.o $LIBS
 # shellcheck disable=SC2086
-$CC $FLAGS -I "$core" -I "$core/include" -I "$root/app" -I "$root/ipad/core" -o "$out/rolitest" "$here/rolitest.c" "$core/glow_roli.c" "$e"/*.o $LIBS
+$CC $FLAGS -I "$core" -I "$core/include" -I "$root/app" -I "$root/ipad/core" -o "$out/rolitest" "$here/rolitest.c" "$core/glow_roli.c" "$core/glow_quads.c" "$e"/*.o $LIBS
 # shellcheck disable=SC2086
 $CC $FLAGS -I "$core" -I "$core/include" -I "$root/app" -I "$root/ipad/core" -o "$out/packtest" \
   "$here/packtest.c" "$core/glow_zip.c" "$core/glow_audio.c" "$core/glow_packs.c" "$core/glow_preset.c" "$e"/*.o $LIBS
 # the punch-ins, with the engine included whole
 # shellcheck disable=SC2086
 $CC $FLAGS -Wno-unused-function -Wno-error=unused-function -include "$core/glow_build.h" -I "$root/app" -o "$out/punchtest" "$here/punchtest.c" "$root/app/ag_bank.c" $LIBS
+# shellcheck disable=SC2086
+$CC $FLAGS -Wno-unused-function -Wno-error=unused-function -I "$core" -I "$core/include" -I "$root/app" -I "$root/ipad/core" -o "$out/quadtest" \
+  "$here/quadtest.c" "$core/glow_roli.c" "$core/glow_quads.c" "$e"/*.o $LIBS
 T="$RUN $out/glowtest"
+Q="$RUN $out/quadtest"
 R="$RUN $out/rolitest"
 P="$RUN $out/packtest"
 fails=0
@@ -121,6 +125,9 @@ if [ "$kind" != tsan ]; then
   # a Lightpad and a LUMI keyboard, each a pretend one, through the native layer (rolitest.c)
   # shellcheck disable=SC2086
   $R unit "$root/pad/afterglow-grid.bin" "$root/pad/afterglow-keys.bin" || fails=$((fails + 1))
+  # the chord pad: what the engine does for it, and on the pretend Lightpad (quadtest.c)
+  # shellcheck disable=SC2086
+  $Q "$root/pad/afterglow-grid.bin" || fails=$((fails + 1))
 fi
 if { [ "$kind" = plain ] || [ "$kind" = asan ]; } && [ "$(uname -s)" = Linux ]; then
   # rolitap (tools/rolitap.c), which puts these drivers before a person's real instruments on a Windows PC, before the
@@ -137,7 +144,7 @@ if { [ "$kind" = plain ] || [ "$kind" = asan ]; } && [ "$(uname -s)" = Linux ]; 
   done
   # shellcheck disable=SC2086
   $CC $FLAGS -Wno-unused-function -Werror=array-bounds -I "$here/win" -I "$core" -I "$core/include" -I "$root/app" -I "$root/ipad/core" -o "$out/tapsim" \
-    "$here/tapsim.c" "$core/glowcore.c" $taps $LIBS
+    "$here/tapsim.c" "$core/glowcore.c" "$core/glow_quads.c" $taps $LIBS
   while read -r want who args; do
     rc=0
     # shellcheck disable=SC2086

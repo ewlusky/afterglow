@@ -3,6 +3,7 @@
 // (touch layouts and tunings; through it glow_layout.h and glow_tune.h) and glow_picture.h (what a sound looks like).
 module GlowCore {
   header "glowcore.h"
+  header "glow_quads.h"
   header "glow_roli.h"
   header "glow_packs.h"
   header "glow_store.h"

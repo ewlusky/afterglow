@@ -27,6 +27,7 @@ enum {
   /* Smart Chords, track a */
   GS_CH_ON = 30, GS_CH_TYPE = 31, GS_CH_CPLX = 32, GS_CH_STRUM = 33, GS_CH_BASS = 34, GS_CH_INVERT = 35,
   GS_CH_SLIDE = 36,            /* a chord slides in from the one before, 0..100 */
+  GS_CH_LEAN = 37,             /* (AG_QUADS: the native apps) 1: pressing into a chord adds its seventh, harder its ninth */
   /* the arp, track a */
   GS_ARP_ON = 40, GS_ARP_PRESET = 41, GS_ARP_PATTERN = 42, GS_ARP_DENSITY = 43, GS_ARP_OCTAVES = 44, GS_ARP_LATCH = 45,
   /* an FX slot: a = the slot */
@@ -145,6 +146,13 @@ enum {
   X(void, g_pad_colours, (unsigned root, unsigned scale, unsigned out)) \
   X(int, g_pad_info, (int i))
 
+/* (AG_QUADS: the native apps) the pad as a screen of the host's own (ag_grid.h agrid_mode 1): it draws the 25 words as they
+   are, and every touch comes to the host instead of playing. g_pad_touch: the next touch into out (1 down, 2 moved,
+   3 up; its finger; x, y; z) -> 1, or 0 none */
+#define GLUE_HOSTPAD(X) \
+  X(void, g_pad_mode, (int screen)) \
+  X(int, g_pad_touch, (int *out))
+
 /* the functions themselves (a host that only wants the lists and the numbers defines GLUE_NO_DECL first) */
 #define GLUE_DECL(r, n, p) r n p;
 #ifndef GLUE_NO_DECL
@@ -160,6 +168,9 @@ GLUE_GROOVE(GLUE_DECL)
 #endif
 #ifdef AG_LOOP_SLOTS
 GLUE_SLOTS(GLUE_DECL)
+#endif
+#ifdef AG_QUADS
+GLUE_HOSTPAD(GLUE_DECL)
 #endif
 #if defined(__wasm__) && defined(AG_PCM)
 /* a page writes a sound's tables into the scratch (wasm32's sizes) and its samples past g_heap_base; a native host

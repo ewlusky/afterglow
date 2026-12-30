@@ -78,6 +78,7 @@ targets:
     sources:
       - path: Core/glowcore.c
       - path: Core/glow_roli.c
+      - path: Core/glow_quads.c
       - path: Core/glow_zip.c
       - path: Core/glow_audio.c
       - path: Core/glow_packs.c
