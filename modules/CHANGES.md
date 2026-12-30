@@ -2,6 +2,14 @@
 
 ## 30 December 2026, later
 
+- A face can draw its own controls: pictures and lamps that follow a knob (`row`, `at`), `value`, six ways to draw a `curve`, `glow`, `blend`,
+  two more kinds of `letters`, and a `pad` that plays a note. Everything that worked before still does. The page of `face.py` is live.
+- The check warns about an svg with filters, text, masks or style sheets, which iOS may not draw.
+- The app's engine plays effects: on one player before its echo and room, or on everything. CONTRACT.md, "An effect", says what one hears.
+  In Atelier they stand under "Effect modules" in the list of sounds. An effect may go over full scale: the check allows it 16, an instrument 4.
+- The check measures tuning, strike, and whether a held note hears press, slide and the knobs. These are warnings, so nothing that passed fails now.
+- New, for modules to carry already: `faces.pencil`, what an Apple Pencil Pro does. The app does not read it yet.
+- Said more clearly: how to keep a face's drawing inside its frame and off the knobs' names, and how much sound a `curve` needs.
 - Atelier draws a module's own face (`look.face`): beside its pages where there is room, and over the whole screen.
 - Atelier shows a module's standard pages in its colours, as **Synth** on the bench. What a player turns is kept with the song by the rows' keys.
 - A copy hears the song: `AGM_PLAY`, `AGM_BEAT`, `AGM_STOP`, `AGM_KEY` and `AGM_CHORD` come from the player.

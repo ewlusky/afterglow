@@ -83,17 +83,20 @@ struct EffectsMain: View {
               level: { [weak app] in Double(app?.live.snap.peak.max() ?? 0) }) { [weak desk] at in desk?.touch(card: i, at) }
       .id(i)
       .accessibilityLabel("\(desk.effect(i)): touch to hear it")
+      .accessibilityValue("\(word(0, dial.kind)) \(Int((dial.x * 100).rounded())) percent, \(word(1, dial.kind)) \(Int((dial.y * 100).rounded())) percent")
       .overlay(alignment: .topLeading) { knob(1, dial.kind, "arrow.up", first: true) }
       .overlay(alignment: .bottomTrailing) { knob(0, dial.kind, "arrow.right", first: false) }
       .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
       .onChange(of: of, initial: true) { _, new in desk.measure(new) }
   }
 
+  private func word(_ k: Int, _ kind: Int) -> String { app.engine.map { Said.name(Effects.knob(kind, k, $0)) } ?? "" }
+
   /// What a direction turns.
   private func knob(_ k: Int, _ kind: Int, _ icon: String, first: Bool) -> some View {
     HStack(spacing: 7) {
       if first { Image(systemName: icon).font(.system(size: 13, weight: .bold)) }
-      Text(app.engine.map { Said.name(Effects.knob(kind, k, $0)) } ?? "").font(.look(15.5))
+      Text(word(k, kind)).font(.look(15.5))
       if !first { Image(systemName: icon).font(.system(size: 13, weight: .bold)) }
     }
     .foregroundColor(Ink.quiet.color)

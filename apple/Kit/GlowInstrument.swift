@@ -5,7 +5,8 @@
 import Foundation
 import GlowCore
 
-/// A module of kind "sound": an instrument with sounds of its own, built into the app.
+/// A module that a player can have: an instrument with sounds of its own (kind "sound"), or an effect with its settings (kind
+/// "effect"), built into the app.
 public struct GlowInstrument {
   public struct Row: Decodable {
     public let key: String
@@ -88,7 +89,7 @@ public struct GlowInstrument {
     public var least: Double { items.filter { $0.isControl }.map { Swift.min($0.w, $0.h) }.min() ?? 0 }
   }
   public struct Item {
-    public enum What: String { case knob, toggle = "switch", choice, envelope, steps, field, text, picture, curve }
+    public enum What: String { case knob, toggle = "switch", choice, envelope, steps, field, pad, text, value, picture, curve }
     public let what: What
     public let x: Double, y: Double, w: Double, h: Double
     /// One; for a field across and up; for an envelope or steps all of them.
@@ -97,11 +98,22 @@ public struct GlowInstrument {
     public let style: String
     public let text: String, size: Double, colour: UInt32?
     public let file: String
-    /// The number of `view` that moves a picture, how, and how far.
-    public let by: Int?, move: String, to: Double
+    /// What moves a picture: a number of `view`, or the knob in `rows` (then `at` is the one value at which it has moved, for a
+    /// lamp beside a choice); how, and how far.
+    public let by: Int?, at: Double?, move: String, to: Double
     /// The numbers a curve goes through.
     public let from: Int, count: Int
-    public var isControl: Bool { ![.text, .picture, .curve].contains(what) }
+    /// How the curve is drawn (line, fill, mirror, bars, dots, ring), how thick, and whether it shines.
+    public let draw: String, line: Double, glow: Bool
+    /// Added to what lies behind it, as light is.
+    public let adds: Bool
+    /// left, center or right; letters of its own, else the look's.
+    public let align: String, letters: String
+    /// The key a pad plays.
+    public let note: Int
+    public var isControl: Bool { ![.text, .value, .picture, .curve].contains(what) }
+    /// How far a picture has moved, 0 to 1, with a knob at this value.
+    public func moved(_ row: Row, _ value: Double) -> Double { at.map { Swift.abs(value - $0) < 0.5 ? 1 : 0 } ?? row.travel(value) }
   }
   /// What the app's own store of drawings (Atelier/ModuleArt.xcassets, by tools/modules.py) calls an .svg of a module's.
   public static func drawing(_ id: String, _ file: String) -> String {
@@ -124,7 +136,8 @@ public struct GlowInstrument {
       let what: String, x: Double, y: Double, w: Double, h: Double
       let row: String?, rows: [String]?, across: String?, up: String?, style: String?
       let text: String?, size: Double?, color: String?, file: String?, by: Int?, move: String?, to: Double?, view: [Int]?
-      enum CodingKeys: String, CodingKey { case what = "as", x, y, w, h, row, rows, across = "x_row", up = "y_row", style, text, size, color, file, by, move, to, view }
+      let at: Double?, draw: String?, line: Double?, glow: Bool?, blend: String?, align: String?, letters: String?, note: Int?, name: String?
+      enum CodingKeys: String, CodingKey { case what = "as", x, y, w, h, row, rows, across = "x_row", up = "y_row", style, text, size, color, file, by, move, to, view, at, draw, line, glow, blend, align, letters, note, name }
     }
     let height: Double, art: String?, items: [One]
   }
@@ -158,19 +171,22 @@ public struct GlowInstrument {
   public let colours: [UInt32]
   /// All five, when it has a look of its own.
   public let look: Colours?
-  /// plain, round, serif or mono.
+  /// plain, round, serif, mono, wide or narrow.
   public let letters: String
   public let face: Face?
   /// Every knob is on one of them.
   public let pages: [Page]
   let soundIn: Int, soundOut: Int, controlOut: Int
+  /// It makes no sound of its own: it changes what another player, or everything, plays (GS_FX_AIM).
+  public let isEffect: Bool
 
-  /// Nil: it is no instrument, or its files do not read.
+  /// Nil: it is neither an instrument nor an effect, or its files do not read.
   public init?(module: Data, sounds list: Data) {
     let d = JSONDecoder()
-    guard let m = try? d.decode(File.self, from: module), let l = try? d.decode(Sounds.self, from: list), m.kind == "sound", !l.sounds.isEmpty else { return nil }
+    guard let m = try? d.decode(File.self, from: module), let l = try? d.decode(Sounds.self, from: list), ["sound", "effect"].contains(m.kind), !l.sounds.isEmpty else { return nil }
     func ports(_ kind: String, _ dir: String) -> Int { m.ports.filter { $0.kind == kind && $0.dir == dir }.count }
-    guard ports("notes", "in") > 0, ports("sound", "out") > 0 else { return nil }
+    guard ports("notes", "in") > 0 || m.kind == "effect", ports("sound", "in") > 0 || m.kind == "sound", ports("sound", "out") > 0 else { return nil }
+    isEffect = m.kind == "effect"
     (id, name, about, rows) = (m.id, m.name, m.about, m.rows)
     (soundIn, soundOut, controlOut) = (ports("sound", "in"), ports("sound", "out"), ports("control", "out"))
     sounds = l.sounds.map { s in
@@ -180,16 +196,18 @@ public struct GlowInstrument {
     colours = [colour("accent", 0x5AA9E6), colour("glow", 0xE6C35A)]
     look = m.look?.colors.map { _ in Colours(back: colour("back", 0x0D1922), panel: colour("panel", 0x1A2E3B), ink: colour("ink", 0xF2F8FB), accent: colour("accent", 0x5AA9E6), glow: colour("glow", 0xE6C35A)) }
     pages = GlowInstrument.pages(m.faces?.panel ?? [], m.rows)
-    letters = m.look?.letters ?? "plain"
+    let letters = m.look?.letters ?? "plain"
+    self.letters = letters
     let style = m.look?.knob ?? "arc"
     face = m.look?.face.flatMap { (f: Drawn) -> Face? in
       f.height > 0 ? Face(height: f.height, art: f.art, items: f.items.compactMap { (i: Drawn.One) -> Item? in
         let keys = (i.row.map { [$0] } ?? []) + (i.rows ?? []) + [i.across, i.up].compactMap { $0 }, rows = keys.compactMap { k in m.rows.firstIndex { $0.key == k } }
         guard let what = Item.What(rawValue: i.what), i.w > 0, i.h > 0 else { return nil }
         let v = i.view ?? [], count = v.count == 2 ? v[1] : 0
-        let it = Item(what: what, x: i.x, y: i.y, w: i.w, h: i.h, rows: rows, style: i.style ?? style, text: i.text ?? "", size: i.size ?? 24,
-                      colour: i.color.flatMap { UInt32($0.dropFirst(), radix: 16) }, file: i.file ?? "", by: i.by, move: i.move ?? "", to: i.to ?? 0, from: count > 0 ? v[0] : 0, count: count)
-        return it.isControl && rows.count < (what == .field ? 2 : 1) ? nil : it
+        let it = Item(what: what, x: i.x, y: i.y, w: i.w, h: i.h, rows: rows, style: i.style ?? style, text: i.text ?? i.name ?? "", size: i.size ?? 24,
+                      colour: i.color.flatMap { UInt32($0.dropFirst(), radix: 16) }, file: i.file ?? "", by: i.by, at: i.at, move: i.move ?? "", to: i.to ?? 0, from: count > 0 ? v[0] : 0, count: count,
+                      draw: i.draw ?? "line", line: i.line ?? 4, glow: i.glow ?? false, adds: i.blend == "add", align: i.align ?? "left", letters: i.letters ?? letters, note: min(127, max(0, i.note ?? 60)))
+        return rows.count < (what == .field ? 2 : what == .pad || what == .text || what == .picture || what == .curve ? 0 : 1) ? nil : it
       }) : nil
     }
   }
@@ -224,7 +242,7 @@ public struct GlowInstrument {
     case "lead", "winds", "voice": return Int(GLOW_CAT_LEAD)
     case "pad", "strings": return Int(GLOW_CAT_PAD)
     case "drums": return Int(GLOW_CAT_DRUMS)
-    case "loops", "texture": return Int(GLOW_CAT_FX)
+    case "loops", "texture", "dynamics", "tone", "space", "echo", "motion", "dirt": return Int(GLOW_CAT_FX)
     default: return Int(GLOW_CAT_KEYS)
     }
   }

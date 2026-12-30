@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Draws a module's faces into one web page, to look at them without the app: its own face, the standard pages, the Lightpad.
 
+The face is live: drag a knob, tap a switch or a choice, and the artwork that follows it moves. What follows the sound (`view`)
+is moved by a made-up wave and pulse, since the page makes no sound. `face.html?still` holds that still, for a picture.
+
     python modules/kit/face.py modules/<id> face.html
 
 The app draws the real ones. Places, colours, artwork and words are the same; the fine drawing of a knob may differ.
@@ -8,7 +11,8 @@ SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky).
 """
 import base64, html, json, math, os, sys
 
-FONT = {'plain': 'system-ui,sans-serif', 'round': 'ui-rounded,"Arial Rounded MT Bold",Nunito,sans-serif', 'serif': 'Georgia,serif', 'mono': 'ui-monospace,Consolas,monospace'}
+FONT = {'plain': 'system-ui,sans-serif', 'round': 'ui-rounded,"Arial Rounded MT Bold",Nunito,sans-serif', 'serif': 'Georgia,serif', 'mono': 'ui-monospace,Consolas,monospace',
+        'wide': '"Archivo Expanded","Segoe UI",system-ui,sans-serif;font-stretch:expanded', 'narrow': '"Arial Narrow","Roboto Condensed",system-ui,sans-serif;font-stretch:condensed'}
 MIME = {'.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg'}
 
 
@@ -48,14 +52,11 @@ def main(folder, out):
     def svg(w, h, body): return f'<svg viewBox="0 0 {w} {h}" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"><rect width="{w}" height="{h}" fill="{c["back"]}"/>{body}</svg>'
     parts = []; face = look.get('face')
     if face:
-        b = f'<image href="{data(face["art"])}" width="1000" height="{face["height"]}" preserveAspectRatio="none"/>' if 'art' in face else ''
-        for it in face['items']:
-            x, y, w, h = it['x'], it['y'], it['w'], it['h']
-            if it['as'] == 'picture': b += f'<image href="{data(it["file"])}" x="{x}" y="{y}" width="{w}" height="{h}"/>'
-            elif it['as'] == 'text': b += words(x, y + h * 0.75, it['text'], it['size'], 'start', it.get('color'))
-            elif it['as'] == 'curve': b += f'<polyline fill="none" stroke-width="4" stroke="{it.get("color", c["glow"])}" points="' + ' '.join(f'{x + w * i / 60:.1f},{y + h * (0.5 - 0.35 * math.sin(i / 60 * 6.283 * 2) * math.cos(i / 9)):.1f}' for i in range(61)) + '"/>'
-            else: b += control(it, x, y, w, h)
-        parts.append(('Its own face', svg(1000, face['height'], b)))
+        files = {it['file']: data(it['file']) for it in face['items'] if it['as'] == 'picture'}
+        if 'art' in face: files[face['art']] = data(face['art'])
+        say = dict(face=face, rows=rows, colors=c, knob=look.get('knob', 'arc'), letters=look.get('letters', 'plain'), fonts={k: v.split(';')[0] for k, v in FONT.items()}, files=files)
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'face.js'), encoding='utf-8') as f: js = f.read()
+        parts.append(('Its own face', f'<div id="face"></div><script>const M = {json.dumps(say).replace("</", "<" + chr(92) + "/")};\n{js}</script>'))
     for pg in m['faces']['panel']:
         b, y = '', 10
         for sec in pg['sections']:

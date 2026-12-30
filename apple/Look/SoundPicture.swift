@@ -24,6 +24,22 @@ struct SoundPicture: Equatable {
     self.ink = ink
   }
 
+  /// For an effect, which is silent by itself, so that nothing can be measured of it: petals that turn as they go out. How many
+  /// and how far they turn comes from its id, so each has its own, always the same.
+  static func effect(_ id: String) -> SoundPicture {
+    var h: UInt32 = 2_166_136_261
+    for c in id.utf8 { h = (h ^ UInt32(c)) &* 16_777_619 }
+    let petals = Double(2 + h % 4), turn = 0.5 + Double((h >> 8) % 5) * 0.4, rings = Double(3 + (h >> 16) % 4)
+    var ink = [Float](repeating: 0, count: count)
+    for ear in 0..<2 { for b in 0..<bands { for t in 0..<times {
+      let out = Double(t) / Double(times - 1), round = Double(b) / Double(bands)
+      let petal: Double = cos(2 * .pi * (petals * round + turn * out)), ring: Double = cos(2 * .pi * rings * out)
+      let v: Double = petal * (0.75 + 0.25 * ring) * (1 - 0.6 * out)
+      ink[(ear * bands + b) * times + t] = Float(max(0, v))
+    } } }
+    return SoundPicture(ink)!
+  }
+
   /// The mean of some pictures: what they have in common.
   static func mean(of all: [SoundPicture]) -> [Float] {
     var m = [Float](repeating: 0, count: count)

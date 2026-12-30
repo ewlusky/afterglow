@@ -20,7 +20,7 @@ struct SongBody: Codable, Equatable {
     // (the loops and the sounds are the song: with dials that make no sense it still opens, with a new song's)
     let e = try? c.decode(Extras.self, forKey: .extras), b = try? c.decode(ChordBook.self, forKey: .book)
     extras = e.flatMap { $0.sane ? $0 : nil } ?? .new
-    book = b.flatMap { $0.tracks.count == ChordBook.count ? $0 : nil } ?? ChordBook()
+    book = b.flatMap { $0.tracks.count == ChordBook.count && $0.hands.count == ChordBook.count ? $0 : nil } ?? ChordBook()
   }
 
   private enum CodingKeys: String, CodingKey { case song, extras, book }

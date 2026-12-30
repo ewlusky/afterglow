@@ -67,6 +67,8 @@ final class Desk: ObservableObject {
   @Published fileprivate var at = [Int](repeating: 0, count: Afterglow.tracks)
   fileprivate var beats = 0
 
+  // where the drummer sits while it plays: the track, the kit it was told of, and whether it was heard to begin
+  fileprivate var seat: (track: Int, kit: Beat.Kit, plays: Bool)?
   // what fingers hold on the wheel and on the rings
   fileprivate var struck = Strikes()
   // the phrase was started so that an effect is heard on something
@@ -138,6 +140,7 @@ final class Desk: ObservableObject {
     rings?.wake()
     if shelf.lays != nil { pads?.wake() }
     read(app)
+    follow(kit: app)
     var m = Guide.Moment()
     m.page = app.showMixer ? .pads : page
     m.mixer = app.showMixer
@@ -332,6 +335,7 @@ extension Desk {
     kept?.cancel()
     strings.silence()
     letGo()
+    standUp()
     page = .pads
     app.showMixer = false
     extras = Extras.wear(song, engine)
@@ -374,6 +378,86 @@ extension Desk {
     let t = app.song.selected
     guard let engine = app.engine, !app.song.tracks[t].arp, !app.looks[t].loading else { return false }
     return engine.soundIsMono(Int(engine.get(GS_SOUND, t)))
+  }
+
+  // the beat
+
+  var beat: Beat { extras.beat ?? Beat() }
+
+  /// The drummer plays the kit in front.
+  func beating(_ app: Afterglow) -> Bool { app.transport.groove && seat?.track == app.song.selected }
+
+  func kit(_ app: Afterglow) -> Beat.Kit { kit(app, app.song.selected) }
+  private func kit(_ app: Afterglow, _ t: Int) -> Beat.Kit {
+    guard let engine = app.engine else { return Beat.Kit([]) }
+    let sound = Int(engine.get(GS_SOUND, t))
+    return Beat.Kit((0..<16).map { engine.kitPadName(sound, pad: $0) })
+  }
+
+  /// The beat is played another way.
+  func turnBeat(_ change: (inout Beat) -> Void) {
+    guard let app = app, let engine = app.engine else { return }
+    var b = beat
+    change(&b)
+    b.put(on: engine)
+    read(app)
+    keepSoon()
+  }
+
+  /// The drummer starts on the kit in front, with the loops when they play; or stops, and the loops play on.
+  func startBeat(_ on: Bool) {
+    guard let app = app, let engine = app.engine else { return }
+    if on {
+      if app.transport.phrase { app.phrase(false) }
+      sit(app, app.song.selected)
+    }
+    engine.post(.screen, PE.groove, on ? 1 : 0, 0)
+    speak()
+  }
+
+  func fill(_ on: Bool) { app?.engine?.post(.screen, PE.fill, on ? 1 : 0, 0) }
+
+  /// A finger on a colour's pad.
+  func drum(_ g: Beat.Group, on: Bool) {
+    guard on else { return lift(300 + g.rawValue) }
+    guard let app = app, let pad = kit(app).pad(g) else { return }
+    if app.transport.phrase { app.phrase(false) }
+    struck.down(300 + g.rawValue, [36 + pad], track: app.song.selected, press: 45, velocity: 104) { a, b, c, _ in app.screen(a, b, c) }
+  }
+
+  private func sit(_ app: Afterglow, _ t: Int) {
+    guard let engine = app.engine else { return }
+    if let old = seat, old.track != t { engine.set(GS_PARTS_ON, old.track, 0) }
+    let k = kit(app, t)
+    seat = (t, k, false)
+    Beat.seat(k, track: t, on: engine)
+  }
+
+  /// The kit is as it was before the drummer came: with its parts known, a closed hat cuts an open one on kits that do not
+  /// have that themselves, and the loops on it would sound otherwise after the next launch.
+  private func standUp() {
+    if let s = seat { app?.engine?.set(GS_PARTS_ON, s.track, 0) }
+    seat = nil
+  }
+
+  /// The drummer stopped, by its own button or with the loops. Or another sound came to its track: another kit, whose drums
+  /// are elsewhere, or no kit, and it stops.
+  fileprivate func follow(kit app: Afterglow) {
+    guard let engine = app.engine else { return }
+    // (it begins a moment after it was asked to)
+    if app.transport.groove { seat?.plays = true }
+    if let s = seat {
+      if s.plays, !app.transport.groove {
+        standUp()
+      } else if engine.soundIsKit(Int(engine.get(GS_SOUND, s.track))) {
+        // (by its drums: another pack's kit can come under the same number)
+        if kit(app, s.track) != s.kit { sit(app, s.track) }
+      } else {
+        engine.post(.screen, PE.groove, 0, 0)
+        standUp()
+      }
+    }
+    if page == .beat, !app.looks[app.song.selected].isKit { page = .pads }
   }
 
   // the wheel and the rings

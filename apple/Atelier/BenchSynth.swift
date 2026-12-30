@@ -31,6 +31,7 @@ struct BenchSynth: View {
               }
             }
             .scrollIndicators(.hidden)
+            if s.of.isEffect { EffectAim(track: desk.front, ink: ink, words: words, short: w < 560) }
             if s.of.face != nil {
               Button { desk.synthFace = true } label: { Image(systemName: "arrow.up.left.and.arrow.down.right").font(.system(size: 15, weight: .semibold)).foregroundColor(words.color).frame(width: 44, height: 44).contentShape(Rectangle()) }
                 .accessibilityLabel("The face of \(s.of.name), large")
@@ -107,6 +108,38 @@ struct BenchSynth: View {
       .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(ink.main.color, lineWidth: 1.5))
       .contentShape(Rectangle())
   }
+}
+
+/// What the effect of a player works on: everything that plays, or one of the other players.
+struct EffectAim: View {
+  @EnvironmentObject private var desk: StageDesk
+  let track: Int
+  let ink: Ink
+  let words: RGB
+  /// Little room: one word, and no arrow.
+  var short = false
+
+  var body: some View {
+    let on = desk.dials.aim(track), says = on == 0 ? "Everything" : Seats.name(on - 1)
+    Menu {
+      Way(words: "Everything", on: on == 0) { set(0) }
+      ForEach((0..<GlowStage.tracks).filter { $0 != track }, id: \.self) { t in Way(words: Seats.name(t), on: on == t + 1) { set(t + 1) } }
+    } label: {
+      Group {
+        if short { Text(on == 0 ? "All" : ["Left", "Keys", "Right", "Fourth"][min(3, on - 1)]) } else { Label(says, systemImage: "arrow.right") }
+      }
+        .font(.look(15)).foregroundColor(words.color).lineLimit(1)
+        .padding(.horizontal, short ? 10 : 14)
+        .frame(height: 44)
+        .background(Capsule().fill(ink.button.color))
+        .contentShape(Rectangle())
+    }
+    .fixedSize()
+    .accessibilityLabel("Works on")
+    .accessibilityValue(says)
+  }
+
+  private func set(_ what: Int) { let t = track; desk.turn { $0.aim(t, at: what) } }
 }
 
 /// A row of steps, each as high as its value: a finger draws over them.

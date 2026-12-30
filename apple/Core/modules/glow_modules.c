@@ -1,5 +1,6 @@
 /* Written by apple/tools/modules.py: not by hand. SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky). */
 #include "glow_agm.h"
+extern const agm_module agm_atelier_drum_chops;
 extern const agm_module agm_atelier_syn_bellows;
 #ifdef DEBUG
 extern const agm_module agm_atelier_syn_example;
@@ -7,6 +8,7 @@ extern const agm_module agm_atelier_syn_example;
 extern const agm_module agm_atelier_syn_knell;
 extern const agm_module agm_atelier_syn_prism;
 static const agm_module *const ALL[] = {
+  &agm_atelier_drum_chops,
   &agm_atelier_syn_bellows,
 #ifdef DEBUG
   &agm_atelier_syn_example,
