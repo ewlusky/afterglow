@@ -1004,7 +1004,7 @@ final class LookTests: XCTestCase {
       XCTAssertGreaterThan(q.centre.x - q.extent.x, 0)
       XCTAssertLessThan(q.centre.x + q.extent.x, 340)
     }
-    func white(_ all: [LightShape]) -> Int { all.filter { $0.kind == LightShape.paper && $0.colour.x + $0.colour.y + $0.colour.z > 2.6 }.count }
+    func white(_ all: [LightShape]) -> Int { all.filter { $0.kind == LightShape.string && $0.colour == TerrainLight.white(.sun).simd }.count }
     XCTAssertGreaterThan(white(drawn(low, all)), 100)
     XCTAssertEqual(white(drawn(all, low)), 0)
     XCTAssertEqual(white(drawn(low, low)), 0)
