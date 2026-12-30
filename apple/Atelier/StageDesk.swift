@@ -728,6 +728,28 @@ final class StageDesk: ObservableObject {
     model?.engine?.midi(.screen, from: from, pad: true, status, d1, d2)
   }
 
+  /// A pad on a synth's own face: it comes down with a strike, leans (how far the finger went up, -1 to 1, and how hard a Pencil
+  /// presses, 0 to 1), and leaves. Each is on a channel of its own, as MPE has it.
+  func facePad(_ note: Int, strike: Int) {
+    facePad(up: note)
+    guard let ch = (1...15).first(where: { c in !facePads.values.contains { $0.channel == c } }) else { return }
+    facePads[note] = (track: front, channel: ch)
+    send(0xB0 | ch, 74, 64, track: front)
+    send(0xD0 | ch, 0, 0, track: front)
+    send(0x90 | ch, note, max(1, min(127, strike)), track: front)
+  }
+  func facePad(_ note: Int, up lean: Double, press: Double?) {
+    guard let h = facePads[note] else { return }
+    send(0xB0 | h.channel, 74, 64 + Int((min(1, max(-1, lean)) * 63).rounded()), track: h.track)
+    if let p = press { send(0xD0 | h.channel, Int((min(1, max(0, p)) * 127).rounded()), 0, track: h.track) }
+  }
+  func facePad(up note: Int) {
+    guard let h = facePads.removeValue(forKey: note) else { return }
+    send(0x80 | h.channel, note, 64, track: h.track)
+  }
+  func facePadsUp() { for n in Array(facePads.keys) { facePad(up: n) } }
+  private var facePads: [Int: (track: Int, channel: Int)] = [:]
+
   /// Eight notes to try the sound in front with: the scale from the home note; a kit's first eight drums.
   func tryNotes() -> [TryNote] {
     guard let engine = model?.engine else { return [] }
@@ -774,6 +796,7 @@ final class StageDesk: ObservableObject {
   /// Nothing the app's own pads, wheel or finger started sounds on.
   private func letGo() {
     stopTrying()
+    facePadsUp()
     pressed = []
     strings.silence()
     strum.stopAll()

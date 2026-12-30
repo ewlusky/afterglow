@@ -35,13 +35,18 @@ BAD = [  # file, old, new, what the check must say
     (J, '"row": "width" }', '"row": "wide" }', "no row 'wide'"),
     (J, '"ink": "#f3ecff"', '"ink": "#554466"', 'contrast'),
     (J, '"x": 230', '"x": 100', 'lies over'),
+    (J, '"row": "width", "move"', '"row": "wide", "move"', "no row 'wide'"),
+    (J, '"row": "width", "move"', '"row": "width", "at": 1, "move"', 'one value of a switch'),
+    (J, '"view": [0, 64],', '"view": [0, 64], "draw": "star",', 'draw is line'),
+    (J, '"face": { "height": 420, "art": "art/face.svg", "items": [', '"face": { "height": 420, "art": "art/face.svg", "items": [ { "as": "pad", "x": 0, "y": 0, "w": 80, "h": 80, "note": 200, "name": "Hit" },', 'note 0 to 127'),
+    ('art/sun.svg', '<circle', '<text x="1" y="1">a</text><circle', 'may not draw'),
     (J, '"file": "art/sun.svg"', '"file": "art/../../x.svg"', 'no picture'),
     (S, '"ratio": 3.5', '"ratio": 35', 'outside'),
     (S, '"Small Bell"', '"Glass Organ"', 'name of its own'),
     ('art/sun.svg', '<circle', '<image href="http://x/y.png"/><circle', 'plain drawing'),
 ]
 
-WARNS = ('cents sharp', 'press changes nothing', 'dB louder than a soft one')   # these pass, with a warning
+WARNS = ('cents sharp', 'press changes nothing', 'dB louder than a soft one', 'may not draw')   # these pass, with a warning
 
 
 def one(case):

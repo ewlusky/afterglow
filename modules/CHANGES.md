@@ -2,6 +2,9 @@
 
 ## 30 December 2026, later
 
+- A face can draw its own controls: pictures and lamps that follow a knob (`row`, `at`), `value`, six ways to draw a `curve`, `glow`, `blend`,
+  two more kinds of `letters`, and a `pad` that plays a note. Everything that worked before still does. The page of `face.py` is live.
+- The check warns about an svg with filters, text, masks or style sheets, which iOS may not draw.
 - The app's engine plays effects: on one player before its echo and room, or on everything. CONTRACT.md, "An effect", says what one hears.
   In Atelier they stand under "Effect modules" in the list of sounds. An effect may go over full scale: the check allows it 16, an instrument 4.
 - The check measures tuning, strike, and whether a held note hears press, slide and the knobs. These are warnings, so nothing that passed fails now.

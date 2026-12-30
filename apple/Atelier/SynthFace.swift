@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
 
 import SwiftUI
+import UIKit
 import GlowKit
 
 struct SynthFace: View {
@@ -29,11 +30,16 @@ struct SynthFace: View {
       .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
       .frame(width: geo.size.width, height: geo.size.height)
     }
-    .onDisappear { desk.model?.hand(s.id)?.watch(false) }
+    .onDisappear {
+      desk.model?.hand(s.id)?.watch(false)
+      desk.facePadsUp()
+    }
   }
 
-  private func font(_ size: Double) -> Font {
-    switch s.of.letters {
+  private func font(_ size: Double, _ letters: String? = nil) -> Font {
+    switch letters ?? s.of.letters {
+    case "wide": return .system(size: size, weight: .semibold).width(.expanded)
+    case "narrow": return .system(size: size, weight: .semibold).width(.compressed)
     case "round": return .system(size: size, weight: .semibold, design: .rounded)
     case "serif": return .system(size: size, weight: .semibold, design: .serif)
     case "mono": return .system(size: size, weight: .medium, design: .monospaced)
@@ -54,27 +60,27 @@ struct SynthFace: View {
   @ViewBuilder private func item(_ i: GlowInstrument.Item, _ k: Double) -> some View {
     switch i.what {
     case .text:
-      Text(i.text).font(font(i.size * k)).foregroundColor((i.colour.map { RGB($0) } ?? words).color).lineLimit(1).minimumScaleFactor(0.5)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading).allowsHitTesting(false)
+      line(i.text, i, k)
+    case .value:
+      let r = row(i, 0)
+      line(r.of.says(r.value), i, k).accessibilityHidden(true)
     case .picture:
-      if let by = i.by { moving { v in moved(i, k, v.indices.contains(by) ? Double(min(1, max(0, v[by]))) : 0) } } else { moved(i, k, 0) }
+      if !i.rows.isEmpty {
+        let r = row(i, 0), p = i.moved(r.of, r.value)
+        moved(i, k, p).animation(r.of.steps ? .easeOut(duration: 0.12) : nil, value: p)
+      } else if let by = i.by { moving { v in moved(i, k, v.indices.contains(by) ? Double(min(1, max(0, v[by]))) : 0) } } else { moved(i, k, 0) }
     case .curve:
       moving { v in
         Canvas { gc, size in
           let y = (0..<i.count).map { n in v.indices.contains(i.from + n) ? Double(min(1, max(0, v[i.from + n]))) : 0 }
-          guard y.count > 1 else { return }
-          var p = Path()
-          for (n, v) in y.enumerated() {
-            let at = CGPoint(x: Double(size.width) * Double(n) / Double(y.count - 1), y: Double(size.height) * (1 - v))
-            if n == 0 { p.move(to: at) } else { p.addLine(to: at) }
-          }
-          gc.stroke(p, with: .color((i.colour.map { RGB($0) } ?? ink.high).color), style: StrokeStyle(lineWidth: max(1.5, 4 * k), lineCap: .round, lineJoin: .round))
+          SynthFace.curve(gc, y, i, Double(size.width), Double(size.height), k, (i.colour.map { RGB($0) } ?? ink.high).color)
         }
       }
+      .blendMode(i.adds ? .plusLighter : .normal)
       .allowsHitTesting(false).accessibilityHidden(true)
     case .knob:
       let r = row(i, 0)
-      FaceKnob(style: i.style, name: r.of.name, value: r.of.travel(r.value), says: r.of.says(r.value), reset: r.of.travel(s.of.sounds[s.sound].knobs[i.rows[0]]), k: k, ink: ink, words: words, font: font(18 * k)) { p in desk.turn(s, i.rows[0], to: r.of.value(at: p)) }
+      FaceKnob(style: i.style, name: r.of.name, value: r.of.travel(r.value), says: face.items.contains { $0.what == .value && $0.rows == i.rows } && i.style == "none" ? "" : r.of.says(r.value), spoken: r.of.says(r.value), reset: r.of.travel(s.of.sounds[s.sound].knobs[i.rows[0]]), k: k, ink: ink, words: words, font: font(18 * k)) { p in desk.turn(s, i.rows[0], to: r.of.value(at: p)) }
     case .toggle:
       let r = row(i, 0), on = r.value > 0.5
       Button { desk.turn(s, i.rows[0], to: on ? 0 : 1) } label: { plate(r.of.name, i, k, lit: on) }
@@ -88,6 +94,14 @@ struct SynthFace: View {
     case .envelope, .steps:
       let all = i.rows.indices.map { row(i, $0) }
       SynthSteps(names: all.map { $0.of.name }, says: all.map { $0.of.says($0.value) }, values: all.map { $0.of.travel($0.value) }, ink: ink) { n, p in desk.turn(s, i.rows[n], to: all[n].of.value(at: p)) }
+    case .pad:
+      ZStack {
+        if i.style != "none" { plate(i.text, i, k, lit: false) }
+        PadHost(down: { desk.facePad(i.note, strike: $0) }, lean: { desk.facePad(i.note, up: $0, press: $1) }, up: { desk.facePad(up: i.note) })
+      }
+      .accessibilityElement()
+      .accessibilityLabel(i.text)
+      .accessibilityAddTraits(.allowsDirectInteraction)
     case .field:
       let x = row(i, 0), y = row(i, 1)
       FaceField(names: (x.of.name, y.of.name), at: (x.of.travel(x.value), y.of.travel(y.value)), k: k, ink: ink, words: words, font: font(18 * k)) { p, q in
@@ -95,6 +109,54 @@ struct SynthFace: View {
         desk.turn(s, i.rows[1], to: y.of.value(at: q))
       }
     }
+  }
+
+  private func line(_ says: String, _ i: GlowInstrument.Item, _ k: Double) -> some View {
+    Text(says).font(font(i.size * k, i.letters)).foregroundColor((i.colour.map { RGB($0) } ?? words).color).lineLimit(1).minimumScaleFactor(0.5)
+      .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: i.align == "center" ? .center : i.align == "right" ? .trailing : .leading).allowsHitTesting(false)
+  }
+
+  /// The numbers a module writes, as a line, a filled shape, one mirrored round its middle, bars, dots, or a ring (0 at half
+  /// the way out, 1 at the edge). modules/kit/face.py draws the same.
+  private static func curve(_ gc: GraphicsContext, _ y: [Double], _ i: GlowInstrument.Item, _ w: Double, _ h: Double, _ k: Double, _ colour: Color) {
+    guard y.count > 1 else { return }
+    let n = y.count, thick = max(1, i.line * k), step = w / Double(n - 1)
+    var p = Path(), full = false
+    func top(_ j: Int) -> CGPoint { CGPoint(x: Double(j) * step, y: h * (1 - y[j])) }
+    func half(_ j: Int, _ side: Double) -> CGPoint { CGPoint(x: Double(j) * step, y: h / 2 * (1 - side * y[j])) }
+    func round(_ j: Int) -> CGPoint {
+      let a: Double = 2 * Double.pi * Double(j) / Double(n) - Double.pi / 2
+      let q: Double = min(w, h) / 2 * (0.5 + 0.5 * y[j])
+      return CGPoint(x: w / 2 + q * cos(a), y: h / 2 + q * sin(a))
+    }
+    switch i.draw {
+    case "bars":
+      let one = w / Double(n)
+      for (j, v) in y.enumerated() { p.addRect(CGRect(x: (Double(j) + 0.15) * one, y: h * (1 - v), width: 0.7 * one, height: max(1, h * v))) }
+      full = true
+    case "dots":
+      for (j, v) in y.enumerated() { p.addEllipse(in: CGRect(x: Double(j) * step - thick, y: h * (1 - v) - thick, width: 2 * thick, height: 2 * thick)) }
+      full = true
+    case "ring":
+      p.addLines((0..<n).map { round($0) })
+      p.closeSubpath()
+    case "mirror":
+      p.addLines((0..<n).map { half($0, 1) })
+      for j in (0..<n).reversed() { p.addLine(to: half(j, -1)) }
+      p.closeSubpath()
+      full = true
+    case "fill":
+      p.addLines((0..<n).map { top($0) })
+      p.addLine(to: CGPoint(x: w, y: h))
+      p.addLine(to: CGPoint(x: 0, y: h))
+      p.closeSubpath()
+      full = true
+    default:
+      p.addLines((0..<n).map { top($0) })
+    }
+    let shine: [(Double, Double)] = i.glow ? [(6, 0.10), (3, 0.22)] : []
+    for (wide, faint) in shine { gc.stroke(p, with: .color(colour.opacity(faint)), style: StrokeStyle(lineWidth: thick * wide, lineCap: .round, lineJoin: .round)) }
+    if full { gc.fill(p, with: .color(colour)) } else { gc.stroke(p, with: .color(colour), style: StrokeStyle(lineWidth: thick, lineCap: .round, lineJoin: .round)) }
   }
 
   private func row(_ i: GlowInstrument.Item, _ n: Int) -> (of: GlowInstrument.Row, value: Double) { (of: s.of.rows[i.rows[n]], value: desk.knob(s, i.rows[n])) }
@@ -106,6 +168,7 @@ struct SynthFace: View {
       .rotationEffect(.degrees(i.move == "turn" ? i.to * p : 0))
       .offset(x: i.move == "right" ? i.to * p * k : 0, y: i.move == "up" ? -i.to * p * k : 0)
       .opacity(i.move == "fade" ? 1 + (i.to - 1) * p : i.move == "show" ? i.to * p : 1)
+      .blendMode(i.adds ? .plusLighter : .normal)
       .allowsHitTesting(false)
       .accessibilityHidden(true)
   }
@@ -145,6 +208,7 @@ private struct FaceKnob: View {
   let name: String
   let value: Double
   let says: String
+  let spoken: String
   let reset: Double
   let k: Double
   let ink: Ink
@@ -166,7 +230,7 @@ private struct FaceKnob: View {
     .onChange(of: touching) { _, now in if !now { from = nil } }
     .accessibilityElement()
     .accessibilityLabel(name)
-    .accessibilityValue(says)
+    .accessibilityValue(spoken)
     .accessibilityAdjustableAction { d in set(min(1, max(0, value + (d == .increment ? 0.05 : -0.05)))) }
   }
 
@@ -210,6 +274,47 @@ private struct FaceKnob: View {
     }
     let q = max(0, r - (style == "dot" ? 24 : 16) * k), d = 5 * k, t = a * .pi / 180
     gc.fill(Path(ellipseIn: CGRect(x: w / 2 + q * cos(t) - d, y: h / 2 + q * sin(t) - d, width: 2 * d, height: 2 * d)), with: .color(ink.high.color))
+  }
+}
+
+/// A finger or a Pencil on a pad: how hard it came (a Pencil's), how far it went up since, how hard it presses.
+private struct PadHost: UIViewRepresentable {
+  let down: (Int) -> Void
+  let lean: (Double, Double?) -> Void
+  let up: () -> Void
+
+  func makeUIView(context: Context) -> Glass {
+    let v = Glass()
+    v.backgroundColor = .clear
+    return v
+  }
+  func updateUIView(_ v: Glass, context: Context) { (v.down, v.lean, v.up) = (down, lean, up) }
+
+  final class Glass: UIView {
+    var down: (Int) -> Void = { _ in }
+    var lean: (Double, Double?) -> Void = { _, _ in }
+    var up: () -> Void = {}
+    private var one: UITouch?
+    private var from = 0.0
+
+    private func force(_ t: UITouch) -> Double? { t.type == .pencil && t.maximumPossibleForce > 0 ? Double(t.force / t.maximumPossibleForce) : nil }
+    override func touchesBegan(_ all: Set<UITouch>, with event: UIEvent?) {
+      guard one == nil, let t = all.first else { return }
+      one = t
+      from = Double(t.location(in: self).y)
+      down(force(t).map { 40 + Int(87 * $0) } ?? 100)
+    }
+    override func touchesMoved(_ all: Set<UITouch>, with event: UIEvent?) {
+      guard let t = one, all.contains(t) else { return }
+      lean((from - Double(t.location(in: self).y)) / 120, force(t))
+    }
+    override func touchesEnded(_ all: Set<UITouch>, with event: UIEvent?) { left(all) }
+    override func touchesCancelled(_ all: Set<UITouch>, with event: UIEvent?) { left(all) }
+    private func left(_ all: Set<UITouch>) {
+      guard let t = one, all.contains(t) else { return }
+      one = nil
+      up()
+    }
   }
 }
 

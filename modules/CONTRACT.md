@@ -199,18 +199,30 @@ Optional, and wanted: every module may have an art style of its own.
 
 - **`colors`:** all five, as `"#rrggbb"`: `back`, `panel` (behind controls), `ink` (words), `accent`, `glow` (what moves). `ink` must be readable on `back`
   and `panel` (contrast 4.5 or more), because it is read on a dark stage.
-- **`knob`:** `arc`, `cap`, `dot` or `bar`. **`letters`:** `plain`, `round`, `serif` or `mono`.
+- **`knob`:** `arc`, `cap`, `dot` or `bar`. **`letters`:** `plain`, `round`, `serif`, `mono`, `wide` or `narrow`.
 - **`face`:** a front of its own, shown before the standard pages. It is a drawing 1000 wide and `height` 200 to 1000 high, with things placed on it:
 
 | `as` | Fields besides `x y w h` |
 |---|---|
-| `knob`, `switch`, `choice` | `row`. `style` may be `arc cap dot bar`, or `none` when your artwork shows the control and the app only takes the finger |
+| `knob`, `switch`, `choice` | `row`. `style` may be `arc cap dot bar`. **`none`** draws nothing: your artwork shows the control, and the app only takes the finger |
+| `pad` | `note`, `name`: plays that key. How far the finger goes up is slide, a Pencil's force is strike and press. `style` `none` as above |
 | `envelope`, `steps` | `rows` |
 | `field` | `x_row`, `y_row`: a surface on the screen for two knobs |
-| `text` | `text`, `size` (16 or more), `color` |
-| `picture` | `file`. With `by` (a number in `view`), `move` (`turn fade right up grow`) and `to` it moves with the sound: at 0 it is as drawn, at 1 it has moved by `to` (degrees, opacity, units, units, or times its size). `show` is `fade` the other way: hidden at 0, and at 1 its opacity is `to` |
-| `curve` | `view`: `[first, count]`, a line through these numbers, and `color` |
+| `text` | `text`, `size` (16 or more), `color`, `align` (`left center right`), `letters` (other than the look's) |
+| `value` | `row`: what the knob says now ("240 ms", "Tape"), with the same fields as `text` |
+| `picture` | `file`. With `by` (a number in `view`) or `row` (a knob, from its lowest to its highest), `move` (`turn fade right up grow`) and `to` it moves: at 0 it is as drawn, at 1 it has moved by `to` (degrees, opacity, units, units, or times its size). `show` is `fade` the other way: hidden at 0, and at 1 its opacity is `to` |
+| `curve` | `view`: `[first, count]`, and `color`. `draw`: `line`, `fill`, `mirror`, `bars`, `dots`, or `ring` (0 at half the way out, 1 at the edge). `line`: how thick (4). `glow`: true |
 
+- **Controls that look like yours.** The app's own knobs and boxes are plain, and look the same in every module. For a face with a character of its own,
+  draw them: a picture with `"row": "drive", "move": "turn", "to": 270`, a knob of style `none` over it, and a `value` where you want it.
+  The picture is as drawn when the knob is lowest. A picture turns round its middle, so draw it in a square.
+- **Lamps:** a picture with a `row` and `"at": 2` has moved only while that switch, choice or count is at 2. One for each choice, with
+  `"move": "show", "to": 1`, and a `choice` of style `none` over them all.
+- `"blend": "add"` on a picture or a curve adds it to what lies behind, as light does.
+- An svg: shapes, paths, gradients, clips. iOS may not draw filters, text, masks or style sheets. So draw words as paths, and make soft glows, grain
+  and photographed materials as png.
+- On an iPad's whole screen there is room for a `height` of about 580 to 680. A lower face leaves bars above and below. Beside the pages, in a module of the bench,
+  a face shows only where its smallest control is still 40 points: with 60 of 1000 that takes the whole screen, with 110 less than half of it.
 - `art` is the picture behind everything: `art/<name>.svg`, `.png` or `.jpg`. Make a png about 2000 pixels wide.
 - A control is at least 60 by 60, and no two overlap. Other things may lie anywhere, in the order you list them.
 - Keep the drawing inside its frame: a circle that reaches over the edge is cut off straight. Keep lines and edges away from the knobs and from
