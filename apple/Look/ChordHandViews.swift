@@ -114,7 +114,7 @@ struct ChordHead: View {
   /// All of them at once.
   private var list: some View {
     VStack(alignment: .leading, spacing: 10) {
-      Text("\(says(spot.root)) as").font(.look(19, .title)).foregroundColor(Ink.cream.color)
+      Text("\(wheel.says(spot)(spot.root)) as").font(.look(19, .title)).foregroundColor(Ink.cream.color)
       LazyVGrid(columns: [GridItem(.adaptive(minimum: 86), spacing: 6)], spacing: 6) {
         ForEach(ChordShape.allCases, id: \.self) { c in
           Button { edit(c == .own ? .reset : .shape(c)) } label: { Text(c.word) }
