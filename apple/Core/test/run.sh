@@ -57,7 +57,7 @@ $CC $FLAGS -I "$core" -I "$core/include" -I "$root/app" -I "$root/ipad/core" -o 
 # shellcheck disable=SC2086
 $CC $FLAGS -Wno-unused-function -Wno-error=unused-function -include "$core/glow_build.h" -I "$root/app" -o "$out/punchtest" "$here/punchtest.c" "$root/app/ag_bank.c" $LIBS
 # shellcheck disable=SC2086
-$CC $FLAGS -I "$core" -I "$core/include" -I "$root/app" -I "$root/ipad/core" -o "$out/quadtest" \
+$CC $FLAGS -Wno-unused-function -Wno-error=unused-function -I "$core" -I "$core/include" -I "$root/app" -I "$root/ipad/core" -o "$out/quadtest" \
   "$here/quadtest.c" "$core/glow_roli.c" "$core/glow_quads.c" "$e"/*.o $LIBS
 T="$RUN $out/glowtest"
 Q="$RUN $out/quadtest"
@@ -249,6 +249,10 @@ if [ "$kind" = plain ] || [ "$kind" = asan ]; then
   # shellcheck disable=SC2086
   $CC $FLAGS -I "$core" -I "$core/include" -I "$root/app" -I "$root/ipad/core" -o "$out/knocktest" "$here/knocktest.c" "$e"/*.o $LIBS
   $RUN "$out/knocktest" || fails=$((fails + 1))
+  # An effect that comes on under a soft low chord: no click as the apps start their engine (GS_FX_LINE).
+  # shellcheck disable=SC2086
+  $CC $FLAGS -I "$core" -I "$core/include" -I "$root/app" -I "$root/ipad/core" -o "$out/clicktest" "$here/clicktest.c" "$core/glowcore.c" "$core"/copies/*.c $LIBS
+  $RUN "$out/clicktest" || fails=$((fails + 1))
 fi
 if [ "$kind" != tsan ]; then
   # The loops' file (glow_keep.c): damaged, cut short, no room for it, and its writer ended at every step and at any moment.

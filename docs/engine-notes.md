@@ -87,6 +87,23 @@ Twelve of the 28 pitched built-in sounds hardly answered to pressing. The law is
   left out until it closes. `lp_rev` counts every change to a closed loop: whoever adds a way to change one adds `LP_CHANGED()`, or that change
   is not saved (`bench/songtest.c` finds a missing one).
 
+### What only the apps' loops do (`GS_LOOPS_FULL`)
+
+A switch that `GlowHost` turns on. The pages, the FM-1 and the golden scripts have it off and are as they were. Checked by `bench/jamtest.c`.
+
+- **The first beat of a new loop** is heard the first time round. A take closes a little after its line (REC is seen a block late, and people tap late).
+  What lies between is played at once if that is 40 ms or less (`lp_flam`); later than that a stroke would be a stumble, so only notes held for a beat or more begin.
+- **A touch held for the whole round** sounds all the way round: its end goes just before its beginning (`take_whole`, `lay_round`).
+- **Another sound** on a track whose loop plays: what is down in the loop begins again in the new sound, in the same block (`lp_renew`). Not a kit's hits.
+- **An early quick tap** keeps the length it was held, up to a sixteenth, counted from the line (`early_len`).
+- **The loops go with the key.** Only the pitch a note is played at is moved (`lp_tr` less the layer's `tr0`); glides, presses, slides and lifts are played as they were recorded,
+  and what was laid is never rewritten, so back in its key a loop is byte for byte what it was. The key goes the short way round, counted from the key of the first loop. A kit's loops stay.
+  Another scale moves nothing: that would mean choosing new notes.
+- **A song's file** has its notes in the key it is in, and says that key (word 5 of its head; 0 in older files). When a song is opened or an app starts, its key
+  reaches the engine after its loops, and must not move them: `GS_LOOPS_FULL` is 2 until the settings are there (`GlowLoops.replace`, `GlowHost.loopsFollowKey`).
+
+**Emulsion and Wobbler** clicked when they came on, because their delay line was empty. With `GS_FX_LINE` it listens while they are off (`fxmd_listen`; `apple/Core/test/clicktest.c`).
+
 ## Chords at the output
 
 The output ends in a soft knee. One note stays under it; four struck together came to two to five times full scale, and what was heard was up to

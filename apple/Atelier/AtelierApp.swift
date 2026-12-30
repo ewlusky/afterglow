@@ -270,7 +270,9 @@ final class AtelierModel: ObservableObject {
     guard let loops = host.loops else { return done(nil) }
     loops.flush { [weak loops] in done(loops?.whole) }
   }
-  /// The same, if it is so now.
+  /// The desk has put the key on the engine (GlowHost says why it has to).
+  func loopsFollowKey() { host.loopsFollowKey() }
+  /// The same as keepLoops, if it is so now.
   var loopsKept: Data? { host.loops?.whole }
 
   /// Another song in place of this one: its loops, stopped, then its players (`next`, asked for once the loops are in).

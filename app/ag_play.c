@@ -93,6 +93,9 @@ static int st_string(int t, int i);
 #define RINGS(s) sustain
 #endif
 static void lp_track_cut(int t);
+#ifdef AG_LOOP_SLOTS
+static void lp_renew(int t);
+#endif
 static void scr_reset(void);                         /* (0.6) the CHORDS screen's strings waiting: none */
 
 static int ct_find(int src, int ch, int key)
@@ -277,6 +280,9 @@ static void link_lost(void)                          /* (the pad's and the keybo
 }
 static void track_off(int t)                          /* its sound changed: what it holds lets go, and the slots are free */
 {
+#ifdef AG_LOOP_SLOTS
+  lp_renew(t);
+#endif
   for (int i = 0; i < AG_TOUCH; i++) if (CT[i].on && CT[i].track == (t & 3)) { lr_end(i, 0.5f); CT[i].on = CT[i].sus = 0; }
   lp_track_cut(t);
   mods_track_off(t);

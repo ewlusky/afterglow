@@ -112,6 +112,7 @@ final class StageDesk: ObservableObject {
   private func begin(_ p: GlowStage.Picture) {
     guard !ready, !p.strips.isEmpty, let engine = model?.engine else { return }
     (new, dials) = Dials.begin(engine, .standard)
+    model?.loopsFollowKey()
     front = 1
     model?.choose(track: front)
     ready = true

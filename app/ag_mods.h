@@ -384,6 +384,7 @@ typedef struct {
 #define MT_VEL(m, j) (m)->nv[j]
 #define MT_FROM(m, j) ((m)->slide_in > 0 && !((m)->plain >> (j) & 1u))
 static void lr_style(int s, int style);              /* (ag_loops.h) */
+static void lr_lean(int s, float press);
 static int st_begin(int s, int src, int n, int *notes, int *iv, int *mm);
 static void st_tune(int s, const int *iv, int m);
 static void st_lean(void);
