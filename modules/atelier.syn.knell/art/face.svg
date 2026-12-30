@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 460" width="1000" height="460">
+  <rect width="1000" height="460" fill="#0d1014"/>
+  <circle cx="180" cy="140" r="150" fill="#1a212a"/>
+  <g fill="none" stroke="#c98b4a" opacity="0.35">
+    <circle cx="180" cy="140" r="60" stroke-width="4"/>
+    <circle cx="180" cy="140" r="95" stroke-width="3"/>
+    <circle cx="180" cy="140" r="130" stroke-width="2"/>
+    <circle cx="180" cy="140" r="165" stroke-width="1"/>
+  </g>
+  <path d="M520 390 H980" stroke="#c98b4a" stroke-width="3" opacity="0.4" fill="none"/>
+  <path d="M520 412 H980" stroke="#c98b4a" stroke-width="2" opacity="0.25" fill="none"/>
+  <circle cx="180" cy="140" r="18" fill="#ffe0a3" opacity="0.35"/>
+  <g fill="#c98b4a" opacity="0.3">
+    <path d="M760 30 L790 30 L775 95 Z"/>
+    <path d="M840 30 L870 30 L855 95 Z"/>
+    <path d="M920 30 L950 30 L935 95 Z"/>
+  </g>
+</svg>

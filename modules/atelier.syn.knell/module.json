@@ -1,0 +1,93 @@
+{
+  "id": "atelier.syn.knell",
+  "kind": "sound",
+  "family": "keys",
+  "name": "Knell",
+  "version": 1,
+  "about": "A struck and bowed modal body that rings like wood, glass or bronze under your fingers.",
+  "tags": ["modal", "mallet", "bell", "resonator", "mpe"],
+  "caps": { "abi": 1, "loadQ8": 24, "loadFrom": "guess" },
+  "rows": [
+    { "key": "material", "index": 0, "name": "Material", "def": 0.35, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
+    { "key": "damp", "index": 1, "name": "Damp", "def": 0.45, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
+    { "key": "tone", "index": 2, "name": "Tone", "def": 0.55, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
+    { "key": "bow", "index": 3, "name": "Bow", "def": 0.15, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
+    { "key": "noise", "index": 4, "name": "Noise", "def": 0.25, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
+    { "key": "attack", "index": 5, "name": "Attack", "def": 0.12, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": false },
+    { "key": "release", "index": 6, "name": "Release", "def": 0.35, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": false },
+    { "key": "vibrato", "index": 7, "name": "Vibrato", "def": 0.15, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": false },
+    { "key": "spread", "index": 8, "name": "Spread", "def": 0.45, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": false },
+    { "key": "drive", "index": 9, "name": "Drive", "def": 0.25, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
+    { "key": "glide", "index": 10, "name": "Glide", "def": 0.15, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": false },
+    { "key": "level", "index": 11, "name": "Level", "def": 0.72, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true }
+  ],
+  "ports": [
+    { "key": "notes", "name": "Notes", "kind": "notes", "dir": "in" },
+    { "key": "out", "name": "Out", "kind": "sound", "dir": "out" }
+  ],
+  "faces": {
+    "panel": [
+      {
+        "name": "Body",
+        "sections": [
+          { "name": "Material", "items": [
+            { "as": "knob", "row": "material" },
+            { "as": "knob", "row": "tone" },
+            { "as": "knob", "row": "damp" }
+          ] },
+          { "name": "Excite", "items": [
+            { "as": "knob", "row": "bow" },
+            { "as": "knob", "row": "noise" },
+            { "as": "knob", "row": "drive" }
+          ] }
+        ]
+      },
+      {
+        "name": "Touch",
+        "sections": [
+          { "name": "Shape", "items": [
+            { "as": "knob", "row": "attack" },
+            { "as": "knob", "row": "release" },
+            { "as": "knob", "row": "vibrato" },
+            { "as": "knob", "row": "glide" },
+            { "as": "knob", "row": "spread" },
+            { "as": "knob", "row": "level" }
+          ] }
+        ]
+      }
+    ],
+    "lightpad": { "as": "field", "x": "material", "y": "tone" }
+  },
+  "look": {
+    "colors": {
+      "back": "#0d1014",
+      "panel": "#1a212a",
+      "ink": "#e9eff5",
+      "accent": "#c98b4a",
+      "glow": "#ffe0a3"
+    },
+    "knob": "arc",
+    "letters": "serif",
+    "face": {
+      "height": 460,
+      "art": "art/face.svg",
+      "items": [
+        { "as": "picture", "file": "art/emblem.svg", "x": 60, "y": 35, "w": 220, "h": 220, "by": 64, "move": "grow", "to": 1.12 },
+        { "as": "curve", "view": [0, 64], "x": 360, "y": 50, "w": 580, "h": 180, "color": "#ffe0a3" },
+        { "as": "knob", "row": "material", "x": 60, "y": 300, "w": 110, "h": 110 },
+        { "as": "knob", "row": "damp", "x": 210, "y": 300, "w": 110, "h": 110 },
+        { "as": "knob", "row": "tone", "x": 360, "y": 300, "w": 110, "h": 110 },
+        { "as": "knob", "row": "bow", "x": 510, "y": 300, "w": 110, "h": 110 },
+        { "as": "knob", "row": "noise", "x": 660, "y": 300, "w": 110, "h": 110 },
+        { "as": "knob", "row": "drive", "x": 810, "y": 300, "w": 110, "h": 110 }
+      ]
+    }
+  },
+  "phrase": [
+    { "at": 0, "len": 2, "note": 48, "strike": 0.7 },
+    { "at": 0.5, "len": 1.5, "note": 55, "strike": 0.4, "press": 0.3 },
+    { "at": 1, "len": 2, "note": 60, "strike": 0.9, "press": 0.7, "slide": -0.3 },
+    { "at": 2.5, "len": 2, "note": 64, "strike": 0.6, "press": 0.5, "slide": 0.4 },
+    { "at": 4, "len": 2.5, "note": 67, "strike": 0.5 }
+  ]
+}
