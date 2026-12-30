@@ -174,7 +174,7 @@ static void fl_recompute(fl_state *st)
     st->maximum_delay = maximum;
     st->base_delay = fmin(maximum, fmax(0.0, maximum * position_ms / 10.0));
     st->delay_span = maximum * depth_ms / 10.0;
-    st->feedback = sqrt(fb);
+    st->feedback = fmin(0.985, sqrt(fb));   /* at 1 what is in the loop would never fade */
     st->input_gain = sqrt(fmax(0.0, 1.0 - 0.95 * st->feedback));
     st->high_pass = fmin(1.0, FL_HP_FREQ / st->sr);
     st->sign = 1.0 - 2.0 * mode;

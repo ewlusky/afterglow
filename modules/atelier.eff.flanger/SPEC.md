@@ -24,7 +24,7 @@ five presets, its own deep violet face and a scope view.
 | `rate` | 0 | Rate | `hz` | 0.1..5 | log | 0.497253 | LFO rate. Source normalized `norm = log(rate/0.1)/log(50)`; source `hz = 0.1*50^norm` (default norm 0.4099999964 gives 0.497253 Hz). `phaseInc = clamp(rate/sr, 0, 1)`. |
 | `depth` | 1 | Depth | `ms` | 0..10 | lin | 2.5 | Sweep span. Source `delaySpan = maximumDelay * norm`, `norm = depth_ms/10`; `maximumDelay = max(2, sr*0.01)` frames (10 ms at 44.1/48/96 kHz). |
 | `position` | 2 | Position | `ms` | 0..10 | lin | 3 | Base delay. Source `baseDelay = clamp(sr*(norm*0.01), 0, maximumDelay)`, `norm = position_ms/10`. |
-| `feedback` | 3 | Feedback | `norm` | 0..1 | lin | 0.65 | `feedback = sqrt(v)`; `inputGain = sqrt(1 - 0.95*feedback)`. |
+| `feedback` | 3 | Feedback | `norm` | 0..1 | lin | 0.65 | `feedback = min(0.985, sqrt(v))`; `inputGain = sqrt(1 - 0.95*feedback)`. The 0.985 cap only touches v > 0.970225 (no preset changes) and keeps the loop fading at the top of the row; source has no cap and rings forever at 1. |
 | `width` | 4 | Width | `percent` | 0..100 | lin | 100 | Stereo crossfeed. Source `stereoWidth = percent/100`; `cross = 0.5 - 0.5*stereoWidth`. 100 is fully separate sides, 0 blends both taps. |
 | `phase` | 5 | Phase | `deg` | 0..359 | lin | 0 | Right LFO phase offset. Source `phase = deg/360`; `rightSweep = fmod(phase + phaseOffset, 1)`. Max is 359 deg because 360 deg equals 0 deg (source normalized 1 is equivalent to 0); the row covers the full circle with distinct endpoints. |
 | `mode` | 6 | Invert | `bool` | 0..1 | lin | 0 | 1 inverts the tap sign (`sign = -1`, source `mode`); 0 leaves it +1. |
@@ -81,6 +81,11 @@ five presets, its own deep violet face and a scope view.
 - Startup/first-render/QUIET delay initializes to `target(0)` (left) and `target(phaseOffset)`
   (right) at phase 0 instead of the source's `delay = 0` followed by a slow slew, so there is no
   startup sweep (same fix as Chorus). `open` does not memset the ring (copy arrives zeroed).
+- Feedback cap (module addition, 30 Dec 2026 review): `feedback = min(0.985, sqrt(v))`. The
+  source's `sqrt(1) = 1` loop loses almost nothing (noise tail still -2 dB after 2 minutes);
+  at 0.985 the 2 s tail is about -68 dB at Depth 2.5 / Rate 0.5 (and -30 dB at Position 10,
+  Depth 0 where the loop is longer, -117 dB after 10 s). Only Feedback above 0.970225 changes;
+  no preset changes.
 - Inputs are sanitized with `finiteValue` (NaN/Inf -> 0); output is guarded to ±15.999. With
   `mix = 0`, finite inputs within ±15.999 are copied bit for bit (including signed zero) while
   the ring still runs; otherwise finite output is returned.
@@ -113,7 +118,11 @@ Built with MSVC (`cl /O2`) against `module.c`:
 - Phase with width 0, mix 1, 0.1 sine at 110 Hz: left RMS 0.03222300 at phase 0 deg vs
   0.01627120 at 180 deg (crossfeed lets the right phase offset reach the left output).
 - Extreme: rate 5 Hz, depth 10 ms, position 10 ms, feedback 1, width 100, phase 359, mix 1,
-  ±4.0 sine with NaN/Inf samples -> finite, peak 1.0192. After `AGM_QUIET`, 1000 frames peak 0.
+  ±4.0 sine with NaN/Inf samples -> finite, peak 1.0251. After `AGM_QUIET`, 1000 frames peak 0.
+- Feedback 1 decay (cap test): depth 2.5 ms, rate 0.5 Hz, mix 0.5, 1 s of 0.1 noise then 2 s
+  silence: before stopping -28.973 dB, after 2 s -89.293 dB (drop 60.3 dB). Without the 0.985 cap
+  the source feedback is 1.0 and the loop does not fade (Claude measured -2 dB after 2 minutes);
+  at 0.985 the 2 s drop is roughly 60-68 dB depending on loop delay and measurement window.
 
 ## Common test result (module kit on main `4655855`, 30 Dec 2026)
 
@@ -123,11 +132,11 @@ Run `python modules/kit/check.py modules/atelier.eff.flanger` with Python 3.13 +
 ```
 == atelier.eff.flanger
       one copy: 9.3 KB
-      load: 0.54 % of one core of THIS computer with eight notes, in "Slow Sweep" (loadQ8 2 here; not the iPad's number)
+      load: 0.49 % of one core of THIS computer with eight notes, in "Metallic" (loadQ8 2 here; not the iPad's number)
 PASSED: 5 sounds, 0 problems, 0 warnings
 OK: 0 problems, 0 warnings
 ```
 
-An earlier run on the same commit reported 0.48 % in "Phase Motion" (loadQ8 2 here). Timing noise
-may change the named sound and percent slightly between runs. `test/check_files.py`: 5 sounds,
-0 problem(s). Module-factory checker: 10 modules, 0 problems.
+Earlier runs on main `4655855` reported 0.48 % in "Phase Motion" and 0.54 % in "Slow Sweep"
+(loadQ8 2 here). Timing noise may change the named sound and percent slightly between runs.
+`test/check_files.py`: 5 sounds, 0 problem(s). Module-factory checker: 10 modules, 0 problems.
