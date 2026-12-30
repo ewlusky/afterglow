@@ -90,3 +90,6 @@ to do with it; that is how the contract grows.
 
 **When the kit changes,** the top of CHANGES.md says what is new and whether you need to do anything. Every module in this folder is
 checked again with every change of the kit, so a change can't quietly break a finished one.
+
+Not made, approved or supported by ROLI. ROLI, Lightpad and the names of its products belong to their owners, and are used here only to
+say what the app works with.

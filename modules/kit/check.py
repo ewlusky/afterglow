@@ -84,6 +84,9 @@ def check_files(folder, p):
             f = os.path.join(d, n)
             with open(f, encoding='utf-8', errors='replace') as h: code = h.read()
             code = code.replace('\\\n', '')
+            # comments become a space, as the compiler makes them, so that none can hide an include
+            code = re.sub(r'//[^\n]*|/\*.*?(?:\*/|\Z)|("(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\')', lambda m: m.group(1) or ' ', code, flags=re.S)
+            if re.search(r'\?\?[=/]|\bR"', code): p.fail(f'src/{n}: no trigraphs or raw strings')
             for m in re.finditer(r'^\s*(?:#|%:)\s*(include\w*|import|embed)\b\s*(.*)$', code, re.M):
                 what = m.group(2).strip()
                 a, q = re.match(r'<([^>]+)>', what), re.match(r'"([^"]+)"', what)
