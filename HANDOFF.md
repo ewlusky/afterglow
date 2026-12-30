@@ -40,6 +40,7 @@ file. The instruments' drivers have run on real ones, by cable from a Windows PC
 - **Cacophony:** the seven touch layouts.
 - **Atelier:** pages on the Lightpad; five controls named by each sound; a chord's own shape when it is
   played from pads or keys (the wheel has it); shaping each layer of the arpeggiator; chord and arpeggio lights on the LUMI keys.
+- **Atelier's bench** ([docs/bench.md](docs/bench.md)): modules are moved from their menus, not dragged; the arp's steps are shown, not edited.
 
 **Nobody has listened yet** to the glide and to how built-in sounds answer to pressure: they were measured. Nor to the punch-ins inside
 Atelier, and no real Lightpad or Pencil has played them.

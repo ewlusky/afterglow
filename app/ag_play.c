@@ -38,6 +38,25 @@ static float bend_learned = 48.0f;
 
 static float f_clamp(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
 static void say(int code, int arg) { agp_st.say_arg = arg; agp_st.say = code; agp_st.say_n = agp_st.say_n + 1u; }
+#ifdef AG_HUB
+/* (AG_HUB, ADR-001 D3) live modulation: PE_MOD sets one destination's offset, -1..1 around its stored setting (0 is
+   rest); FX Z is the existing press on top of z (ag_fx.h). PE_MOD_REST a rests one destination, 255 all. */
+static void mod_set(int dest, int b)
+{
+  if (dest < 0 || dest >= AGM_N) return;
+  if (b < 0) b = 0; else if (b > 65535) b = 65535;
+  float off = (float)(b - 32768) * (1.0f / 32767.0f);
+  if (off < -1.0f) off = -1.0f; else if (off > 1.0f) off = 1.0f;
+  ag_mod[dest] = off;
+  if (dest >= AGM_FX_Z && dest < AGM_FX_Z + AG_FX_SLOTS) ag_prm.fx[dest - AGM_FX_Z].press = off > 0.0f ? off : 0.0f;
+  ag_mod_n++;
+}
+static void mod_rest(int a)
+{
+  if (a == 255) { for (int i = 0; i < AGM_N; i++) mod_set(i, 32768); }
+  else mod_set(a, 32768);
+}
+#endif
 
 /* ================================================================ the panel's events (main loop -> here) ========= */
 #define PQN 128
@@ -614,6 +633,50 @@ static void demo_block(int frames)
 #include "ag_groove.h"
 #endif
 
+/* ================================================================ the module hub (AG_HUB) ========================== */
+#ifdef AG_HUB
+typedef struct { const glow_note *notes; int n, track, slot, bars, flags; } gw_t;
+static gw_t gw[4];
+static uint32_t gw_head, gw_tail;
+/* a written loop, and its place among the player's events (PE_WRITE): an edit asked for before it is made before it */
+int agp_loop_stage(const glow_note *notes, int n, int track, int slot, int bars, int flags)
+{
+  if (gw_tail - gw_head >= 4) return 0;
+  gw_t *w = &gw[gw_tail & 3];
+  w->notes = notes; w->n = n; w->track = track; w->slot = slot; w->bars = bars; w->flags = flags;
+  gw_tail++;
+  agp_post(PE_WRITE, 0, 0);
+  return 1;
+}
+int agp_groove_notes(int bars, glow_note *out, int cap)
+{
+  if (bars < 1 || bars > 8 * AGL_MAX_BARS) return -1;
+  if (cap < 0) return -1;
+  int s_run = gv_run, s_fill = gv_fill, s_st = gv_st, s_bar = gv_bar, s_crash = gv_crash, s_fired = gv_fired, s_dpad = gv_dpad;
+  int32_t s_su = gv_su; float s_dvel = gv_dvel; uint32_t s_n = gv_n;
+  uint8_t s_turn[AGR_N];
+  for (int r = 0; r < AGR_N; r++) s_turn[r] = gv_turn[r];
+  gvoff s_go[GV_OFFS];
+  for (int i = 0; i < GV_OFFS; i++) { s_go[i] = GVO[i]; GVO[i].id = 0; }
+  int32_t s_pr = agp_st.gv_run, s_ps = agp_st.gv_step, s_pb = agp_st.gv_bar, s_pf = agp_st.gv_fill;
+  uint32_t s_hits = agp_st.gv_hits;
+  gv_cap = 1; gv_cap_out = out; gv_cap_max = out ? cap : 0; gv_cap_n = 0;
+  gv_top(); gv_n = 0; gv_run = 1; gv_fill = 0; gv_crash = 0;
+  gv_block(bars * U_BAR, 0.0f);
+  int n = gv_cap_n;
+  gv_cap = 0;
+  gv_run = s_run; gv_fill = s_fill; gv_st = s_st; gv_bar = s_bar; gv_crash = s_crash; gv_fired = s_fired; gv_dpad = s_dpad;
+  gv_su = s_su; gv_dvel = s_dvel; gv_n = s_n;
+  for (int r = 0; r < AGR_N; r++) gv_turn[r] = s_turn[r];
+  for (int i = 0; i < GV_OFFS; i++) GVO[i] = s_go[i];
+  agp_st.gv_run = s_pr; agp_st.gv_step = s_ps; agp_st.gv_bar = s_pb; agp_st.gv_fill = s_pf; agp_st.gv_hits = s_hits;
+  gv_cap_out = 0;
+  if (!out) return n;                                 /* (how many there are: out = 0, cap = 0) */
+  if (n > cap) return -2;
+  return n;
+}
+#endif
+
 /* ================================================================ the block ========================================= */
 void agp_init(float sr)
 {
@@ -624,6 +687,9 @@ void agp_init(float sr)
   scr_reset();
 #ifdef AG_GROOVE
   gv_init();
+#endif
+#ifdef AG_HUB
+  gw_head = gw_tail = 0;
 #endif
   agp_st.bend_st = (int32_t)bend_learned;
 }
@@ -649,10 +715,20 @@ void agp_block(int frames)
 #ifdef AG_GROOVE
       gv_halt(); gv_fill_set(0); gv_crash = 0;
 #endif
+#ifdef AG_HUB
+      mod_rest(255);
+#endif
     }
 #ifdef AG_GROOVE
     else if (ev == PE_GROOVE) gv_transport(a != 0);
     else if (ev == PE_FILL) gv_fill_set(a != 0);
+#endif
+#ifdef AG_HUB
+    else if (ev == PE_MOD) mod_set(a, b);
+    else if (ev == PE_MOD_REST) mod_rest(a);
+    else if (ev == PE_WRITE) {
+      if (gw_head != gw_tail) { const gw_t *l = &gw[gw_head++ & 3u]; lp_write_notes(l->track, l->slot, l->flags, l->bars, l->notes, l->n); }
+    }
 #endif
     else if (ev == PE_REC) lp_rec(a);
     else if (ev == PE_UNDO) lp_undo(a);

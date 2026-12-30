@@ -1,0 +1,42 @@
+# The bench: Atelier's modules
+
+A page of ATELIER that a person puts together. Asked for by Evan on 26 December 2026: the boxes of a sound player's screen
+(sounds at the side, how to change the sound beside them, chords, arp, effects) as modules that can be swapped, ready-made
+setups and one's own, more modules later without crowding, and a choice of how each module looks and feels.
+
+## What a person does
+
+- **A module's name is its menu.** Tap it: another module takes its place, it moves, it stands alone in its column, or it
+  goes. A module that is already on the bench changes places with this one: none is there twice.
+- **The brush beside it is how it looks and plays**: the arp as rings or as rows of steps, the effects as fields or faders,
+  the sound as a field or knobs, the sounds as pictures or names, the chords with their settings or large without.
+- **The sounds fold away.** A tap on a sound puts it on, and the list stays, for trying many. A tap on the one that is on (or
+  the arrow) folds the list, and the module behind it, the loops unless another was picked, takes its very place: nothing
+  else moves. The button at its left brings the list back. Who wants it to fold after one tap turns that on in the setup's menu.
+- **The lock** puts the menus away, so that a stray finger changes nothing while somebody plays.
+- **Setups** come ready (Play, Chords, Loops, Shape, Fingers). Each keeps what was changed in it, and can be put back as it
+  came. A person's own are copies with names of their own.
+- **The keys** can lie along the foot of any setup.
+
+## How it stands in a window
+
+A setup is a list, not a drawing. Each module says how high it must be at least (it depends on its look); columns are filled
+in order, as many modules in one as fit, or one alone where a person said so. What does not fit in the width is on the
+next screen of the bench, a tap away. So the same setup works on every iPad, both ways up, and beside another app.
+
+## Adding a module
+
+A case in `BenchModule` (Atelier/Bench.swift: its name, what it is for, its looks, its least height) and a view for it in
+`BenchContent` (Atelier/BenchPage.swift). Setups that were kept keep working; a module that a version does not know is left out.
+
+## How it looks
+
+ATELIER wears `InkCase.glass` (Look/Ink.swift): dark blue glass, panels with one corner cut off, an edge in the colour of the
+player a module is about. It follows the sixth round of the mockups, which Evan picked for the iPad on 26 December 2026.
+Cacophony keeps `InkCase.matte`. The effects have colours of their own (`Ink.effect`), none of them a player's.
+
+## Not there yet
+
+- Modules are moved from their menu, not dragged.
+- The arp's steps are shown, not edited: rests, note length and swing need the engine first.
+- Playing another instrument does not bring its player to the front here, as it does on the stage.

@@ -415,6 +415,16 @@ final class AtelierModel: ObservableObject {
   @discardableResult
   func keep(track: Int, bars: Int? = nil) -> Int? { stage?.keep(track: track, bars: bars) }
 
+  // The Drums generator (ADR-001 Slice 1b): the groove's settings, its transport and fill, and writing it as a loop.
+  func groove() -> HubDrums? { stage?.groove() }
+  func setGroove(_ drums: HubDrums) { stage?.setGroove(drums) }
+  @discardableResult
+  func startGroove(track: Int) -> Bool { stage?.startGroove(track: track) ?? false }
+  func stopGroove() { stage?.stopGroove() }
+  func grooveFill(_ on: Bool) { stage?.setFill(on) }
+  @discardableResult
+  func writeGroove(track: Int, bars: Int) -> Int? { stage?.write(track: track, bars: bars) }
+
   func setTempo(_ beats: Double) {
     stage?.setTempo(beats)
     frame()

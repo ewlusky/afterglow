@@ -34,6 +34,12 @@ final class StageDesk: ObservableObject {
     change(&finds)
     finds.keep(in: .standard)
   }
+  /// The bench: its setups; whether its sounds are folded away; what is on the screen of it (told by the page); the module
+  /// that is to be brought into sight.
+  @Published private(set) var bench = BenchBook.kept(in: .standard) ?? BenchBook()
+  @Published private(set) var folded = false
+  var benchShown: Set<BenchModule> = []
+  @Published var benchSeek: BenchModule?
   private var scaleRun = 0
   /// "Show me" is under way.
   @Published private(set) var shows = false
@@ -238,10 +244,10 @@ final class StageDesk: ObservableObject {
       }
       if !touched.contains(card) {
         touched.insert(card)
-        engine.post(.screen, 9, card, 1)
+        engine.post(.screen, HubPE.fx, card, 1)
       }
     } else if touched.remove(card) != nil {
-      engine.post(.screen, 9, card, 0)
+      engine.post(.screen, HubPE.fx, card, 0)
     }
   }
   @Published private(set) var touched: Set<Int> = []
@@ -478,11 +484,53 @@ final class StageDesk: ObservableObject {
     model?.record(track: t)
   }
 
+  // MARK: the bench
+
+  /// The bench is changed by a person. What a module that goes away held is let go.
+  func setBench(_ how: (inout BenchBook) -> Void) {
+    var b = bench
+    how(&b)
+    guard b != bench else { return }
+    quiet()
+    if b.on != bench.on { folded = false }
+    bench = b
+    bench.keep(in: .standard)
+    speak()
+  }
+  func fold(_ on: Bool) {
+    // (with every module on the bench there is nothing to fold them for)
+    guard on != folded, !on || bench.now.behind != nil else { return }
+    quiet()
+    folded = on
+  }
+  /// Another screen of it: nothing the last one started plays on.
+  func turnBench() { quiet() }
+
+  /// The sounds: on the bench its own list, elsewhere a panel over the page.
+  func openSounds() {
+    guard page == .bench, bench.now.has(.sounds) else { return panel = .sounds }
+    // (they may stand on another screen of it: nothing that is held stays behind)
+    quiet()
+    folded = false
+    benchSeek = .sounds
+  }
+
+  /// There is something on the bench to play a player with.
+  private func benchPlays(_ t: Int) -> Bool {
+    if bench.now.keys, keysTrack == t { return true }
+    if t == 0 && benchShown.contains(.leftPad) || t == 2 && benchShown.contains(.rightPad) || benchShown.contains(.sounds) { return true }
+    return benchShown.contains(.chords) && !(strip(t)?.kit ?? true)
+  }
+
   /// A take needs something to play on: where nobody sits at the player's seat and the page has nothing to play, the pads
   /// come up.
   private func within(reach t: Int) {
     guard let model = model, model.picture.recording < 0, strip(t)?.instruments.isEmpty ?? true else { return }
     if panel != nil, panel != .sounds { panel = nil }
+    if page == .bench {
+      if benchPlays(t) { return }
+      if t != 3 || glassKeys { page = .stage }
+    }
     if page == .effects, punching, punchTrack == t { return }
     // (the extra one has no seat of its own: while a keyboard lies at the keys its sound's page has pads to play it)
     if t == 3 && !glassKeys { if page != .sound && page != .chords { page = .sound } } else if page == .effects || page == .loops { page = .stage }
@@ -839,6 +887,7 @@ final class StageDesk: ObservableObject {
     m.names = names
     m.key = keyWords()
     m.inKey = book.inKey
+    m.locked = bench.locked
     m.shown = shown
     if page == .effects, punching {
       m.punching = true
@@ -957,6 +1006,27 @@ final class StageDesk: ObservableObject {
         after(3.6) { self.givePunches(to: 2) }
         after(4.6) { self.punch(6, 0.6, track: 2) }
       case "loops": after(3.6) { self.page = .loops }
+      case "bench", "benchchords", "benchloops", "benchshape", "benchfingers":
+        after(3.6) {
+          self.page = .bench
+          if w != "bench" { self.setBench { $0.choose(String(w.dropFirst(5))) } }
+          self.turnTrack {
+            $0.chords = true
+            $0.arp = true
+          }
+          self.turn { $0.slots[2].stays = true }
+        }
+        after(5) {
+          guard let engine = self.model?.engine, let s = self.wheel(engine).spots.first(where: { $0.home }) else { return }
+          self.chord(s, on: true)
+        }
+      case "drums", "loopbox", "effectbox":
+        // (a module that no ready setup begins with, first on the bench; the drums need a kit in front)
+        after(4.4) {
+          if w == "drums" { self.step(to: 0) }
+          self.setBench { $0.change { $0.put(w == "drums" ? .drums : w == "loopbox" ? .loops : .effects, at: 0) } }
+        }
+      case "fold": after(4.4) { self.fold(true) }
       case "rows":
         // (more loops, kept of what is played, and always one of them on its way)
         after(3.6) { self.page = .loops }

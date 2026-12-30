@@ -385,6 +385,13 @@ public final class GlowMIDI {
     GlowSource.play(source, track: track, selected: selected, engine: engine.raw, cable: links.first { $0.from == source.port }?.cable)
   }
 
+  /// An instrument becomes a control for hardware (AG_HUB, ADR-001 D7): its notes do not play; its bend, CC 74 and
+  /// pressure drive the three AGM_* destinations (app/glow_hub.gen.h; -1: an axis not used; all -1: its notes play
+  /// again). GlowStage's `drive` is given this.
+  public func drive(_ source: Source, x: Int = -1, y: Int = -1, z: Int = -1) {
+    GlowSource.drive(source, x: x, y: y, z: z, engine: engine.raw)
+  }
+
   /// The destination that belongs to a source: the one of its own device, else one of the same name.
   private static func destination(of source: MIDIEndpointRef, named name: String) -> MIDIEndpointRef {
     var entity: MIDIEntityRef = 0

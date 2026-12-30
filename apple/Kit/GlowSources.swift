@@ -174,6 +174,13 @@ extension GlowSource {
     if source.kind == .lumi, let cable = cable { glow_cable_keys_track(cable, Int32(track ?? -1)) }
   }
 
+  /// This instrument becomes a control for hardware (AG_HUB, ADR-001 D7): its notes do not play; its bend, CC 74 and
+  /// pressure drive the AGM_* destinations x, y, z (-1: that axis is not used; all -1: it plays its notes again).
+  /// GlowMIDI's `drive` is given this.
+  public static func drive(_ source: GlowSource, x: Int, y: Int, z: Int, engine: OpaquePointer) {
+    glow_source_drive(engine, source.port, Int32(x), Int32(y), Int32(z))
+  }
+
   /// A Lightpad that was offered a chord pad (glow_pad_quads) shows it in place of its grid, or its grid again.
   public static func turn(_ source: GlowSource, on: Bool, cable: OpaquePointer?) {
     guard source.kind == .lightpad, let cable = cable, let pad = driver(of: source.serial, on: cable) else { return }

@@ -580,6 +580,8 @@ enum ArpRings {
 struct ArpHost: UIViewRepresentable {
   let rings: [ArpRing]
   let ink: Ink
+  /// As rows of steps, not as rings.
+  var rows = false
   /// The step each ring is at; empty: it does not play. Read as it draws.
   let at: () -> [Int]
   /// The view, so that it can be woken when something plays.
@@ -595,6 +597,7 @@ struct ArpHost: UIViewRepresentable {
   func updateUIView(_ v: ArpSurface, context: Context) {
     v.at = at
     v.ink = ink
+    v.rows = rows
     v.rings = rings
   }
 }
@@ -606,6 +609,7 @@ struct FieldHost: UIViewRepresentable {
   let answer: SoundPictures.Answer?
   /// It is on: a finger is there, or it is left on.
   let on: Bool
+  var ink = Ink.bone
   /// The finger is on the field at these knobs; nil: it left.
   let touched: ((x: Double, y: Double)?) -> Void
 
@@ -615,6 +619,7 @@ struct FieldHost: UIViewRepresentable {
     v.touched = touched
     v.knobs = (dial.x, dial.y)
     v.stays = on
+    v.ink = ink
     v.answer = answer
   }
 }
