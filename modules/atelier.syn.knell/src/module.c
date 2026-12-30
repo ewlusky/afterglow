@@ -54,7 +54,10 @@ static void mod_render(void *me, const agm_io *io)
     int i;
     knell_render(me, io->out[0], io->out[1], io->frames);
     if (io->light) for (i = 0; i < AGM_SQUARES; ++i) io->light[i] = 0.0f;
-    if (io->view) scope_draw((scope *)((char *)me + knell_size(0)), io->out[0], io->out[1], io->frames, io->view);
+    if (io->view) {
+        scope_draw((scope *)((char *)me + knell_size(0)), io->out[0], io->out[1], io->frames, io->view);
+        knell_show(me, io->view + 65);
+    }
 }
 
 AGM_EXPORT(atelier_syn_knell) = {

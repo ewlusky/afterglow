@@ -2,8 +2,8 @@
 
 - **Kind:** sound (polyphonic MPE modal resonator instrument), family `keys`.
 - **Folder:** `modules/atelier.syn.knell/` (`module.json`, `sounds.json`, `SPEC.md`, `src/module.c`
-  plus `src/knell.h`, `src/knell.c`, `src/knell_sounds.c` included by `module.c`, `art/face.svg`,
-  `art/emblem.svg`, `test/check_files.py`).
+  plus `src/knell.h`, `src/knell.c`, `src/knell_sounds.c` included by `module.c`, the face's pictures
+  in `art/`, `test/check_files.py`).
 - **Provenance:** Paladin's own clean-room design, 29 Dec 2026. No third-party code, samples or
   presets. All 16 factory sounds are procedural knob settings in `sounds.json`; no recordings, no pack.
   C11, standard library only; `module.c` includes `agm.h` from the module kit on main.
@@ -74,7 +74,8 @@ Main rows (7, limit 8): `material`, `damp`, `tone`, `bow`, `noise`, `drive`, `le
      add `x*g` into left/right.
 - **Mix:** DC blocker per channel `y = x - x1 + 0.995*y1`; final soft limiter `y/(1+|y|)` bounds output
   to (-1, 1); every output frame is written. No sound inputs in v1. The wrapper fills `io->view` with a
-  triggered piece of the output wave (0..63, `src/scope.h`) and a peak meter (64) when a face is showing; `io->light` is zeroed
+  triggered piece of the output wave (0..63, `src/scope.h`), a peak meter (64), the last strike's freshness (65) and
+  how much rings in twelve bands from low to high (66..77, `knell_show`) when a face is showing; `io->light` is zeroed
   (no Lightpad lights in v1).
 
 ## Factory sounds (`sounds.json`, 16, no recordings)
@@ -117,13 +118,28 @@ Drum. Phrase WAVs can be written with
 
 ## Look
 
-Knell has its own look in `module.json` (`look.colors`: slate black, bronze accent, warm glow;
-`knob: arc`, `letters: serif`) and its own face: `art/face.svg` (dark field with bronze modal rings),
-`art/emblem.svg` (bronze bell/ring emblem), a live waveform curve, and six main knobs. `io->view`
-drives the waveform and the emblem's growth from the actual output; the panel still carries every row.
+A plate hangs in a well, and it is what you play: nine places on it are strike pads (D5 G5 C5, G4 C3 A4, C4 G3 D4). When it rings,
+sand and light gather in the patterns a real ringing plate makes. The twelve figures (`mode-01` to `mode-12`) are calculated from
+the modes of a round plate with a free edge. `knell_show` lights them: each mode of each note lights the two figures nearest its
+frequency, from 65 Hz up in steps of 0.62 of an octave, so low notes draw simple figures and high ones intricate ones.
+
+| Control | What it does to the drawing |
+|---|---|
+| Material | the plate turns from wood through glass to bronze (`plate-wood`, `plate-glass`; the bronze one is part of `rig.jpg`) |
+| Tone | twelve lamps round the knob; each also shows how much its band rings |
+| Noise | sand lies scattered on the plate |
+| Drive | a coil heats up and the plate's rim glows |
+| Damp | a felt pad slides to the plate from the left |
+| Bow | a bow slides to the plate from the right, so its knob has `flip` (more is to the left) |
+
+`plate-glass` lies there four times on purpose: together they stay dense until Material is nearly up, which one `fade` can't do.
+The wood plate's `fade` to -1 is gone halfway. Everything was drawn and rendered for this module; the engraved words use the open
+font Michroma (SIL Open Font License), as pixels. Level, attack, release, vibrato, spread and glide are on the standard pages.
 
 ## Open items
 
+- The face was only previewed in a browser on a computer. 52 pictures lie on it (28 of them small lamps and pointers), twelve large ones added as light and
+  moved thirty times a second: its speed on an iPad mini is not known.
 - No listening test yet; tuning is from the model. The modal ratios/decays may need revision after
   Evan hears it. No audio comparison against TROPIC/SOLO/TRIO.
 - `module.json`, `agm.h` and the kit are draft until the first module plays in the app; names may
