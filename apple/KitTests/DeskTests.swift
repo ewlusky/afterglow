@@ -291,7 +291,7 @@ final class DeskTests: XCTestCase {
   /// Whatever the state, there is something to read, and it has room: about 60 letters fit beside the tabs of the smallest
   /// iPad on its side.
   func testEveryPageAndPanelHasItsLine() throws {
-    let panels: [StagePanel?] = [nil, .sounds, .layouts(.left), .layouts(.right), .song, .instruments]
+    let panels: [StagePanel?] = [nil, .sounds, .layouts(.left), .layouts(.right), .song, .songs, .instruments]
     for page in StagePage.allCases {
       for panel in panels {
         for front in 0..<4 {
@@ -696,6 +696,65 @@ final class DeskTests: XCTestCase {
     XCTAssertNil(Dials.kept(in: store), "what makes no sense is left")
   }
 
+  /// A new song after another one is as the first song was, with the effects' knobs where each effect has them.
+  func testANewSongStartsAsTheFirstDid() throws {
+    let name = "desk-tests-new-\(getpid())", store = try XCTUnwrap(UserDefaults(suiteName: name))
+    defer { store.removePersistentDomain(forName: name) }
+    let first = Dials.begin(try XCTUnwrap(GlowEngine()), store)
+    XCTAssertEqual(first.new, first.now, "nothing was kept")
+    XCTAssertEqual(first.new.slots.map { $0.kind }, Effects.first)
+    XCTAssertFalse(first.new.slots.contains { $0.stays })
+    let d = turned()
+    d.keep(in: store)
+    let engine = try XCTUnwrap(GlowEngine()), second = Dials.begin(engine, store)
+    XCTAssertEqual(second.new, first.new)
+    XCTAssertEqual(second.now, d)
+    XCTAssertEqual(Dials.wear(second.new, engine), first.new)
+    XCTAssertEqual(Dials.wear(d, engine), d, "and back")
+  }
+
+  /// A song as the first build with songs writes it, letter for letter: every later one has to open it with all it has. A word
+  /// that a later build adds does no harm, and dials that make no sense do not cost the song.
+  func testASongOpensWithAllItHas() throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent("desk-songs-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let shelf = SongShelf(folder: folder)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let id = "6F1D3C52-0B1E-4B0E-9C55-3A0D5B7E2A11", file = folder.appendingPathComponent(id + ".json")
+    let track = #"{"knobs":[0.25,0.5,0.75],"chords":true,"type":2,"shape":3,"strum":30,"bass":true,"voicing":2,"slide":40,"arp":false,"rhythm":4,"order":1,"busy":70,"octaves":2,"stays":true}"#
+    let card = #"{"kind":10,"x":0.25,"y":0.75,"z":0.5,"stays":true}"#
+    let json = """
+      {"format":1,"id":"\(id)","name":"Rain","changed":800000000.5,"loops":"QUdMSwIDAAAAAAAAAAAAAA==",
+       "stage":{"sounds":[28,0,10,21],"packs":["","a pack/a sound","",""],"levels":[0.5,0.25,0.75,1],"pans":[-0.5,0,0.5,0],"muted":[false,true,false,false]},
+       "dials":{"tracks":[\(track),\(track),\(track),\(track)],"slots":[\(card),\(card),\(card),\(card)],"key":7,"scale":3,"volume":0.5,"tone":0.25,"space":0.75,"tempo":133,"click":1},
+       "book":{"tracks":[{},{"5":"sus4"},{},{}],"inKey":true},"modules":{"punch":{"on":true}}}
+      """
+    try Data(json.utf8).write(to: file)
+    let s = try XCTUnwrap(shelf.all().first, "it is not opened at all"), d = s.body.dials, t = d.tracks[3]
+    XCTAssertEqual(s.name, "Rain")
+    XCTAssertEqual(s.count, 3)
+    XCTAssertEqual(s.body.stage.sounds, [28, 0, 10, 21])
+    XCTAssertEqual(s.body.stage.packs[1], "a pack/a sound")
+    XCTAssertEqual(s.body.stage.levels, [0.5, 0.25, 0.75, 1])
+    XCTAssertEqual(s.body.stage.pans, [-0.5, 0, 0.5, 0])
+    XCTAssertEqual(s.body.stage.muted, [false, true, false, false])
+    XCTAssertEqual([d.key, d.scale, d.click], [7, 3, 1])
+    XCTAssertEqual([d.volume, d.tone, d.space, d.tempo], [0.5, 0.25, 0.75, 133])
+    XCTAssertEqual([t.type, t.shape, t.strum, t.voicing, t.slide, t.rhythm, t.order, t.busy, t.octaves], [2, 3, 30, 2, 40, 4, 1, 70, 2])
+    XCTAssertEqual(d.slots[2], Dials.Card(kind: 10, x: 0.25, y: 0.75, z: 0.5, stays: true))
+    XCTAssertEqual(s.body.book.shape(5, track: 1), .sus4)
+    try shelf.write(s)
+    XCTAssertEqual(shelf.read(s.id), s, "written and read again")
+
+    try Data(json.replacingOccurrences(of: "\"slots\"", with: "\"slats\"").utf8).write(to: file)
+    let odd = try XCTUnwrap(shelf.read(s.id))
+    XCTAssertEqual(odd.body.dials, .plain)
+    XCTAssertEqual(odd.body.stage, s.body.stage)
+    XCTAssertEqual(odd.loops, s.loops)
+    try Data(json.replacingOccurrences(of: "\"stage\"", with: "\"state\"").utf8).write(to: file)
+    XCTAssertNil(shelf.read(s.id), "without its sounds it is no song")
+  }
+
   /// The four effects a new stage starts with can all be heard at once.
   func testTheFirstEffectsDoNotTakeTurns() throws {
     let engine = try XCTUnwrap(GlowEngine())
@@ -755,6 +814,133 @@ final class DeskTests: XCTestCase {
     let drawn = Layouts.layout(Layouts.drums, look: look)
     XCTAssertEqual(drawn.pads.map { $0.note }, Array(36..<52))
     XCTAssertEqual(Set(drawn.pads.map { $0.tile.label }).count, 16, "sixteen drums, each by its name")
+  }
+
+  // MARK: the punch-ins
+
+  func testThePunchInsAreTheEngines() throws {
+    let engine = try XCTUnwrap(GlowEngine())
+    XCTAssertEqual(Punch.pads.count, Punch.count)
+    for p in 0..<Punch.count {
+      if p < Punch.effects { XCTAssertEqual(Punch.pads[p].name, engine.kitPadName(GlowEngine.punchIns, pad: p)) }
+      XCTAssertEqual(Punch.pads[p].steps.count, 4)
+      for z in 0..<4 {
+        for i in 0...200 {
+          for deal in [0, 7, 15] {
+            let v = Punch.shape(p, Double(i) / 200, step: z, deal: deal, time: 3.3)
+            XCTAssertTrue(v >= 0 && v <= 1.01, "\(Punch.pads[p].name) \(z) at \(i): \(v)")
+          }
+        }
+        // (what is said of it fits the line)
+        var m = try stage()
+        m.page = .effects
+        m.punching = true
+        m.punch = (name: "Triplet", does: Punch.pads[p].steps[z], all: z == 3)
+        let l = StageGuide.line(m)
+        XCTAssertLessThan((l.big ?? "").count, 48)
+        XCTAssertLessThan(l.small.count, 62)
+      }
+    }
+    // an effect's pad is the card's: another effect there, another name
+    engine.set(GS_FX_KIND, 0, 13)
+    XCTAssertEqual(engine.kitPadName(GlowEngine.punchIns, pad: Punch.effects), Effects.name(13, engine))
+    XCTAssertEqual([0, 0.22, 0.3, 0.6, 1].map { Punch.step($0) }, [0, 0, 1, 2, 3])
+    XCTAssertNil(Punch.spoken(GlowStage.Punches()).map { $0.pad })
+    XCTAssertEqual(Punch.spoken(GlowStage.Punches(down: 1 << 2 | 1 << 13, now: 2, step: 1)).map { [$0.pad, $0.step] }, [2, 1])
+    XCTAssertEqual(Punch.spoken(GlowStage.Punches(down: 1 << Punch.gate, now: -1, step: 3)).map { [$0.pad, $0.step] }, [Punch.gate, 3])
+    XCTAssertEqual(Punch.spoken(GlowStage.Punches(down: 1 << 13, now: -1, step: 0)).map { $0.pad }, 13)
+  }
+
+  func testEveryPunchInIsUnderItsFinger() {
+    for (w, h) in [(1093.0, 420.0), (704.0, 800.0), (388.0, 388.0), (258.0, 258.0), (188.0, 188.0)] {
+      let b = Punch.Board(width: w, height: h)
+      XCTAssertEqual(4 * b.cell.w + 3 * b.gap, w, accuracy: 0.01)
+      XCTAssertEqual(4 * b.cell.h + 3 * b.gap, h, accuracy: 0.01)
+      for p in 0..<Punch.count {
+        XCTAssertEqual(b.pad(b.middle(p).x, b.middle(p).y), p)
+        XCTAssertEqual(b.pad(b.corner(p).x + 1, b.corner(p).y + 1), p)
+        XCTAssertEqual(b.pad(b.corner(p).x + b.cell.w - 1, b.corner(p).y + b.cell.h - 1), p)
+      }
+      XCTAssertEqual(b.pad(1, h - 1), 0, "the first is at the foot on the left")
+      XCTAssertEqual(b.pad(w - 1, 1), 15)
+      XCTAssertNil(b.pad(-1, 5))
+      XCTAssertEqual(b.lean(up: 0, force: 0), 0, "a light touch is the effect as it is meant to be")
+      XCTAssertEqual(b.lean(up: -80, force: 0), 0)
+      XCTAssertEqual(b.lean(up: 160, force: 0), 1, "a thumb's way is all of it")
+      XCTAssertEqual(b.lean(up: 0, force: 1), 1)
+      XCTAssertGreaterThan(b.lean(up: 60, force: 0), b.lean(up: 30, force: 0))
+
+      // what is drawn stays on its pad, and in the room the GPU has for it
+      var s = Punch.Scene(), strings = Punch.Strings(), list = LightList(room: Punch.room + 1)
+      (s.width, s.height, s.loud, s.time) = (w, h, 1, 12.3)
+      s.held = 0xFFFF
+      s.lit = [Double](repeating: 1, count: Punch.count)
+      s.step = [Int](repeating: 3, count: Punch.count)
+      Punch.draw(s, &strings, in: &list)
+      XCTAssertLessThanOrEqual(list.shapes.count, Punch.room)
+      XCTAssertEqual(list.shapes.filter { $0.kind == LightShape.tile }.count, Punch.count)
+      for q in list.shapes {
+        XCTAssertGreaterThan(Double(q.centre.x - q.extent.x), -1)
+        XCTAssertGreaterThan(Double(q.centre.y - q.extent.y), -1)
+        XCTAssertLessThan(Double(q.centre.x + q.extent.x), w + 1)
+        XCTAssertLessThan(Double(q.centre.y + q.extent.y), h + 1)
+      }
+    }
+  }
+
+  /// A finger on a punch-in is the screen's own, or a note of the player whose sound they are, for as long as it is down.
+  func testAPunchInIsHeldAsItCameDown() {
+    var hands = PunchHands(), own: [String] = [], sent: [[Int]] = []
+    func touch(_ pad: Int, _ lean: Double?, _ track: Int?) {
+      hands.touch(pad, lean, track: track, own: { own.append("\($0) " + ($1.map { String(format: "%.2f", $0) } ?? "up")) }) { sent.append([$0, $1, $2, $3]) }
+    }
+    touch(3, 0, nil)
+    touch(3, 0.001, nil)                                // (nothing that is heard)
+    touch(3, 0.5, 2)                                   // (the player came to have them meanwhile)
+    touch(3, nil, 2)
+    XCTAssertEqual(own, ["3 0.00", "3 0.50", "3 up"])
+    XCTAssertTrue(sent.isEmpty)
+    touch(0, 0, 2)
+    touch(15, 1, 2)
+    XCTAssertTrue(hands.holds(0) && hands.holds(15))
+    XCTAssertEqual(sent, [[0xE1, 0, 64, 2], [0xB1, 74, 64, 2], [0xD1, 0, 0, 2], [0x91, 36, 100, 2], [0xE2, 0, 64, 2], [0xB2, 74, 64, 2], [0xD2, 127, 0, 2], [0x92, 51, 100, 2]])
+    sent = []
+    touch(0, 1, nil)
+    touch(0, nil, nil)
+    touch(15, nil, nil)
+    touch(15, nil, nil)
+    touch(16, 1, nil)
+    XCTAssertEqual(sent, [[0xD1, 127, 0, 2], [0x81, 36, 64, 2], [0x82, 51, 64, 2]])
+    XCTAssertEqual(own.count, 3)
+  }
+
+  /// And the engine takes those notes as they are meant: a pad, leaned into.
+  func testAPlayersPunchInsLeanIn() throws {
+    let engine = try XCTUnwrap(GlowEngine()), stage = GlowStage(engine: engine, keep: nil)
+    stage.setSound(GlowEngine.punchIns, track: 2)
+    var hands = PunchHands()
+    func touch(_ pad: Int, _ lean: Double?) {
+      hands.touch(pad, lean, track: 2, own: { _, _ in XCTFail("the screen's own") }) { s, a, b, t in
+        engine.midi(.screen, from: GlowStage.surface(GlowStage.Seat(rawValue: t) ?? .left), pad: true, s, a, b)
+      }
+    }
+    // (not `render`: that takes the engine's newest picture for itself)
+    func later() -> GlowStage.Punches {
+      var l = [Float](repeating: 0, count: 9600), r = l
+      engine.pump()
+      glow_render(engine.raw, &l, &r, 9600, 0)
+      return stage.picture().punches
+    }
+    XCTAssertEqual(later().down, 0)
+    touch(10, 0)
+    XCTAssertEqual(later().down, 1 << 10)
+    touch(10, nil)
+    touch(4, 0)
+    XCTAssertEqual(later(), GlowStage.Punches(down: 1 << 4, now: 4, step: 0))
+    touch(4, 1)
+    XCTAssertEqual(later().step, 3)
+    touch(4, nil)
+    XCTAssertEqual(later().down, 0)
   }
 
   // MARK: the keys

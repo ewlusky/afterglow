@@ -34,7 +34,9 @@ enum {
   GS_VOICE_LIMIT = 60,
   GS_VOICE_SPARE = 61,         /* (AG_SPARE: the native apps) voices kept back, so that a note which gives way to another
                                   fades out in its own voice instead of being cut off: 0 none, as ever; at most 8 */
-  GS_LOOPS_FULL = 62,          /* (AG_LOOP_SLOTS: the native apps) 1: the loops as the apps have them (ag_play.h lp_full) */
+  GS_PUNCH = 62,               /* (AG_PUNCH: the native apps) the punch-ins' DICE, TOUCH, TIGHT for the page's own fingers,
+                                  0..1: a = 0 .. 2 */
+  GS_LOOPS_FULL = 63,          /* (AG_LOOP_SLOTS: the native apps) 1: the loops as the apps have them (ag_play.h lp_full) */
   /* (AG_PARTS, ATELIER Drums) a kit track's parts: GS_PARTS_ON a = the track; the others a = track | pad << 2, in
      the order of ag_engine.h's AGP_* */
   GS_PARTS_ON = 70, GS_PART_SOUND = 71, GS_PART_PAD = 72, GS_PART_PITCH = 73, GS_PART_DECAY = 74, GS_PART_TONE = 75,

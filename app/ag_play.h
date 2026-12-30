@@ -186,7 +186,13 @@ enum { PE_KEY = 1,                    /* a = key 0..26 (0 = F3), b = velocity 1.
                                          what is being laid is called off first. a = 1: the last one undone is done again */
        PE_STAY,                       /* right after a "Keep that" that set the tempo (lp_was): the tempo there was before
                                          comes back, and the loop is fitted to its bars */
+#ifdef AG_PUNCH
+       PE_PUNCH,                      /* a = a punch-in (ag_engine.h, 0 .. 15), b = 0: its finger left; else 1 + how far it
+                                         leans in, 0 .. 1000 */
+       PE_LAST = PE_PUNCH };
+#else
        PE_LAST = PE_STAY };
+#endif
 #else
        PE_LAST = PE_FILL };
 #endif

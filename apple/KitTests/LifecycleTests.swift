@@ -12,6 +12,7 @@ import AudioToolbox
 import UIKit
 import GlowCore
 import GlowKit
+@testable import Afterglow
 
 final class LifecycleTests: XCTestCase {
   private static let mb = 1_048_576
@@ -92,6 +93,128 @@ final class LifecycleTests: XCTestCase {
       XCTAssertEqual(other.unit.engine.get(GS_PRESS, 0), 0, "and the built-in sounds answer to pressing as they were made")
       XCTAssertEqual(other.unit.engine.get(GS_HEADROOM, 0), 0, "and the output is the engine's own")
       XCTAssertEqual(other.unit.engine.get(GS_FX_LINE, 0), 0, "and its effects are as they were made")
+    }
+  }
+
+  /// What is heard, as a file: from the first sound on, at the level it had, through a reset of iOS's audio, to a faded end.
+  func testWhatIsHeardGoesIntoAFile() throws {
+    try autoreleasepool {
+      let folder = FileManager.default.temporaryDirectory.appendingPathComponent("takes-\(UUID().uuidString)")
+      defer { try? FileManager.default.removeItem(at: folder) }
+      let file = folder.appendingPathComponent("One.wav"), host = GlowHost()
+      let takes = folder.appendingPathComponent("Takes"), part = takes.appendingPathComponent("Part.wav")
+      host.manualFrames = 512
+      let started = expectation(description: "the sound starts")
+      host.start { _ in started.fulfill() }
+      wait(for: [started], timeout: 30)
+      let engine = try XCTUnwrap(host.engine)
+      var made: Result<GlowTake.Made, Error>?
+
+      // nothing heard: no file
+      XCTAssertTrue(host.record(to: file, by: part) { made = $0 })
+      XCTAssertFalse(host.record(to: file, by: part) { _ in XCTFail("one at a time") })
+      XCTAssertLessThan(try hear(host, frames: 24_000), 0.0001)
+      XCTAssertEqual(host.take?.seconds, 0)
+      host.endTake()
+      _ = try hear(host, frames: 12_000)
+      spin(1)
+      XCTAssertThrowsError(try XCTUnwrap(made).get())
+      XCTAssertNil(host.take)
+      XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+
+      // silence, then a note
+      made = nil
+      XCTAssertTrue(host.record(to: file, by: part) { made = $0 })
+      _ = try hear(host, frames: 48_000)
+      engine.set(GS_SOUND, 0, 0)
+      engine.midi(.screen, pad: true, 0x91, 60, 110)
+      let peak = try hear(host, frames: 48_000)
+      XCTAssertGreaterThan(peak, 0.02)
+      spin(0.3)
+      let before = host.take?.seconds ?? 0
+      XCTAssertGreaterThan(before, 0.5)
+      XCTAssertLessThan(before, 1.05, "the second of silence before it is not in the file")
+
+      // the app is ended here: what the disk has by now is mended when it starts again
+      let dead = folder.appendingPathComponent("Dead"), back = folder.appendingPathComponent("Back")
+      try FileManager.default.createDirectory(at: dead, withIntermediateDirectories: true)
+      try FileManager.default.copyItem(at: part, to: dead.appendingPathComponent("Cut.wav"))
+      XCTAssertEqual(CutTake.rescue(from: dead, to: back), 1)
+      let cut = try AVAudioFile(forReading: back.appendingPathComponent("Cut.wav"))
+      XCTAssertEqual(Double(cut.length) / 48_000, before, accuracy: 0.2)
+      let some = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: cut.processingFormat, frameCapacity: AVAudioFrameCount(cut.length)))
+      try cut.read(into: some)
+      let heard = try XCTUnwrap(some.floatChannelData)[0]
+      XCTAssertGreaterThan((0..<Int(some.frameLength)).reduce(0.0) { max($0, Double(abs(heard[$1]))) }, peak * 0.5)
+
+      host.rebuild()
+      spin(1)
+      XCTAssertNotNil(host.take, "a reset does not end it")
+      engine.midi(.screen, pad: true, 0x91, 64, 110)
+      _ = try hear(host, frames: 48_000)
+      spin(0.3)
+      XCTAssertGreaterThan(host.take?.seconds ?? 0, before + 0.5, "and it goes on through the new unit")
+      host.endTake()
+      _ = try hear(host, frames: 12_000)
+      spin(1)
+      let take = try XCTUnwrap(made).get()
+      XCTAssertEqual(take.file, file)
+      XCTAssertFalse(take.cut)
+      XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: takes.path), [], "nothing is left where it was made")
+
+      let sound = try AVAudioFile(forReading: file)
+      XCTAssertEqual(sound.fileFormat.sampleRate, 48_000)
+      XCTAssertEqual(sound.fileFormat.channelCount, 2)
+      XCTAssertEqual(sound.fileFormat.settings[AVLinearPCMBitDepthKey] as? Int, 24)
+      XCTAssertEqual(Double(sound.length) / 48_000, take.seconds, accuracy: 0.001)
+      let all = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: sound.processingFormat, frameCapacity: AVAudioFrameCount(sound.length)))
+      try sound.read(into: all)
+      let left = try XCTUnwrap(all.floatChannelData)[0], n = Int(all.frameLength)
+      XCTAssertLessThan(abs(left[n - 1]), 0.0001, "it ends in nothing")
+      XCTAssertGreaterThanOrEqual((0..<n).reduce(0.0) { max($0, Double(abs(left[$1]))) }, peak * 0.5, "as loud as it was heard")
+
+      // it is finished and cannot go to its place (a file is there already): it stays where it was made, to be mended
+      made = nil
+      XCTAssertTrue(host.record(to: file, by: part) { made = $0 })
+      engine.midi(.screen, pad: true, 0x91, 67, 110)
+      _ = try hear(host, frames: 48_000)
+      host.endTake()
+      _ = try hear(host, frames: 12_000)
+      spin(1)
+      XCTAssertThrowsError(try XCTUnwrap(made).get())
+      XCTAssertNil(host.take)
+      let again = folder.appendingPathComponent("Again")
+      XCTAssertEqual(CutTake.rescue(from: takes, to: again), 1, "a recording is lost")
+      XCTAssertGreaterThan(try AVAudioFile(forReading: again.appendingPathComponent(part.lastPathComponent)).length, 24_000)
+    }
+  }
+
+  /// A loop recorded while the file is made: its count-in and its click are the player's.
+  func testTheClickIsHeardAndNotInTheFile() throws {
+    try autoreleasepool {
+      let folder = FileManager.default.temporaryDirectory.appendingPathComponent("takes-\(UUID().uuidString)")
+      defer { try? FileManager.default.removeItem(at: folder) }
+      let host = GlowHost()
+      host.manualFrames = 512
+      let started = expectation(description: "the sound starts")
+      host.start { _ in started.fulfill() }
+      wait(for: [started], timeout: 30)
+      let engine = try XCTUnwrap(host.engine)
+      engine.set(GS_CLICK, 0, 0)
+      engine.set(GS_TEMPO, 0, 120)
+      XCTAssertTrue(host.record(to: folder.appendingPathComponent("One.wav"), by: folder.appendingPathComponent("Part.wav")) { _ in })
+      engine.post(.screen, 10, 0, 0)                   // PE_REC: a bar of count-in, two seconds
+      XCTAssertGreaterThan(try hear(host, frames: 48_000), 0.05, "the count-in is heard while the file is made")
+      spin(0.3)
+      XCTAssertEqual(host.take?.seconds, 0, "and is not in it")
+      _ = try hear(host, frames: 72_000)
+      engine.midi(.screen, pad: true, 0x91, 60, 110)
+      _ = try hear(host, frames: 24_000)
+      spin(0.3)
+      XCTAssertEqual(host.take?.seconds ?? 0, 0.5, accuracy: 0.05, "the file begins with the note, not with the clicks before it")
+      host.endTake()
+      spin(0.5)
+      XCTAssertNil(host.take)
     }
   }
 

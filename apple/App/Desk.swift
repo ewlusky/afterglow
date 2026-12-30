@@ -324,6 +324,24 @@ extension Desk {
     for i in touched { touch(card: i, nil) }
   }
 
+  /// Another song's chords, arp and effects, and the shapes of its chords; its own settings are on the engine already.
+  func wear(_ song: Extras, _ shapes: ChordBook) {
+    guard let app = app, let engine = app.engine else { return }
+    kept?.cancel()
+    strings.silence()
+    letGo()
+    page = .pads
+    app.showMixer = false
+    extras = Extras.wear(song, engine)
+    extras.keep(in: .standard)
+    book = shapes
+    book.keep(in: .standard)
+    chosen = nil
+    shelf = LoopShelf(tracks: Afterglow.tracks)
+    faces = [FaceLife](repeating: FaceLife(), count: Afterglow.tracks)
+    speak()
+  }
+
   /// Another page: nothing the last one started plays on.
   fileprivate func left(_ old: DeskPage) {
     stopShowing()

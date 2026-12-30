@@ -97,7 +97,6 @@ typedef struct {
 /* a slot's sound that is a synth voice instead of samples (ag_pcm_slot_synth: a pack's synthesis preset, read on the
    person's own device): the oscillators' side of ag_sound, which a bank's sound has no place for, and the preset's own
    effects. 152 bytes. */
-#define AGB_SYNTH 152u
 typedef struct {                       /* a preset's own effects, on its track (72 bytes) */
   uint8_t on, pad4[3];                 /* 1 chorus, 2 delay, 4 reverb; 8: the delay's times are beats */
   float dry, fx, rv;                   /* how much of the voice goes to the output, and through the chain (rv: not read) */

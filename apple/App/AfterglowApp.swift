@@ -22,6 +22,7 @@ struct AfterglowApp: App {
     WindowGroup {
       PlayScreen()
         .environmentObject(app)
+        .environmentObject(app.takes)
         .preferredColorScheme(.dark)
         .statusBarHidden(false)
         .persistentSystemOverlays(.hidden)          // (the home indicator fades while the grid is played)

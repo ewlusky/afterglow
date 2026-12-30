@@ -21,6 +21,8 @@ struct SongSheet: View {
             .accessibilityLabel("Close")
         }
 
+        SongParts { dismiss() }
+
         heading("Home note")
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 6), spacing: 6) {
           ForEach(0..<12, id: \.self) { k in

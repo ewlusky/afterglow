@@ -89,7 +89,6 @@ typedef struct { uint32_t id; int8_t left; } gvoff;  /* a note it played and the
 #define GV_OFFS 32
 static gvoff GVO[GV_OFFS];
 
-static int gv_role_ix(int r) { return r >= AGR_KICK && r <= AGR_PERC ? r - AGR_KICK : GV_ROLES - 1; }   /* (FX, none: PERC) */
 static float gv_hash(uint32_t x)                     /* 0..1, the same for the same x */
 {
   x *= 2654435761u; x ^= x >> 15; x *= 2246822519u; x ^= x >> 13; x *= 3266489917u; x ^= x >> 16;

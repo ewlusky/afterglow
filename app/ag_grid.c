@@ -8,7 +8,6 @@
 agrid_state_t agrid;
 
 #define HEAP_PAD 124                                  /* the program's heap: 25 pad words, then the redraw count */
-#define HEAP_GEN 224
 #define AREA 7200                                     /* the Lightpad's program + heap */
 #define FC(a, b, c, d) (((uint32_t)(a) << 24) | ((uint32_t)(b) << 16) | ((uint32_t)(c) << 8) | (uint32_t)(d))
 

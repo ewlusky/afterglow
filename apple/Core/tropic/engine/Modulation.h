@@ -544,6 +544,14 @@ struct VoiceModulationFrame
     std::array<float, 4> envelopesAhead {};   // tropic: as a new grain reads them (fixes.py, "a new grain reads the end of a step")
     std::array<float, 5> lfos {};
     std::array<float, 4> maths {};
+    // tropic: what the others end the note's step with, which a cutoff goes to (fixes.py, "a cutoff goes in straight lines of Hz")
+    std::array<float, 5> lfosAhead {};
+    std::array<float, 5> lfosNow {};   // and what a new grain reads (fixes.py, "an LFO goes in steps")
+    std::array<float, 4> mathsAhead {};
+    std::array<float, 2> multiModEnd {};
+    std::array<std::array<float, 4>, 3> touchesAhead {};   // glide, slide and press
+    float glideAhead = 0.0F;
+    bool stepBegins = false;
     std::array<float, 5> lfoFrequencies {};
     std::array<float, 2> multiModFrequencies {};
     bool slideBipolar = false;
@@ -597,6 +605,7 @@ struct EnvelopeSettings
     float normalizedPluckWidth = 0.1F;
     float holdSeconds = 0.0F;   // tropic: fixes.py, "a mod envelope's shortest attack" (last, for positional init)
     float longestSeconds = 32.0F;   // tropic: fixes.py, "Equator 1's envelopes" (5 there)
+    float levelKnob = 1.0F, levelWire = 0.0F, sustainKnob = 1.0F, sustainWire = 0.0F;   // tropic: the two apart from what is wired to them (fixes.py, "a note's envelopes fade in")
     bool keepsTime = false;   // tropic: a new length leaves the time already spent alone (fixes.py, "Equator 1's moved envelopes")
 };
 
@@ -651,7 +660,7 @@ private:
     double loopAlong = -1.0;
     double loopFrom = 0.0;
     int stepsTaken = 0;   // tropic: for "a note's envelopes fade in"
-    [[nodiscard]] double fadedIn (double value, bool atOnce) noexcept;
+    [[nodiscard]] double fadedIn (double value, bool atOnce, const EnvelopeSettings& settings) noexcept;
     bool steps = false;   // tropic: what is left of a step when a stage ends goes to the next (fixes.py, "envelopes go in steps")
     double loopTo = 0.0;
 };
@@ -787,4 +796,7 @@ namespace detail
  * Non-finite values become silence. This function cannot allocate or throw.
  */
 [[nodiscard]] float mixerGain (float value) noexcept;
+
+/** tropic: How much of an envelope's Level and Sustain knobs is there at the end of a note's step (fixes.py, "a note's envelopes fade in"). */
+[[nodiscard]] constexpr float knobShare (const int step) noexcept { return step < 2 ? 0.25F : step == 2 ? 0.75F : 1.0F; }
 } // namespace solstice::synth

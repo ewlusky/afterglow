@@ -1,0 +1,44 @@
+# Taps on both apps in an iPhone and an iPad simulator (taps/): loops, Undo, songs, the sound as a file, coming and going,
+# and Apple's accessibility audit of every page. Debug builds with the built-in sounds, nothing signed, no sound pack.
+#
+# By hand (Actions, "taps", Run workflow, on the branch to be tried), and on a pull request that changes the tests
+# themselves: GitHub is short of Macs. With Xcode 26 on macOS 26, for the reason screens.yml gives: on the runner xcode-27
+# a simulator never comes to rest. So the iPhone is the 17 Pro Max: the 18 Pro Max, the one the app has to be right on,
+# is known to Xcode 27 alone.
+name: taps
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ['taps/**', '.github/workflows/taps.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  taps:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {scheme: CacophonyTaps, simulator: iPhone 17 Pro Max}
+          - {scheme: AtelierTaps, simulator: iPad Pro 13-inch (M5)}
+    name: ${{ matrix.scheme }}
+    runs-on: macos-26
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools
+        run: |
+          xcodebuild -version
+          command -v xcodegen || brew install xcodegen
+      - name: The taps
+        env:
+          SCHEME: ${{ matrix.scheme }}
+          SIMULATOR: ${{ matrix.simulator }}
+          TAPS_PICTURES: '1'
+        run: sh taps/run.sh "$SCHEME" "$SIMULATOR"

@@ -46,6 +46,8 @@ public final class GlowHost {
   public private(set) var asleep = false
   /// The recorded loops' file, once an app keeps them (`keepLoops`).
   public private(set) var loops: GlowLoops?
+  /// What is heard goes into a file while there is one (`record`, GlowTake).
+  public private(set) var take: GlowTake?
   /// How often the sound was built again around the engine.
   public private(set) var rebuilds = 0
   /// Over 0: the AVAudioEngine does not play to the hardware but makes sound when it is asked to, at most so many
@@ -154,6 +156,24 @@ public final class GlowHost {
     guard loops == nil, let engine = engine, let file = file else { return }
     loops = GlowLoops(engine: engine, file: file, tell: tell)
   }
+
+  /// All that is heard from now on, but the loops' click, goes into a sound file too, until `endTake`. False: one is being made already, or
+  /// there is no sound to take. `done`: the file, or why there is none, on the main thread; also when the file ends by
+  /// itself, because the device is full. Until it is finished it is at `part`.
+  @discardableResult
+  public func record(to file: URL, by part: URL, _ done: @escaping (Result<GlowTake.Made, Error>) -> Void) -> Bool {
+    guard take == nil, let engine = engine, node != nil, !asleep else { return false }
+    do {
+      take = try GlowTake(engine: engine, file: file, part: part) { [weak self] result in
+        self?.take = nil
+        done(result)
+      }
+    } catch { done(.failure(error)) }
+    return true
+  }
+
+  /// The file closes a moment later, faded out, so that it does not end in a click.
+  public func endTake() { take?.end() }
 
   /// The app goes to the background: iOS lets it finish what is not in the file yet.
   private func finishLoops() {
