@@ -40,6 +40,40 @@ final class InstrumentTests: XCTestCase {
     }
   }
 
+  /// Every knob stands on a page once at least, and the example's as it says.
+  func testThePagesHaveEveryKnob() throws {
+    let m = try XCTUnwrap(try read("atelier.syn.example"))
+    XCTAssertEqual(m.pages.map { $0.name }, ["Tone"])
+    XCTAssertEqual(m.pages[0].controls.map { $0.rows }, [[0], [1], [2], [3], [4], [5]])
+    XCTAssertEqual(m.pages[0].controls[2].part, "Shape")
+    XCTAssertEqual(m.look?.back, 0x141021)
+    let bare = Data(#"{"id":"a.syn.b","kind":"sound","family":"keys","name":"B","about":"","rows":[{"key":"a","index":0,"name":"A","def":0,"min":0,"max":1,"unit":"bool"},{"key":"b","index":1,"name":"B","def":1,"min":0,"max":2,"unit":"enum","choices":["x","y","z"]},{"key":"c","index":2,"name":"C","def":1,"min":0,"max":2,"unit":"norm"}],"ports":[{"key":"n","name":"N","kind":"notes","dir":"in"},{"key":"o","name":"O","kind":"sound","dir":"out"}],"faces":{"panel":[{"name":"P","sections":[{"items":[{"as":"steps","rows":["c","none"]}]}]}]}}"#.utf8)
+    let b = try XCTUnwrap(GlowInstrument(module: bare, sounds: Data(#"{"sounds":[{"name":"One"}]}"#.utf8)))
+    XCTAssertNil(b.look)
+    XCTAssertEqual(b.pages.map { $0.name }, ["P", "More"], "a knob that was left out has a page of its own")
+    XCTAssertEqual(b.pages[0].controls, [GlowInstrument.Control(kind: .steps, rows: [2], part: "")])
+    XCTAssertEqual(b.pages[1].controls.map { $0.kind }, [.toggle, .choice])
+    XCTAssertEqual(b.rows[1].says(2), "z")
+    XCTAssertEqual(b.rows[1].value(at: 0.6), 1, "whole numbers only")
+  }
+
+  func testAKnobsTravelAndWords() throws {
+    let m = try XCTUnwrap(try read("atelier.syn.example")), attack = m.rows[2]
+    for r in m.rows {
+      XCTAssertEqual(r.travel(r.min), 0)
+      XCTAssertEqual(r.travel(r.max), 1, accuracy: 1e-9)
+      for p in [0.0, 0.2, 0.5, 1] { XCTAssertEqual(r.travel(r.value(at: p)), p, accuracy: 1e-9, r.key) }
+      XCTAssertEqual(r.value(at: .nan), r.min)
+      XCTAssertEqual(r.held(1e9), r.max)
+    }
+    XCTAssertEqual(attack.says(0.01), "10 ms")
+    XCTAssertEqual(attack.says(1.5), "1.5 s")
+    XCTAssertEqual(attack.says(0.004), "4 ms")
+    XCTAssertEqual(m.rows[1].says(3.5), "3.5")
+    XCTAssertEqual(m.rows[4].says(0.5), "50")
+    XCTAssertEqual(m.rows[4].says(1), "100")
+  }
+
   func testWhatIsNoModuleIsNotRead() {
     XCTAssertNil(GlowInstrument(module: Data("{}".utf8), sounds: Data("{}".utf8)))
     XCTAssertNil(GlowInstrument(module: Data(), sounds: Data()))

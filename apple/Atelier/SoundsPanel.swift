@@ -37,11 +37,13 @@ struct SoundsPanel: View {
       ScrollViewReader { reader in
         ScrollView {
           if searching || kind == .loved || kind == .recent {
-            FoundSounds(sounds: found, columns: columns, ink: ink, on: ref, loading: model.loading.map { SoundShelf.mine(GlowPackSound.base(of: $0)) }, none: nothing).padding(.horizontal, module ? 0 : 16).padding(.bottom, 10)
+            FoundSounds(sounds: found, columns: columns, ink: ink, on: ref, loading: model.loading.map { SoundShelf.mine(GlowPackSound.base(of: $0)) }, none: nothing).padding(.horizontal, module ? 0 : 16).padding(.bottom, 10).id("found")
           } else if kind == .instruments { instruments(ink) } else if kind == .mine { mine(ink) } else if kind == .addOns { addOns(ink) } else { library(ink) }
         }
           .scrollIndicators(.hidden)
           .scrollDismissesKeyboard(.immediately)
+          // (what is found stands where a longer list was scrolled down)
+          .onChange(of: search) { _, _ in DispatchQueue.main.async { reader.scrollTo("found", anchor: .top) } }
           .onAppear {
             #if DEBUG
             if ProcessInfo.processInfo.environment["ATELIER_SHOT"]?.hasSuffix("found") ?? false { search = "bass" }

@@ -277,6 +277,19 @@ final class LibraryTests: XCTestCase {
       XCTAssertTrue(ready.measured, s.name)
       XCTAssertTrue(engine.put(ready, slot: n % engine.slotCount), s.name)
     }
+    // what a person turned is on it as it goes into its slot, and can be taken back
+    let slots = GlowSlots(engine: engine), bell = example.sounds[1]
+    slots.turned = { $0 == bell.id ? ["ratio": 2.5, "level": 99, "gone": 1] : [:] }
+    let number = try slots.hold(try GlowLibrary.prepare(bell))
+    let hand = try XCTUnwrap(slots.held.compactMap { $0 }.first { $0.sound == number }?.hand)
+    XCTAssertEqual(hand.value(1), 2.5)
+    XCTAssertEqual(hand.value(5), 1, "never past its range")
+    XCTAssertEqual(hand.value(2), Double(Float(hand.of.sounds[1].knobs[2])))
+    hand.turn(0, 3)
+    XCTAssertEqual(hand.value(0), 3)
+    hand.wear([:])
+    XCTAssertEqual(hand.value(1), 3.5)
+    XCTAssertEqual(hand.value(0), Double(Float(hand.of.sounds[1].knobs[0])))
   }
 
   /// An Equator2 preset on its own engine in a slot, its samples in another zip of the folder.

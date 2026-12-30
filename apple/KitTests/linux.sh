@@ -98,5 +98,5 @@ run kit none $TESTS
 plain Afterglow $LOOK App/Guide.swift App/Parts.swift App/Snap.swift App/Extras.swift App/Song.swift App/SongBody.swift
 run look Afterglow LookTests
 # shellcheck disable=SC2086
-plain Atelier $LOOK Atelier/StageGuide.swift Atelier/Dials.swift Atelier/Layouts.swift Atelier/Bench.swift Atelier/SongBody.swift
+plain Atelier $LOOK Atelier/StageGuide.swift Atelier/Dials.swift Atelier/Layouts.swift Atelier/Bench.swift Atelier/SynthPages.swift Atelier/SongBody.swift
 run desk Atelier DeskTests

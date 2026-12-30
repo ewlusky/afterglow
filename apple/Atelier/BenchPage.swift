@@ -102,7 +102,7 @@ private struct BenchBar: View {
       if !book.locked {
         Section {
           Menu("Add a module") {
-            ForEach(BenchModule.allCases.filter { !book.now.has($0) }, id: \.self) { m in
+            ForEach(BenchModule.here.filter { !book.now.has($0) }, id: \.self) { m in
               Button("\(m.title): \(m.says)") {
                 desk.setBench { $0.change { $0.add(m) } }
                 desk.benchSeek = m
@@ -284,7 +284,7 @@ private struct BenchHeader: View {
   @ViewBuilder private var menu: some View {
     let s = desk.bench.now, i = cell.index
     Section("Put here") {
-      ForEach(BenchModule.allCases.filter { $0 != cell.module && !(cell.behind && s.has($0)) }, id: \.self) { m in
+      ForEach(BenchModule.here.filter { $0 != cell.module && !(cell.behind && s.has($0)) }, id: \.self) { m in
         Button("\(m.title): \(m.says)") { change { if cell.behind { $0.setBehind(m) } else { $0.put(m, at: i) } } }
       }
     }
@@ -338,6 +338,7 @@ private struct BenchContent<Header: View>: View {
     case .chords, .arp: HandNote.drums(Ink.track(desk.front), other: "Pick another player at the top.") { desk.openSounds() }
     case .sounds: SoundsPanel(module: true, done: { desk.fold(true) }).environment(\.soundRows, cell.face == .names)
     case .shape: BenchShape(field: cell.face == .field)
+    case .synth: BenchSynth()
     case .drums: BenchDrums()
     case .effects: if cell.face == .fields { EffectCards(module: true) } else { BenchEffects() }
     case .loops: LoopsPage(margin: 0)
@@ -346,6 +347,11 @@ private struct BenchContent<Header: View>: View {
     case .rightPad: BenchPad(seat: .right)
     }
   }
+}
+
+private extension BenchModule {
+  /// The ones to choose from: a synth's knobs only where a synth is built in.
+  static var here: [BenchModule] { allCases.filter { $0 != .synth || !GlowLibrary.instruments.isEmpty } }
 }
 
 // MARK: what only the bench has

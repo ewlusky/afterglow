@@ -18,7 +18,68 @@ public struct GlowInstrument {
     /// Whole numbers only.
     public var steps: Bool { ["bool", "enum", "count"].contains(unit) }
     public var isLog: Bool { curve == "log" }
+
+    /// A value it can have: inside its range, and whole where it counts.
+    public func held(_ v: Double) -> Double {
+      let v = v >= min ? Swift.min(v, max) : min            // (and what is no number)
+      return steps ? (v + 0.5).rounded(.down) : v
+    }
+    /// How far along its travel a value is, 0 ... 1, and the value there.
+    public func travel(_ v: Double) -> Double {
+      guard max > min else { return 0 }
+      let v = held(v)
+      return isLog && min > 0 ? log(v / min) / log(max / min) : (v - min) / (max - min)
+    }
+    public func value(at p: Double) -> Double {
+      let p = p >= 0 ? Swift.min(p, 1) : 0
+      return held(isLog && min > 0 ? min * pow(max / min, p) : min + (max - min) * p)
+    }
+    /// A value as a player reads it.
+    public func says(_ v: Double) -> String {
+      func short(_ v: Double, _ places: Int) -> String {
+        let s = String(format: "%.\(places)f", v)
+        return s.contains(".") ? String(s.reversed().drop { $0 == "0" }.drop { $0 == "." }.reversed()) : s
+      }
+      func signed(_ v: Double, _ places: Int) -> String { (short(v, places) == "-0" ? "0" : (v > 0 && short(v, places) != "0" ? "+" : "") + short(v, places)) }
+      func time(_ s: Double) -> String { s < 1 ? short(s * 1000, s < 0.01 ? 1 : 0) + " ms" : short(s, 2) + " s" }
+      let v = held(v)
+      switch unit {
+      case "norm": return short(v * 100, 0)
+      case "pan": return abs(v) < 0.005 ? "mid" : (v < 0 ? "L " : "R ") + short(abs(v) * 100, 0)
+      case "gain": return v <= 0.0001 ? "off" : signed(20 * log10(v), 1) + " dB"
+      case "s": return time(v)
+      case "ms": return time(v / 1000)
+      case "hz": return v < 1000 ? short(v, v < 10 ? 2 : 0) + " Hz" : short(v / 1000, 2) + " kHz"
+      case "db": return signed(v, 1) + " dB"
+      case "semis": return signed(v, 2)
+      case "deg": return short(v, 0) + "°"
+      case "percent": return short(v, 0) + " %"
+      case "bool": return v > 0.5 ? "On" : "Off"
+      case "enum":
+        let i = Int(v)
+        return choices.flatMap { $0.indices.contains(i) ? $0[i] : nil } ?? short(v, 0)
+      case "count": return short(v, 0)
+      default: return short(v, 2)
+      }
+    }
   }
+  /// The standard pages a module gives its knobs.
+  public struct Page: Equatable {
+    public let name: String
+    public let controls: [Control]
+    public init(name: String, controls: [Control]) { (self.name, self.controls) = (name, controls) }
+  }
+  public struct Control: Equatable {
+    public enum Kind: Equatable { case knob, toggle, choice, steps }
+    public let kind: Kind
+    /// One, but for steps.
+    public let rows: [Int]
+    /// The part of the page it stands in: "Shape".
+    public let part: String
+    public init(kind: Kind, rows: [Int], part: String) { (self.kind, self.rows, self.part) = (kind, rows, part) }
+  }
+  /// Its own colours, each 0xRRGGBB: behind all, behind the controls, its words, and the two that shine.
+  public struct Colours: Equatable { public let back: UInt32, panel: UInt32, ink: UInt32, accent: UInt32, glow: UInt32 }
   public struct Sound {
     public let name: String
     public let family: String
@@ -32,6 +93,16 @@ public struct GlowInstrument {
     let id: String, kind: String, family: String, name: String, about: String
     let rows: [Row], ports: [Port]
     let look: Look?
+    let faces: Faces?
+  }
+  private struct Faces: Decodable {
+    struct Item: Decodable {
+      let what: String, row: String?, rows: [String]?
+      enum CodingKeys: String, CodingKey { case what = "as", row, rows }
+    }
+    struct Section: Decodable { let name: String?, items: [Item] }
+    struct One: Decodable { let name: String, sections: [Section] }
+    let panel: [One]?
   }
   private struct Sounds: Decodable {
     struct One: Decodable { let name: String, family: String?, tags: [String]?, knobs: [String: Double]? }
@@ -46,6 +117,10 @@ public struct GlowInstrument {
   public let sounds: [Sound]
   /// Its two colours, each 0xRRGGBB.
   public let colours: [UInt32]
+  /// All five, when it has a look of its own.
+  public let look: Colours?
+  /// Every knob is on one of them.
+  public let pages: [Page]
   let soundIn: Int, soundOut: Int, controlOut: Int
 
   /// Nil: it is no instrument, or its files do not read.
@@ -61,6 +136,24 @@ public struct GlowInstrument {
     }
     func colour(_ k: String, _ or: UInt32) -> UInt32 { (m.look?.colors?[k]).flatMap { UInt32($0.dropFirst(), radix: 16) } ?? or }
     colours = [colour("accent", 0x5AA9E6), colour("glow", 0xE6C35A)]
+    look = m.look?.colors.map { _ in Colours(back: colour("back", 0x0D1922), panel: colour("panel", 0x1A2E3B), ink: colour("ink", 0xF2F8FB), accent: colour("accent", 0x5AA9E6), glow: colour("glow", 0xE6C35A)) }
+    pages = GlowInstrument.pages(m.faces?.panel ?? [], m.rows)
+  }
+
+  private static func pages(_ given: [Faces.One], _ rows: [Row]) -> [Page] {
+    func control(_ r: Int, _ part: String) -> Control { Control(kind: rows[r].unit == "bool" ? .toggle : rows[r].unit == "enum" ? .choice : .knob, rows: [r], part: part) }
+    var all = given.map { p in
+      Page(name: p.name, controls: p.sections.flatMap { s in
+        s.items.flatMap { i -> [Control] in
+          let r = ((i.row.map { [$0] } ?? []) + (i.rows ?? [])).compactMap { k in rows.firstIndex { $0.key == k } }, part = s.name ?? ""
+          // (an envelope is its knobs, side by side)
+          return i.what == "steps" && !r.isEmpty ? [Control(kind: .steps, rows: r, part: part)] : r.map { control($0, part) }
+        }
+      })
+    }.filter { !$0.controls.isEmpty }
+    let there = Set(all.flatMap { $0.controls.flatMap { $0.rows } }), rest = rows.indices.filter { !there.contains($0) }
+    if !rest.isEmpty { all.append(Page(name: all.isEmpty ? "All" : "More", controls: rest.map { control($0, "") })) }
+    return all
   }
 
   /// The knobs that a track's own three move: the first of its best ones that turn smoothly. (-1: none)

@@ -64,7 +64,7 @@ public struct GlowPackSound: Identifiable {
   let zip: GlowZip!
   let raw: UnsafePointer<glow_psound>!
   /// The instrument that is built into the app and plays it, and which of its sounds it is.
-  var instrument: (of: GlowInstrument, sound: Int)?
+  public var instrument: (of: GlowInstrument, sound: Int)?
 
   /// What was put into it, in that order. `id` names them too, so a sound with them is another sound than the one without.
   public let modules: [GlowModule]
@@ -128,6 +128,26 @@ public struct GlowPack: Identifiable {
   public let skipped: [Skipped]
 }
 
+/// A hand on the knobs of a module's copy, wherever that is: made ready, or in a slot. The screens' thread's alone.
+public final class GlowHand {
+  public let of: GlowInstrument
+  public let sound: Int
+  private let raw: OpaquePointer
+
+  init(_ raw: OpaquePointer, of: GlowInstrument, sound: Int) { (self.raw, self.of, self.sound) = (raw, of, sound) }
+  deinit { glow_agm_drop(raw) }
+
+  public func turn(_ row: Int, _ v: Double) { glow_agm_knob(raw, Int32(row), Float(v)) }
+  public func value(_ row: Int) -> Double { Double(glow_agm_knob_at(raw, Int32(row))) }
+  /// Every knob as the sound has it, but for those a person turned (by the rows' keys).
+  public func wear(_ turned: [String: Double]) {
+    for (i, r) in of.rows.enumerated() {
+      let v = r.held(turned[r.key] ?? of.sounds[sound].knobs[i])
+      if Float(v) != Float(value(i)) { turn(i, v) }
+    }
+  }
+}
+
 /// A sound decoded and cut to fit a slot. `GlowEngine.put` gives it to an engine; one never given is freed with this.
 public final class GlowReady {
   public let id: String
@@ -154,6 +174,8 @@ public final class GlowReady {
 
   /// GlowCore's sound; nil once an engine has it.
   var raw: OpaquePointer?
+  /// A module's sound: its knobs.
+  public internal(set) var hand: GlowHand?
 
   init(sound: GlowPackSound, raw: OpaquePointer, made: glow_made) {
     id = sound.id
@@ -666,6 +688,7 @@ public final class GlowLibrary {
     defer { for w in words { free(w) } }
     guard let named = words[0] else { throw Failure("no memory") }
     var made = glow_tropic_made()
+    var hand: OpaquePointer?
     var why = [CChar](repeating: 0, count: 256)
     let raw = rows.withUnsafeBufferPointer { r in
       knobs.withUnsafeBufferPointer { k -> OpaquePointer? in
@@ -673,11 +696,13 @@ public final class GlowLibrary {
         var one = glow_agm_sound(name: UnsafePointer(named), knobs: k.baseAddress, macro: (Int32(macros[0]), Int32(macros[1]), Int32(macros[2])),
                                  macro_name: (UnsafePointer(words[1]), UnsafePointer(words[2]), UnsafePointer(words[3])),
                                  cat: Int32(sound.category), col: (i.colours[0], i.colours[1]))
-        return glow_agm_prepare(&kind, &one, nil, 48_000, nil, &made, &why, why.count)
+        return glow_agm_prepare(&kind, &one, nil, 48_000, &hand, &made, &why, why.count)
       }
     }
     guard let raw = raw else { throw Failure(String(cString: why)) }
-    return GlowReady(sound: sound, raw: raw, tropic: made)
+    let ready = GlowReady(sound: sound, raw: raw, tropic: made)
+    ready.hand = hand.map { GlowHand($0, of: i, sound: n) }
+    return ready
   }
 
   private static func tropic(_ sound: GlowPackSound, budget: Double) throws -> GlowReady {
@@ -781,6 +806,8 @@ public final class GlowSlots {
     public let bytes: Int
     /// The engine's number for it: what a track's GS_SOUND is set to.
     public let sound: Int
+    /// A module's sound: its knobs.
+    public let hand: GlowHand?
   }
 
   public let engine: GlowEngine
@@ -790,6 +817,8 @@ public final class GlowSlots {
   public var limit = GlowSlots.room()
   /// How many tracks the app has: what their GS_SOUND says is never taken away.
   public var tracks = 4
+  /// What a person turned on a module's sound, by its id: put on as it goes into a slot, before a note of it is heard.
+  public var turned: ((String) -> [String: Double])?
   /// Called when sounds left their slots without being asked to (`shed`).
   public var onChange: (() -> Void)?
 
@@ -900,11 +929,12 @@ public final class GlowSlots {
     guard let slot = held.firstIndex(where: { $0 == nil }) ?? oldest(notIn: busy) else {
       throw GlowLibrary.Failure("every slot holds a sound that a track plays")
     }
-    let id = ready.id, name = ready.name, isKit = ready.isKit, bytes = ready.bytes
+    let id = ready.id, name = ready.name, isKit = ready.isKit, bytes = ready.bytes, hand = ready.hand
+    hand?.wear(turned?(id) ?? [:])
     guard engine.put(ready, slot: slot) else {
       throw GlowLibrary.Failure("the engine did not take it")
     }
-    held[slot] = Held(id: id, name: name, isKit: isKit, bytes: bytes, sound: base + slot)
+    held[slot] = Held(id: id, name: name, isKit: isKit, bytes: bytes, sound: base + slot, hand: hand)
     touch(slot)
     return base + slot
   }
