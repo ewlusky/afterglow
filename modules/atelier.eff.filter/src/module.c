@@ -401,9 +401,6 @@ static double fl_process_one(fl_state *st, double *ring, double input, int ch)
         size_t cap = st->comb_cap;
         double frames, frac, tap;
         size_t len, at0, at1;
-        st->comb_delay_cur += (st->comb_delay_target - st->comb_delay_cur) * st->comb_smooth;
-        if (fabs(st->comb_delay_target - st->comb_delay_cur) < 1e-3)
-            st->comb_delay_cur = st->comb_delay_target;
         frames = st->comb_delay_cur;
         if (frames < 1.0) frames = 1.0;
         if (frames > (double)cap) frames = (double)cap;
@@ -573,6 +570,11 @@ static void fl_render(void *me, const agm_io *io)
             double wet_l, wet_r;
             if (st->type == 0 || st->type == 1 || st->type == 4 || st->type == 5)
                 fl_ladder_update(st);
+            if (st->type == 6) {
+                st->comb_delay_cur += (st->comb_delay_target - st->comb_delay_cur) * st->comb_smooth;
+                if (fabs(st->comb_delay_target - st->comb_delay_cur) < 1e-3)
+                    st->comb_delay_cur = st->comb_delay_target;
+            }
             wet_l = st->tone_on && !st->tone_post ? fl_tone(st, dry_l, 0) : dry_l;
             wet_r = st->tone_on && !st->tone_post ? fl_tone(st, dry_r, 1) : dry_r;
             wet_l = fl_process_one(st, ring, wet_l, 0);
