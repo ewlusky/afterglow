@@ -244,11 +244,12 @@ static void knell_note_on(void *mem, int id, int key, float strike)
         }
     }
     if (!v) {
-        float best = 2.0f;
+        float best = 4.0f;   /* a note still held goes last: one that began just now has no envelope yet */
         int best_i = 0;
         for (i = 0; i < KL_VOICES; ++i) {
-            if (st->voices[i].env < best) {
-                best = st->voices[i].env;
+            float e = st->voices[i].env + (st->voices[i].held ? 2.0f : 0.0f);
+            if (e < best) {
+                best = e;
                 best_i = i;
             }
         }
