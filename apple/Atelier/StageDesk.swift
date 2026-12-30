@@ -23,6 +23,8 @@ final class StageDesk: ObservableObject {
   @Published private(set) var dials = Dials()
   /// The knobs of modules' sounds that a person turned.
   @Published private(set) var synthKnobs = SynthKnobs.kept(in: .standard) ?? SynthKnobs()
+  /// The synth's own face lies over all.
+  @Published var synthFace = false
   /// What a new song has of them.
   private var new = Dials()
   /// The shapes a person gave the chords, and the place of the one that was touched last.
@@ -243,6 +245,11 @@ final class StageDesk: ObservableObject {
     synthKnobs.set(s.id, r.key, v == own ? nil : v)
     model?.turn(s.id, row: row, to: v)
     keepSoon()
+  }
+  /// The sound of the same synth so many places further on, for the player in front.
+  func next(_ s: (id: String, of: GlowInstrument, sound: Int), _ by: Int) {
+    let n = s.of.sounds.count, to = ((s.sound + by) % n + n) % n
+    if let p = GlowLibrary.instruments.lazy.flatMap({ $0.sounds }).first(where: { $0.instrument?.of.id == s.of.id && $0.instrument?.sound == to }) { choose(p) }
   }
   /// Every knob as the sound came.
   func reset(_ s: (id: String, of: GlowInstrument, sound: Int)) {
@@ -1124,6 +1131,7 @@ final class StageDesk: ObservableObject {
         // (a sound of a module that is built in: a debug build has the example)
         after(3.6) { if let s = GlowLibrary.instruments.first?.sounds.first { self.choose(s) } }
         after(5) { self.panel = .sounds }
+      case "face": synthFace = true
       case "synth":
         // (its knobs on the bench)
         after(3.6) {

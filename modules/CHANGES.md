@@ -2,6 +2,7 @@
 
 ## 30 December 2026, later
 
+- Atelier draws a module's own face (`look.face`): beside its pages where there is room, and over the whole screen.
 - Atelier shows a module's standard pages in its colours, as **Synth** on the bench. What a player turns is kept with the song by the rows' keys.
 - A copy hears the song: `AGM_PLAY`, `AGM_BEAT`, `AGM_STOP`, `AGM_KEY` and `AGM_CHORD` come from the player.
 - Atelier has a module's sounds in its list of sounds, under "Synths". `apple/tools/modules.py` builds a module in (INTAKE.md, step 8).

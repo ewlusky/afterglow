@@ -139,6 +139,15 @@ public final class GlowHand {
 
   public func turn(_ row: Int, _ v: Double) { glow_agm_knob(raw, Int32(row), Float(v)) }
   public func value(_ row: Int) -> Double { Double(glow_agm_knob_at(raw, Int32(row))) }
+  /// Somebody looks at its face, or nobody any more: only then does the module write what moves on it.
+  public func watch(_ on: Bool) { glow_agm_watch(raw, 0, on ? 1 : 0) }
+  /// The numbers that move its face, 0 ... 1.
+  public var view: [Float] {
+    [Float](unsafeUninitializedCapacity: Int(AGM_VIEW)) { b, n in
+      glow_agm_view(raw, b.baseAddress!)
+      n = Int(AGM_VIEW)
+    }
+  }
   /// Every knob as the sound has it, but for those a person turned (by the rows' keys).
   public func wear(_ turned: [String: Double]) {
     for (i, r) in of.rows.enumerated() {
@@ -662,6 +671,9 @@ public final class GlowLibrary {
     let most = min(max((Double(free) + Double(there)) / 3, 1_073_741_824), 16 * 1_073_741_824)
     return folder.path.withCString { glow_store_open($0, UInt64(most), 16 * 1_048_576) }
   }()
+
+  /// A file of a module that is built in: "art/back.png".
+  public static func file(of module: String, _ name: String) -> URL? { Bundle.main.resourceURL?.appendingPathComponent("modules/" + module + "/" + name) }
 
   /// The instruments built into this app, each with its sounds as a pack has them. (Cacophony has none.)
   public static let instruments: [GlowPack] = Bundle.main.resourceURL.map { instruments(in: $0.appendingPathComponent("modules", isDirectory: true)) } ?? []

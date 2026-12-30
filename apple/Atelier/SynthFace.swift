@@ -1,0 +1,282 @@
+// ATELIER for the iPad – a synth's own face: the drawing its maker gave it (modules/CONTRACT.md, `look`), with its knobs on it
+// and what moves with the sound.
+// SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
+
+import SwiftUI
+import GlowKit
+
+struct SynthFace: View {
+  @EnvironmentObject private var desk: StageDesk
+  let s: (id: String, of: GlowInstrument, sound: Int)
+  let face: GlowInstrument.Face
+  let ink: Ink
+  let words: RGB
+
+  /// How large a drawing stands in a room, and whether a finger can still turn its smallest knob.
+  static func scale(_ f: GlowInstrument.Face, width: Double, height: Double) -> Double { max(0, min(width / 1000, height / f.height)) }
+  static func fits(_ f: GlowInstrument.Face, width: Double, height: Double) -> Bool { scale(f, width: width, height: height) * (f.least > 0 ? f.least : 60) >= 40 }
+
+  var body: some View {
+    GeometryReader { geo in
+      let k = SynthFace.scale(face, width: Double(geo.size.width), height: Double(geo.size.height))
+      ZStack(alignment: .topLeading) {
+        if let art = face.art { SynthArt(module: s.of.id, file: art).frame(width: 1000 * k, height: face.height * k).accessibilityHidden(true) }
+        ForEach(Array(face.items.enumerated()), id: \.offset) { _, i in
+          item(i, k).frame(width: i.w * k, height: i.h * k).offset(x: i.x * k, y: i.y * k)
+        }
+      }
+      .frame(width: 1000 * k, height: face.height * k, alignment: .topLeading)
+      .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+      .frame(width: geo.size.width, height: geo.size.height)
+    }
+    .onDisappear { desk.model?.hand(s.id)?.watch(false) }
+  }
+
+  private func font(_ size: Double) -> Font {
+    switch s.of.letters {
+    case "round": return .system(size: size, weight: .semibold, design: .rounded)
+    case "serif": return .system(size: size, weight: .semibold, design: .serif)
+    case "mono": return .system(size: size, weight: .medium, design: .monospaced)
+    default: return .look(size)
+    }
+  }
+
+  /// Drawn again thirty times a second with the numbers the module writes.
+  private func moving<What: View>(_ what: @escaping ([Float]) -> What) -> some View {
+    TimelineView(.animation(minimumInterval: 1.0 / 30)) { _ in what(now()) }
+  }
+  private func now() -> [Float] {
+    guard let hand = desk.model?.hand(s.id) else { return [] }
+    hand.watch(true)          // (a copy that came into its slot just now does not know yet that it is seen)
+    return hand.view
+  }
+
+  @ViewBuilder private func item(_ i: GlowInstrument.Item, _ k: Double) -> some View {
+    switch i.what {
+    case .text:
+      Text(i.text).font(font(i.size * k)).foregroundColor((i.colour.map { RGB($0) } ?? words).color).lineLimit(1).minimumScaleFactor(0.5)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading).allowsHitTesting(false)
+    case .picture:
+      if let by = i.by { moving { v in moved(i, k, v.indices.contains(by) ? Double(min(1, max(0, v[by]))) : 0) } } else { moved(i, k, 0) }
+    case .curve:
+      moving { v in
+        Canvas { gc, size in
+          let y = (0..<i.count).map { n in v.indices.contains(i.from + n) ? Double(min(1, max(0, v[i.from + n]))) : 0 }
+          guard y.count > 1 else { return }
+          var p = Path()
+          for (n, v) in y.enumerated() {
+            let at = CGPoint(x: Double(size.width) * Double(n) / Double(y.count - 1), y: Double(size.height) * (1 - v))
+            if n == 0 { p.move(to: at) } else { p.addLine(to: at) }
+          }
+          gc.stroke(p, with: .color((i.colour.map { RGB($0) } ?? ink.high).color), style: StrokeStyle(lineWidth: max(1.5, 4 * k), lineCap: .round, lineJoin: .round))
+        }
+      }
+      .allowsHitTesting(false).accessibilityHidden(true)
+    case .knob:
+      let r = row(i, 0)
+      FaceKnob(style: i.style, name: r.of.name, value: r.of.travel(r.value), says: r.of.says(r.value), reset: r.of.travel(s.of.sounds[s.sound].knobs[i.rows[0]]), k: k, ink: ink, words: words, font: font(18 * k)) { p in desk.turn(s, i.rows[0], to: r.of.value(at: p)) }
+    case .toggle:
+      let r = row(i, 0), on = r.value > 0.5
+      Button { desk.turn(s, i.rows[0], to: on ? 0 : 1) } label: { plate(r.of.name, i, k, lit: on) }
+        .buttonStyle(Pressed()).accessibilityLabel(r.of.name).accessibilityValue(r.of.says(r.value))
+    case .choice:
+      let r = row(i, 0)
+      Menu {
+        ForEach(Int(r.of.min)...max(Int(r.of.min), Int(r.of.max)), id: \.self) { n in Way(words: r.of.says(Double(n)), on: n == Int(r.value)) { desk.turn(s, i.rows[0], to: Double(n)) } }
+      } label: { plate(r.of.says(r.value), i, k, lit: false) }
+        .accessibilityLabel(r.of.name).accessibilityValue(r.of.says(r.value))
+    case .envelope, .steps:
+      let all = i.rows.indices.map { row(i, $0) }
+      SynthSteps(names: all.map { $0.of.name }, says: all.map { $0.of.says($0.value) }, values: all.map { $0.of.travel($0.value) }, ink: ink) { n, p in desk.turn(s, i.rows[n], to: all[n].of.value(at: p)) }
+    case .field:
+      let x = row(i, 0), y = row(i, 1)
+      FaceField(names: (x.of.name, y.of.name), at: (x.of.travel(x.value), y.of.travel(y.value)), k: k, ink: ink, words: words, font: font(18 * k)) { p, q in
+        desk.turn(s, i.rows[0], to: x.of.value(at: p))
+        desk.turn(s, i.rows[1], to: y.of.value(at: q))
+      }
+    }
+  }
+
+  private func row(_ i: GlowInstrument.Item, _ n: Int) -> (of: GlowInstrument.Row, value: Double) { (of: s.of.rows[i.rows[n]], value: desk.knob(s, i.rows[n])) }
+
+  private func moved(_ i: GlowInstrument.Item, _ k: Double, _ p: Double) -> some View {
+    let grown = i.move == "grow" ? 1 + (i.to - 1) * p : 1
+    return SynthArt(module: s.of.id, file: i.file)
+      .scaleEffect(grown)
+      .rotationEffect(.degrees(i.move == "turn" ? i.to * p : 0))
+      .offset(x: i.move == "right" ? i.to * p * k : 0, y: i.move == "up" ? -i.to * p * k : 0)
+      .opacity(i.move == "fade" ? 1 + (i.to - 1) * p : i.move == "show" ? i.to * p : 1)
+      .allowsHitTesting(false)
+      .accessibilityHidden(true)
+  }
+
+  @ViewBuilder private func plate(_ says: String, _ i: GlowInstrument.Item, _ k: Double, lit: Bool) -> some View {
+    if i.style == "none" { Color.clear.contentShape(Rectangle()) } else {
+      Text(says).font(font(18 * k)).foregroundColor((lit ? (ink.main.light ? RGB.black : .white) : words).color).lineLimit(1).minimumScaleFactor(0.5)
+        .padding(.horizontal, 6 * k)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(RoundedRectangle(cornerRadius: 12 * k, style: .continuous).fill((lit ? ink.main : ink.button).color))
+        .overlay(RoundedRectangle(cornerRadius: 12 * k, style: .continuous).stroke(ink.main.color, lineWidth: max(1, 2 * k)))
+        .contentShape(Rectangle())
+    }
+  }
+}
+
+/// A picture of a module: a drawing from the app's store, anything else from the module's own folder.
+private struct SynthArt: View {
+  let module: String
+  let file: String
+  private static let read = NSCache<NSString, UIImage>()
+
+  private var picture: UIImage? {
+    if file.hasSuffix(".svg") { return UIImage(named: GlowInstrument.drawing(module, file)) }
+    let name = (module + "/" + file) as NSString
+    if let had = SynthArt.read.object(forKey: name) { return had }
+    guard let url = GlowLibrary.file(of: module, file), let new = UIImage(contentsOfFile: url.path) else { return nil }
+    SynthArt.read.setObject(new, forKey: name)
+    return new
+  }
+  var body: some View { if let p = picture { Image(uiImage: p).resizable() } else { Color.clear } }
+}
+
+/// A knob on a face: it turns under a finger as every knob of the app does, and says its value while it is held.
+private struct FaceKnob: View {
+  let style: String
+  let name: String
+  let value: Double
+  let says: String
+  let reset: Double
+  let k: Double
+  let ink: Ink
+  let words: RGB
+  let font: Font
+  let set: (Double) -> Void
+  @State private var from: Double?
+  @State private var lastDown = Date.distantPast
+  @GestureState private var touching = false
+
+  var body: some View {
+    VStack(spacing: 0) {
+      Canvas { gc, size in draw(gc, Double(size.width), Double(size.height)) }
+      if style != "none" || touching { Text(touching ? says : name).font(font).foregroundColor(words.color).lineLimit(1).minimumScaleFactor(0.6).frame(height: 26 * k) }
+    }
+    .contentShape(Rectangle())
+    .gesture(DragGesture(minimumDistance: 0).updating($touching) { _, state, _ in state = true }.onChanged(turn).onEnded { _ in from = nil })
+    // (a touch that iOS takes away ends no gesture)
+    .onChange(of: touching) { _, now in if !now { from = nil } }
+    .accessibilityElement()
+    .accessibilityLabel(name)
+    .accessibilityValue(says)
+    .accessibilityAdjustableAction { d in set(min(1, max(0, value + (d == .increment ? 0.05 : -0.05)))) }
+  }
+
+  private func turn(_ v: DragGesture.Value) {
+    if from == nil {
+      let now = Date()
+      if now.timeIntervalSince(lastDown) < 0.3 {
+        lastDown = .distantPast
+        from = .nan                                    // (the second tap: it stays there until the finger lifts)
+        set(reset)
+        return
+      }
+      lastDown = now
+      from = value
+    }
+    guard let start = from, !start.isNaN else { return }
+    let way = Double(v.translation.width) - Double(v.translation.height)
+    if abs(way) > 2 { set(min(1, max(0, start + way / 220))) }
+  }
+
+  private func draw(_ gc: GraphicsContext, _ w: Double, _ h: Double) {
+    guard style != "none" else { return }
+    if style == "bar" {
+      let high = 16 * k, y = h / 2 - high / 2, long = max(0, w - 12 * k)
+      gc.fill(Path(roundedRect: CGRect(x: 6 * k, y: y, width: long, height: high), cornerRadius: high / 2), with: .color(ink.button.color))
+      gc.fill(Path(roundedRect: CGRect(x: 6 * k, y: y, width: long * value, height: high), cornerRadius: high / 2), with: .color(ink.main.color))
+      return
+    }
+    let r = max(4, min(w, h) / 2 - 8 * k), c = CGPoint(x: w / 2, y: h / 2), a = 135 + 270 * value
+    func arc(_ to: Double, _ colour: RGB) {
+      var p = Path()
+      p.addArc(center: c, radius: r, startAngle: .degrees(135), endAngle: .degrees(to), clockwise: false)
+      gc.stroke(p, with: .color(colour.color), style: StrokeStyle(lineWidth: 8 * k, lineCap: .round))
+    }
+    arc(405, ink.button)
+    if value > 0.001 { arc(a, ink.main) }
+    if style != "arc" {
+      let q = max(2, r - 12 * k), cap = Path(ellipseIn: CGRect(x: w / 2 - q, y: h / 2 - q, width: 2 * q, height: 2 * q))
+      gc.fill(cap, with: .color(ink.button.color))
+      gc.stroke(cap, with: .color(words.color.opacity(0.25)), lineWidth: 1)
+    }
+    let q = max(0, r - (style == "dot" ? 24 : 16) * k), d = 5 * k, t = a * .pi / 180
+    gc.fill(Path(ellipseIn: CGRect(x: w / 2 + q * cos(t) - d, y: h / 2 + q * sin(t) - d, width: 2 * d, height: 2 * d)), with: .color(ink.high.color))
+  }
+}
+
+/// Two knobs under one finger.
+private struct FaceField: View {
+  let names: (String, String)
+  let at: (Double, Double)
+  let k: Double
+  let ink: Ink
+  let words: RGB
+  let font: Font
+  let set: (Double, Double) -> Void
+
+  var body: some View {
+    GeometryReader { geo in
+      let w = Double(geo.size.width), h = Double(geo.size.height), d = max(18, 34 * k)
+      ZStack(alignment: .bottom) {
+        RoundedRectangle(cornerRadius: 14 * k, style: .continuous).fill(ink.button.color.opacity(0.85))
+          .overlay(RoundedRectangle(cornerRadius: 14 * k, style: .continuous).stroke(ink.main.color, lineWidth: max(1, 2 * k)))
+        Text("\(names.0) / \(names.1)").font(font).foregroundColor(words.color).lineLimit(1).minimumScaleFactor(0.6).padding(6 * k)
+        Circle().fill(ink.high.color).frame(width: d, height: d).position(x: at.0 * w, y: (1 - at.1) * h)
+      }
+      .contentShape(Rectangle())
+      .gesture(DragGesture(minimumDistance: 0).onChanged { g in
+        guard w > 0, h > 0 else { return }
+        set(min(1, max(0, Double(g.location.x) / w)), min(1, max(0, 1 - Double(g.location.y) / h)))
+      })
+    }
+    .accessibilityRepresentation {
+      HStack {
+        Slider(value: Binding(get: { at.0 }, set: { set($0, at.1) })).accessibilityLabel(names.0)
+        Slider(value: Binding(get: { at.1 }, set: { set(at.0, $0) })).accessibilityLabel(names.1)
+      }
+    }
+  }
+}
+
+/// The face over the whole screen, with the app's own thin frame: whose it is, its sounds back and next, and the way out.
+struct SynthFacePage: View {
+  @EnvironmentObject private var desk: StageDesk
+
+  var body: some View {
+    if let s = desk.synth(desk.front), let face = s.of.face {
+      let own = s.of.look, ink = own.map { Ink($0) } ?? Ink.track(desk.front), words = own.map { RGB($0.ink) } ?? Ink.cream
+      VStack(spacing: 8) {
+        HStack(spacing: 10) {
+          Text(s.of.name).font(.look(20, .title)).lineLimit(1).accessibilityAddTraits(.isHeader)
+          Spacer(minLength: 0)
+          way("chevron.left", "The sound before") { desk.next(s, -1) }
+          Text(s.of.sounds[s.sound].name).font(.look(17)).lineLimit(1).minimumScaleFactor(0.7).frame(width: 190)
+          way("chevron.right", "The next sound") { desk.next(s, 1) }
+          Spacer(minLength: 0)
+          way("arrow.uturn.backward", "Every knob as the sound came") { desk.reset(s) }.disabled(desk.synthKnobs.of[s.id] == nil).opacity(desk.synthKnobs.of[s.id] == nil ? 0.35 : 1)
+          way("xmark", "Close") { desk.synthFace = false }
+        }
+        .foregroundColor(words.color)
+        SynthFace(s: s, face: face, ink: ink, words: words)
+      }
+      .padding(16)
+      .background(ink.panel.color.ignoresSafeArea())
+    } else {
+      // (the player in front plays another sound now)
+      Ink.board.color.ignoresSafeArea().onAppear { desk.synthFace = false }
+    }
+  }
+
+  private func way(_ icon: String, _ says: String, _ act: @escaping () -> Void) -> some View {
+    Button(action: act) { Image(systemName: icon).font(.system(size: 18, weight: .semibold)).frame(width: 44, height: 44).contentShape(Rectangle()) }.accessibilityLabel(says)
+  }
+}

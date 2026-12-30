@@ -78,6 +78,36 @@ public struct GlowInstrument {
     public let part: String
     public init(kind: Kind, rows: [Int], part: String) { (self.kind, self.rows, self.part) = (kind, rows, part) }
   }
+  /// A front of its own: a drawing 1000 wide, with things placed on it in their order.
+  public struct Face {
+    public let height: Double
+    /// The picture behind it all, as `module.json` names it: "art/face.svg".
+    public let art: String?
+    public let items: [Item]
+    /// How wide the narrowest control is, of 1000. (0: it has none)
+    public var least: Double { items.filter { $0.isControl }.map { Swift.min($0.w, $0.h) }.min() ?? 0 }
+  }
+  public struct Item {
+    public enum What: String { case knob, toggle = "switch", choice, envelope, steps, field, text, picture, curve }
+    public let what: What
+    public let x: Double, y: Double, w: Double, h: Double
+    /// One; for a field across and up; for an envelope or steps all of them.
+    public let rows: [Int]
+    /// arc, cap, dot, bar, or none.
+    public let style: String
+    public let text: String, size: Double, colour: UInt32?
+    public let file: String
+    /// The number of `view` that moves a picture, how, and how far.
+    public let by: Int?, move: String, to: Double
+    /// The numbers a curve goes through.
+    public let from: Int, count: Int
+    public var isControl: Bool { ![.text, .picture, .curve].contains(what) }
+  }
+  /// What the app's own store of drawings (Atelier/ModuleArt.xcassets, by tools/modules.py) calls an .svg of a module's.
+  public static func drawing(_ id: String, _ file: String) -> String {
+    String((id + "_" + file.replacingOccurrences(of: ".svg", with: "")).map { $0.isASCII && ($0.isLetter || $0.isNumber) ? $0 : "_" })
+  }
+
   /// Its own colours, each 0xRRGGBB: behind all, behind the controls, its words, and the two that shine.
   public struct Colours: Equatable { public let back: UInt32, panel: UInt32, ink: UInt32, accent: UInt32, glow: UInt32 }
   public struct Sound {
@@ -88,7 +118,16 @@ public struct GlowInstrument {
     public let knobs: [Double]
   }
   private struct Port: Decodable { let kind: String, dir: String }
-  private struct Look: Decodable { let colors: [String: String]? }
+  private struct Look: Decodable { let colors: [String: String]?, knob: String?, letters: String?, face: Drawn? }
+  private struct Drawn: Decodable {
+    struct One: Decodable {
+      let what: String, x: Double, y: Double, w: Double, h: Double
+      let row: String?, rows: [String]?, across: String?, up: String?, style: String?
+      let text: String?, size: Double?, color: String?, file: String?, by: Int?, move: String?, to: Double?, view: [Int]?
+      enum CodingKeys: String, CodingKey { case what = "as", x, y, w, h, row, rows, across = "x_row", up = "y_row", style, text, size, color, file, by, move, to, view }
+    }
+    let height: Double, art: String?, items: [One]
+  }
   private struct File: Decodable {
     let id: String, kind: String, family: String, name: String, about: String
     let rows: [Row], ports: [Port]
@@ -119,6 +158,9 @@ public struct GlowInstrument {
   public let colours: [UInt32]
   /// All five, when it has a look of its own.
   public let look: Colours?
+  /// plain, round, serif or mono.
+  public let letters: String
+  public let face: Face?
   /// Every knob is on one of them.
   public let pages: [Page]
   let soundIn: Int, soundOut: Int, controlOut: Int
@@ -138,6 +180,18 @@ public struct GlowInstrument {
     colours = [colour("accent", 0x5AA9E6), colour("glow", 0xE6C35A)]
     look = m.look?.colors.map { _ in Colours(back: colour("back", 0x0D1922), panel: colour("panel", 0x1A2E3B), ink: colour("ink", 0xF2F8FB), accent: colour("accent", 0x5AA9E6), glow: colour("glow", 0xE6C35A)) }
     pages = GlowInstrument.pages(m.faces?.panel ?? [], m.rows)
+    letters = m.look?.letters ?? "plain"
+    let style = m.look?.knob ?? "arc"
+    face = m.look?.face.flatMap { (f: Drawn) -> Face? in
+      f.height > 0 ? Face(height: f.height, art: f.art, items: f.items.compactMap { (i: Drawn.One) -> Item? in
+        let keys = (i.row.map { [$0] } ?? []) + (i.rows ?? []) + [i.across, i.up].compactMap { $0 }, rows = keys.compactMap { k in m.rows.firstIndex { $0.key == k } }
+        guard let what = Item.What(rawValue: i.what), i.w > 0, i.h > 0 else { return nil }
+        let v = i.view ?? [], count = v.count == 2 ? v[1] : 0
+        let it = Item(what: what, x: i.x, y: i.y, w: i.w, h: i.h, rows: rows, style: i.style ?? style, text: i.text ?? "", size: i.size ?? 24,
+                      colour: i.color.flatMap { UInt32($0.dropFirst(), radix: 16) }, file: i.file ?? "", by: i.by, move: i.move ?? "", to: i.to ?? 0, from: count > 0 ? v[0] : 0, count: count)
+        return it.isControl && rows.count < (what == .field ? 2 : 1) ? nil : it
+      }) : nil
+    }
   }
 
   private static func pages(_ given: [Faces.One], _ rows: [Row]) -> [Page] {

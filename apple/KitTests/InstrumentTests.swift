@@ -57,6 +57,21 @@ final class InstrumentTests: XCTestCase {
     XCTAssertEqual(b.rows[1].value(at: 0.6), 1, "whole numbers only")
   }
 
+  func testItsOwnFaceIsRead() throws {
+    let m = try XCTUnwrap(try read("atelier.syn.example")), f = try XCTUnwrap(m.face)
+    XCTAssertEqual(f.height, 420)
+    XCTAssertEqual(f.items.map { $0.what }, [.curve, .picture, .knob, .knob, .knob, .knob, .knob, .knob])
+    XCTAssertEqual(f.items[0].count, 64)
+    XCTAssertEqual(f.items[1].by, 64)
+    XCTAssertEqual(f.items[1].move, "grow")
+    XCTAssertEqual(f.items[2].rows, [0])
+    XCTAssertEqual(f.items[2].style, "cap", "the look's, where it says none itself")
+    XCTAssertEqual(f.items[7].style, "dot")
+    XCTAssertEqual(f.least, 90)
+    XCTAssertEqual(m.letters, "round")
+    XCTAssertEqual(GlowInstrument.drawing(m.id, f.art ?? ""), "atelier_syn_example_art_face")
+  }
+
   func testAKnobsTravelAndWords() throws {
     let m = try XCTUnwrap(try read("atelier.syn.example")), attack = m.rows[2]
     for r in m.rows {
