@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 620" width="1000" height="620">
+  <rect width="1000" height="620" fill="#08120f"/>
+  <rect x="25" y="15" width="590" height="200" rx="18" fill="#12241d"/>
+  <rect x="740" y="10" width="230" height="210" rx="18" fill="#12241d"/>
+  <g fill="none" stroke="#4fd1a5" stroke-width="4" opacity="0.55">
+    <path d="M55 165 C150 130 210 110 300 130 S470 165 575 95"/>
+  </g>
+  <g fill="none" stroke="#b6f5dc" stroke-width="2" opacity="0.4">
+    <path d="M55 100 H575"/>
+    <path d="M55 150 H575"/>
+    <path d="M55 185 H575"/>
+  </g>
+  <g fill="none" stroke="#4fd1a5" stroke-width="3" opacity="0.5">
+    <rect x="760" y="140" width="22" height="55" rx="6"/>
+    <rect x="790" y="115" width="22" height="80" rx="6"/>
+    <rect x="820" y="85" width="22" height="110" rx="6"/>
+    <rect x="850" y="110" width="22" height="85" rx="6"/>
+    <rect x="880" y="60" width="22" height="135" rx="6"/>
+    <rect x="910" y="100" width="22" height="95" rx="6"/>
+  </g>
+  <g fill="#b6f5dc" opacity="0.5">
+    <circle cx="771" cy="55" r="5"/>
+    <circle cx="836" cy="45" r="4"/>
+    <circle cx="901" cy="58" r="5"/>
+  </g>
+  <g fill="#12241d" stroke="#4fd1a5" stroke-width="1.5" opacity="0.6">
+    <rect x="45" y="255" width="150" height="340" rx="18"/>
+    <rect x="235" y="255" width="150" height="340" rx="18"/>
+    <rect x="425" y="255" width="150" height="340" rx="18"/>
+    <rect x="615" y="255" width="150" height="340" rx="18"/>
+    <rect x="805" y="255" width="150" height="340" rx="18"/>
+  </g>
+  <g stroke="#4fd1a5" stroke-width="1.5" opacity="0.25" fill="none">
+    <path d="M45 312 H195"/><path d="M45 422 H195"/><path d="M45 532 H195"/>
+    <path d="M235 312 H385"/><path d="M235 422 H385"/><path d="M235 532 H385"/>
+    <path d="M425 312 H575"/><path d="M425 422 H575"/><path d="M425 532 H575"/>
+    <path d="M615 312 H765"/><path d="M615 422 H765"/><path d="M615 532 H765"/>
+    <path d="M805 312 H955"/><path d="M805 422 H955"/><path d="M805 532 H955"/>
+  </g>
+</svg>
