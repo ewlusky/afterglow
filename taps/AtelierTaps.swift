@@ -136,8 +136,17 @@ final class AtelierTaps: Taps {
     try tap("Stop and keep it", within: 15)
     try tap("Build")
     try see("Block 4, ")
-    try tap("Stage")
-    XCTAssertTrue(state(0, within: 25, goes), "the loop goes on: \(parts(0))")
+    // (closed, and opened again: the same song of blocks)
+    wait(5)
+    let blocks = look().filter { $0.label.hasPrefix("Block ") && $0.label.contains(", ") }.map { $0.label }.sorted()
+    app.terminate()
+    try open(fresh: false)
+    try tap("Loops")
+    try tap("Build")
+    try see("Block 4, ")
+    XCTAssertEqual(look().filter { $0.label.hasPrefix("Block ") && $0.label.contains(", ") }.map { $0.label }.sorted(), blocks)
+    try tap("Play the song")
+    XCTAssertTrue(until(10) { look().contains { $0.label.hasPrefix("Block ") && $0.value.contains("plays") } }, "it does not play again")
   }
 
   func testUndoAndRedo() throws {

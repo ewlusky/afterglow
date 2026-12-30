@@ -301,6 +301,12 @@ static void a_copy(void)
   ask(PE_LOOPS, AGLT_NEW, 256 | 255); to_line(); block(); OK(lt_now == 2 && !lt_len() && tp_run, "an empty one: silence, and the clock goes on");
   take(1, 1, 50); OK(LK[1].bars == 1 && lt_len() == U_BAR, "to record in");
 }
+static int opened(int letters, const uint8_t *song, int n, float bars, on *o)   /* a song, opened and played from its beginning */
+{
+  begin(letters); agp_song_load(song, n); block(); ask(PE_TRANSPORT, 1, 0);
+  while (!tp_run) block();
+  hn = 0; const int64_t f = clk; run(bars); return starts(f, bars - 0.1f, o, 4096);
+}
 static void kept(void)
 {
   static uint8_t I[4 << 20], J[4 << 20];
@@ -317,6 +323,12 @@ static void kept(void)
   begin(0); take(0, 2, 48); ask(PE_QUEUE, 0, 1); to_line(); block(); take(0, 4, 50); to_line(); take(1, 2, 60); n = agp_song_size(); agp_song_read(0, I, n);
   begin(1); OK(agp_song_load(I, n) == 1 && sl_bars(0, 0) == 2 && sl_bars(0, 1) == 4, "a song from before the letters opens");
   ask(PE_TRANSPORT, 1, 0); block(); run(9); OK(tp_run, "and plays");
+  int m = opened(0, I, n, 8, A), k = opened(1, I, n, 8, B); OK(m > 20 && same(A, m, B, k), "the same notes at the same times as without letters (%d in 8 bars)", m);
+  begin(0); take(0, 2, 48); to_line(); take(1, 4, 60); to_line(); take(2, 8, 72); to_line(); take(3, 1, 40); n = agp_song_size(); agp_song_read(0, I, n);
+  m = opened(0, I, n, 16, A); k = opened(1, I, n, 16, B); OK(m > 40 && same(A, m, B, k), "four players of 2, 4, 8 and 2 bars too (%d in 16 bars)", m);
+  begin(0); take(0, 3, 48); to_line(); take(1, 5, 60); to_line(); take(2, 9, 72); n = agp_song_size(); agp_song_read(0, I, n);
+  m = opened(0, I, n, 24, A); k = opened(1, I, n, 24, B);
+  OK(LK[1].bars % 3 == 0 && LK[2].bars % LK[1].bars == 0 && m > 40 && same(A, m, B, k), "and of 3, %d and %d (then a loop always fitted into the longest)", LK[1].bars, LK[2].bars);
 }
 static void keys_and_rec(void)
 {

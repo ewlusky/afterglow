@@ -277,12 +277,15 @@ static int pieces(void) { return nfree + hi_ch; }
 #endif
 #if LP_PIECES < LP_CHUNKS
 #define LP_MOST(k, n) ((k)->nch + (n) > LP_PIECES)   /* n pieces more are more than one loop can have */
+#define LP_NONE(k) (pieces() <= 0 || LP_MOST(k, 1))
 #else
-#define LP_MOST(k, n) 0
+#define LP_NONE(k) (pieces() <= 0)
 #endif
 static int room(const ltrack *k)
 {
+#if LP_PIECES < LP_CHUNKS
   if (LP_MOST(k, pieces())) return LP_PIECES * LP_CH - k->nev;
+#endif
   return k->nch * LP_CH - k->nev + pieces() * LP_CH;
 }
 static int lev_put(int t, int kind, int ser, int val, int32_t time)
@@ -290,7 +293,7 @@ static int lev_put(int t, int kind, int ser, int val, int32_t time)
   ltrack *k = &LK[t];
   if (kind != LE_OFF && room(k) <= LP_CH) { k->full = 1; return 0; }   /* (the last room is for the notes' ends) */
   if (k->nev >= k->nch * LP_CH) {
-    if (pieces() <= 0 || LP_MOST(k, 1)) { k->full = 1; return 0; }
+    if (LP_NONE(k)) { k->full = 1; return 0; }
     k->ch[k->nch++] = piece();
   }
   if (time < 0) time = 0;

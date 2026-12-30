@@ -129,6 +129,33 @@ final class ArrangeTests: XCTestCase {
     XCTAssertFalse(past.any, "a finger that goes on is one change")
   }
 
+  /// A song's file: with its jams it opens again with the same blocks and sounds; one from before jams opens without, as it was.
+  func testASongKeepsItsJams() throws {
+    let stage = try JSONDecoder().decode(GlowStage.Kept.self, from: Data(#"{"sounds": [3, 1, 2, 0]}"#.utf8))
+    var s = Arrangement()
+    let a = s.add(0, jams)!, b = s.add(1, jams)!
+    s.set(a, player: 0, from: 1)
+    s.set(a, blend: .hand, beats: 8)
+    s.change(b) { ($0.effect, $0.moves, $0.level[3]) = (.crush, [JamMove(at: 64, what: 9, to: 40)], 70) }
+    let part = GlowJams.Part(sound: 4, pack: "", values: [Float](repeating: 0.5, count: 20))
+    var sounds: GlowJams.Kept = [[GlowJams.Part?]](repeating: [nil, nil, nil, nil], count: GlowLetters.most)
+    sounds[1][0] = part
+    let song = SongBody(stage: stage, dials: .plain, book: ChordBook(), jams: JamBook(arrangement: s, sounds: sounds))
+    let file = try JSONEncoder().encode(song)
+    let back = try JSONDecoder().decode(SongBody.self, from: file)
+    XCTAssertEqual(back, song)
+    XCTAssertEqual(back.jams?.arrangement.blocks, s.blocks)
+    XCTAssertEqual(back.jams?.sounds?[1][0], part)
+
+    var old = try XCTUnwrap(JSONSerialization.jsonObject(with: file) as? [String: Any])
+    old["jams"] = nil
+    let before = try JSONDecoder().decode(SongBody.self, from: JSONSerialization.data(withJSONObject: old))
+    XCTAssertNil(before.jams)
+    XCTAssertEqual(before, SongBody(stage: stage, dials: .plain, book: ChordBook()))
+    old["jams"] = "nonsense"
+    XCTAssertEqual(try JSONDecoder().decode(SongBody.self, from: JSONSerialization.data(withJSONObject: old)), before, "what makes no sense takes nothing with it")
+  }
+
   func testWhatTheEngineIsTold() {
     var b = JamBlock(id: 7, beats: 2, from: [0, nil, 1, 0])
     b.effect = .half
