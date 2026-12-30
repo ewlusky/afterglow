@@ -28,6 +28,7 @@ typedef struct {
     float rows_s[DL_ROWS];
     double bpm;
     double target[2];
+    double from[2], to[2], fade[2], fade_step;   /* the place read from moves by a fade of 20 ms, one move at a time */
     double wet[2];
     double feedback[2];
     size_t cap;
@@ -130,6 +131,11 @@ static void dl_recompute(dl_state *st)
     }
 }
 
+static void dl_settle(dl_state *st)
+{
+    for (int ch = 0; ch < 2; ++ch) { st->from[ch] = st->to[ch] = st->target[ch]; st->fade[ch] = 1.0; }
+}
+
 static size_t dl_size(float rate, const agm_files *files)
 {
     double r = dl_rate_or_default(rate);
@@ -150,12 +156,13 @@ static int dl_open(void *me, float rate, const agm_files *files)
     st->sr = r;
     st->cap = frames;
     st->bpm = 120.0;
+    st->fade_step = 1.0 / (0.020 * r);
     for (i = 0; i < DL_ROWS; ++i) {
         st->rows[i] = dl_defaults[i];
         st->rows_s[i] = dl_defaults[i];
     }
-    memset(dl_ring(st), 0, frames * 2 * sizeof(float));
-    dl_recompute(st);
+    dl_recompute(st);   /* (the ring needs no clearing: it comes as zeros, and `valid` says how much of it counts) */
+    dl_settle(st);
     return 1;
 }
 
@@ -177,6 +184,7 @@ static void dl_say(void *me, const agm_event *e)
     case AGM_QUIET:
         for (int i = 0; i < DL_ROWS; ++i) st->rows_s[i] = st->rows[i];
         dl_recompute(st);
+        dl_settle(st);
         st->head = 0;
         st->valid = 0;
         break;
@@ -201,6 +209,20 @@ static double dl_read(const float *ring, const dl_state *st, int ch, double fram
     return a + fraction * (b - a);
 }
 
+static double dl_tap(const float *ring, dl_state *st, int ch)
+{
+    double d;
+    if (st->fade[ch] >= 1.0) {
+        st->from[ch] = st->to[ch];
+        if (st->target[ch] == st->to[ch]) return dl_read(ring, st, ch, st->to[ch]);
+        st->to[ch] = st->target[ch];
+        st->fade[ch] = 0.0;
+    }
+    st->fade[ch] = fmin(1.0, st->fade[ch] + st->fade_step);
+    d = dl_read(ring, st, ch, st->from[ch]);
+    return d + st->fade[ch] * (dl_read(ring, st, ch, st->to[ch]) - d);
+}
+
 static void dl_write(float *ring, dl_state *st, double left, double right)
 {
     ring[st->head * 2] = dl_finite_sample(left);
@@ -223,8 +245,8 @@ static void dl_process_sample(dl_state *st, float *ring, float raw_l, float raw_
 {
     double in_l = dl_finite_value((double)raw_l);
     double in_r = dl_finite_value((double)raw_r);
-    double d_l = dl_read(ring, st, 0, st->target[0]);
-    double d_r = dl_read(ring, st, 1, st->target[1]);
+    double d_l = dl_tap(ring, st, 0);
+    double d_r = dl_tap(ring, st, 1);
     dl_write(ring, st, in_l + st->feedback[0] * d_l, in_r + st->feedback[1] * d_r);
     *out_l = dl_sample_out(st->wet[0], in_l, d_l, raw_l);
     *out_r = dl_sample_out(st->wet[1], in_r, d_r, raw_r);
@@ -271,6 +293,7 @@ static void dl_render(void *me, const agm_io *io)
     if (!st->started) {
         for (int k = 0; k < DL_ROWS; ++k) st->rows_s[k] = st->rows[k];
         dl_recompute(st);
+        dl_settle(st);
         st->started = 1;
     }
 
@@ -280,7 +303,8 @@ static void dl_render(void *me, const agm_io *io)
         {
             double w = 1.0 - exp(-(double)n / (0.020 * st->sr));
             for (int k = 0; k < DL_ROWS; ++k)
-                st->rows_s[k] = (float)(st->rows_s[k] + w * ((double)st->rows[k] - (double)st->rows_s[k]));
+                st->rows_s[k] = k == DL_LEN_L || k == DL_LEN_R || k == DL_SYNC || k == DL_LINK ? st->rows[k]   /* (the fade is theirs) */
+                    : (float)(st->rows_s[k] + w * ((double)st->rows[k] - (double)st->rows_s[k]));
             dl_recompute(st);
         }
         for (int sy = 0; sy < n; ++sy) {

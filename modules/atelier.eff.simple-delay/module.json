@@ -4,7 +4,7 @@
   "family": "echo",
   "name": "Simple Delay",
   "version": 1,
-  "about": "A stereo delay with free or tempo-synced times, feedback, wet levels and a link switch.",
+  "about": "A stereo delay with free or tempo-synced times, feedback and wet; Link on uses the right-side rows for both sides.",
   "tags": ["delay", "echo", "stereo", "sync", "feedback"],
   "caps": { "abi": 1, "loadQ8": 8, "loadFrom": "guess" },
   "rows": [
@@ -43,7 +43,7 @@
         ]
       }
     ],
-    "lightpad": { "as": "field", "x": "lengthL", "y": "lengthR" }
+    "lightpad": { "as": "field", "x": "lengthR", "y": "feedbackR" }
   },
   "look": {
     "colors": {
@@ -67,8 +67,8 @@
         { "as": "knob", "row": "lengthR", "x": 384, "y": 330, "w": 88, "h": 88 },
         { "as": "knob", "row": "feedbackR", "x": 500, "y": 330, "w": 88, "h": 88 },
         { "as": "knob", "row": "wetR", "x": 616, "y": 330, "w": 88, "h": 88 },
-        { "as": "knob", "row": "sync", "x": 732, "y": 330, "w": 88, "h": 88 },
-        { "as": "knob", "row": "link", "x": 848, "y": 330, "w": 88, "h": 88 }
+        { "as": "switch", "row": "sync", "x": 732, "y": 330, "w": 88, "h": 88 },
+        { "as": "switch", "row": "link", "x": 848, "y": 330, "w": 88, "h": 88 }
       ]
     }
   }
