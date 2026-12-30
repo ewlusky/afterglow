@@ -220,12 +220,15 @@ struct ChordWheel: Equatable {
   let inKey: Bool
   /// The tones of the key, 0 C ... 11 B.
   let own: Set<Int>
+  /// What each of the twelve tones is called in this key (ChordSpelling).
+  let names: [String]
 
   /// `scale`: the semitones over the key that are in it. `shapes`: what the chords were given, by their places.
   init(key: Int, scale: [Int], shapes: [Int: ChordShape] = [:], hands: [Int: ChordHand] = [:], inKey: Bool = false) {
     self.inKey = inKey
     let own = Set(scale.map { ((key + $0) % 12 + 12) % 12 })
     self.own = own
+    names = ChordSpelling.key(key, scale: ChordWheel.parent(scale))
     func given(_ place: Int, _ own: Kind) -> (kind: Kind, shape: ChordShape) {
       let s = shapes[place] ?? .own
       return (s.kind ?? own, s)
@@ -331,7 +334,9 @@ struct ChordWheel: Equatable {
   /// The chord that some notes make: while a finger holds one (`down`), that one or none (an arp and a loop may make others
   /// by the way); else the one all of whose tones sound,
   /// the lowest note's own first (C sus2 and G sus4 are the same notes). nil: none does.
-  func heard(_ notes: [Int], down: Set<Int> = []) -> Spot? {
+  func heard(_ notes: [Int], down: Set<Int> = [], arp: Bool = false) -> Spot? {
+    // (an arp's notes come one by one and in other octaves: what sounds together by the way is no chord anybody chose)
+    if arp { return spots.first { down.contains($0.id) } }
     guard let low = notes.min() else { return nil }
     let sound = Set(notes.map { (($0 % 12) + 12) % 12 }), bass = ((low % 12) + 12) % 12
     let all = spots.filter { $0.tones.isSubset(of: sound) }

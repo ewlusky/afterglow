@@ -13,7 +13,6 @@ struct ChordHead: View {
   var closed = false
   /// The piano stands under the chords.
   let piano: Bool
-  let name: (Int) -> String
   let edit: (ChordEdit) -> Void
   let turnPiano: () -> Void
 
@@ -21,8 +20,6 @@ struct ChordHead: View {
   @State private var hold: (ladder: [ChordShape], from: Int, gone: Int, upright: Bool)?
   @State private var all = false
   private let click = UISelectionFeedbackGenerator()
-
-  private func says(_ n: Int) -> String { Said.key(name(((n % 12) + 12) % 12)) }
 
   var body: some View {
     HStack(spacing: 8) {
@@ -52,7 +49,7 @@ struct ChordHead: View {
   }
 
   private var title: some View {
-    let words = spot.words(says)
+    let says = wheel.says(spot), words = spot.words(says)
     return HStack(spacing: 10) {
       VStack(spacing: 3) {
         Image(systemName: "chevron.up")
@@ -185,13 +182,13 @@ struct ChordPiano: View {
       .fill(LinearGradient(colors: [fill.mix(.white, k.black && !on ? 0.12 : 0.04).color, fill.darker(on || rings ? 0.96 : 0.86).color], startPoint: .top, endPoint: .bottom))
       .shadow(color: ink.main.color.opacity(rings ? 0.9 : on ? 0.45 : 0), radius: rings ? 12 : 6)
       .overlay(alignment: .bottom) {
-        if on { Text(Said.key(name(k.note % 12))).font(.look(k.black ? 11.5 : 14)).foregroundColor(Ink.onLight.color).lineLimit(1).minimumScaleFactor(0.6).padding(.bottom, 7) }
+        if on { Text(name(k.note)).font(.look(k.black ? 11.5 : 14)).foregroundColor(Ink.onLight.color).lineLimit(1).minimumScaleFactor(0.6).padding(.bottom, 7) }
       }
       .overlay { if k.black { RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Ink.ground.color, lineWidth: 1.5) } }
       .animation(calm ? nil : .easeOut(duration: rings ? 0.05 : 0.2), value: fill)
       .zIndex(k.black ? 1 : 0)
       .accessibilityElement()
-      .accessibilityLabel(Said.key(name(k.note % 12)) + " \(k.note / 12 - 1)")
+      .accessibilityLabel(name(k.note) + " \(k.note / 12 - 1)")
       .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
       .accessibilityAction { if !closed { tap(k.note) } }
   }

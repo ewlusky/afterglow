@@ -138,6 +138,72 @@ extension ChordWheel.Spot {
   }
 }
 
+/// Notes by their letters, as they are written: a third is two letters up, so that the chord on E♭ has a G♭ and never an F♯.
+enum ChordSpelling {
+  private static let letters: [(name: String, tone: Int)] = [("C", 0), ("D", 2), ("E", 4), ("F", 5), ("G", 7), ("A", 9), ("B", 11)]
+  /// The keys as the app calls them.
+  private static let usual = ["C", "C♯", "D", "E♭", "E", "F", "F♯", "G", "A♭", "A", "B♭", "B"]
+  private static let flats = ["C", "D♭", "D", "E♭", "E", "F", "G♭", "G", "A♭", "A", "B♭", "B"]
+  private static let sharps = ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"]
+
+  /// A tone so many letters over a named one. nil: it would need a double sharp or flat, which nobody wants to read.
+  private static func letter(_ steps: Int, over name: String, tone: Int) -> String? {
+    guard let first = name.first, let i = letters.firstIndex(where: { $0.name == String(first) }) else { return nil }
+    let l = letters[(i + steps) % 7]
+    switch (tone - l.tone + 12) % 12 {
+    case 0: return l.name
+    case 1: return l.name + "♯"
+    case 11: return l.name + "♭"
+    default: return nil
+    }
+  }
+
+  /// The twelve tones in a key: those of its scale a letter each, the others as its own are, flat or sharp.
+  static func key(_ key: Int, scale: [Int]) -> [String] {
+    let k = ((key % 12) + 12) % 12
+    var out = usual
+    if scale.count == 7 {
+      let own = scale.enumerated().map { i, over in (tone: (k + over) % 12, name: letter(i, over: usual[k], tone: (k + over) % 12)) }
+      let said = own.compactMap { $0.name }.joined()
+      if said.contains("♭") { out = flats } else if said.contains("♯") { out = sharps }
+      for o in own { if let n = o.name { out[o.tone] = n } }
+    }
+    return out
+  }
+
+  /// The twelve tones round a chord: its own by their places in it, the others as in the key.
+  static func chord(root: Int, over: [Int], in key: [String]) -> [String] {
+    let has = Set(over.map { (($0 % 12) + 12) % 12 }), name = key[root]
+    var out = name.contains("♭") ? flats : name.contains("♯") ? sharps : key
+    out[root] = name
+    for i in has where i > 0 {
+      let steps: Int
+      switch i {
+      case 1, 2: steps = 1
+      case 3: steps = has.contains(4) ? 1 : 2                                       // (♯9)
+      case 4: steps = 2
+      case 5: steps = 3
+      case 6: steps = has.contains(7) ? 3 : 4                                       // (♯11, ♭5)
+      case 7: steps = 4
+      case 8: steps = has.contains(7) || !has.contains(4) ? 5 : 4                   // (♭13, ♯5)
+      case 9: steps = has.contains(3) && has.contains(6) && !has.contains(7) ? 6 : 5 // (a diminished seventh, a sixth)
+      default: steps = 6
+      }
+      let tone = (root + i) % 12
+      out[tone] = letter(steps, over: name, tone: tone) ?? out[tone]
+    }
+    return out
+  }
+}
+
+extension ChordWheel {
+  /// What the notes are called round one of its chords, by their numbers.
+  func says(_ s: Spot) -> (Int) -> String {
+    let all = ChordSpelling.chord(root: s.root, over: s.kind.notes, in: names)
+    return { all[(($0 % 12) + 12) % 12] }
+  }
+}
+
 /// What notes are called together.
 struct ChordName: Equatable {
   /// 0 C ... 11 B.
