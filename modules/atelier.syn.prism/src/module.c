@@ -9,11 +9,12 @@
 #include "prism.h"
 #include "prism.c"
 #include "prism_sounds.c"
+#include "scope.h"
 
 static size_t mod_size(float rate, const agm_files *files)
 {
     (void)files;
-    return prism_size(rate);
+    return prism_size(rate) + sizeof(scope);   /* the engine, and behind it what the face shows */
 }
 
 static int mod_open(void *me, float rate, const agm_files *files)
@@ -48,31 +49,12 @@ static void mod_say(void *me, const agm_event *e)
     }
 }
 
-static float mod_clamp01(float v)
-{
-    if (!(v == v)) return 0.0f;
-    if (v < 0.0f) return 0.0f;
-    if (v > 1.0f) return 1.0f;
-    return v;
-}
-
 static void mod_render(void *me, const agm_io *io)
 {
     int i;
     prism_render(me, io->out[0], io->out[1], io->frames);
     if (io->light) for (i = 0; i < AGM_SQUARES; ++i) io->light[i] = 0.0f;
-    if (io->view) {
-        float peak = 0.0f;
-        for (i = 0; i < io->frames; ++i)
-            if (fabsf(io->out[0][i]) > peak) peak = fabsf(io->out[0][i]);
-        for (i = 0; i < 64; ++i) {
-            int at = (int)((long)i * io->frames / 64);
-            if (at >= io->frames) at = io->frames - 1;
-            io->view[i] = mod_clamp01(0.5f + 2.0f * io->out[0][at]);
-        }
-        io->view[64] = mod_clamp01(peak * 4.0f);
-        for (i = 65; i < AGM_VIEW; ++i) io->view[i] = 0.0f;
-    }
+    if (io->view) scope_draw((scope *)((char *)me + prism_size(0)), io->out[0], io->out[1], io->frames, io->view);
 }
 
 AGM_EXPORT(atelier_syn_prism) = {

@@ -74,7 +74,7 @@ Main rows (7, limit 8): `material`, `damp`, `tone`, `bow`, `noise`, `drive`, `le
      add `x*g` into left/right.
 - **Mix:** DC blocker per channel `y = x - x1 + 0.995*y1`; final soft limiter `y/(1+|y|)` bounds output
   to (-1, 1); every output frame is written. No sound inputs in v1. The wrapper fills `io->view` with a
-  decimated output waveform (0..63) and a peak meter (64) when a face is showing; `io->light` is zeroed
+  triggered piece of the output wave (0..63, `src/scope.h`) and a peak meter (64) when a face is showing; `io->light` is zeroed
   (no Lightpad lights in v1).
 
 ## Factory sounds (`sounds.json`, 16, no recordings)

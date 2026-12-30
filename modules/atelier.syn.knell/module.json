@@ -72,7 +72,7 @@
       "height": 460,
       "art": "art/face.svg",
       "items": [
-        { "as": "picture", "file": "art/emblem.svg", "x": 60, "y": 35, "w": 220, "h": 220, "by": 64, "move": "grow", "to": 1.12 },
+        { "as": "picture", "file": "art/emblem.svg", "x": 60, "y": 35, "w": 220, "h": 220, "by": 64, "move": "grow", "to": 1.3 },
         { "as": "curve", "view": [0, 64], "x": 360, "y": 50, "w": 580, "h": 180, "color": "#ffe0a3" },
         { "as": "knob", "row": "material", "x": 60, "y": 300, "w": 110, "h": 110 },
         { "as": "knob", "row": "damp", "x": 210, "y": 300, "w": 110, "h": 110 },

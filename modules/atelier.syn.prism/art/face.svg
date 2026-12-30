@@ -1,18 +1,19 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 420" width="1000" height="420">
   <rect width="1000" height="420" fill="#0b1016"/>
-  <circle cx="880" cy="70" r="190" fill="#16202b"/>
-  <polygon points="700,340 960,340 830,70" fill="#a8f0ff" opacity="0.16"/>
-  <polygon points="760,60 900,60 830,190" fill="#5fb7c9" opacity="0.45"/>
-  <path d="M640 80 L980 140 L940 250 L600 190 Z" fill="#5fb7c9" opacity="0.12"/>
-  <g stroke="#5fb7c9" stroke-width="3" opacity="0.35" fill="none">
-    <path d="M40 360 H960"/>
-    <path d="M40 380 H960"/>
-    <path d="M40 400 H960"/>
+  <circle cx="835" cy="140" r="124" fill="#16202b"/>
+  <path d="M600 112 L835 128 L835 152 L600 132 Z" fill="#a8f0ff" opacity="0.22"/>
+  <path d="M835 128 L985 96 L985 132 L835 138 Z" fill="#a8f0ff" opacity="0.20"/>
+  <path d="M835 138 L985 132 L985 170 L835 146 Z" fill="#5fb7c9" opacity="0.26"/>
+  <path d="M835 146 L985 170 L985 208 L835 152 Z" fill="#ffe0a3" opacity="0.18"/>
+  <g stroke="#5fb7c9" stroke-width="2" opacity="0.35" fill="none">
+    <path d="M60 396 H920"/>
+    <path d="M60 403 H920"/>
+    <path d="M60 410 H920"/>
   </g>
   <g fill="#a8f0ff" opacity="0.4">
-    <circle cx="120" cy="52" r="4"/>
-    <circle cx="170" cy="40" r="3"/>
-    <circle cx="230" cy="58" r="5"/>
+    <circle cx="120" cy="24" r="4"/>
+    <circle cx="170" cy="14" r="3"/>
+    <circle cx="230" cy="28" r="5"/>
     <circle cx="610" cy="40" r="4"/>
   </g>
 </svg>

@@ -131,7 +131,7 @@ host buffer before default-on.
 Bellows has its own look in `module.json` (`look.colors`: dark wood, brass accent, warm glow;
 `knob: cap`, `letters: serif`) and its own face: `art/face.svg` (woodcut wind curves and reed shapes),
 `art/emblem.svg` (reed/air emblem), a live waveform curve, and six main knobs. The wrapper fills
-`io->view` with a decimated output waveform (0..63) and a peak meter (64) when a face is showing, so
+`io->view` with a triggered piece of the output wave (0..63, `src/scope.h`) and a peak meter (64) when a face is showing, so
 the curve and emblem move with the sound; `io->light` is zeroed (no Lightpad lights in v1). The panel
 still carries every row.
 

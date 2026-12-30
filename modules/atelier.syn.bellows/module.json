@@ -68,7 +68,7 @@
       "art": "art/face.svg",
       "items": [
         { "as": "curve", "view": [0, 64], "x": 40, "y": 40, "w": 540, "h": 170, "color": "#ffd48a" },
-        { "as": "picture", "file": "art/emblem.svg", "x": 720, "y": 35, "w": 210, "h": 210, "by": 64, "move": "grow", "to": 1.12 },
+        { "as": "picture", "file": "art/emblem.svg", "x": 720, "y": 35, "w": 210, "h": 210, "by": 64, "move": "grow", "to": 1.3 },
         { "as": "knob", "row": "breath", "x": 60, "y": 280, "w": 110, "h": 110 },
         { "as": "knob", "row": "bright", "x": 210, "y": 280, "w": 110, "h": 110 },
         { "as": "knob", "row": "reed", "x": 360, "y": 280, "w": 110, "h": 110 },
