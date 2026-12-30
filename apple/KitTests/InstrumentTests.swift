@@ -89,6 +89,22 @@ final class InstrumentTests: XCTestCase {
     XCTAssertEqual(m.rows[4].says(1), "100")
   }
 
+  /// An effect needs a sound to work on; notes it may do without.
+  func testAnEffectIsRead() throws {
+    func made(_ kind: String, _ ports: [String]) -> GlowInstrument? {
+      let all = ports.map { p in let w = p.split(separator: " "); return "{\"kind\":\"\(w[0])\",\"dir\":\"\(w[1])\"}" }.joined(separator: ",")
+      let text = "{\"id\":\"a.eff.b\",\"kind\":\"\(kind)\",\"family\":\"dirt\",\"name\":\"B\",\"about\":\"\",\"rows\":[],\"ports\":[\(all)]}"
+      return GlowInstrument(module: Data(text.utf8), sounds: Data("{\"sounds\":[{\"name\":\"One\"}]}".utf8))
+    }
+    let e = try XCTUnwrap(made("effect", ["sound in", "sound out"]))
+    XCTAssertTrue(e.isEffect)
+    XCTAssertTrue(try XCTUnwrap(made("effect", ["notes in", "sound in", "sound out"])).isEffect)
+    XCTAssertNil(made("effect", ["notes in", "sound out"]))
+    XCTAssertNil(made("sound", ["sound in", "sound out"]))
+    XCTAssertFalse(try XCTUnwrap(made("sound", ["notes in", "sound out"])).isEffect)
+    XCTAssertEqual(GlowInstrument.category(of: "dirt"), GlowInstrument.category(of: "texture"))
+  }
+
   func testWhatIsNoModuleIsNotRead() {
     XCTAssertNil(GlowInstrument(module: Data("{}".utf8), sounds: Data("{}".utf8)))
     XCTAssertNil(GlowInstrument(module: Data(), sounds: Data()))

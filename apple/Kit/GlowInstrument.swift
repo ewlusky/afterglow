@@ -5,7 +5,8 @@
 import Foundation
 import GlowCore
 
-/// A module of kind "sound": an instrument with sounds of its own, built into the app.
+/// A module that a player can have: an instrument with sounds of its own (kind "sound"), or an effect with its settings (kind
+/// "effect"), built into the app.
 public struct GlowInstrument {
   public struct Row: Decodable {
     public let key: String
@@ -164,13 +165,16 @@ public struct GlowInstrument {
   /// Every knob is on one of them.
   public let pages: [Page]
   let soundIn: Int, soundOut: Int, controlOut: Int
+  /// It makes no sound of its own: it changes what another player, or everything, plays (GS_FX_AIM).
+  public let isEffect: Bool
 
-  /// Nil: it is no instrument, or its files do not read.
+  /// Nil: it is neither an instrument nor an effect, or its files do not read.
   public init?(module: Data, sounds list: Data) {
     let d = JSONDecoder()
-    guard let m = try? d.decode(File.self, from: module), let l = try? d.decode(Sounds.self, from: list), m.kind == "sound", !l.sounds.isEmpty else { return nil }
+    guard let m = try? d.decode(File.self, from: module), let l = try? d.decode(Sounds.self, from: list), ["sound", "effect"].contains(m.kind), !l.sounds.isEmpty else { return nil }
     func ports(_ kind: String, _ dir: String) -> Int { m.ports.filter { $0.kind == kind && $0.dir == dir }.count }
-    guard ports("notes", "in") > 0, ports("sound", "out") > 0 else { return nil }
+    guard ports("notes", "in") > 0 || m.kind == "effect", ports("sound", "in") > 0 || m.kind == "sound", ports("sound", "out") > 0 else { return nil }
+    isEffect = m.kind == "effect"
     (id, name, about, rows) = (m.id, m.name, m.about, m.rows)
     (soundIn, soundOut, controlOut) = (ports("sound", "in"), ports("sound", "out"), ports("control", "out"))
     sounds = l.sounds.map { s in
@@ -224,7 +228,7 @@ public struct GlowInstrument {
     case "lead", "winds", "voice": return Int(GLOW_CAT_LEAD)
     case "pad", "strings": return Int(GLOW_CAT_PAD)
     case "drums": return Int(GLOW_CAT_DRUMS)
-    case "loops", "texture": return Int(GLOW_CAT_FX)
+    case "loops", "texture", "dynamics", "tone", "space", "echo", "motion", "dirt": return Int(GLOW_CAT_FX)
     default: return Int(GLOW_CAT_KEYS)
     }
   }

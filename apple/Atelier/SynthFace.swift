@@ -257,6 +257,7 @@ struct SynthFacePage: View {
       VStack(spacing: 8) {
         HStack(spacing: 10) {
           Text(s.of.name).font(.look(20, .title)).lineLimit(1).accessibilityAddTraits(.isHeader)
+          if s.of.isEffect { EffectAim(track: desk.front, ink: ink, words: words) }
           Spacer(minLength: 0)
           way("chevron.left", "The sound before") { desk.next(s, -1) }
           Text(s.of.sounds[s.sound].name).font(.look(17)).lineLimit(1).minimumScaleFactor(0.7).frame(width: 190)

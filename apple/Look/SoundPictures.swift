@@ -121,7 +121,7 @@ final class SoundPictures: ObservableObject {
   /// A sound of a person's own: measured when it is first shown, and kept.
   func want(_ sound: GlowPackSound) {
     let key = SoundKey.mine(sound.id)
-    guard all[key] == nil else { return }
+    guard all[key] == nil, !sound.isEffect else { return }   // (an effect is silent by itself)
     queue.async { [weak self] in
       guard let self = self, self.wanted.insert(key).inserted else { return }
       guard let p = self.kept(key) ?? self.with(sound, { engine, n in SoundPictures.plain(engine, n) }) else { return }

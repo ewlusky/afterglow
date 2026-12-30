@@ -65,6 +65,8 @@ public struct GlowPackSound: Identifiable {
   let raw: UnsafePointer<glow_psound>!
   /// The instrument that is built into the app and plays it, and which of its sounds it is.
   public var instrument: (of: GlowInstrument, sound: Int)?
+  /// A setting of an effect: silent by itself.
+  public var isEffect: Bool { instrument?.of.isEffect ?? false }
 
   /// What was put into it, in that order. `id` names them too, so a sound with them is another sound than the one without.
   public let modules: [GlowModule]
@@ -675,7 +677,7 @@ public final class GlowLibrary {
   /// A file of a module that is built in: "art/back.png".
   public static func file(of module: String, _ name: String) -> URL? { Bundle.main.resourceURL?.appendingPathComponent("modules/" + module + "/" + name) }
 
-  /// The instruments built into this app, each with its sounds as a pack has them. (Cacophony has none.)
+  /// The instruments and effects built into this app, each with its sounds as a pack has them. (Cacophony has none.)
   public static let instruments: [GlowPack] = Bundle.main.resourceURL.map { instruments(in: $0.appendingPathComponent("modules", isDirectory: true)) } ?? []
   /// The ones whose files are in that folder.
   public static func instruments(in folder: URL) -> [GlowPack] {
@@ -708,7 +710,8 @@ public final class GlowLibrary {
         var one = glow_agm_sound(name: UnsafePointer(named), knobs: k.baseAddress, macro: (Int32(macros[0]), Int32(macros[1]), Int32(macros[2])),
                                  macro_name: (UnsafePointer(words[1]), UnsafePointer(words[2]), UnsafePointer(words[3])),
                                  cat: Int32(sound.category), col: (i.colours[0], i.colours[1]))
-        return glow_agm_prepare(&kind, &one, nil, 48_000, &hand, &made, &why, why.count)
+        return i.isEffect ? glow_agm_prepare_effect(&kind, &one, nil, 48_000, &hand, &made, &why, why.count)
+          : glow_agm_prepare(&kind, &one, nil, 48_000, &hand, &made, &why, why.count)
       }
     }
     guard let raw = raw else { throw Failure(String(cString: why)) }

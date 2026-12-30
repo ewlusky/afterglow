@@ -4,7 +4,7 @@ Every rule of a module. [README.md](README.md) shows the way through them, [agm.
 [kit/check.py](kit/check.py) tests nearly all of this. "The app" is Atelier, "Evan" its owner.
 
 **State on 30 December 2026: a draft.** The kit works, and instruments play in the app, with the song's place, key and chord, their knobs kept with
-the song, and their own faces. The engine plays effects too, on one player or on everything, but the app's screens can't choose one yet. Not there yet: cables,
+the song, and their own faces. Effects are chosen like a sound, under "Effect modules", and work on one player or on everything. Not there yet: cables,
 a module's light on a Lightpad, `faces.pencil`. Until the first module is in the app,
 names may still change.
 
