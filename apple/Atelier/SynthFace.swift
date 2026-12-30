@@ -120,6 +120,8 @@ struct SynthFace: View {
   /// the way out, 1 at the edge). modules/kit/face.py draws the same.
   private static func curve(_ gc: GraphicsContext, _ y: [Double], _ i: GlowInstrument.Item, _ w: Double, _ h: Double, _ k: Double, _ colour: Color) {
     guard y.count > 1 else { return }
+    // (a line all at 0: the module has not run yet)
+    if i.draw == "line", !y.contains(where: { $0 > 0 }) { return }
     let n = y.count, thick = max(1, i.line * k), step = w / Double(n - 1)
     var p = Path(), full = false
     func top(_ j: Int) -> CGPoint { CGPoint(x: Double(j) * step, y: h * (1 - y[j])) }
