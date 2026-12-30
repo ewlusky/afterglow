@@ -95,7 +95,7 @@ TESTS="StageTests TouchTests KeepTests HubTests HubDrumsTests HubControlTests In
 # shellcheck disable=SC2086
 run kit none $TESTS
 # shellcheck disable=SC2086
-plain Afterglow $LOOK App/Guide.swift App/Parts.swift App/Snap.swift App/Extras.swift App/Song.swift App/SongBody.swift
+plain Afterglow $LOOK App/Guide.swift App/Parts.swift App/Snap.swift App/Beat.swift App/Extras.swift App/Song.swift App/SongBody.swift
 run look Afterglow LookTests
 # shellcheck disable=SC2086
 plain Atelier $LOOK Atelier/StageGuide.swift Atelier/Dials.swift Atelier/Layouts.swift Atelier/Bench.swift Atelier/SynthPages.swift Atelier/SongBody.swift
