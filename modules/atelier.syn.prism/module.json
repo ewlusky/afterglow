@@ -1,0 +1,93 @@
+{
+  "id": "atelier.syn.prism",
+  "kind": "sound",
+  "family": "pad",
+  "name": "Prism",
+  "version": 1,
+  "about": "A spectral additive choir that morphs formants and bends partials under your fingers.",
+  "tags": ["additive", "spectral", "formant", "choir", "mpe"],
+  "caps": { "abi": 1, "loadQ8": 24, "loadFrom": "guess" },
+  "rows": [
+    { "key": "stretch", "index": 0, "name": "Stretch", "def": 0.3, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
+    { "key": "formant", "index": 1, "name": "Formant", "def": 0.4, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
+    { "key": "tilt", "index": 2, "name": "Tilt", "def": 0.55, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
+    { "key": "air", "index": 3, "name": "Air", "def": 0.2, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
+    { "key": "shimmer", "index": 4, "name": "Shimmer", "def": 0.25, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
+    { "key": "attack", "index": 5, "name": "Attack", "def": 0.15, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": false },
+    { "key": "release", "index": 6, "name": "Release", "def": 0.4, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": false },
+    { "key": "vibrato", "index": 7, "name": "Vibrato", "def": 0.2, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": false },
+    { "key": "spread", "index": 8, "name": "Spread", "def": 0.45, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": false },
+    { "key": "drive", "index": 9, "name": "Drive", "def": 0.15, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
+    { "key": "glide", "index": 10, "name": "Glide", "def": 0.15, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": false },
+    { "key": "level", "index": 11, "name": "Level", "def": 0.7, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true }
+  ],
+  "ports": [
+    { "key": "notes", "name": "Notes", "kind": "notes", "dir": "in" },
+    { "key": "out", "name": "Out", "kind": "sound", "dir": "out" }
+  ],
+  "faces": {
+    "panel": [
+      {
+        "name": "Spectrum",
+        "sections": [
+          { "name": "Colour", "items": [
+            { "as": "knob", "row": "stretch" },
+            { "as": "knob", "row": "formant" },
+            { "as": "knob", "row": "tilt" }
+          ] },
+          { "name": "Motion", "items": [
+            { "as": "knob", "row": "air" },
+            { "as": "knob", "row": "shimmer" },
+            { "as": "knob", "row": "drive" }
+          ] }
+        ]
+      },
+      {
+        "name": "Touch",
+        "sections": [
+          { "name": "Shape", "items": [
+            { "as": "knob", "row": "attack" },
+            { "as": "knob", "row": "release" },
+            { "as": "knob", "row": "vibrato" },
+            { "as": "knob", "row": "glide" },
+            { "as": "knob", "row": "spread" },
+            { "as": "knob", "row": "level" }
+          ] }
+        ]
+      }
+    ],
+    "lightpad": { "as": "field", "x": "formant", "y": "stretch" }
+  },
+  "look": {
+    "colors": {
+      "back": "#0b1016",
+      "panel": "#16202b",
+      "ink": "#e6f0f7",
+      "accent": "#5fb7c9",
+      "glow": "#a8f0ff"
+    },
+    "knob": "dot",
+    "letters": "round",
+    "face": {
+      "height": 420,
+      "art": "art/face.svg",
+      "items": [
+        { "as": "curve", "view": [0, 64], "x": 50, "y": 40, "w": 540, "h": 170, "color": "#a8f0ff" },
+        { "as": "picture", "file": "art/emblem.svg", "x": 730, "y": 35, "w": 210, "h": 210, "by": 64, "move": "turn", "to": 18 },
+        { "as": "knob", "row": "stretch", "x": 60, "y": 270, "w": 110, "h": 110 },
+        { "as": "knob", "row": "formant", "x": 210, "y": 270, "w": 110, "h": 110 },
+        { "as": "knob", "row": "tilt", "x": 360, "y": 270, "w": 110, "h": 110 },
+        { "as": "knob", "row": "air", "x": 510, "y": 270, "w": 110, "h": 110 },
+        { "as": "knob", "row": "shimmer", "x": 660, "y": 270, "w": 110, "h": 110 },
+        { "as": "knob", "row": "level", "x": 810, "y": 270, "w": 110, "h": 110 }
+      ]
+    }
+  },
+  "phrase": [
+    { "at": 0, "len": 2.5, "note": 48, "strike": 0.6 },
+    { "at": 0.5, "len": 2, "note": 55, "strike": 0.4, "press": 0.3 },
+    { "at": 1, "len": 2.5, "note": 60, "strike": 0.8, "press": 0.7, "slide": 0.3 },
+    { "at": 2.5, "len": 2, "note": 64, "strike": 0.6, "press": 0.5, "slide": -0.4 },
+    { "at": 4, "len": 3, "note": 67, "strike": 0.5, "press": 0.4 }
+  ]
+}

@@ -1,0 +1,260 @@
+{
+  "sounds": [
+    {
+      "name": "Glass Choir",
+      "knobs": {
+        "stretch": 0.25,
+        "formant": 0.45,
+        "air": 0.18,
+        "shimmer": 0.35,
+        "attack": 0.28,
+        "release": 0.55,
+        "vibrato": 0.22,
+        "spread": 0.55,
+        "drive": 0.1,
+        "glide": 0.18,
+        "level": 0.68
+      }
+    },
+    {
+      "name": "Vowel Pad",
+      "knobs": {
+        "stretch": 0.12,
+        "formant": 0.35,
+        "tilt": 0.45,
+        "air": 0.15,
+        "shimmer": 0.2,
+        "attack": 0.35,
+        "release": 0.6,
+        "vibrato": 0.25,
+        "spread": 0.5,
+        "drive": 0.12,
+        "glide": 0.2,
+        "level": 0.68
+      }
+    },
+    {
+      "name": "Crystal Bell",
+      "knobs": {
+        "stretch": 0.85,
+        "formant": 0.55,
+        "tilt": 0.7,
+        "air": 0.1,
+        "shimmer": 0.3,
+        "attack": 0.02,
+        "release": 0.45,
+        "vibrato": 0.12,
+        "spread": 0.5,
+        "glide": 0.1,
+        "level": 0.68
+      }
+    },
+    {
+      "name": "Mouth Harp",
+      "knobs": {
+        "stretch": 0.2,
+        "formant": 0.55,
+        "tilt": 0.6,
+        "air": 0.22,
+        "shimmer": 0.3,
+        "attack": 0.05,
+        "release": 0.3,
+        "vibrato": 0.3,
+        "spread": 0.4,
+        "drive": 0.18,
+        "glide": 0.1
+      }
+    },
+    {
+      "name": "Neon Choir",
+      "knobs": {
+        "stretch": 0.4,
+        "formant": 0.5,
+        "tilt": 0.65,
+        "shimmer": 0.5,
+        "attack": 0.22,
+        "release": 0.5,
+        "spread": 0.65,
+        "drive": 0.2,
+        "glide": 0.18,
+        "level": 0.66
+      }
+    },
+    {
+      "name": "Hollow Flute",
+      "knobs": {
+        "stretch": 0.15,
+        "formant": 0.2,
+        "tilt": 0.35,
+        "air": 0.4,
+        "shimmer": 0.15,
+        "attack": 0.12,
+        "vibrato": 0.25,
+        "spread": 0.35,
+        "drive": 0.08,
+        "level": 0.68
+      }
+    },
+    {
+      "name": "Prism Organ",
+      "knobs": {
+        "stretch": 0.08,
+        "formant": 0.3,
+        "tilt": 0.6,
+        "air": 0.08,
+        "shimmer": 0.1,
+        "attack": 0.03,
+        "release": 0.35,
+        "vibrato": 0.08,
+        "spread": 0.55,
+        "drive": 0.1,
+        "glide": 0.1,
+        "level": 0.68
+      }
+    },
+    {
+      "name": "Formant Lead",
+      "knobs": {
+        "formant": 0.62,
+        "tilt": 0.72,
+        "air": 0.12,
+        "attack": 0.04,
+        "release": 0.28,
+        "vibrato": 0.25,
+        "spread": 0.4,
+        "drive": 0.25,
+        "glide": 0.08,
+        "level": 0.68
+      }
+    },
+    {
+      "name": "Air Choir",
+      "knobs": {
+        "stretch": 0.18,
+        "formant": 0.42,
+        "tilt": 0.5,
+        "air": 0.55,
+        "shimmer": 0.3,
+        "attack": 0.32,
+        "release": 0.58,
+        "vibrato": 0.22,
+        "spread": 0.7,
+        "drive": 0.1,
+        "glide": 0.22,
+        "level": 0.64
+      }
+    },
+    {
+      "name": "Spectra Pad",
+      "knobs": {
+        "stretch": 0.55,
+        "formant": 0.38,
+        "air": 0.25,
+        "shimmer": 0.6,
+        "attack": 0.4,
+        "release": 0.65,
+        "vibrato": 0.28,
+        "spread": 0.75,
+        "drive": 0.18,
+        "glide": 0.25,
+        "level": 0.64
+      }
+    },
+    {
+      "name": "Wire Choir",
+      "knobs": {
+        "stretch": 0.7,
+        "formant": 0.48,
+        "tilt": 0.68,
+        "air": 0.15,
+        "shimmer": 0.45,
+        "attack": 0.18,
+        "release": 0.5,
+        "spread": 0.6,
+        "drive": 0.22,
+        "glide": 0.18,
+        "level": 0.66
+      }
+    },
+    {
+      "name": "Mellow Vox",
+      "knobs": {
+        "stretch": 0.18,
+        "formant": 0.32,
+        "tilt": 0.38,
+        "air": 0.18,
+        "shimmer": 0.18,
+        "attack": 0.25,
+        "release": 0.55,
+        "vibrato": 0.22,
+        "drive": 0.1,
+        "glide": 0.2,
+        "level": 0.68
+      }
+    },
+    {
+      "name": "Bright Vox",
+      "knobs": {
+        "stretch": 0.22,
+        "formant": 0.68,
+        "tilt": 0.8,
+        "air": 0.15,
+        "attack": 0.08,
+        "release": 0.35,
+        "vibrato": 0.22,
+        "drive": 0.22,
+        "glide": 0.1,
+        "level": 0.66
+      }
+    },
+    {
+      "name": "Shimmer Drone",
+      "knobs": {
+        "stretch": 0.35,
+        "formant": 0.45,
+        "tilt": 0.6,
+        "air": 0.3,
+        "shimmer": 0.75,
+        "attack": 0.45,
+        "release": 0.7,
+        "vibrato": 0.25,
+        "spread": 0.8,
+        "glide": 0.28,
+        "level": 0.62
+      }
+    },
+    {
+      "name": "Frozen Vowel",
+      "knobs": {
+        "stretch": 0.6,
+        "formant": 0.58,
+        "tilt": 0.75,
+        "shimmer": 0.35,
+        "attack": 0.26,
+        "release": 0.58,
+        "vibrato": 0.3,
+        "spread": 0.6,
+        "drive": 0.12,
+        "glide": 0.22,
+        "level": 0.66
+      }
+    },
+    {
+      "name": "Prism Bass",
+      "knobs": {
+        "stretch": 0.1,
+        "formant": 0.22,
+        "tilt": 0.32,
+        "air": 0.1,
+        "shimmer": 0.12,
+        "attack": 0.06,
+        "release": 0.3,
+        "vibrato": 0.08,
+        "spread": 0.25,
+        "drive": 0.2,
+        "glide": 0.1,
+        "level": 0.72
+      }
+    }
+  ]
+}
