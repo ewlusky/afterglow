@@ -1,6 +1,6 @@
 # Handoff: where the project stands
 
-State of 29 December 2026. For whoever picks the work up, a person or an AI, with no history here. "The owner" is the owner of this
+State of 30 December 2026. For whoever picks the work up, a person or an AI, with no history here. "The owner" is the owner of this
 repo. Where this page and the code differ, the code is right; where it and an older note differ, this page is newer.
 
 ## The short version
@@ -117,6 +117,15 @@ On Ubuntu they need `apt install clang lld ffmpeg python3-numpy` and Node; the s
   `synth`) has run and is green. Each merge needs the owner's own yes.
 - **A red Mac job may only mean that no Mac came.** [docs/ci-and-builds.md](docs/ci-and-builds.md) has the traps of GitHub's Macs,
   TestFlight and work without a Mac.
+
+## Who owns which files
+
+Two sessions work here side by side, and both merge to `main` when the checks are green. If you need a change in the other's files, open an issue
+whose title starts with "For Duet:" or "For Naps:".
+
+- **Duet** (from 29 December 2026): Cacophony (`apple/App`, `taps/CacophonyTaps.swift`), and the loops: `app/ag_loops.h`,
+  `apple/Kit/GlowLoops.swift`, `apple/Atelier/LoopsPage.swift` and a new `apple/Arrange`.
+- **Naps:** everything else, with the module kit in `modules/`. A module's own folder belongs to whoever makes the module.
 
 ## What comes next
 
