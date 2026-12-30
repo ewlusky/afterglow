@@ -742,6 +742,7 @@ void agp_block(int frames)
     else if (ev == PE_CLEAR_SLOT) lp_clear_slot(a, b);
     else if (ev == PE_STEP) lp_step(a != 0);
     else if (ev == PE_STAY) lp_stay();
+    else if (ev == PE_LOOPS) lp_ask(a, b);
 #endif
 #ifdef AG_PUNCH
     else if (ev == PE_PUNCH) ag_punch(a, b > 0, (float)(b - 1) * 0.001f);

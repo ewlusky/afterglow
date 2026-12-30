@@ -151,6 +151,7 @@ EXPORT("g_set") void g_set(int what, int a, float v)
 #endif
 #ifdef AG_LOOP_SLOTS
   case GS_LOOPS_FULL: agp_set.lp_full = iv < 0 ? 0 : iv > 2 ? 2 : iv; break;
+  case GS_LOOPS_LETTERS: agp_set.lp_letters = iv != 0; break;
 #endif
   case GS_CLICK: agp_set.click = iv < 0 || iv >= AGL_CLICKS ? AGL_CLICK_REC : iv; break;   /* the loops' click (AGL_CLICK_*) */
   case GS_KEY: agp_set.key = iv % 12; break;
@@ -285,6 +286,7 @@ EXPORT("g_get") float g_get(int what, int a)
 #endif
 #ifdef AG_LOOP_SLOTS
   case GS_LOOPS_FULL: return (float)agp_set.lp_full;
+  case GS_LOOPS_LETTERS: return (float)agp_set.lp_letters;
 #endif
   case GS_N_VOICES: return (float)AG_VOICES;
   case GS_N_FX_SLOTS: return (float)AG_FX_SLOTS;
@@ -357,8 +359,10 @@ EXPORT("g_arp_len96") int g_arp_len96(void) { return i32b; }
 #define SNAP_TAIL 52                            /* (glue's order below; engine.js readSnap reads it) */
 #ifdef AG_LOOP_SLOTS
 #define SNAP_SLOTS (AG_TRACKS * (2 + AGL_SLOTS) + 9)   /* (native) the loop slots, after the tail */
+#define SNAP_LETTERS AGL_SNAP                   /* (native) the letters and the arrangement (ag_letters.h), the last of all */
 #else
 #define SNAP_SLOTS 0
+#define SNAP_LETTERS 0
 #endif
 #ifdef AG_HUB
 #define SNAP_HUB 28                             /* (AG_HUB) the live modulation offsets, after the slots and the punch-ins */
@@ -370,7 +374,7 @@ EXPORT("g_arp_len96") int g_arp_len96(void) { return i32b; }
 #else
 #define SNAP_PUNCH 0
 #endif
-static float SNAP[16 + AG_VOICES * SNAP_V + AG_FX_SLOTS * 2 + SNAP_TAIL + SNAP_SLOTS + SNAP_PUNCH + SNAP_HUB];
+static float SNAP[16 + AG_VOICES * SNAP_V + AG_FX_SLOTS * 2 + SNAP_TAIL + SNAP_SLOTS + SNAP_PUNCH + SNAP_HUB + SNAP_LETTERS];
 EXPORT("g_snap_len") int g_snap_len(void) { return (int)(sizeof SNAP / sizeof SNAP[0]); }
 EXPORT("g_snap") float *g_snap(void)
 {
@@ -448,6 +452,9 @@ EXPORT("g_snap") float *g_snap(void)
   for (int i = 0; i < AG_FX_SLOTS; i++) *p++ = ag_mod[AGM_FX_Z + i];
   *p++ = (float)(ag_mod_n & 0xFFFFFFu);
 #endif
+#ifdef AG_LOOP_SLOTS
+  agp_letters_snap(SNAP + sizeof SNAP / sizeof SNAP[0] - SNAP_LETTERS);
+#endif
   return SNAP;
 }
 
@@ -457,7 +464,7 @@ EXPORT("g_snap") float *g_snap(void)
    + 8 an event of the 8192, 69 KB at 8 tracks); g_keep_load takes the n bytes the page put there (1: the loops are
    back, stopped; 0: refused, and no loop at all). */
 #ifdef AG_LOOP_SLOTS
-#define KEEP_MAX 532480                         /* (native: LP_CHUNKS 1024, 65536 events, 514 KB at 4 tracks) */
+#define KEEP_MAX 532480                         /* (native: 65536 events, 514 KB at 4 tracks; more than that are no image, -2: the apps keep songs) */
 #else
 #define KEEP_MAX 73728
 #endif

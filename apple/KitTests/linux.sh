@@ -91,7 +91,7 @@ run() {
     echo "linux.sh: FAILED"; tail -n 30 "$out/$name/tests.log"; exit 1
   fi
 }
-TESTS="StageTests TouchTests KeepTests HubTests HubDrumsTests HubControlTests"
+TESTS="StageTests TouchTests KeepTests LettersTests HubTests HubDrumsTests HubControlTests"
 # shellcheck disable=SC2086
 run kit none $TESTS
 # shellcheck disable=SC2086

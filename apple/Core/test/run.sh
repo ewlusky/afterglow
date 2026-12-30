@@ -59,6 +59,9 @@ $CC $FLAGS -Wno-unused-function -Wno-error=unused-function -include "$core/glow_
 # shellcheck disable=SC2086
 $CC $FLAGS -Wno-unused-function -Wno-error=unused-function -I "$core" -I "$core/include" -I "$root/app" -I "$root/ipad/core" -o "$out/quadtest" \
   "$here/quadtest.c" "$core/glow_roli.c" "$core/glow_quads.c" "$e"/*.o $LIBS
+# the loops by letter and the arrangement, with the player included whole
+# shellcheck disable=SC2086
+$CC $FLAGS -Wno-unused-function -Wno-error=unused-function -include "$core/glow_build.h" -I "$root/app" -o "$out/lettertest" "$here/lettertest.c" "$root/app/ag_engine.c" "$root/app/ag_bank.c" $LIBS
 T="$RUN $out/glowtest"
 Q="$RUN $out/quadtest"
 R="$RUN $out/rolitest"
@@ -120,6 +123,7 @@ fi
 if [ "$kind" != tsan ]; then
   # shellcheck disable=SC2086
   $RUN "$out/punchtest" || fails=$((fails + 1))
+  $RUN "$out/lettertest" "$([ "$kind" = plain ] && echo 40 || echo 6)" || fails=$((fails + 1))
 fi
 if [ "$kind" != tsan ]; then
   # a Lightpad and a LUMI keyboard, each a pretend one, through the native layer (rolitest.c)

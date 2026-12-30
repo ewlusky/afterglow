@@ -233,7 +233,9 @@ public final class GlowLoops {
     if last.song != nil {
       tell("Your last loops were saved by a newer version of the app: they are kept aside" + (back ? ", and the ones before them are back." : "."))
     } else if back {
-      tell("Your last save was damaged: these are the loops from before it.")
+      // (the newest file can also be gone while the one before it is there, as after an older version put it aside)
+      tell(last.state == GLOW_KEEP_DAMAGED ? "Your last save was damaged: these are the loops from before it."
+           : "Your last save is not there: these are the loops from before it.")
     } else if last.state == GLOW_KEEP_DAMAGED {
       tell("Your saved loops were damaged and could not be brought back.")
     }
@@ -251,4 +253,113 @@ public final class GlowLoops {
   private func put(_ song: Data) -> Int32 {
     song.withUnsafeBytes { glow_song_put(engine.raw, $0.bindMemory(to: UInt8.self).baseAddress!, Int32(song.count)) }
   }
+}
+
+// MARK: the letters and the arrangement
+
+/// The loops by letter, and the arrangement, as the engine tells them (app/ag_letters.h has what they are). A letter is the
+/// same one of every track's slots: A the first, B the second. All of this only where `GlowStage.useLetters` was called.
+public struct GlowLetters: Equatable {
+  /// Letters there are; the longest loop, in bars; letters an arrangement can have.
+  public static let most = GlowStage.slots, longest = 32, steps = 64
+  public static func name(_ letter: Int) -> String { letter >= 0 && letter < most ? String(UnicodeScalar(UInt8(65 + letter))) : "" }
+
+  public enum Song: Int { case off, on, paused }
+
+  /// The letter that plays (or would, the clock standing), and the one that comes in next, by hand or by the arrangement.
+  public var now = 0
+  public var next: Int?
+  /// The next one was asked for by hand: for the next bar line, or for the end of the present one.
+  public enum Asked: Int { case no, bar, end }
+  public var asked = Asked.no
+  /// How long the letter is: as its longest loop. 0: it has none.
+  public var bars = 0
+  /// Where it is, in bars from its top, and the beats until the next one comes in. They move all the time (`still`).
+  public var at = 0.0
+  public var beatsToGo: Double?
+  /// The tracks whose loop goes round by itself: it was brought in alone, from another letter.
+  public var alone: [Int] = []
+  /// The arrangement: its letters, whether it plays, the place it is at (nil: not begun), and that it stays there for now.
+  public var order: [Int] = []
+  public var song = Song.off
+  public var step: Int?
+  public var stays = false
+
+  public init() {}
+
+  /// Numbers in a picture (AGL_SNAP), and the picture's last ones (glue.c g_snap).
+  static let numbers = 12 + steps / 4
+  init?(_ snap: [Float]) {
+    guard snap.count > GlowLetters.numbers + 200 else { return nil }   // (no picture yet)
+    let p = Array(snap.suffix(GlowLetters.numbers)), i = p.map { Int($0) }
+    now = max(0, min(GlowLetters.most - 1, i[0]))
+    next = i[1] >= 0 && i[1] < GlowLetters.most ? i[1] : nil
+    asked = Asked(rawValue: i[2]) ?? .no
+    bars = max(0, i[3])
+    at = Double(p[4])
+    beatsToGo = p[5] >= 0 ? Double(p[5]) : nil
+    alone = (0..<GlowStage.tracks).filter { i[6] >> $0 & 1 == 1 }
+    song = Song(rawValue: i[7]) ?? .off
+    let n = max(0, min(GlowLetters.steps, i[10]))
+    step = i[8] >= 0 && i[8] < n ? i[8] : nil
+    stays = i[9] != 0
+    order = (0..<n).map { min(GlowLetters.most - 1, i[12 + $0 / 4] >> (4 * ($0 % 4)) & 15) }
+  }
+
+  /// The same without what moves all the time.
+  public var still: GlowLetters {
+    var l = self
+    l.at = 0
+    l.beatsToGo = nil
+    return l
+  }
+}
+
+/// What a person does with them. The numbers are app/ag_letters.h's AGLT_*.
+extension GlowStage {
+  private enum Ask: Int { case letter = 1, new, clear, insert, put, remove, wipe, song, stay }
+  private func ask(_ what: Ask, _ b: Int = 0) { engine.post(.screen, HubPE.loops, what.rawValue, b) }
+
+  /// The loops go by letters from now on: each has its own length, 1 to 32 bars, and an empty place in a letter is silent.
+  public func useLetters() { engine.set(GS_LOOPS_LETTERS, 0, 1) }
+
+  /// A letter comes in, all its loops together, from its top: on the next bar line, or when the present one ends. A tap that
+  /// comes up to a sixteenth late brings it at once, where it would be by then. The clock standing it is there at once. The one
+  /// that is on its way, asked for again the same way, is called off. A letter by hand pauses the arrangement.
+  public func bring(letter: Int, atEnd: Bool = false) {
+    guard letter >= 0, letter < GlowLetters.most else { return }
+    ask(.letter, letter | (atEnd ? 256 : 0))
+  }
+  /// What plays now, copied into the next empty letter, which comes in on the next bar line; `empty`: with nothing in it.
+  public func newLetter(empty: Bool = false) { ask(.new, 255 | (empty ? 256 : 0)) }
+  /// All loops of a letter go, as one change that `undo()` takes back.
+  public func clear(letter: Int) {
+    guard letter >= 0, letter < GlowLetters.most else { return }
+    ask(.clear, letter)
+  }
+
+  /// The arrangement: a letter put in at a place (nil: at the end), a place given another letter, one taken out, all of it.
+  public func arrange(_ letter: Int, at place: Int? = nil) {
+    guard letter >= 0, letter < GlowLetters.most else { return }
+    ask(.insert, max(0, min(255, place ?? 255)) | letter << 8)
+  }
+  public func rearrange(_ place: Int, to letter: Int) {
+    guard letter >= 0, letter < GlowLetters.most, place >= 0, place < GlowLetters.steps else { return }
+    ask(.put, place | letter << 8)
+  }
+  public func unarrange(_ place: Int) {
+    guard place >= 0, place < GlowLetters.steps else { return }
+    ask(.remove, place)
+  }
+  public func wipeArrangement() { ask(.wipe) }
+  /// The arrangement plays, or is off and the letter goes round. It begins at the present letter's end (at once when that is
+  /// the arrangement's first), and after a pause goes on from where it was.
+  public func playArrangement(_ on: Bool) { ask(.song, on ? 1 : 0) }
+  /// It goes on from a place, at the present letter's end; the clock standing, the next `transport(play:)` begins there.
+  public func playArrangement(from place: Int) {
+    guard place >= 0, place < GlowLetters.steps else { return }
+    ask(.song, 256 | place)
+  }
+  /// The present letter goes round until this is off again.
+  public func stay(inLetter on: Bool) { ask(.stay, on ? 1 : 0) }
 }
