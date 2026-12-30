@@ -57,9 +57,10 @@ Main kit `5ddd7b1`:
 ```
 == atelier.eff.model-dist
       one copy: 33.1 KB
-      load: 1.91 % of one core of THIS computer with eight notes, in "Model 6 Tube" (loadQ8 5 here; not the iPad's number)
+      load: 1.80 % of one core of THIS computer with eight notes, in "Model 6 Tube" (loadQ8 5 here; not the iPad's number)
 PASSED: 5 sounds, 0 problems, 0 warnings
 OK: 0 problems, 0 warnings
 ```
 
-`check_files.py`: 5 sounds, 0 problems. Module-factory checker: 16 modules, 0 problems.
+Earlier run on the same commit: load 1.91% in Model 6 Tube (loadQ8 5 here). `check_files.py`:
+5 sounds, 0 problems. Module-factory checker: 16 modules, 0 problems.
