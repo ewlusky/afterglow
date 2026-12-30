@@ -150,21 +150,21 @@ private struct Wheel: View {
       let laying = model.picture.recording == desk.front && desk.dials.tracks[desk.front].chords
       VStack(spacing: 8) {
         ChordsAndStrings(strings: wheel.inKey || desk.book.piano) {
-          WheelView(wheel: wheel, ink: ink, notes: desk.front < live.now.sounding.count ? live.now.sounding[desk.front] : [],
+          WheelView(wheel: wheel, ink: ink, notes: desk.front < live.now.sounding.count ? live.now.sounding[desk.front] : [], arp: desk.dials.tracks[desk.front].arp,
                   closed: laying ? Set(wheel.spots.filter { desk.way($0) == .cannot }.map { $0.id }) : [],
-                  name: { engine.keyName($0) }, play: { [weak desk] s, on in desk?.chord(s, on: on) }, chosen: desk.chosen)
+                  play: { [weak desk] s, on in desk?.chord(s, on: on) }, chosen: desk.chosen)
         } under: {
           if let s = desk.tuned(wheel) {
             if desk.book.piano {
               ChordPiano(chord: s.voiced, sounding: desk.front < live.now.sounding.count ? live.now.sounding[desk.front] : [], ink: ink, root: s.root, closed: laying,
-                         name: { engine.keyName($0) }) { [weak desk] in desk?.edit(.key($0)) }
+                         name: wheel.says(s)) { [weak desk] in desk?.edit(.key($0)) }
             } else {
-              StringsView(ringing: desk.strings, notes: ChordStrings.notes(s), ink: ink, root: s.root, closed: desk.stringsRest, name: { engine.keyName($0) }) { [weak desk] in desk?.string($0, $1) }
+              StringsView(ringing: desk.strings, notes: ChordStrings.notes(s), ink: ink, root: s.root, closed: desk.stringsRest, name: wheel.says(s)) { [weak desk] in desk?.string($0, $1) }
             }
           }
         }
         if let s = desk.tuned(wheel) {
-          ChordHead(wheel: wheel, spot: s, ink: ink, closed: laying, piano: desk.book.piano, name: { engine.keyName($0) },
+          ChordHead(wheel: wheel, spot: s, ink: ink, closed: laying, piano: desk.book.piano,
                   edit: { [weak desk] in desk?.edit($0) }, turnPiano: { [weak desk] in desk?.turnPiano() })
         }
       }

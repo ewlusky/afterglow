@@ -173,12 +173,11 @@ struct HandNote: View {
 struct WheelView: View {
   let wheel: ChordWheel
   let ink: Ink
-  /// The notes that sound.
+  /// The notes that sound; and whether an arp makes them.
   let notes: [Int]
+  var arp = false
   /// The chords that may not be played now.
   var closed: Set<Int> = []
-  /// A key's name by its number, 0 C ... 11 B.
-  let name: (Int) -> String
   /// A chord goes down or comes up.
   let play: (ChordWheel.Spot, Bool) -> Void
   /// The place of the chord that is being changed (ChordWheel.Spot.place).
@@ -191,7 +190,7 @@ struct WheelView: View {
     if wheel.inKey { tiles.id(true) } else { circle.id(false) }
   }
 
-  private func words(_ s: ChordWheel.Spot) -> String { s.words { Said.key(name($0)) } }
+  private func words(_ s: ChordWheel.Spot) -> String { s.words(wheel.says(s)) }
 
   private func says(_ s: ChordWheel.Spot) -> some ViewModifier {
     Spoken(words: words(s) + (s.home ? ", home" : s.fits ? "" : ", outside the key") + (s.shape == .own && !s.byHand ? "" : ", changed"), chosen: chosen == s.place) { play(s, $0) }
@@ -199,7 +198,7 @@ struct WheelView: View {
 
   /// The chords of the key by their steps.
   private var tiles: some View {
-    let heard = wheel.heard(notes, down: down)
+    let heard = wheel.heard(notes, down: down, arp: arp)
     return GeometryReader { geo in
       let w = Double(geo.size.width), h = Double(geo.size.height), gap = 8.0
       ZStack {
@@ -254,7 +253,7 @@ struct WheelView: View {
   }
 
   private var circle: some View {
-    let heard = wheel.heard(notes, down: down)
+    let heard = wheel.heard(notes, down: down, arp: arp)
     return GeometryReader { geo in
       let r = Double(min(geo.size.width, geo.size.height)) / 2, x = Double(geo.size.width) / 2, y = Double(geo.size.height) / 2
       ZStack {
@@ -408,7 +407,7 @@ struct StringsView: View {
                 .shadow(color: ink.main.color.opacity(on ? 0.9 : 0), radius: 9)
             }
             .frame(width: min(step, 40))
-            Text(Said.key(name(notes[i] % 12))).font(.look(13.5, .medium)).foregroundColor((home ? Ink.cream : ink.say.mix(.white, 0.3)).color).lineLimit(1)
+            Text(name(notes[i])).font(.look(13.5, .medium)).foregroundColor((home ? Ink.cream : ink.say.mix(.white, 0.3)).color).lineLimit(1)
           }
           .padding(.top, 10)
           .padding(.bottom, 6)

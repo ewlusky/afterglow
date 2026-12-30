@@ -477,6 +477,28 @@ final class DeskTests: XCTestCase {
     }
   }
 
+  /// Notes are named by their letters: no chord mixes sharps and flats, and a key's own chords are named as it is.
+  func testChordsAreSpelled() {
+    let major = [0, 2, 4, 5, 7, 9, 11], minor = [0, 2, 3, 5, 7, 8, 10]
+    func said(_ key: Int, _ scale: [Int], _ step: Int, _ shape: ChordShape = .own, turn: Int = 0) -> String {
+      let w = ChordWheel(key: key, scale: scale, shapes: [100 + step: shape], hands: [100 + step: ChordHand(turn: turn)], inKey: true), s = w.spots[step]
+      return s.words(w.says(s)) + ": " + s.said(w.says(s))
+    }
+    XCTAssertEqual(said(3, minor, 0, .minorSeven, turn: 1), "E♭m7/G♭: G♭ B♭ D♭ E♭")
+    XCTAssertEqual(said(3, minor, 2), "G♭: G♭ B♭ D♭")
+    XCTAssertEqual(said(4, major, 2), "G♯m: G♯ B D♯")
+    XCTAssertEqual(said(6, major, 0), "F♯: F♯ A♯ C♯")
+    XCTAssertEqual(said(5, minor, 0), "Fm: F A♭ C")
+    XCTAssertEqual(said(0, major, 0, .seven), "C7: C E G B♭")
+    XCTAssertEqual(said(0, major, 0, .augmented), "C+: C E G♯")
+    XCTAssertEqual(said(0, major, 0, .diminishedSeven), "C°7: C E♭ G♭ A")
+    XCTAssertEqual(said(2, major, 0), "D: D F♯ A")
+    for key in 0..<12 { for scale in [major, minor] { for step in 0..<7 { for shape in ChordShape.allCases {
+      let s = said(key, scale, step, shape)
+      if shape != .augmented && shape != .diminishedSeven && shape != .halfDiminished && shape != .diminished { XCTAssertFalse(s.contains("♯") && s.filter { $0 == "♭" }.count > (s.contains("♭5") ? 1 : 0), s) }
+    } } } }
+  }
+
   /// No inversion loses a note, and each has another one at the bottom: a chord built by hand may have a note twice, or a gap.
   func testAnInversionKeepsEveryNote() {
     XCTAssertEqual(ChordWheel.voiced([0, 4, 7], turn: 1, base: 48), [52, 55, 60])
@@ -764,6 +786,8 @@ final class DeskTests: XCTestCase {
     XCTAssertEqual(twins.heard([48, 50, 55])?.id, 0)
     XCTAssertEqual(twins.heard([48, 50, 55], down: [4])?.id, 4)
     XCTAssertEqual(twins.heard([43, 48, 50])?.id, 4)
+    XCTAssertNil(twins.heard([48, 50, 55], arp: true), "an arp's notes are no chord that anybody chose")
+    XCTAssertEqual(twins.heard([48], down: [3], arp: true)?.id, 3, "the one that is held keeps its light between the arp's notes")
     XCTAssertNil(twins.heard([48, 50, 55], down: [3]), "an arp's notes light no chord beside the one that is held")
 
     let name = "book-tests-\(getpid())", store = try XCTUnwrap(UserDefaults(suiteName: name))
