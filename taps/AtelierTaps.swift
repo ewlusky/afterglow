@@ -106,6 +106,12 @@ final class AtelierTaps: Taps {
     try tap("Echo out")
     XCTAssertTrue(until(5) { find("Blend after block 2", in: look())?.value == "Echo out" }, "no blend")
     try tap("Block 2, jam A")
+    // (the effects are under the players: the look into a block scrolls)
+    let title = try see("Block 2").middle
+    for _ in 0..<5 where !(find("Muffle", in: look()).map { $0.frame.maxY < app.frame.height - 90 } ?? false) {
+      spot(CGPoint(x: title.x, y: app.frame.height * 0.75)).press(forDuration: 0.05, thenDragTo: spot(CGPoint(x: title.x, y: app.frame.height * 0.45)))
+      wait(1)
+    }
     try tap("Muffle")
     XCTAssertTrue(until(5) { find("Block 2, jam A", in: look())?.value.contains("Muffle") ?? false }, "no effect")
     picture("build")

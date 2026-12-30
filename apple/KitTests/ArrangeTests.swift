@@ -76,7 +76,7 @@ final class ArrangeTests: XCTestCase {
     XCTAssertTrue(s.block(a)!.mixed)
     XCTAssertEqual(s.block(a)!.lead, 0)
     s.set(a, player: 0, from: 1)
-    XCTAssertEqual(s.block(a)?.from[0], nil, "tapped again: it is out")
+    XCTAssertNil(s.block(a)!.from[0], "tapped again: it is out")
     s.set(a, jam: 1, jams)
     XCTAssertEqual(s.block(a)?.from, [1, nil, nil, 1])
     s.lengthen(a, by: -1)

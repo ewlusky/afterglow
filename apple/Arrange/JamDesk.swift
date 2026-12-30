@@ -43,7 +43,7 @@ final class JamDesk: ObservableObject {
   private var past = ArrangePast()
   private var take = JamTake()
   private var loop = Perform.Loop()
-  private var finger = false
+  private var touched = false
   /// The place of the block that played last: what goes on when the hands give it back.
   private var last: Int?
   private var looked = 0.0
@@ -104,7 +104,7 @@ final class JamDesk: ObservableObject {
       if model.picture.playing { take.follow(l, at: at, jams, song: l.song ? song.block(l.block) : nil) } else { endTake() }
       if take.state != keeps { keeps = take.state }
     }
-    if let p = loop.at(l.clock), !finger { bend(to: p.x, p.y) }
+    if let p = loop.at(l.clock), !touched { bend(to: p.x, p.y) }
     let time = CACurrentMediaTime()
     if time - looked > 2 {
       looked = time
@@ -234,8 +234,8 @@ final class JamDesk: ObservableObject {
   func finger(_ p: CGPoint?) {
     let l = letters
     guard let p = p else {
-      guard finger else { return }
-      finger = false
+      guard touched else { return }
+      touched = false
       switch leaves {
       case .springs: straighten()
       case .stays: break
@@ -244,8 +244,8 @@ final class JamDesk: ObservableObject {
       return
     }
     let x = max(-1, min(1, Double(p.x))), y = max(0, min(1, Double(p.y)))
-    if finger { loop.moved(l.clock, x, y) } else { loop.down(l.clock, x, y) }
-    finger = true
+    if touched { loop.moved(l.clock, x, y) } else { loop.down(l.clock, x, y) }
+    touched = true
     bend(to: x, y)
   }
   private func bend(to x: Double, _ y: Double) {
@@ -258,7 +258,7 @@ final class JamDesk: ObservableObject {
   /// Nothing bends any more.
   func straighten() {
     loop = Perform.Loop()
-    finger = false
+    touched = false
     guard bent != nil else { return }
     bent = nil
     stage?.bend(nil)

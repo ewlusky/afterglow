@@ -747,7 +747,7 @@ int glow_song_put(glow *g, const uint8_t *song, int n)
 int glow_song_loops(const uint8_t *song, int n)
 {
   if (!song || n < 16 || memcmp(song, "AGLK", 4)) return -1;
-  if (song[4] == 2 || song[4] == 3) return song[5];     /* (3: with an arrangement, app/ag_loops.h) */
+  if (song[4] == 2) return song[5];
   int k = 0;                                          /* (version 1: a bit a track) */
   for (int t = 0; t < 8; t++) k += song[5] >> t & 1;
   return song[4] == 1 ? k : -1;
