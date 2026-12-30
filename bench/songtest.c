@@ -268,6 +268,7 @@ int main(int argc, char **argv)
   for (int i = 0; i < n; i++) for (int bit = 0; bit < 8; bit++) {
     memcpy(bad, img, (size_t)n); bad[i] ^= (uint8_t)(1 << bit);
     int ok = agp_song_load(bad, n), m = take_image(im2);
+    if (ok) bad[20] = 0;                             /* (the key it was kept in: a song in the pages' way does not say it) */
     if (ok) { taken++; if (m != n || memcmp(bad, im2, (size_t)n)) wrong++; } else if (m != 24) wrong++;
   }
   CHECK(!wrong, "any one bit turned (%d ways): refused with no loop left, or taken exactly as it says (%d: a value in range)", 8 * n, taken);

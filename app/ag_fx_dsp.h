@@ -309,6 +309,18 @@ static void fxmd_run(const fx_proc *p, float *l, float *r)
   XM.ol[0] = snap0(XM.ol[0]); XM.ol[1] = snap0(XM.ol[1]);
 }
 
+#ifdef AG_FX_LINE
+/* (AG_FX_LINE, ag_prm.fx_line: the native apps) A delay that starts empty has nothing to say for as long as it is, and then
+   the sound arrives in it all at once: a click, 14 ms after WOBBLER comes on and 25 ms after EMULSION. So the line hears
+   what the effect would while neither is on. */
+static void fxmd_listen(const float *l, const float *r)
+{
+  int w = fxm_w;
+  for (int i = 0; i < AG_SUB; i++) { fxm_buf[0][w] = l[i]; fxm_buf[1][w] = r[i]; w = (w + 1) & (FXM_N - 1); }
+  fxm_w = w;
+}
+#endif
+
 /* ================================================================ DELAY: dub, fragments, strange dream =========== */
 static int16_t fxd_buf[2][AG_FXD_N] AG_BIG;
 static int16_t fxt_buf[FXT_N] AG_BIG;
@@ -468,8 +480,17 @@ static void fx_reset(int f)                                /* a processor starti
   else if (f == FXF_FILTER) { memset(&XF, 0, sizeof XF); XF.ph = 0.25f; XF.lo = XF.hi = 1; }   /* (a wobble starts open) */
   else if (f == FXF_MOD) {
     uint32_t s = XM.rnd;
-    memset(fxm_buf, 0, sizeof fxm_buf); memset(&XM, 0, sizeof XM); XM.rnd = s ? s : 0x2545F491u;
+#ifdef AG_FX_LINE
+    if (!ag_prm.fx_line)
+#endif
+    memset(fxm_buf, 0, sizeof fxm_buf);
+    memset(&XM, 0, sizeof XM); XM.rnd = s ? s : 0x2545F491u;
     XM.dA[0] = XM.dA[1] = 0.025f * SR; XM.dB[0] = XM.dB[1] = 0.007f * SR; XM.dV[0] = XM.dV[1] = 0.014f * SR; XM.dip_T = 0.22f; XM.dip_t = 1.0f;
+#ifdef AG_FX_LINE
+    if (ag_prm.fx_line) for (int c = 0; c < 2; c++) {      /* (and its tone's filters where they would be by now) */
+      XM.tl[c] = fxm_read(fxm_buf[c], fxm_w, XM.dA[c]); XM.tl[2 + c] = fxm_read(fxm_buf[c], fxm_w, XM.dB[c]); XM.ol[c] = fxm_read(fxm_buf[c], fxm_w, XM.dV[c]);
+    }
+#endif
   } else if (f == FXF_DELAY) {
     uint32_t s = XL.rnd;
     int clean = XL.clean;
@@ -527,6 +548,13 @@ static void fx_tick(void)                                  /* each sub-block: th
       if (p->on) { p->wet += dt / (R->watt > dt ? R->watt : dt); if (p->wet > 1.0f) p->wet = 1.0f; }
       else { p->wet -= dt / R->tail; if (p->wet < 0.0f) p->wet = 0.0f; }
     }
+#ifdef AG_FX_LINE
+    if (ag_prm.fx_line && p->next >= 0) {                  /* (the old recipe is heard until it is out, a sub-block's end:
+                                                              the new one comes in the sub-block after) */
+      if (p->sw <= 0.0f) { p->kind = p->next; p->next = -1; fx_reset(f); }
+      else { p->sw -= dt * 125.0f; if (p->sw < 0.0f) p->sw = 0.0f; }
+    } else
+#endif
     if (p->next >= 0) {
       p->sw -= dt * 125.0f;                                /* (8 ms) */
       if (p->sw <= 0.0f) { p->sw = 0.0f; p->kind = p->next; p->next = -1; fx_reset(f); }
@@ -562,6 +590,9 @@ static void fx_sub(float *l, float *r)                     /* the inserts and th
   if (FP[FXF_DRIVE].live) fxdr_run(&FP[FXF_DRIVE], l, r);
   if (FP[FXF_FILTER].live) fxfl_run(&FP[FXF_FILTER], l, r);
   if (FP[FXF_MOD].live) fxmd_run(&FP[FXF_MOD], l, r);
+#ifdef AG_FX_LINE
+  else if (ag_prm.fx_line) fxmd_listen(l, r);
+#endif
   if (FP[FXF_DELAY].live) fxdl_run(&FP[FXF_DELAY], l, r);
 }
 

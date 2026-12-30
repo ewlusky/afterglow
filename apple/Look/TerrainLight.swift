@@ -99,7 +99,7 @@ enum TerrainLight {
         if more > 1.2 {
           let rim = 1.5 + min(5, more * 0.09)
           list.string(x0, a0, x1, a1, line: 1, edge)
-          list.paper(x0, b0, x1, b1, foot: max(b0, b1) + rim, white(s.ink), shade: 0)
+          list.string(x0, b0 + rim / 2, x1, b1 + rim / 2, line: rim, white(s.ink))
         } else {
           // (what was taken away: where it stood before)
           if more < -1.2 { list.string(x0, a0, x1, a1, line: 1, s.ground.mix(edge, 0.45)) }
