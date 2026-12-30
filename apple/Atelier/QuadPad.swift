@@ -94,14 +94,14 @@ final class QuadSurface: FingerSurface {
   private var ring = [Double](repeating: 0, count: GlowQuads.strings)
   private var plucks: Int
   /// Two of these may be there at once, and play the same chord pad: each has sixteen numbers for its fingers.
-  private static var made = 0
+  private static var taken: Set<Int> = []
   private let first: Int
 
   init(_ quads: GlowQuads) {
     self.quads = quads
     plucks = quads.state.plucks
-    first = QuadSurface.made % 16 * 16
-    QuadSurface.made += 1
+    first = (0..<16).map { $0 * 16 }.first { !QuadSurface.taken.contains($0) } ?? 0
+    QuadSurface.taken.insert(first)
     super.init(room: Quad.room, rate: 120, ground: nil)
     // (a colour changes when the finger lands, not when it is known how hard)
     waits = 0
@@ -110,6 +110,8 @@ final class QuadSurface: FingerSurface {
   }
 
   required init(coder: NSCoder) { fatalError("made in code") }
+
+  deinit { QuadSurface.taken.remove(first) }
 
   private var board: Quad.Board { Quad.Board(width: Double(bounds.width), height: Double(bounds.height)) }
 

@@ -359,7 +359,7 @@ public final class GlowStage {
   private var saidAt = Date.distantPast
   private var foundCount = 0
   /// The track being laid and every track's slots, as the newest picture had them.
-  private var laying = -1
+  public private(set) var laying = -1
   private var slotsNow = [Slots](repeating: Slots(), count: GlowStage.tracks)
   /// The seats' surfaces on the screen as touch layouts, each made when it is first asked for.
   private var glass = [GlowTouch?](repeating: nil, count: Seat.allCases.count)

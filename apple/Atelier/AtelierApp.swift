@@ -228,8 +228,8 @@ final class AtelierModel: ObservableObject {
       if stage.sideTap(source, turned: self.turned.contains(place)) { self.turnOver(place) }
     }
     midi?.onSide = { [weak self] in
-      guard let self = self, let stage = self.stage, self.picture.recording == stage.selected else { return }
-      stage.record(track: stage.selected)
+      guard let self = self, let stage = self.stage, stage.laying >= 0 else { return }
+      stage.record(track: stage.laying)
     }
     midi?.onHoldOf = { [weak self] source in
       guard let self = self, let stage = self.stage else { return }
