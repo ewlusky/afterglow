@@ -115,7 +115,8 @@ On Ubuntu they need `apt install clang lld ffmpeg python3-numpy` and Node; the s
   neither the apps nor the synth are.
 - **A merge to `main` reaches the owner's phone.** `apple.yml` tests it; if something in an app changed, `testflight.yml` signs both apps and
   sends them. The first lines of the commits are the notes the owner reads there, so write them in plain words. Merge when `apple` (or
-  `synth`) has run and is green. Each merge needs the owner's own yes.
+  `synth`) has run and is green; a pass on the owner's MacBook can stand for GitHub's Mac job ([CLAUDE.md](CLAUDE.md) says when). Naps and
+  Duet merge without asking (the owner, 30 December 2026).
 - **A red Mac job may only mean that no Mac came.** [docs/ci-and-builds.md](docs/ci-and-builds.md) has the traps of GitHub's Macs,
   TestFlight and work without a Mac.
 
