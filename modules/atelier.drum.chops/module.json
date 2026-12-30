@@ -1,0 +1,244 @@
+{
+  "id": "atelier.drum.chops",
+  "kind": "sound",
+  "family": "drums",
+  "name": "Chops",
+  "version": 1,
+  "about": "A drummer's two bars cut into sixteen pieces: play them, bend them, let go and the beat is right where it was.",
+  "tags": ["drums", "break", "remix", "slices", "live"],
+  "caps": {"abi": 1, "loadQ8": 8, "loadFrom": "guess"},
+  "rows": [
+    {
+      "key": "kit",
+      "index": 0,
+      "name": "Kit",
+      "def": 0,
+      "min": 0,
+      "max": 3,
+      "unit": "enum",
+      "choices": ["Dust", "Steel", "Club", "Attic"],
+      "main": true
+    },
+    {"key": "beat", "index": 1, "name": "Beat", "def": 0, "min": 0, "max": 3, "unit": "enum", "choices": ["1", "2", "3", "4"], "main": true},
+    {"key": "wander", "index": 2, "name": "Wander", "def": 0, "min": 0, "max": 1, "unit": "norm", "main": true},
+    {"key": "trade", "index": 3, "name": "Trade", "def": 0, "min": 0, "max": 1, "unit": "norm", "main": true},
+    {"key": "swap", "index": 4, "name": "Swap", "def": 0, "min": 0, "max": 1, "unit": "norm", "main": true},
+    {"key": "accent", "index": 5, "name": "Accent", "def": 0, "min": 0, "max": 1, "unit": "norm", "main": true},
+    {
+      "key": "dice",
+      "index": 6,
+      "name": "Dice",
+      "def": 1,
+      "min": 0,
+      "max": 31,
+      "unit": "enum",
+      "choices": [
+        "1",
+        "2",
+        "3",
+        "4",
+        "5",
+        "6",
+        "7",
+        "8",
+        "9",
+        "10",
+        "11",
+        "12",
+        "13",
+        "14",
+        "15",
+        "16",
+        "17",
+        "18",
+        "19",
+        "20",
+        "21",
+        "22",
+        "23",
+        "24",
+        "25",
+        "26",
+        "27",
+        "28",
+        "29",
+        "30",
+        "31",
+        "32"
+      ],
+      "main": true
+    },
+    {"key": "drive", "index": 7, "name": "Drive", "def": 0.25, "min": 0, "max": 1, "unit": "norm", "main": true},
+    {"key": "part", "index": 8, "name": "Swap what", "def": 0, "min": 0, "max": 2, "unit": "enum", "choices": ["Kick", "Snare", "All"]},
+    {
+      "key": "from",
+      "index": 9,
+      "name": "Swap from",
+      "def": 0,
+      "min": 0,
+      "max": 2,
+      "unit": "enum",
+      "choices": ["Next kit", "Second next", "Third next"]
+    },
+    {
+      "key": "phrase",
+      "index": 10,
+      "name": "Comes round",
+      "def": 1,
+      "min": 0,
+      "max": 3,
+      "unit": "enum",
+      "choices": ["2 bars", "4 bars", "8 bars", "16 bars"]
+    },
+    {"key": "run", "index": 11, "name": "Beat plays", "def": 1, "min": 0, "max": 1, "unit": "bool"},
+    {"key": "swing", "index": 12, "name": "Swing", "def": 0.2, "min": 0, "max": 1, "unit": "norm"},
+    {"key": "human", "index": 13, "name": "Human", "def": 0.3, "min": 0, "max": 1, "unit": "norm"},
+    {"key": "tune", "index": 14, "name": "Tune", "def": 0, "min": -12, "max": 12, "unit": "semis"},
+    {"key": "decay", "index": 15, "name": "Decay", "def": 1, "min": 0, "max": 1, "unit": "norm"},
+    {"key": "room", "index": 16, "name": "Room", "def": 0.15, "min": 0, "max": 1, "unit": "norm"},
+    {"key": "level", "index": 17, "name": "Level", "def": -7, "min": -40, "max": 6, "unit": "db"},
+    {"key": "roll", "index": 18, "name": "Roll", "def": 0, "min": 0, "max": 1, "unit": "norm"},
+    {"key": "build", "index": 19, "name": "Build", "def": 0, "min": 0, "max": 1, "unit": "norm"},
+    {"key": "fill", "index": 20, "name": "Fill", "def": 0, "min": 0, "max": 1, "unit": "norm"},
+    {"key": "reverse", "index": 21, "name": "Reverse", "def": 0, "min": 0, "max": 1, "unit": "norm"},
+    {"key": "stop", "index": 22, "name": "Stop", "def": 0, "min": 0, "max": 1, "unit": "norm"},
+    {"key": "sink", "index": 23, "name": "Sink", "def": 0, "min": 0, "max": 1, "unit": "norm"},
+    {"key": "filter", "index": 24, "name": "Filter", "def": 0, "min": 0, "max": 1, "unit": "norm"},
+    {"key": "crush", "index": 25, "name": "Crush", "def": 0, "min": 0, "max": 1, "unit": "norm"},
+    {"key": "echo", "index": 26, "name": "Echo", "def": 0, "min": 0, "max": 1, "unit": "norm"}
+  ],
+  "ports": [
+    {"key": "notes", "name": "Slices", "kind": "notes", "dir": "in"},
+    {"key": "out", "name": "Out", "kind": "sound", "dir": "out"},
+    {"key": "hits", "name": "Drum hits", "kind": "notes", "dir": "out"},
+    {"key": "kick", "name": "Kick", "kind": "control", "dir": "out", "min": 0},
+    {"key": "loud", "name": "Loudness", "kind": "control", "dir": "out", "min": 0}
+  ],
+  "faces": {
+    "panel": [
+      {
+        "name": "Beat",
+        "sections": [
+          {"name": "Beat", "items": [{"as": "choice", "row": "kit"}, {"as": "choice", "row": "beat"}, {"as": "switch", "row": "run"}]},
+          {
+            "name": "Remix",
+            "items": [
+              {"as": "knob", "row": "wander"},
+              {"as": "knob", "row": "trade"},
+              {"as": "knob", "row": "swap"},
+              {"as": "knob", "row": "accent"},
+              {"as": "choice", "row": "dice"}
+            ]
+          }
+        ]
+      },
+      {
+        "name": "Sound",
+        "sections": [
+          {
+            "name": "Sound",
+            "items": [
+              {"as": "knob", "row": "drive"},
+              {"as": "knob", "row": "tune"},
+              {"as": "knob", "row": "decay"},
+              {"as": "knob", "row": "room"},
+              {"as": "knob", "row": "level"}
+            ]
+          },
+          {
+            "name": "Feel",
+            "items": [
+              {"as": "knob", "row": "swing"},
+              {"as": "knob", "row": "human"},
+              {"as": "choice", "row": "phrase"},
+              {"as": "choice", "row": "part"},
+              {"as": "choice", "row": "from"}
+            ]
+          }
+        ]
+      },
+      {
+        "name": "Hold",
+        "sections": [
+          {"name": "Cut", "items": [{"as": "knob", "row": "roll"}, {"as": "knob", "row": "build"}, {"as": "knob", "row": "fill"}]},
+          {"name": "Tape", "items": [{"as": "knob", "row": "reverse"}, {"as": "knob", "row": "stop"}, {"as": "knob", "row": "sink"}]},
+          {"name": "Colour", "items": [{"as": "knob", "row": "filter"}, {"as": "knob", "row": "crush"}, {"as": "knob", "row": "echo"}]}
+        ]
+      }
+    ],
+    "lightpad": {
+      "as": "squares",
+      "squares": [
+        {"as": "hold", "row": "sink", "to": 1, "name": "Sink"},
+        {"as": "hold", "row": "filter", "to": 1, "name": "Filter"},
+        {"as": "hold", "row": "crush", "to": 1, "name": "Crush"},
+        {"as": "hold", "row": "echo", "to": 1, "name": "Echo"},
+        {"as": "hold", "row": "fill", "to": 1, "name": "Fill"},
+        {"as": "note", "note": 48, "name": "4.1"},
+        {"as": "note", "note": 49, "name": "4.2"},
+        {"as": "note", "note": 50, "name": "4.3"},
+        {"as": "note", "note": 51, "name": "4.4"},
+        {"as": "hold", "row": "stop", "to": 1, "name": "Stop"},
+        {"as": "note", "note": 44, "name": "3.1"},
+        {"as": "note", "note": 45, "name": "3.2"},
+        {"as": "note", "note": 46, "name": "3.3"},
+        {"as": "note", "note": 47, "name": "3.4"},
+        {"as": "hold", "row": "reverse", "to": 1, "name": "Reverse"},
+        {"as": "note", "note": 40, "name": "2.1"},
+        {"as": "note", "note": 41, "name": "2.2"},
+        {"as": "note", "note": 42, "name": "2.3"},
+        {"as": "note", "note": 43, "name": "2.4"},
+        {"as": "hold", "row": "build", "to": 1, "name": "Build"},
+        {"as": "note", "note": 36, "name": "1.1"},
+        {"as": "note", "note": 37, "name": "1.2"},
+        {"as": "note", "note": 38, "name": "1.3"},
+        {"as": "note", "note": 39, "name": "1.4"},
+        {"as": "hold", "row": "roll", "to": 1, "name": "Roll"}
+      ]
+    }
+  },
+  "look": {
+    "colors": {"back": "#17282c", "panel": "#24403f", "ink": "#fbf1dc", "accent": "#e5553c", "glow": "#e8b04a"},
+    "knob": "dot",
+    "letters": "serif",
+    "face": {
+      "height": 510,
+      "art": "art/face.svg",
+      "items": [
+        {"as": "picture", "file": "art/piece-a.svg", "x": 36, "y": 76, "w": 54, "h": 150, "by": 0, "move": "up", "to": 26},
+        {"as": "picture", "file": "art/piece-d.svg", "x": 94, "y": 76, "w": 54, "h": 150, "by": 1, "move": "up", "to": 26},
+        {"as": "picture", "file": "art/piece-c.svg", "x": 152, "y": 76, "w": 54, "h": 150, "by": 2, "move": "up", "to": 26},
+        {"as": "picture", "file": "art/piece-b.svg", "x": 210, "y": 76, "w": 54, "h": 150, "by": 3, "move": "up", "to": 26},
+        {"as": "picture", "file": "art/piece-b.svg", "x": 268, "y": 76, "w": 54, "h": 150, "by": 4, "move": "up", "to": 26},
+        {"as": "picture", "file": "art/piece-a.svg", "x": 326, "y": 76, "w": 54, "h": 150, "by": 5, "move": "up", "to": 26},
+        {"as": "picture", "file": "art/piece-d.svg", "x": 384, "y": 76, "w": 54, "h": 150, "by": 6, "move": "up", "to": 26},
+        {"as": "picture", "file": "art/piece-c.svg", "x": 442, "y": 76, "w": 54, "h": 150, "by": 7, "move": "up", "to": 26},
+        {"as": "picture", "file": "art/piece-c.svg", "x": 500, "y": 76, "w": 54, "h": 150, "by": 8, "move": "up", "to": 26},
+        {"as": "picture", "file": "art/piece-b.svg", "x": 558, "y": 76, "w": 54, "h": 150, "by": 9, "move": "up", "to": 26},
+        {"as": "picture", "file": "art/piece-a.svg", "x": 616, "y": 76, "w": 54, "h": 150, "by": 10, "move": "up", "to": 26},
+        {"as": "picture", "file": "art/piece-d.svg", "x": 674, "y": 76, "w": 54, "h": 150, "by": 11, "move": "up", "to": 26},
+        {"as": "picture", "file": "art/piece-d.svg", "x": 732, "y": 76, "w": 54, "h": 150, "by": 12, "move": "up", "to": 26},
+        {"as": "picture", "file": "art/piece-c.svg", "x": 790, "y": 76, "w": 54, "h": 150, "by": 13, "move": "up", "to": 26},
+        {"as": "picture", "file": "art/piece-b.svg", "x": 848, "y": 76, "w": 54, "h": 150, "by": 14, "move": "up", "to": 26},
+        {"as": "picture", "file": "art/piece-a.svg", "x": 906, "y": 76, "w": 54, "h": 150, "by": 15, "move": "up", "to": 26},
+        {"as": "picture", "file": "art/scissors.svg", "x": 4, "y": 222, "w": 64, "h": 64, "by": 17, "move": "right", "to": 928},
+        {"as": "curve", "view": [32, 64], "x": 36, "y": 286, "w": 928, "h": 64, "color": "#e8b04a"},
+        {"as": "choice", "row": "kit", "x": 36, "y": 370, "w": 112, "h": 120},
+        {"as": "choice", "row": "beat", "x": 160, "y": 370, "w": 92, "h": 120},
+        {"as": "knob", "row": "wander", "x": 268, "y": 370, "w": 112, "h": 124},
+        {"as": "knob", "row": "trade", "x": 388, "y": 370, "w": 112, "h": 124},
+        {"as": "knob", "row": "swap", "x": 508, "y": 370, "w": 112, "h": 124},
+        {"as": "knob", "row": "accent", "x": 628, "y": 370, "w": 112, "h": 124},
+        {"as": "choice", "row": "dice", "x": 752, "y": 370, "w": 92, "h": 120},
+        {"as": "knob", "row": "drive", "x": 856, "y": 370, "w": 112, "h": 124}
+      ]
+    }
+  },
+  "phrase": [
+    {"at": 4, "len": 0.9, "note": 38, "strike": 0.8},
+    {"at": 5, "len": 0.4, "note": 36, "strike": 1},
+    {"at": 5.5, "len": 0.4, "note": 47, "strike": 0.7, "slide": -0.6},
+    {"at": 6, "len": 1.4, "note": 46, "strike": 0.8, "press": 0.7},
+    {"at": 7.5, "len": 0.4, "note": 51, "strike": 0.9}
+  ]
+}
