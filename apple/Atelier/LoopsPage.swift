@@ -126,9 +126,11 @@ struct LoopsPage: View {
   @ViewBuilder private func can(_ t: Int, others: Bool) -> some View {
     let s = desk.strip(t), sets = model.picture.sets
     if others, t < sets.count {
-      Section("Its other loops") {
-        ForEach((0..<Parts.rows(sets)).filter { Parts.place(sets, t, $0) != .at }, id: \.self) { row in
-          Button("Loop \(row + 1): \(LoopTalk.hint(Parts.place(sets, t, row), bars: sets[t].bars[row]).lowercased())") { desk.bring(t, row) }
+      // (all of them, the one it is at too: no line moves while the menu is open and another loop comes in)
+      Section("Its loops") {
+        ForEach(0..<Parts.rows(sets), id: \.self) { row in
+          let p = Parts.place(sets, t, row)
+          Button("Loop \(row + 1): \(p == .at ? "it is here now" : LoopTalk.hint(p, bars: sets[t].bars[row]).lowercased())") { desk.bring(t, row) }.disabled(p == .at)
         }
       }
     }
