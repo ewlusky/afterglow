@@ -9,6 +9,7 @@ stands. These notes were written while the work was done, in December 2026; wher
 | [engine-notes.md](engine-notes.md) | touching the sound engine: voices, glide, room, pressure, loops |
 | [stage.md](stage.md) | building on Atelier's three-instrument stage |
 | [modular-atelier.md](modular-atelier.md) | building Atelier on into a modular live instrument: the design, the first slice (Steer), the traps found |
+| [module-contract.md](module-contract.md) | writing a module (an instrument, effect, control or generator), or the app side that loads one |
 | [look.md](look.md) | drawing a screen: the rules, the colours, what was drawn and not built |
 | [touch-layouts.md](touch-layouts.md) | working on the seven layouts, tunings, or what a Lightpad shows |
 | [hardware-trials.md](hardware-trials.md) | anything that depends on a real Lightpad or LUMI: what is known, which trials wait |
