@@ -14,6 +14,8 @@ class FingerSurface: LightSurface {
 
   /// The notes the fingers hold, in the order they landed, and how far the last one has glided (semitones).
   var onHeld: (([Int], Double) -> Void)?
+  /// How long a strike is read before the finger starts to play; 0: it plays as it lands.
+  var waits = FingerSurface.strikeWait
   /// A finger's way that leaves a dot of its trail, points.
   var stride: CGFloat = 6
 
@@ -107,8 +109,9 @@ class FingerSurface: LightSurface {
     guard let at = spot(at: p), at.note <= 127 else { return }
     let f = Finger(id: id, index: at.index, note: at.note, x: p.x, y: p.y, r: r, force: force)
     fingers[f.id] = f
+    guard waits > 0 else { return start(f) }
     // (the strike is read over its first moments: a finger's size grows as it lands)
-    DispatchQueue.main.asyncAfter(deadline: .now() + FingerSurface.strikeWait) { [weak self, weak f] in
+    DispatchQueue.main.asyncAfter(deadline: .now() + waits) { [weak self, weak f] in
       guard let self = self, let f = f else { return }
       self.start(f)
     }
@@ -232,6 +235,8 @@ class FingerSurface: LightSurface {
 
   /// How hard it struck, and how hard it presses now, 0 ... 1.
   func strike(_ f: Finger) -> Double { min(1, max(0, f.forceMax > 0 ? Double(f.forceMax) : sizes.place(Double(max(f.r0, f.rMax))))) }
+  /// A Pencil's own force; 0: a finger.
+  func force(_ f: Finger) -> Double { Double(f.force) }
   func pressure(_ f: Finger) -> Double {
     if f.force > 0 { return min(1, max(0, Double(f.force))) }
     return f.r > 0 ? sizes.press(Double(f.r), landed: Double(f.landed)) : 40.0 / 127

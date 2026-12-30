@@ -1,6 +1,6 @@
 # Handoff: where the project stands
 
-State of 27 December 2026. For whoever picks the work up, a person or an AI, with no history here. "The owner" is the owner of this
+State of 29 December 2026. For whoever picks the work up, a person or an AI, with no history here. "The owner" is the owner of this
 repo. Where this page and the code differ, the code is right; where it and an older note differ, this page is newer.
 
 ## The short version
@@ -12,6 +12,8 @@ repo. Where this page and the code differ, the code is right; where it and an ol
 - **AFTERGLOW for the FM-1** is at 0.10, not released.
 - **Nothing has been confirmed on a real iPhone or iPad yet:** sound delay, load, Bluetooth, the real instruments on iOS. That comes before
   everything else.
+- **Where it goes:** Atelier becomes a modular instrument for playing live. The design, with the first slice ready to build, is
+  [docs/modular-atelier.md](docs/modular-atelier.md).
 - What is being worked on now is in the open pull requests. What waits for a test or a decision is in [parked/](parked/README.md).
 
 [The apps](#the-apps) · [The preset engines](#the-preset-engines) · [ATELIER Synth](#atelier-synth) · [The FM-1](#the-fm-1) ·
@@ -26,7 +28,8 @@ In the code Cacophony has its old name, AFTERGLOW (its scheme in Xcode is Afterg
 **What works,** shown by tests, in simulators and with pretend instruments: the touch grid with all five dimensions of touch, 31 built-in
 sounds (three of them kits), 19 scales, four tracks with twelve loops each that are kept when the app closes, "Keep that" (a loop of what was
 just played), many songs, Undo and Redo, mixer, chords, arpeggiator, effects, packs as zips, search and favourites for sounds. Atelier has the stage for a
-Lightpad, LUMI keys and a second Lightpad, each with its own sound, and seven touch layouts. Both record what is heard to a sound
+Lightpad, LUMI keys and a second Lightpad, each with its own sound, seven touch layouts, and sixteen punch-in pads (stops, rolls, reverses and more, on all that plays; held on the
+Effects page, or given to a player, whose loop then records them: `app/ag_punch.h`, `apple/Atelier/PunchPage.swift`). Both record what is heard to a sound
 file. The instruments' drivers have run on real ones, by cable from a Windows PC.
 
 **What a player would miss,** checked in the code:
@@ -39,7 +42,8 @@ file. The instruments' drivers have run on real ones, by cable from a Windows PC
   played from pads or keys (the wheel has it); shaping each layer of the arpeggiator; chord and arpeggio lights on the LUMI keys.
 - **Atelier's bench** ([docs/bench.md](docs/bench.md)): modules are moved from their menus, not dragged; the arp's steps are shown, not edited.
 
-**Nobody has listened yet** to the glide and to how built-in sounds answer to pressure: they were measured.
+**Nobody has listened yet** to the glide and to how built-in sounds answer to pressure: they were measured. Nor to the punch-ins inside
+Atelier, and no real Lightpad or Pencil has played them.
 The rest is in ["Not checked yet"](apple/README.md#not-checked-yet); the trials that need real instruments are in
 [docs/hardware-trials.md](docs/hardware-trials.md).
 
@@ -111,31 +115,46 @@ On Ubuntu they need `apt install clang lld ffmpeg python3-numpy` and Node; the s
   neither the apps nor the synth are.
 - **A merge to `main` reaches the owner's phone.** `apple.yml` tests it; if something in an app changed, `testflight.yml` signs both apps and
   sends them. The first lines of the commits are the notes the owner reads there, so write them in plain words. Merge when `apple` (or
-  `synth`) has run and is green.
+  `synth`) has run and is green. Each merge needs the owner's own yes.
 - **A red Mac job may only mean that no Mac came.** [docs/ci-and-builds.md](docs/ci-and-builds.md) has the traps of GitHub's Macs,
   TestFlight and work without a Mac.
 
 ## What comes next
 
-In order of value:
+In this order. A **PC** marks what waits for work that is on the owner's Windows PC and not pushed: ask for it to be pushed before touching the same files.
 
-1. **Hear and touch both apps on real devices.** Everything else is worth more once this is known.
-2. **Measure SOLO, TRIO and TROPIC on an iPad.** Atelier's page of your own sounds shows the load, and counts the blocks that came too late.
-   Nobody has compared any engine by ear yet either.
-3. **A sound file for each player, beside the whole one.** Both apps record all that is heard (`GlowTake`). The engine adds the players'
-   voices up before the effects they share, so this needs a bus for each player in `app/ag_engine.c`, and those effects in a file of their own.
-4. **ATELIER Synth on TestFlight,** then the test in Logic.
-5. **Pages on the Lightpad** (loops, mixer, chords), and a track of its own for each snapped block, after the three hardware trials.
-6. **Large sampled sounds from the disk for the player's own engine** ([docs/cards/sample-streaming.md](docs/cards/sample-streaming.md)). TROPIC has
-   it, for sets of 16 MB and more.
-7. **The two apps as plug-ins** ([docs/cards/ios-auv3.md](docs/cards/ios-auv3.md) says what is owed), and the rest of what a player would miss.
+1. **Hear and touch both apps on real devices.** The owner plays on an iPad mini (A17 Pro) with two Lightpads and LUMI keys; Cacophony only has to work on the iPhone 18 Pro Max. Everything else is
+   worth more once this is known. On the same day: the load of SOLO, TRIO and TROPIC, which Atelier's page of your own sounds shows with the blocks that came too late, and the owner's own Strobe2 and Cypher2
+   presets, which were not part of the tests of the last clean-up (18 old experiments came out of those engines).
+2. **Four bugs of the looper (PC).** A fix for each was made on the PC and is not here.
+   - **B8,** the worst: a new loop skips its first beat the first time round. A second, tried fix is in [parked/](parked/README.md#a-loops-first-beat). Compare the two.
+   - **B9:** a new sound silences a running loop until its next note; with a long note that is many seconds.
+   - **B10:** Emulsion and Wobbler click when they come on over a soft, low sound: their delay starts empty.
+   - **B11:** "Keep that" over a running loop keeps a short first note, played just before the bar, as silence (`kp_keep`).
+3. **One way to paint the Lightpad (PC).** The work there on pads as key caps and chords opens the pad's picture mode or something near it, and Steer needs the same calls. One version only.
+4. **Steer,** the first slice of [the modular Atelier](docs/modular-atelier.md#slice-1-steer): a Lightpad that flips between its sound and steering another instrument. The owner has not said "build it" yet.
+5. **The iPad's Recent list forgets a sound** when two players get a new one in one visit: draft pull request 183. It passed its tap tests before the songs came in, so merge `main` into it and run them again.
+   It changes `SoundsPanel.swift` and `taps/AtelierTaps.swift`, as the punch-ins did.
+6. **A bus for each player** in `app/ag_engine.c`, which adds the players' voices up before the effects they share. It gives three things: punch-ins and effects on one instrument
+   ([the four steps](docs/modular-atelier.md#punch-ins-on-one-instrument)) and a sound file for each player beside the whole one (`GlowTake`).
+7. **The Equator test by subject (PC).** `apple/Core/tropic/test/face_test.c` is one file of 2,601 lines. An edit of `SourceProcessor.cpp` that is not committed goes in first.
+8. **ATELIER Synth on TestFlight,** then the test in Logic.
+9. **Pages on the Lightpad** (loops, mixer, chords), after the three hardware trials.
+10. **Large sampled sounds from the disk for the player's own engine** ([docs/cards/sample-streaming.md](docs/cards/sample-streaming.md)). TROPIC has it, for sets of 16 MB and more.
+11. **The two apps as plug-ins** ([docs/cards/ios-auv3.md](docs/cards/ios-auv3.md) says what is owed), and the rest of what a player would miss.
+
+Two branches are not merged and have no pull request: `claude/modular-screens` (panels that can be arranged, and saved arrangements) and `claude/chords-by-hand` (kinds and inversions of chords, and a piano that
+names what you build). Both are behind `main`. Look at them before drawing Atelier's modules or chords again. The first one changes the same four pages as the punch-ins (`EffectsPage.swift`,
+`SoundsPanel.swift`, `SoundPage.swift`, `StageDesk.swift`).
 
 Small things that would mislead: `build.sh` (line 23) calls the FM-1's package 0.3 unless `AFTERGLOW_FM1_VERSION` says otherwise, though the
 firmware is at 0.10. Names such as `rack-q8` or `cypher2-q6` in comments are questions of the engines' lab, answered in the private folder.
 
 ## Waiting on the owner
 
-- **Both apps on the real iPhone and iPad:** play them, and say what is right and what is wrong.
+- **Both apps on the real iPhone and iPad:** play them, and say what is right and what is wrong. In Atelier the punch-ins too: Effects, then the pads.
+- **Steer:** may it be built? (That a tap on the Lightpad's side button flips the slot, and holding it records, is settled.)
+- **The work on the PC that is not pushed:** the looper's fixes, the Lightpad as key caps, and the edit of `SourceProcessor.cpp`.
 - **The App Store Connect entry for ATELIER Synth,** then which of its 23 sounds to keep.
 - **Three hardware trials** with a Lightpad and LUMI keys on a cable, a few minutes each ([docs/hardware-trials.md](docs/hardware-trials.md)).
 - **Playing AFTERGLOW 0.10 on the FM-1,** and whether it may be released.

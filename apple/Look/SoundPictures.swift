@@ -108,6 +108,9 @@ final class SoundPictures: ObservableObject {
         shown[key] = kit ? p : p.own(without: common)
         said[key] = p.character
       }
+      // (the punch-ins have no sound of their own to measure)
+      shown[.builtIn(GlowEngine.punchIns)] = Punch.picture
+      said[.builtIn(GlowEngine.punchIns)] = "on all that plays"
       DispatchQueue.main.async { [shown, said] in
         self.characters.merge(said) { _, new in new }
         self.all.merge(shown) { _, new in new }

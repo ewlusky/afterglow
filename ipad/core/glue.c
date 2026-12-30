@@ -184,6 +184,9 @@ EXPORT("g_set") void g_set(int what, int a, float v)
 #ifdef AG_SPARE
   case GS_VOICE_SPARE: ag_prm.spare = iv < 0 ? 0 : iv > 8 ? 8 : iv; break;
 #endif
+#ifdef AG_PUNCH
+  case GS_PUNCH: if (a >= 0 && a < 3) ag_prm.punch[a] = v; break;
+#endif
 #ifdef AG_PARTS
   /* (ATELIER Drums) a kit track's parts: 70 on/off; 71..77 a pad's part, a = track | pad << 2 (ag_engine.h AGP_*) */
   case GS_PARTS_ON: ag_parts_on(t, iv); break;
@@ -251,6 +254,9 @@ EXPORT("g_get") float g_get(int what, int a)
 #endif
 #ifdef AG_SPARE
   case GS_VOICE_SPARE: return (float)ag_prm.spare;
+#endif
+#ifdef AG_PUNCH
+  case GS_PUNCH: return a >= 0 && a < 3 ? ag_prm.punch[a] : 0;
 #endif
 #ifdef AG_PRESS
   case GS_PRESS: return (float)ag_prm.press;
@@ -333,11 +339,16 @@ EXPORT("g_arp_len96") int g_arp_len96(void) { return i32b; }
 #define SNAP_SLOTS 0
 #endif
 #ifdef AG_HUB
-#define SNAP_HUB 28                             /* (AG_HUB) the live modulation offsets, after the slots */
+#define SNAP_HUB 28                             /* (AG_HUB) the live modulation offsets, after the slots and the punch-ins */
 #else
 #define SNAP_HUB 0
 #endif
-static float SNAP[16 + AG_VOICES * SNAP_V + AG_FX_SLOTS * 2 + SNAP_TAIL + SNAP_SLOTS + SNAP_HUB];
+#ifdef AG_PUNCH
+#define SNAP_PUNCH 4                            /* (native) the punch-ins, after the slots */
+#else
+#define SNAP_PUNCH 0
+#endif
+static float SNAP[16 + AG_VOICES * SNAP_V + AG_FX_SLOTS * 2 + SNAP_TAIL + SNAP_SLOTS + SNAP_PUNCH + SNAP_HUB];
 EXPORT("g_snap_len") int g_snap_len(void) { return (int)(sizeof SNAP / sizeof SNAP[0]); }
 EXPORT("g_snap") float *g_snap(void)
 {
@@ -400,10 +411,15 @@ EXPORT("g_snap") float *g_snap(void)
   *p++ = (float)agp_st.lp_undo; *p++ = (float)agp_st.lp_redo;
   *p++ = agp_st.lp_bpm; *p++ = (float)(agp_st.lp_bpm_n & 0xFFFFFFu); *p++ = agp_st.lp_was;
 #endif
+#ifdef AG_PUNCH
+  /* the punch-ins: the pads that are held (a bit each), the one that plays (-1: none), how far it is leaned into (0..3),
+     how often it cut so far */
+  *p++ = (float)ag_st.punch_down; *p++ = (float)ag_st.punch_now; *p++ = (float)ag_st.punch_step; *p++ = (float)ag_st.punch_n;
+#endif
 #ifdef AG_HUB
   /* (AG_HUB, ADR-001 D3) the live modulation offsets: 12 macros, 4 levels, 4 pans, 7 FX Z, and how many modulation
      events were applied */
-  p = SNAP + 16 + AG_VOICES * SNAP_V + AG_FX_SLOTS * 2 + SNAP_TAIL + SNAP_SLOTS;
+  p = SNAP + 16 + AG_VOICES * SNAP_V + AG_FX_SLOTS * 2 + SNAP_TAIL + SNAP_SLOTS + SNAP_PUNCH;
   for (int i = 0; i < 12; i++) *p++ = ag_mod[AGM_MACRO + i];
   for (int i = 0; i < AG_TRACKS; i++) *p++ = ag_mod[AGM_LEVEL + i];
   for (int i = 0; i < AG_TRACKS; i++) *p++ = ag_mod[AGM_PAN + i];

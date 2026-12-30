@@ -162,9 +162,13 @@ struct SoundPage: View {
   private func list(_ kit: Bool, _ ink: Ink) -> some View { ScrollView { rows(kit, ink) }.scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize) }
 
   private func rows(_ kit: Bool, _ ink: Ink) -> some View {
-    VStack(spacing: 2) {
-      ForEach(SoundPictures.Hand.of(kit: kit), id: \.self) { h in row(h, ink) }
-      if kit { Text("Drums answer to how hard you hit them, and to nothing else.").font(.look(15, .medium)).foregroundColor(ink.say.color).padding(.horizontal, 10).padding(.top, 6) }
+    let punches = desk.strip(desk.front)?.sound == GlowEngine.punchIns
+    return VStack(spacing: 2) {
+      if punches {
+        Text("They make no sound of their own: each does something to all that plays while you hold it. Press harder or slide up for more of it.")
+          .font(.look(15, .medium)).foregroundColor(ink.say.color).padding(.horizontal, 10).padding(.top, 6)
+      } else { ForEach(SoundPictures.Hand.of(kit: kit), id: \.self) { h in row(h, ink) } }
+      if kit && !punches { Text("Drums answer to how hard you hit them, and to nothing else.").font(.look(15, .medium)).foregroundColor(ink.say.color).padding(.horizontal, 10).padding(.top, 6) }
     }
   }
 
@@ -274,7 +278,7 @@ struct SoundTitle: View {
       if let i = all.firstIndex(where: { $0.id == id }) { desk.choose(all[(i + by + all.count) % all.count]) }
       return
     }
-    let kind = engine.soundCategory(s.sound), all = (0..<engine.builtinCount).filter { engine.soundCategory($0) == kind }
+    let kind = engine.soundCategory(s.sound), all = engine.ownSounds.filter { engine.soundCategory($0) == kind }
     if let i = all.firstIndex(of: s.sound) { desk.choose(all[(i + by + all.count) % all.count]) }
   }
 }

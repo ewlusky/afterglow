@@ -339,7 +339,7 @@ private struct BenchContent<Header: View>: View {
     case .sounds: SoundsPanel(module: true, done: { desk.fold(true) }).environment(\.soundRows, cell.face == .names)
     case .shape: BenchShape(field: cell.face == .field)
     case .drums: BenchDrums()
-    case .effects: if cell.face == .fields { EffectsPage(wide: false, margin: 0, module: true) } else { BenchEffects() }
+    case .effects: if cell.face == .fields { EffectCards(module: true) } else { BenchEffects() }
     case .loops: LoopsPage(margin: 0)
     case .mixer: BenchMixer()
     case .leftPad: BenchPad(seat: .left)

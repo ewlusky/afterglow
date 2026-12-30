@@ -174,9 +174,17 @@ static void lean_make(void)
     for (int r = 0; r < AG_LEANS; r++) LEANED[LEAN[i].sound].rt[AG_ROUTES + r] = LEAN[i].rt[r];
 }
 #endif
+#ifdef AG_PUNCH
+/* (AG_PUNCH: the native apps) the punch-ins as a kit: its pads are ag_punch.h's sixteen */
+#define KIT_PUNCH 4
+static const ag_sound PUNCH_SND = { .name = "PUNCH-INS", .cat = CAT_FX, .kit = KIT_PUNCH, .col = { C_ORANGE, C_CYAN }, .mac = { "DICE", "TOUCH", "TIGHT" }, .gain = 1 };
+#endif
 static inline const ag_sound *SND(int s)
 {
   int n = AG_NSOUNDS + bank_n;
+#ifdef AG_PUNCH
+  if (s == AG_SOUND_PUNCH) return &PUNCH_SND;
+#endif
   if (s < 0) s = 0;
   if (s >= n) s = n - 1;
 #ifdef AG_PRESS
@@ -233,6 +241,9 @@ static const agb_zone *bk_pad_zone(const ag_sound *s, int pad)   /* a bank kit's
 uint32_t ag_kit_col(int s, int pad)
 {
   const ag_sound *q = SND(s);
+#ifdef AG_PUNCH
+  if (q->kit == KIT_PUNCH) return ag_punch_col(pad);
+#endif
   if (q->wa == W_SMP) { const agb_zone *z = bk_pad_zone(q, pad & 15); return z ? RGBX(z->col[0], z->col[1], z->col[2]) : 0x373744u; }
   return DRUMS[pad & 15].col;
 }
@@ -241,6 +252,9 @@ const char *ag_kit_pad(int s, int pad)
   static char nm[2][9];
   static int w;
   const ag_sound *q = SND(s);
+#ifdef AG_PUNCH
+  if (q->kit == KIT_PUNCH) return ag_punch_name(pad);
+#endif
   if (q->wa == W_SMP) {
     const agb_zone *z = bk_pad_zone(q, pad & 15);
     char *o = nm[w ^= 1];
@@ -251,6 +265,10 @@ const char *ag_kit_pad(int s, int pad)
   }
   return DRUMS[pad & 15].name;
 }
+
+#ifdef AG_PUNCH
+#include "ag_punch.h"                                       /* the punch-ins: sixteen pads on all that plays */
+#endif
 
 /* ================================================================ the voices ===================================== */
 typedef struct {
@@ -977,6 +995,9 @@ void ag_note_on(uint32_t id, int track, int note, float strike)
 #endif
   const ag_sound *s = track_sound(track);
   voice *v;
+#ifdef AG_PUNCH
+  if (s->kit == KIT_PUNCH) { pn_on(id, track, drum_of(note)); return; }
+#endif
 #ifdef AG_HOST_SLOTS
   { int k = host_at(s); if (k >= 0) { host_on(k, id, track, note, strike); return; } }
 #endif
@@ -1104,8 +1125,14 @@ void ag_note_on_from(uint32_t id, int track, int note, float strike, int from, f
 #else
 #define HOST_TOUCH(what, field, value)
 #endif
+#ifdef AG_PUNCH
+#define PUNCH_TOUCH(field, value) { pn_touch *n = pn_find(id); if (n) { n->field = (value); if (n->pad >= PU_FX) pn_fx(n->pad); return; } }
+#else
+#define PUNCH_TOUCH(field, value)
+#endif
 void ag_note_bend(uint32_t id, float semis)
 {
+  PUNCH_TOUCH(bend, semis)
   HOST_TOUCH(AGH_BEND, bend, semis)
   held_t *h = held_find(id, 0); if (h) h->bend = semis;
   voice *v = voice_of(id); if (v) v->bend_n = finger_line(v->landed, semis, &v->bend, &v->bend_t, &v->bend_i);
@@ -1113,6 +1140,7 @@ void ag_note_bend(uint32_t id, float semis)
 void ag_note_press(uint32_t id, float p)
 {
   p = f_clamp(p, 0.0f, 1.0f);
+  PUNCH_TOUCH(press, p)
   HOST_TOUCH(AGH_PRESS, press, p)
   held_t *h = held_find(id, 0); if (h) h->press = p;
   voice *v = voice_of(id); if (v) v->press_t = p;
@@ -1120,6 +1148,7 @@ void ag_note_press(uint32_t id, float p)
 void ag_note_slide(uint32_t id, float sl)
 {
   sl = f_clamp(sl, -1.0f, 1.0f);
+  PUNCH_TOUCH(slide, sl)
   HOST_TOUCH(AGH_SLIDE, slide, sl)
   held_t *h = held_find(id, 0); if (h) h->slide = sl;
   voice *v = voice_of(id); if (v) v->slide_n = finger_line(v->landed, sl, &v->slide, &v->slide_t, &v->slide_i);
@@ -1134,6 +1163,9 @@ void ag_note_off(uint32_t id, float lift)
   if (!id) return;
 #ifdef AG_NOTE_HOOK
   AG_NOTE_HOOK(0, id, -1, -1, lift);
+#endif
+#ifdef AG_PUNCH
+  { pn_touch *n = pn_find(id); if (n) pn_drop(n); }        /* (and on: a voice may have the same id) */
 #endif
 #ifdef AG_HOST_SLOTS
   { hnote *n = host_note(id); if (n) host_off(n, lift); }   /* (and on: a voice of the engine's own may have the same id) */
@@ -1156,6 +1188,9 @@ void ag_note_off(uint32_t id, float lift)
 void ag_all_off(int hard)
 {
   for (int t = 0; t < AG_TRACKS; t++) held_n[t] = 0;
+#ifdef AG_PUNCH
+  pn_all_off(-1);
+#endif
 #ifdef AG_HOST_SLOTS
   host_all_off(-1, hard);
 #endif
@@ -1170,6 +1205,9 @@ void ag_all_off(int hard)
 void ag_track_off(int track)
 {
   held_n[track & 3] = 0;
+#ifdef AG_PUNCH
+  pn_all_off(track & 3);
+#endif
 #ifdef AG_HOST_SLOTS
   host_all_off(track & 3, 0);
 #endif
@@ -1917,6 +1955,10 @@ void ag_engine_init(float sr)
   memset(ag_mod, 0, sizeof ag_mod); ag_mod_n = 0; ag_prm.fx_mask = 15;
 #endif
   fx_init();
+#ifdef AG_PUNCH
+  pn_reset();
+  for (int i = 0; i < 3; i++) ag_prm.punch[i] = 0.5f;
+#endif
 }
 
 /* ================================================================ a bank, attached ============================== */
@@ -2464,6 +2506,9 @@ void ag_block_end(float *out_l, float *out_r)
 #ifdef AG_SYNTH_SLOTS
     pfx_sub(b0, b1, o, dl, dr);                            /* the presets' own effects, each on its track */
 #endif
+#ifdef AG_PUNCH
+    pn_sub(dl, dr, s);                                     /* the punch-ins, on all that plays (ag_punch.h) */
+#endif
     fx_sub(dl, dr);                                        /* the FX pad: its drive, filter, moving delays and delay */
 #ifdef AG_HUB
     if (ag_prm.fx_mask != 15) {                            /* (AG_HUB, T10) the masked-out tracks' dry pair, after the FX pad;
@@ -2551,5 +2596,8 @@ void ag_block_end(float *out_l, float *out_r)
   if (ck_at >= blk_sub * AG_SUB) ck_at = -1;               /* (a click asked past the block's end: not this time) */
   nd_wait = 0;                                             /* (a delay is for the notes of one block) */
   fx_state();
+#ifdef AG_PUNCH
+  pn_state();
+#endif
   ag_st.blocks = ag_st.blocks + 1u;
 }

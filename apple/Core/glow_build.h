@@ -45,4 +45,7 @@
 #ifdef AG_LOOP_SLOTS
 #define AG_HUB
 #endif
+/* the punch-ins: sixteen pads that do something to all that plays while they are held (app/ag_punch.h). Nothing is
+   changed, to the last bit, until one is */
+#define AG_PUNCH
 #endif

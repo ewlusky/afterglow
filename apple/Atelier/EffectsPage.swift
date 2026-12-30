@@ -1,16 +1,41 @@
-// ATELIER for the iPad – four effects on the whole mix, each a field to touch: across is one knob, up another, and it is on
-// while a finger is there, or for as long as it is left on. White is what it adds to the player in front, measured.
+// ATELIER for the iPad – what works on the whole mix. Four effects, each a field to touch: across is one knob, up another, and
+// it is on while a finger is there, or for as long as it is left on. White is what it adds to the player in front, measured.
+// Or the punch-ins (PunchPage.swift).
 // SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
 
 import SwiftUI
 import GlowKit
 
 struct EffectsPage: View {
+  @EnvironmentObject private var desk: StageDesk
+  let wide: Bool
+  let margin: Double
+
+  var body: some View {
+    VStack(spacing: 10) {
+      HStack(spacing: 8) {
+        way("Four effects", punches: false)
+        way("Punch-ins", punches: true)
+      }
+      .frame(maxWidth: 420)
+      if desk.punching { PunchPage() } else { EffectCards(wide: wide) }
+    }
+    .padding(.top, 8)
+    .padding(.horizontal, margin)
+  }
+
+  private func way(_ words: String, punches: Bool) -> some View {
+    Button { desk.punching = punches } label: { Text(words) }
+      .buttonStyle(Chip(on: desk.punching == punches, height: 44, size: 15.5, round: 22))
+      .accessibilityAddTraits(desk.punching == punches ? .isSelected : [])
+  }
+}
+
+struct EffectCards: View {
   @EnvironmentObject private var model: AtelierModel
   @EnvironmentObject private var desk: StageDesk
   /// The four of them side by side.
-  let wide: Bool
-  let margin: Double
+  var wide = false
   /// It is a module among others: the cards alone.
   var module = false
   @State private var answers: [SoundPictures.Answer] = []
@@ -47,8 +72,6 @@ struct EffectsPage: View {
       }
       if !module { whole }
     }
-    .padding(.top, module ? 0 : 8)
-    .padding(.horizontal, margin)
     .onChange(of: of, initial: true) { _, new in
       later?.cancel()
       let w = DispatchWorkItem { measure(new) }
