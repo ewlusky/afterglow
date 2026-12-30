@@ -3,8 +3,9 @@
 Every rule of a module. [README.md](README.md) shows the way through them, [agm.h](agm.h) is the interface in C, and
 [kit/check.py](kit/check.py) tests nearly all of this. "The app" is Atelier, "Evan" its owner.
 
-**State on 30 December 2026: a draft.** The kit works, and instruments play in the app, with the song's
-place, key and chord. Nothing saves a module's knobs, draws its face or connects cables yet. Until the first module is in the app, names may still change.
+**State on 30 December 2026: a draft.** The kit works, and instruments play in the app, with the song's place, key and chord, their knobs kept with
+the song, and their own faces. Not there yet: effects, cables, a module's light on a Lightpad, `faces.pencil`. Until the first module is in the app,
+names may still change.
 
 ## The folder
 
