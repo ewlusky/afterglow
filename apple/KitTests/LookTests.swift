@@ -981,6 +981,35 @@ final class LookTests: XCTestCase {
     }
   }
 
+  /// A sound's landscape: louder is higher, low tones lie in front, white is what is added, and it stays inside its view.
+  func testASoundIsALandscape() throws {
+    let nb = SoundPicture.bands, nt = SoundPicture.times
+    func made(_ loud: (Int, Int) -> Double) throws -> SoundPicture {
+      try XCTUnwrap(SoundPicture((0..<2 * nb * nt).map { Float(loud(($0 / nt) % nb, $0 % nt)) }))
+    }
+    let low = TerrainLight.heights(try made { b, _ in b < 3 ? 0.9 : 0 }), all = TerrainLight.heights(try made { _, _ in 1.12 }), none = TerrainLight.heights(try made { _, _ in 0 })
+    XCTAssertGreaterThan(low[10], 0.6)
+    XCTAssertEqual(low[(TerrainLight.layers - 1) * TerrainLight.columns + 10], 0)
+    func drawn(_ a: TerrainLight.Heights, _ b: TerrainLight.Heights) -> [LightShape] {
+      var s = TerrainLight.Scene(), list = LightList(room: 9000)
+      (s.before, s.after, s.at) = (a, b, 0.5)
+      TerrainLight.draw(s, in: &list)
+      return list.shapes
+    }
+    let most = drawn(none, all)
+    XCTAssertLessThanOrEqual(most.count, TerrainLight.room)
+    for q in most where q.kind != LightShape.glow {
+      XCTAssertGreaterThan(q.centre.y - q.extent.y, 0)
+      XCTAssertLessThan(q.centre.y + q.extent.y, 262)
+      XCTAssertGreaterThan(q.centre.x - q.extent.x, 0)
+      XCTAssertLessThan(q.centre.x + q.extent.x, 340)
+    }
+    func white(_ all: [LightShape]) -> Int { all.filter { $0.kind == LightShape.paper && $0.colour.x + $0.colour.y + $0.colour.z > 2.6 }.count }
+    XCTAssertGreaterThan(white(drawn(low, all)), 100)
+    XCTAssertEqual(white(drawn(all, low)), 0)
+    XCTAssertEqual(white(drawn(low, low)), 0)
+  }
+
   /// Every knob of every effect moves its drawing, which fits, stays on its field and stands still while the effect is off.
   func testAnEffectIsDrawn() {
     func drawn(_ s: EffectScene.Now) -> LightList {

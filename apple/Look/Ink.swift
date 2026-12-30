@@ -99,6 +99,17 @@ struct Ink: Equatable {
   static let of: [Ink] = [sun, sky, orchid, iris]
   static func track(_ t: Int) -> Ink { of[((t % of.count) + of.count) % of.count] }
 
+  /// Its neighbour among the colours, for what lies far behind (TerrainLight): a picture of one sound has more than one.
+  var far: RGB {
+    switch self {
+    case .sun: return RGB(0xD8456B)
+    case .sky: return RGB(0x6A5CFF)
+    case .orchid: return RGB(0xFF7A4D)
+    case .iris: return RGB(0x2FB4DC)
+    default: return main
+    }
+  }
+
   /// The effects', none of them an instrument's: a filter, what bites, what sways, what repeats, a room.
   static let effects = [Ink(0x0C3B2A, 0x1F8A63, 0x3FD69C, 0x9DF5CE, 0xE9FFF6), Ink(0x4A1A12, 0xA8432F, 0xF27A5E, 0xFFB8A3, 0xFFF0EB),
                         Ink(0x3C3A0C, 0x8C871F, 0xD9D145, 0xF5F0A0, 0xFFFEEB), Ink(0x122B55, 0x2E62B8, 0x5C9BF5, 0xB3D2FF, 0xEEF5FF),

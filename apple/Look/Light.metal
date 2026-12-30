@@ -1,8 +1,8 @@
 // The look of both apps – its shapes, drawn by the GPU: rounded tiles, dots, soft light, rings.
 // SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
 //
-// Everything that moves is one of six shapes, each a quad of its own (instanced): a rounded rectangle filled with one colour
-// or two, light that falls off to nothing at its rim, a ring, a dot, and a piece of a string. Each is cut out of its quad by its distance from the shape's edge, a
+// Everything that moves is one of seven shapes, each a quad of its own (instanced): a rounded rectangle filled with one colour
+// or two, light that falls off to nothing at its rim, a ring, a dot, a piece of a string, and a strip of cut paper. Each is cut out of its quad by its distance from the shape's edge, a
 // pixel soft, so edges stay smooth at any size and on any screen. Colours are straight alpha in; what comes out is
 // premultiplied (the pipeline blends one, one minus source alpha). Shapes.swift makes them.
 
@@ -14,7 +14,8 @@ struct Shape {
   float2 extent;      // half its width and height, points
   float4 colour;
   float radius;       // a rectangle's corners, points; half as thick as a string is
-  float kind;         // 0 rounded rectangle, 1 light, 2 ring, 3 dot, 4 string, 5 a rectangle of two colours
+  float kind;         // 0 rounded rectangle, 1 light, 2 ring, 3 dot, 4 string, 5 a rectangle of two colours, 6 paper: a strip whose upper edge
+                      // goes from radius under the box's top at the left to line at the right, darker at its foot by lift
   float line;         // a ring's width, points; a rectangle: how light its upper rim is, 0 to 1; of two colours: the second, 0xRRGGBB
   float lift;         // a rectangle: how much lighter its top is than its middle (and darker its foot), 0 to 1; a string: 1 it falls to
                       // the right, -1 it rises
@@ -63,7 +64,12 @@ vertex Out light_vertex(uint vid [[vertex_id]], uint iid [[instance_id]],
 fragment float4 light_fragment(Out in [[stage_in]]) {
   float a;
   float3 rgb = in.colour.rgb;
-  if (in.kind > 4.5) {
+  if (in.kind > 5.5) {
+    // (its sides are cut hard, so that the next strip joins without a seam)
+    const float edge = mix(in.radius, in.line, clamp(0.5 + 0.5 * in.local.x / max(in.extent.x, 0.0001), 0.0, 1.0)) - in.extent.y;
+    a = abs(in.local.x) <= in.extent.x && in.local.y <= in.extent.y ? clamp(0.5 + (in.local.y - edge) / in.pixel, 0.0, 1.0) : 0.0;
+    rgb *= 1.0 - in.lift * clamp(0.5 + 0.5 * in.local.y / max(in.extent.y, in.pixel), 0.0, 1.0);
+  } else if (in.kind > 4.5) {
     const float r = min(in.radius, min(in.extent.x, in.extent.y));
     const float2 q = abs(in.local) - in.extent + r;
     a = clamp(0.5 - (length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r) / in.pixel, 0.0, 1.0);
