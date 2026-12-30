@@ -53,6 +53,13 @@ enum Arranging {
     }
   }
 
+  /// The place in the arrangement that comes next, while it plays; nil: none does (it stays, or a letter was asked for by hand).
+  static func comes(_ l: GlowLetters) -> Int? {
+    guard l.song == .on, l.asked == .no, let next = l.next else { return nil }
+    let n = l.order.count, from = (l.step ?? -1) + 1
+    return (0..<n).map { (from + $0) % n }.first { l.order[$0] == next }
+  }
+
   /// The words under the rows. `parts`: how many columns there are to see.
   static func words(_ l: GlowLetters, any: Bool, parts: Int, writes: Bool) -> String {
     if writes { return any ? "Tap the letters in the order you want." : "Record a loop first." }

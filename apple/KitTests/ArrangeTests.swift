@@ -51,6 +51,28 @@ final class ArrangeTests: XCTestCase {
     XCTAssertTrue(Arranging.tap(l, 1) == (atEnd: false, off: false), "the arrangement's next one, asked for by hand")
   }
 
+  func testTheStripShowsWhichPlaceComesNext() {
+    var l = GlowLetters()
+    l.order = [0, 0, 1, 0]
+    l.next = 0
+    XCTAssertNil(Arranging.comes(l), "it does not play")
+    l.song = .on
+    XCTAssertEqual(Arranging.comes(l), 0, "begun while another letter plays: its first")
+    l.step = 0
+    XCTAssertEqual(Arranging.comes(l), 1, "the second A, not the first")
+    l.step = 1
+    l.next = 1
+    XCTAssertEqual(Arranging.comes(l), 2)
+    l.step = 3
+    l.next = 0
+    XCTAssertEqual(Arranging.comes(l), 0, "round again")
+    l.next = nil
+    XCTAssertNil(Arranging.comes(l), "it stays")
+    l.next = 1
+    l.asked = .bar
+    XCTAssertNil(Arranging.comes(l), "asked for by hand")
+  }
+
   func testTheWords() {
     var l = GlowLetters()
     XCTAssertEqual(Arranging.play(l).words, "Play it")

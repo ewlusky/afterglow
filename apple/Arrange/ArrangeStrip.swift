@@ -89,20 +89,20 @@ struct ArrangeStrip: View {
   }
 
   private func chip(_ place: Int, _ letter: Int, _ l: GlowLetters) -> some View {
-    let here = l.song != .off && l.step == place, plays = here && l.song == .on
+    let here = l.song != .off && l.step == place, plays = here && l.song == .on, comes = Arranging.comes(l) == place
     return Menu {
       Menu("Change it to") { ForEach(0..<filled, id: \.self) { n in Button(GlowLetters.name(n)) { model.stage?.rearrange(place, to: n) } } }
       Menu("Put one before it") { ForEach(0..<filled, id: \.self) { n in Button(GlowLetters.name(n)) { model.stage?.arrange(n, at: place) } } }
       Button(role: .destructive) { model.stage?.unarrange(place) } label: { Label("Take it out", systemImage: "minus.circle") }
       Button(role: .destructive) { model.stage?.wipeArrangement() } label: { Label("Clear the arrangement", systemImage: "trash") }
     } label: {
-      LetterFace(letter: letter, plays: plays, comes: here && !plays, size: 18)
+      LetterFace(letter: letter, plays: plays, comes: here && !plays || comes, size: 18)
         .frame(width: CGFloat(Arranging.chip), height: CGFloat(Arranging.chip))
     } primaryAction: { desk.playArrangement(from: place) }
       .menuStyle(.button)
       .buttonStyle(Dims())
       .accessibilityLabel("\(GlowLetters.name(letter)), place \(place + 1) of \(l.order.count)")
-      .accessibilityValue(plays ? "Plays" : here ? "Paused here" : "")
+      .accessibilityValue(plays ? "Plays" : here ? "Paused here" : comes ? "Next" : "")
       .accessibilityHint("Goes on from here")
       .accessibilityAddTraits(plays ? .isSelected : [])
   }
