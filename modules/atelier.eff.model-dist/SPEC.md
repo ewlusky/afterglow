@@ -40,12 +40,14 @@
   `gain/gain2=0.3903+0.6103*drive^-2.642`. Cutoff/resonance targets ramp linearly over 50 ms
   per 4x sample like the stand-in `Ramp`; reset/QUIET snaps them.
 - **Shape at 4x:** all float source laws. `drive = row percent/100`; kind 0 `clip`;
-  kinds 1..5 2049-entry float lookup (`1024+32*in*(1+scale*drive^2)`, scale 4/4/3/4/4; tables
-  built in the copy with float diode Newton 5 iterations or kind 2/5 tanh-difference formula);
-  kind 6 1999-entry float tube table (12-iteration Newton + polynomial), tube process with
-  input RC, shared servo, output RC and one-second 4x warm-up from drive 0 to 1 when kind 6 is
-  built; kinds 7..24 explicit source formulas (fold/clip/diode/tanh/compressor/sin/quantize);
-  DC blocker `shaped -= dc; dc += dcCoeff*shaped` per channel sequentially,
+  kinds 1..5 2049-entry float lookups (`1024+32*in*(1+scale*drive^2)`, scale 4/4/3/4/4; five
+  tables built in `open` with float diode Newton 5 iterations or kind 2/5 tanh-difference
+  formula); kind 6 1999-entry float tube table with 12-iteration Newton + polynomial, tube
+  process with input RC, shared servo, output RC; the three RC pole constants are precomputed
+  in `open`, and the tube state is warmed once in `open` over one second at 4x from drive 0 to
+  1 and saved as `init_tube`; kinds 7..24 explicit source formulas
+  (fold/clip/diode/tanh/compressor/sin/quantize); DC blocker `shaped -= dc;
+  dc += dcCoeff*shaped` per channel sequentially,
   `dcCoeff=1-exp(-62.831855773925781/(sr*4))`; kind 24 sample-hold
   `reduceCounter += .01+.99*(1-drive)^3`.
 - **Start ramp:** like the engine state, input gain and output gain start at 1, drive at 0 and
@@ -59,38 +61,46 @@
   and the processed output so mix=0 bit-exact pass-through joins without a click; `mix=0`
   returns finite raw input under ±15.999 bit for bit including signed zero while state keeps
   running (the engine early-returns and leaves state frozen); `AGM_QUIET` resets oversampling,
-  ladders, DC, sample-hold, ramp state and restores the warmed tube initial state; tables built
-  lazily in the copy; no allocation, locks or memory calls in render.
-- **Memory:** state 18,672 bytes (float tables 2049 + 1999, half-band states, two ladders, scope
-  1 KB); one copy 18.2 KB at all rates. **View:** scope 256 x 4 history + peak. **Look:** dark
-  navy/blue, cap knobs, mono letters, face 1000x540 4+3 grid; panel Dist/Cut & Mix; Lightpad
-  drive/mix. Declared `loadQ8=32` guess; kit local 3.00 % in "Model 6 Tube" (loadQ8 8 here).
+  ladders, DC, sample-hold, ramp state and restores the warmed tube initial state; all five
+  shape tables, the tube table, tube poles and the warmed tube snapshot are built once in
+  `open`, so `render` and `say` never build tables or warm the tube; no allocation, locks or
+  memory calls in render.
+- **Memory:** state 51,464 bytes (five float tables 2049 + tube table 1999, half-band states,
+  two ladders, scope 1 KB); one copy 50.3 KB at all rates. **View:** scope 256 x 4 history +
+  peak. **Look:** dark navy/blue, cap knobs, mono letters, face 1000x540 4+3 grid; panel
+  Dist/Cut & Mix; Lightpad drive/mix. Declared `loadQ8=32` guess; kit local 2.53 % in
+  "Model 6 Tube" (loadQ8 7 here).
 
 ## Probe and kit result (30 Dec 2026)
 
-Probe: `sizeof(state)=18672` at 44.1/48/96 kHz; defaults kind 2, drive_control 0.2,
-input target 0.214411482, output target 5.789109230, dry 1, dcCoeff 0.000327196, mix_step
-0.000260383; half-band stage counts 3/3 and 2/1; LP target pole 0.486777425, reso 0.235000014,
-HP target pole 0.999345720; mix0 exact=1 on 4096 frames including ±15.999, ±0, tiny; NaN/Inf
--> 0, ±20 -> ±15.999; extreme all-max finite peak 10.2120; post-QUIET 0.
+Probe: `sizeof(state)=51464` at 44.1/48/96 kHz; `open` wall time on the PC 4 / 6 / 10 ms at
+44.1 / 48 / 96 kHz (under the 0.1 s contract limit); first 256-frame render with kind 6 rows
+set before start 0.0000 ms same as second (no warm-up in render); tube poles 0.0970825553 /
+0.999950886 / 0.00408226252 at 48 kHz; defaults kind 2, drive_control 0.2, input target
+0.214411482, output target 5.789109230, dry 1, dcCoeff 0.000327196, mix_step 0.000260383;
+half-band stage counts 3/3 and 2/1; LP target pole 0.486777425, reso 0.235000014, HP target
+pole 0.999345720; mix0 exact=1 on 4096 frames including ±15.999, ±0, tiny; NaN/Inf -> 0,
+±20 -> ±15.999; extreme all-max finite peak 10.2120; post-QUIET 0.
 
 Engine parity probe (MSVC C++17, 48 kHz, 12,288 frames: impulses at 16/20 + tones 440/2800 and
 330/1900, against actual `RackFilter`/`ModelDistortionState` and `juce_dsp.h` from
 `C:\Projekts\afterglow-modular\apple\Core\tropic\engine`, block 256): cold first 4096 frames
 default kind 2 exact 4096/4096 both channels; after 8192-frame warm, all 25 kinds at default
 drive 20 exact 4096/4096 both channels; kind 2 drive 80, kind 0 drive 60, kind 6 tube drive 35,
-kind 24 crush drive 80, kind 2 mix 0.5 all exact 4096/4096 both channels. Parity does not cover
-the module fixes (limit/NaN, mix below 1%, live knob ramps).
+kind 24 crush drive 80, kind 2 mix 0.5 all exact 4096/4096 both channels; rerun after moving all
+tables and tube warm-up to `open` still exact on every case. Parity does not cover the module
+fixes (limit/NaN, mix below 1%, live knob ramps).
 
 Main kit `5ddd7b1`:
 
 ```
 == atelier.eff.model-dist
-      one copy: 18.2 KB
-      load: 3.00 % of one core of THIS computer with eight notes, in "Model 6 Tube" (loadQ8 8 here; not the iPad's number)
+      one copy: 50.3 KB
+      load: 2.53 % of one core of THIS computer with eight notes, in "Model 6 Tube" (loadQ8 7 here; not the iPad's number)
 PASSED: 5 sounds, 0 problems, 0 warnings
 OK: 0 problems, 0 warnings
 ```
 
-Earlier pre-parity run on the same branch: one copy 33.1 KB, load 1.80-1.91 % (loadQ8 5 here).
-`check_files.py`: 5 sounds, 0 problems. Module-factory checker: 16 modules, 0 problems.
+Earlier runs on the same branch: pre-parity one copy 33.1 KB, load 1.80-1.91 % (loadQ8 5
+here); pre-open-table one copy 18.2 KB, load 2.65-3.00 % (loadQ8 7-8 here). `check_files.py`:
+5 sounds, 0 problems. Module-factory checker: 16 modules, 0 problems.

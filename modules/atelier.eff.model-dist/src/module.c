@@ -42,15 +42,16 @@ typedef struct {
 
 typedef struct {
     double sr;
-    int started, dirty, kind, table_kind, tube_ready;
+    int started, dirty, kind;
     float rows[MD_ROWS];
     double rows_s[MD_ROWS];
     double drive_control, dry_wet, dry_wet_target, mix_step;
     float input_target, output_target, input_gain, output_gain, drive;
     float dc, dc_coeff, reduce_counter, held[2];
+    float tube_input_pole, tube_servo_pole, tube_output_pole;
     int ramp_remaining;
     md_tube tube, init_tube;
-    float table[2049], tube_table[1999];
+    float tables[5][2049], tube_table[1999];
     float ladder_table[128];
     md_hb hb[2];
     md_ladder lp, hp;
@@ -152,8 +153,6 @@ static float md_base10_gain(float exponent)
     return powf(10.0f, exponent);
 }
 
-static void md_warm_tube(md_state *st);
-
 static void md_build_tube_table(md_state *st)
 {
     const float resistance = 500000.0f, thermal = 0.16051363945f, saturation = 0.00010000002f;
@@ -177,9 +176,10 @@ static void md_build_tube_table(md_state *st)
     }
 }
 
-static void md_build_table(md_state *st, int kind)
+static void md_build_tables(md_state *st)
 {
-    if (kind >= 1 && kind <= 5) {
+    for (int kind = 1; kind <= 5; ++kind) {
+        float *table = st->tables[kind - 1];
         for (int i = 0; i < 2049; ++i) {
             const float input = (float)(i - 1024) / 32.0f;
             if (kind == 2 || kind == 5) {
@@ -188,21 +188,16 @@ static void md_build_table(md_state *st, int kind)
                 const float b = kind == 2 ? 1.2592593431472778f : 1.0901081562042236f;
                 const float diff = 1.0f / (a * expf(-2.0f * t) + b)
                     - 1.0f / (b * expf(2.0f * t) + a);
-                st->table[i] = kind == 2 ? 3.3f * diff : 32.0f * 3.3f * diff;
+                table[i] = kind == 2 ? 3.3f * diff : 32.0f * 3.3f * diff;
             } else {
-                st->table[i] = md_diode_shape(input, kind);
+                table[i] = md_diode_shape(input, kind);
             }
         }
-    } else if (kind == 6) {
-        if (!st->tube_ready) {
-            md_build_tube_table(st);
-            md_warm_tube(st);
-        }
     }
-    st->table_kind = kind;
+    md_build_tube_table(st);
 }
 
-static float md_table_sample(const md_state *st, float position)
+static float md_table_sample(const float *table, float position)
 {
     int index = (int)position;
     float fraction;
@@ -211,7 +206,7 @@ static float md_table_sample(const md_state *st, float position)
     fraction = position - (float)index;
     if (fraction < 0.0f) fraction = 0.0f;
     if (fraction > 1.0f) fraction = 1.0f;
-    return st->table[index] + (st->table[index + 1] - st->table[index]) * fraction;
+    return table[index] + (table[index + 1] - table[index]) * fraction;
 }
 
 static float md_tube_sample(const md_state *st, float input)
@@ -228,26 +223,20 @@ static float md_tube_sample(const md_state *st, float input)
 
 static void md_tube_process(md_state *st, float left, float right, float current_drive)
 {
-    const float resistance = 500000.0f, h = 3500.0018f;
-    const float f = (float)st->sr * 4.0f;
-    const float input_pole = 1.0f - expf(-1.0f / (resistance * 1.7e-12f * f * 60.0f));
-    const float servo_pole = expf(-1.0f / ((1.0f / (powf(2.0f, 2.3219280243f)
-        * (1.0f / (1.0f / h + 0.00066666666f) * 6.28318548f))) * h * f));
-    const float output_pole = 1.0f - expf(-1.0f / ((1.0f / (powf(2.0f, 6.965784073f) * 3141592.75f))
-        * 500000.0f * f));
+    const float h = 3500.0018f;
     const float gain = current_drive * 1.6902757883f + 0.46415886283f;
     float shaped[2];
-    st->tube.in_low[0] += input_pole * (left * gain - st->tube.in_low[0]);
-    st->tube.in_low[1] += input_pole * (right * gain - st->tube.in_low[1]);
+    st->tube.in_low[0] += st->tube_input_pole * (left * gain - st->tube.in_low[0]);
+    st->tube.in_low[1] += st->tube_input_pole * (right * gain - st->tube.in_low[1]);
     {
         const float old_servo_left = st->tube.servo[0];
         shaped[0] = md_tube_sample(st, st->tube.in_low[0] - old_servo_left);
         shaped[1] = md_tube_sample(st, st->tube.in_low[1] - old_servo_left);
     }
     for (int ch = 0; ch < 2; ++ch) {
-        st->tube.servo[ch] = servo_pole * st->tube.servo[ch]
-            - shaped[ch] * 1.0e-5f * h * (1.0f - servo_pole);
-        st->tube.out_low[ch] += output_pole * (shaped[ch] - st->tube.out_low[ch]);
+        st->tube.servo[ch] = st->tube_servo_pole * st->tube.servo[ch]
+            - shaped[ch] * 1.0e-5f * h * (1.0f - st->tube_servo_pole);
+        st->tube.out_low[ch] += st->tube_output_pole * (shaped[ch] - st->tube.out_low[ch]);
         st->tube.output[ch] = shaped[ch] - st->tube.out_low[ch];
     }
 }
@@ -273,7 +262,6 @@ static void md_warm_tube(md_state *st)
         st->tube.servo[ch] -= 1.0e-8f;
     }
     st->init_tube = st->tube;
-    st->tube_ready = 1;
 }
 
 static float md_shape(md_state *st, float input, float current_drive)
@@ -284,10 +272,11 @@ static float md_shape(md_state *st, float input, float current_drive)
         return md_clip(input * (1.0f + 39.0f * drive_squared));
     case 1: case 2: case 3: case 4: case 5: {
         static const float scale[5] = { 4.0f, 4.0f, 3.0f, 4.0f, 4.0f };
+        const float *table = st->tables[st->kind - 1];
         const float pos = 1024.0f + 32.0f * input * (1.0f + scale[st->kind - 1] * drive_squared);
-        if (pos <= 0.0f) return st->table[0];
-        if (pos >= 2048.0f) return st->table[2048];
-        return md_table_sample(st, pos);
+        if (pos <= 0.0f) return table[0];
+        if (pos >= 2048.0f) return table[2048];
+        return md_table_sample(table, pos);
     }
     case 6:
         return input;
@@ -552,8 +541,6 @@ static void md_recompute(md_state *st)
     st->dry_wet_target = mix;
     md_ladder_configure(&st->lp, 0, st->sr * 4.0, low, 0.15f);
     md_ladder_configure(&st->hp, 1, st->sr * 4.0, high, 0.15f);
-    if (kind >= 1 && kind <= 6 && kind != st->table_kind)
-        md_build_table(st, kind);
 }
 
 static void md_reset_state(md_state *st)
@@ -596,11 +583,21 @@ static int md_open(void *me, float rate, const agm_files *files)
     st->sr = r;
     st->dc_coeff = (float)(1.0 - exp(-62.831855773925781 / (r * 4.0)));
     st->mix_step = 1.0 - exp(-1.0 / (0.020 * r * 4.0));
-    st->table_kind = -1;
+    {
+        const float resistance = 500000.0f, h = 3500.0018f;
+        const float f = (float)st->sr * 4.0f;
+        st->tube_input_pole = 1.0f - expf(-1.0f / (resistance * 1.7e-12f * f * 60.0f));
+        st->tube_servo_pole = expf(-1.0f / ((1.0f / (powf(2.0f, 2.3219280243f)
+            * (1.0f / (1.0f / h + 0.00066666666f) * 6.28318548f))) * h * f));
+        st->tube_output_pole = 1.0f - expf(-1.0f / ((1.0f / (powf(2.0f, 6.965784073f)
+            * 3141592.75f)) * 500000.0f * f));
+    }
     for (int i = 0; i < 128; ++i)
         st->ladder_table[i] = (float)tanh(-5.0 + 10.0 * (double)i / (double)(128 - 1));
     md_hb_coeffs(&st->hb[0], 6, 0.06);
     md_hb_coeffs(&st->hb[1], 3, 0.11);
+    md_build_tables(st);
+    md_warm_tube(st);
     for (int i = 0; i < MD_ROWS; ++i) {
         st->rows[i] = md_defaults[i];
         st->rows_s[i] = (double)md_defaults[i];
