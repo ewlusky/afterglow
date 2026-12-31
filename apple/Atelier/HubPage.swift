@@ -85,10 +85,10 @@ struct HubPage: View {
     if c < GlowStage.tracks { desk.step(to: c) }
     into = c
     search = ""
-    kind = .shelf(.effects)
-    if list.item(picked)?.shelf != .effects { picked = list.shown(on: .effects).first?.id }
+    if kind != .shelf(.chains) { kind = .shelf(.effects) }
+    if !showsEffects { picked = list.shown(on: .effects).first?.id }
   }
-  private var showsEffects: Bool { list.item(picked)?.shelf == .effects }
+  private var showsEffects: Bool { list.item(picked).map { $0.shelf == .effects || $0.shelf == .chains } ?? false }
 
   @ViewBuilder private func detail(_ one: HubItem?, _ now: [String]) -> some View {
     if let i = one {
@@ -164,6 +164,7 @@ struct HubPage: View {
       .accessibilityAddTraits(i.id == picked ? .isSelected : [])
   }
 
+  private static let ready: [ReadyChain] = Bundle.main.resourceURL.flatMap { try? Data(contentsOf: $0.appendingPathComponent("modules/chains.json")) }.map(ReadyChain.read) ?? []
   /// What there is, as entries. (The sounds of all packs are thousands: read when the page opens and when a pack comes, not
   /// each time it is drawn.)
   private func fill() {
@@ -185,7 +186,7 @@ struct HubPage: View {
                            sounds: p.sounds.map { HubItem.Sound(id: SoundShelf.mine($0.id), name: $0.name, words: SoundsPanel.word(engine.categoryName($0.category)) + " " + $0.tags) }))
       }
     }
-    list = HubList(items: all + HubItem.tools(BenchModule.here))
+    list = HubList(items: all + HubItem.chains(HubPage.ready) + HubItem.tools(BenchModule.here))
   }
 }
 
@@ -198,8 +199,26 @@ private extension HubItem {
     case .synths, .house: return "waveform"
     case .drums: return "square.grid.2x2"
     case .effects: return "wand.and.rays"
+    case .chains: return "link"
     case .packs: return "shippingbox"
     case .tools: return "slider.horizontal.3"
+    }
+  }
+}
+
+private extension ReadyChain.Effect {
+  var of: GlowInstrument? { GlowLibrary.instruments.lazy.compactMap { $0.sounds.first?.instrument?.of }.first { $0.id == module } }
+}
+
+/// A ready-made chain's effects side by side, each by its own drawing.
+private struct ChainArt: View {
+  let chain: ReadyChain
+  var body: some View {
+    HStack(spacing: 2) {
+      ForEach(chain.effects.indices, id: \.self) { n in
+        let of = chain.effects[n].of
+        HubArt(of: of, sign: "wand.and.rays", ink: of?.look.map { Ink($0) } ?? Ink.bone).frame(maxWidth: .infinity)
+      }
     }
   }
 }
@@ -351,7 +370,7 @@ private struct HubCard: View {
   var body: some View {
     let of = item.instrument, look = of?.look, ink = look.map { Ink($0) } ?? Ink.bone, words = look.map { RGB($0.ink) } ?? Ink.cream
     VStack(alignment: .leading, spacing: 0) {
-      HubArt(of: of, sign: item.sign, ink: ink).frame(height: 78)
+      Group { if let c = item.chain { ChainArt(chain: c) } else { HubArt(of: of, sign: item.sign, ink: ink) } }.frame(height: 78)
         .overlay(alignment: .topTrailing) {
           HStack(spacing: 4) { ForEach(Array(Set(players + chains)).sorted(), id: \.self) { t in Circle().fill((t < GlowStage.tracks ? Ink.track(t).main : Ink.cream).color).frame(width: 14, height: 14).overlay(Circle().stroke(Ink.table.color, lineWidth: 2)) } }.padding(7)
         }
@@ -394,7 +413,7 @@ private struct HubDetail: View {
         Spacer(minLength: 0)
         if here, of?.isEffect ?? false { EffectAim(track: desk.front, ink: ink, words: words) }
       }
-      if let m = item.tool { tool(m, ink) } else if item.shelf == .effects { effect(ink, words) } else { player(here, of, ink, words) }
+      if let m = item.tool { tool(m, ink) } else if let c = item.chain { ready(c, ink, words) } else if item.shelf == .effects { effect(ink, words) } else { player(here, of, ink, words) }
     }
     .padding(14)
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -411,6 +430,48 @@ private struct HubDetail: View {
       desk.benchSeek = m
     } label: { Label(there ? "Show it on the bench" : "Put it on the bench", systemImage: there ? "arrow.right" : "plus") }
       .buttonStyle(Chip(on: !there, fill: ink.button, height: 52, size: 16.5))
+  }
+
+  /// A ready-made chain: what is in it, and the way onto the chosen chain.
+  @ViewBuilder private func ready(_ c: ReadyChain, _ ink: Ink, _ words: RGB) -> some View {
+    let had = desk.chains.inChain(into).contains { $0 != nil }, back = desk.chainBefore.map { $0.chain == into && $0.id == c.id } ?? false
+    HStack(spacing: 8) {
+      if back {
+        Button { desk.unwear() } label: { Label("Put back what was there", systemImage: "arrow.uturn.backward") }.buttonStyle(Chip(on: true, height: 48, size: 16))
+      } else {
+        Button { desk.wear(c, on: into) } label: { Label(had ? "Replace the chain of \(chainName(into))" : "Put it on \(chainName(into))", systemImage: "link") }
+          .buttonStyle(Chip(on: true, height: 48, size: 16))
+      }
+      Menu {
+        ForEach(0...EffectChains.everything, id: \.self) { t in
+          Button("Put it on \(chainName(t))") {
+            into = t
+            desk.wear(c, on: t)
+          }
+        }
+      } label: {
+        Image(systemName: "ellipsis").font(.system(size: 17, weight: .bold)).foregroundColor(words.color).frame(width: 48, height: 48).background(Capsule().fill(ink.button.color)).contentShape(Rectangle())
+      }
+      .accessibilityLabel("Other places for it")
+    }
+    ScrollView {
+      VStack(spacing: 6) {
+        ForEach(c.effects.indices, id: \.self) { n in
+          let e = c.effects[n], of = e.of
+          HStack(spacing: 10) {
+            HubArt(of: of, sign: "wand.and.rays", ink: of?.look.map { Ink($0) } ?? Ink.bone).frame(width: 74, height: 44).clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+            VStack(alignment: .leading, spacing: 1) {
+              Text(of?.name ?? e.module).font(.look(16)).foregroundColor(words.color)
+              Text(e.sound).font(.look(13.5, .medium)).foregroundColor(ink.say.color)
+            }
+            .lineLimit(1).minimumScaleFactor(0.75)
+            Spacer(minLength: 0)
+          }
+          .accessibilityElement(children: .combine)
+        }
+      }
+    }
+    .scrollIndicators(.hidden)
   }
 
   /// The place in the chosen chain that has a sound of this module.

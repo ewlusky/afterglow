@@ -46,6 +46,33 @@ def drawings():
                 out[f'{name}.imageset/Contents.json'] = json.dumps({'images': [{'filename': n, 'idiom': 'universal'}], **INFO, 'properties': {'preserves-vector-representation': True}}, indent=2) + '\n'
     return out
 
+# Chains of effects that are ready to use (chains.json), by the modules' own names: what is wrong with them, in words.
+CHAINS = os.path.join(SRC, 'chains.json')
+def chains():
+    with open(CHAINS, encoding='utf-8') as f: all = json.load(f)['chains']
+    def read(i, n):
+        with open(os.path.join(SRC, i, n), encoding='utf-8') as f: return json.load(f)
+    bad, had = [], set()
+    for c in all:
+        say = lambda t: bad.append(f"chains.json, {c.get('id')}: {t}")
+        if not re.fullmatch('[a-z0-9]+(-[a-z0-9]+)*', c.get('id', '')) or c['id'] in had: say('an id of its own, in small letters')
+        had.add(c.get('id'))
+        if not 0 < len(c.get('name', '')) <= 24 or not 0 < len(c.get('about', '')) <= 90: say('a name of at most 24 letters, and about of at most 90')
+        if c.get('for') not in ('drums', 'bass', 'any', 'everything'): say('for is drums, bass, any or everything')
+        if not 1 <= len(c.get('effects', [])) <= 4: say('one to four effects')
+        for e in c.get('effects', []):
+            i = e.get('module')
+            if i not in IDS or example(i) or read(i, 'module.json')['kind'] != 'effect': say(f'no effect here is called {i}'); continue
+            if e.get('sound') not in [s['name'] for s in read(i, 'sounds.json')['sounds']]: say(f"{i} has no sound {e.get('sound')}")
+            rows = {r['key']: r for r in read(i, 'module.json')['rows']}
+            for k, v in e.get('knobs', {}).items():
+                if k not in rows: say(f'{i} has no knob {k}')
+                elif not rows[k]['min'] <= v <= rows[k]['max']: say(f"{i}: {k} goes from {rows[k]['min']} to {rows[k]['max']}")
+                elif rows[k].get('unit') in ('bool', 'enum', 'count') and v != int(v): say(f'{i}: {k} takes whole numbers')
+    return bad
+bad = chains()
+if bad: sys.exit('\n'.join(bad))
+
 if '--into' in sys.argv:
     to, debug = sys.argv[sys.argv.index('--into') + 1], sys.argv[-1] == 'Debug'
     if os.path.basename(to) != 'modules': sys.exit('--into: the folder is to be called modules')
@@ -56,6 +83,7 @@ if '--into' in sys.argv:
         for n in ('module.json', 'sounds.json'):
             if os.path.isfile(os.path.join(SRC, i, n)): shutil.copy(os.path.join(SRC, i, n), os.path.join(to, i, n))
         if os.path.isdir(os.path.join(SRC, i, 'art')): shutil.copytree(os.path.join(SRC, i, 'art'), os.path.join(to, i, 'art'))
+    shutil.copy(CHAINS, os.path.join(to, 'chains.json'))
     sys.exit()
 
 def there(folder):

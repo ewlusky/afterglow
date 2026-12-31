@@ -25,6 +25,8 @@ final class StageDesk: ObservableObject {
   @Published private(set) var synthKnobs = SynthKnobs.kept(in: .standard) ?? SynthKnobs()
   /// The effects that stand in places of their own.
   @Published private(set) var chains = EffectChains.kept(in: .standard) ?? EffectChains()
+  /// What stood there before a ready-made chain was put on: all chains as they were, and what the effects of that one were turned to.
+  @Published private(set) var chainBefore: (chain: Int, id: String, all: EffectChains, knobs: [String: [String: Double]])?
   /// The synth's own face lies over all.
   @Published var synthFace = false { didSet { if !synthFace, placeOpen != nil { placeOpen = nil } } }
   /// The face that is open is that of the effect in this place; nil: of the sound of the player in front.
@@ -217,6 +219,7 @@ final class StageDesk: ObservableObject {
     synthKnobs.keep(in: .standard)
     model?.wearSynthKnobs()
     chains = song.chains
+    chainBefore = nil
     chains.keep(in: .standard)
     model?.wear(chains)
     book = song.book
@@ -286,6 +289,24 @@ final class StageDesk: ObservableObject {
     change { $0.put(sound, at: p) }
     return true
   }
+  /// A ready-made chain in place of what a chain had, which can come back until something else is changed there.
+  func wear(_ ready: ReadyChain, on c: Int) {
+    let old = chains.inChain(c).compactMap { $0 }, knobs = synthKnobs, all = chains
+    var now = chains
+    let keys = now.fill(c, with: ready.effects.map { $0.id })
+    for o in old { synthKnobs.reset(o.key) }
+    for (key, e) in zip(keys, ready.effects) { for (k, v) in e.knobs ?? [:] { synthKnobs.set(key, k, v) } }
+    synthKnobs.keep(in: .standard)
+    change { $0 = now }
+    chainBefore = (chain: c, id: ready.id, all: all, knobs: knobs.of.filter { k, _ in old.contains { $0.key == k } })
+  }
+  func unwear() {
+    guard let b = chainBefore else { return }
+    for o in chains.inChain(b.chain) { if let o = o { synthKnobs.reset(o.key) } }
+    for (key, of) in b.knobs { for (k, v) in of { synthKnobs.set(key, k, v) } }
+    synthKnobs.keep(in: .standard)
+    change { $0 = b.all }
+  }
   func exchange(_ place: Int, for sound: String) {
     if let o = chains[place], o.sound != sound { synthKnobs.reset(o.key) }
     change { $0.exchange(place, for: sound) }
@@ -299,6 +320,7 @@ final class StageDesk: ObservableObject {
     how(&c)
     guard c != chains else { return }
     chains = c
+    chainBefore = nil
     chains.keep(in: .standard)
     model?.wear(chains)
     keepSoon()

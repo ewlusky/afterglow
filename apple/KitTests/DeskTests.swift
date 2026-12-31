@@ -1543,6 +1543,32 @@ final class DeskTests: XCTestCase {
     XCTAssertEqual(try JSONDecoder().decode(EffectChains.self, from: Data(odd.utf8)).of.keys.sorted(), [2])
   }
 
+  func testAReadyChainTakesTheWholeChain() throws {
+    var c = EffectChains()
+    c.put("a", at: 4)
+    c.put("b", at: 7)
+    c.put("c", at: 0)
+    let old = Set(c.of.values.map { $0.key }), keys = c.fill(1, with: ["x", "x", "y"])
+    XCTAssertEqual(c.inChain(1).map { $0?.sound }, ["x", "x", "y", nil])
+    XCTAssertEqual(c[0]?.sound, "c", "the other chains stay")
+    XCTAssertEqual(Set(keys).count, 3)
+    XCTAssertTrue(old.isDisjoint(with: keys))
+    XCTAssertEqual(c.fill(9, with: ["x"]), [])
+    // the ones that are in the app: each says what it is, and finds the sounds it names
+    let modules = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("modules")
+    let all = ReadyChain.read(try Data(contentsOf: modules.appendingPathComponent("chains.json")))
+    XCTAssertGreaterThan(all.count, 8)
+    for r in all { for e in r.effects {
+      let at = modules.appendingPathComponent(e.module)
+      let i = try XCTUnwrap(GlowInstrument(module: Data(contentsOf: at.appendingPathComponent("module.json")), sounds: Data(contentsOf: at.appendingPathComponent("sounds.json"))))
+      XCTAssertTrue(i.isEffect && i.sounds.contains { $0.name == e.sound }, "\(r.id): \(e.id)")
+      XCTAssertTrue((e.knobs ?? [:]).keys.allSatisfy { k in i.rows.contains { $0.key == k } })
+    } }
+    let l = HubList(items: HubItem.chains(all))
+    XCTAssertEqual(l.shelves, [.chains])
+    XCTAssertEqual(l.shown(typed: "dub").first?.name, "Dub Room")
+  }
+
   func testThePageKnowsWhoseChainsHaveAnEffect() throws {
     let l = modules()
     var c = EffectChains()
