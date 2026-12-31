@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 660">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#20111a"/>
+      <stop offset="1" stop-color="#160b10"/>
+    </linearGradient>
+    <radialGradient id="halo" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#5a2436" stop-opacity="0.5"/>
+      <stop offset="0.65" stop-color="#3a1626" stop-opacity="0.22"/>
+      <stop offset="1" stop-color="#1c0f14" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="wheel" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#402032" stop-opacity="0.5"/>
+      <stop offset="0.8" stop-color="#2b1521" stop-opacity="0.2"/>
+      <stop offset="1" stop-color="#1c0f14" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="cavity" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#050203"/>
+      <stop offset="1" stop-color="#170a10"/>
+    </radialGradient>
+  </defs>
+
+  <rect width="1000" height="660" fill="url(#bg)"/>
+  <rect x="14" y="14" width="972" height="632" rx="26" fill="none" stroke="#4a2838" stroke-width="2"/>
+  <path d="M22 70 Q22 22 70 22" fill="none" stroke="#4a2838" stroke-width="2"/>
+  <path d="M930 22 Q978 22 978 70" fill="none" stroke="#4a2838" stroke-width="2"/>
+  <path d="M22 590 Q22 638 70 638" fill="none" stroke="#4a2838" stroke-width="2"/>
+  <path d="M978 590 Q978 638 930 638" fill="none" stroke="#4a2838" stroke-width="2"/>
+
+  <!-- the singing mask -->
+  <ellipse cx="330" cy="260" rx="300" ry="235" fill="url(#halo)"/>
+  <ellipse cx="330" cy="260" rx="250" ry="195" fill="#241018" stroke="#b98a76" stroke-width="2.5"/>
+  <ellipse cx="330" cy="260" rx="233" ry="179" fill="none" stroke="#5a2f3f" stroke-width="1.5"/>
+  <path d="M220 118 Q250 106 280 116" fill="none" stroke="#b98a76" stroke-width="3" stroke-linecap="round"/>
+  <path d="M380 116 Q410 106 440 118" fill="none" stroke="#b98a76" stroke-width="3" stroke-linecap="round"/>
+  <path d="M222 150 Q250 132 278 150" fill="none" stroke="#f0d7bd" stroke-width="5" stroke-linecap="round"/>
+  <path d="M382 150 Q410 132 438 150" fill="none" stroke="#f0d7bd" stroke-width="5" stroke-linecap="round"/>
+  <path d="M328 165 C334 190 334 210 327 230" fill="none" stroke="#d9a98c" stroke-width="3" stroke-linecap="round"/>
+  <path d="M300 234 Q314 246 330 241" fill="none" stroke="#d9a98c" stroke-width="3" stroke-linecap="round"/>
+  <path d="M360 234 Q346 246 330 241" fill="none" stroke="#d9a98c" stroke-width="3" stroke-linecap="round"/>
+  <path d="M208 252 Q200 288 214 318" fill="none" stroke="#5a2f3f" stroke-width="2" stroke-linecap="round"/>
+  <path d="M452 252 Q460 288 446 318" fill="none" stroke="#5a2f3f" stroke-width="2" stroke-linecap="round"/>
+
+  <!-- the mouth: the module draws its opening over this dark cavity -->
+  <ellipse cx="330" cy="320" rx="180" ry="75" fill="url(#cavity)" stroke="#6e2a38" stroke-width="3"/>
+  <path d="M196 306 Q212 298 228 303" fill="none" stroke="#e8c9ad" stroke-width="3" stroke-linecap="round" opacity="0.6"/>
+  <path d="M464 306 Q448 298 432 303" fill="none" stroke="#e8c9ad" stroke-width="3" stroke-linecap="round" opacity="0.6"/>
+  <path d="M152 314 Q245 238 330 236 Q415 238 508 314" fill="none" stroke="#7d3341" stroke-width="11" stroke-linecap="round"/>
+  <path d="M170 332 Q255 404 330 406 Q405 404 490 332" fill="none" stroke="#6e2a38" stroke-width="12" stroke-linecap="round"/>
+  <path d="M272 428 Q330 452 388 428" fill="none" stroke="#b98a76" stroke-width="2.5" stroke-linecap="round"/>
+
+  <!-- the voice print under the chin: the five resonances as bars -->
+  <rect x="140" y="465" width="380" height="70" rx="10" fill="#140a0f" stroke="#4a2838" stroke-width="1.5"/>
+
+  <!-- the vowel wheel -->
+  <circle cx="790" cy="205" r="158" fill="url(#wheel)"/>
+  <circle cx="790" cy="205" r="106" fill="none" stroke="#4a2838" stroke-width="1.5"/>
+</svg>

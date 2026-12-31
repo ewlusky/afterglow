@@ -24,6 +24,7 @@ extern const agm_module agm_atelier_syn_bellows;
 extern const agm_module agm_atelier_syn_example;
 #endif
 extern const agm_module agm_atelier_syn_knell;
+extern const agm_module agm_atelier_syn_larynx;
 extern const agm_module agm_atelier_syn_prism;
 extern const agm_module agm_atelier_syn_tine;
 static const agm_module *const ALL[] = {
@@ -51,6 +52,7 @@ static const agm_module *const ALL[] = {
   &agm_atelier_syn_example,
 #endif
   &agm_atelier_syn_knell,
+  &agm_atelier_syn_larynx,
   &agm_atelier_syn_prism,
   &agm_atelier_syn_tine,
   0 };   /* (0: the end) */
