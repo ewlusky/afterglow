@@ -47,6 +47,7 @@ typedef struct {
     float ear[2];                       /* low cut of what the level follower hears */
     float power, gain;                  /* the shaped sound's power, and what brings it to the dry one's level */
     int young;                          /* base samples left in which the follower is quick */
+    float lead;                                /* what the make-up gain is multiplied by, each sample of this step */
 } md_voice;
 
 typedef struct {
@@ -60,7 +61,7 @@ typedef struct {
     float rows[MD_ROWS];
     double rows_s[MD_ROWS];
     double drive_control, dry_wet, dry_wet_target, mix_step;
-    float input_target, output_target, input_gain, output_gain, drive;
+    float input_target, output_target, input_gain, output_gain, drive, seen_push, seen_drive;
     float dc_coeff;
     float tube_input_pole, tube_servo_pole, tube_output_pole;
     md_tube tube, init_tube;
@@ -535,15 +536,14 @@ static void md_ladder_configure(md_ladder *l, int high, double rate, float cutof
 }
 
 /* A first guess of the make-up gain: a quiet and a middling sine through the shaper, set against themselves */
-static float md_guess(md_state *st, int kind)
+static float md_guess(md_state *st, int kind, float size, float push, float drive)
 {
-    const float drive = (float)st->drive_control, push = st->input_target;
     float in = 1.0e-9f, out = 1.0e-9f, mean = 0.0f, y[96];
     md_tube kept = st->tube;
     md_drive_gains(st, drive);
     if (kind == 6) st->tube = st->init_tube;
     for (int i = 0; i < 96; ++i) {
-        const float x = 0.2f * sinf(6.2831853f * (float)i / 48.0f);
+        const float x = size * sinf(6.2831853f * (float)i / 48.0f);
         if (kind == 6) { md_tube_process(st, push * x, push * x, drive); y[i] = st->tube.output[0]; }
         else y[i] = md_shape(st, kind, push * x, drive);
         if (i >= 48) { in += x * x; mean += y[i] / 48.0f; }
@@ -558,7 +558,8 @@ static void md_voice_start(md_state *st, md_voice *v, int kind)
 {
     memset(v, 0, sizeof(*v));
     v->kind = kind;
-    v->gain = md_guess(st, kind);
+    v->lead = 1.0f;
+    v->gain = md_guess(st, kind, 0.2f, st->input_target, (float)st->drive_control);
     if (st->dry_power < 1.0e-6f) st->dry_power = 1.0e-6f;
     v->power = st->dry_power / (v->gain * v->gain);
     v->young = (int)(0.08 * st->sr);
@@ -610,6 +611,16 @@ static float md_hear(float *ear, float k, float l, float r)
     return 0.5f * (l * l + r * r);
 }
 
+/* Input or Drive has moved from what it was: the make-up gain moves with it at once, over this step, by what a sine as loud
+ * as the sound says. The ear alone would come late, and the sound would jump out until then. */
+static void md_voice_foresee(md_state *st, md_voice *v, float push, float drive, int n)
+{
+    const float size = fminf(fmaxf(1.6f * sqrtf(st->dry_power), 0.01f), 1.0f);
+    const float was = md_guess(st, v->kind, size, push, drive);
+    const float is = md_guess(st, v->kind, size, st->input_gain, st->drive);
+    v->lead = powf(fminf(fmaxf(is / was, 0.5f), 2.0f), 1.0f / (float)n);
+}
+
 /* Once a base sample: the make-up gain follows the powers of the dry and the shaped sound, which move alike */
 static void md_voice_follow(md_state *st, md_voice *v, float l, float r)
 {
@@ -619,6 +630,10 @@ static void md_voice_follow(md_state *st, md_voice *v, float l, float r)
     float want;
     if (v->young > 0) --v->young;
     if (!(p < 1.0e12f)) return;
+    if (v->lead != 1.0f) {
+        v->gain = fminf(fmaxf(v->gain * v->lead, 0.0003f), 32.0f);
+        v->power /= v->lead * v->lead;
+    }
     v->power += k * (p - v->power);
     if (st->dry_power < 1.0e-6f || v->power < 1.0e-12f) return;
     want = fminf(fmaxf(sqrtf(st->dry_power / v->power), 0.0003f), 32.0f);
@@ -645,6 +660,8 @@ static void md_reset_state(md_state *st)
     st->input_gain = st->input_target;
     st->output_gain = st->output_target;
     st->drive = (float)st->drive_control;
+    st->seen_push = st->input_gain;
+    st->seen_drive = st->drive;
     st->dry_wet = st->dry_wet_target;
     st->lp_on = st->lp_want;
     st->hp_on = st->hp_want;
@@ -799,6 +816,14 @@ static void md_render(void *me, const agm_io *io)
             }
             if (changed) md_recompute(st);
             else st->dirty = 0;
+        }
+        {
+            md_voice *v = &st->voice[st->now], *old = &st->voice[!st->now];
+            const int moved = fabsf(st->input_gain - st->seen_push) > 1.0e-4f * st->seen_push || st->drive != st->seen_drive;
+            v->lead = old->lead = 1.0f;
+            if (moved && st->fade_left == 0 && v->gain > 0.0f) md_voice_foresee(st, v, st->seen_push, st->seen_drive, n);
+            st->seen_push = st->input_gain;
+            st->seen_drive = st->drive;
         }
         for (int sy = 0; sy < n; ++sy) {
             int i = done + sy;

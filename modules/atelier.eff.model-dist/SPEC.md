@@ -28,6 +28,8 @@ match with TROPIC's engine was measured on that version, and no longer holds.
 
 - **Loudness.** Each kind has a make-up gain that brings it to the level of the dry sound. It follows the powers of both, with a little less
   bass (150 ms up, 400 ms down, at most +30 dB). It starts from a guess made with a sine through the kind, so nothing starts loud, and rests in silence.
+  While Push or Drive moves it goes along at once, by the same guess at the loudness of what plays: turned up fast, the sound stays within 3 dB
+  of its steady level (it came out up to 13 dB louder without).
 - **Changing the kind** runs the old and the new one side by side for 25 ms and fades over.
 - **Left and right** have a DC filter and a tube servo each. They shared one, so each side leaked into the other.
 - **Push, Drive, Level and the two filters' on and off** glide over about 3 ms on top of the rows' 20 ms. The start ramp from drive 0 is gone.
