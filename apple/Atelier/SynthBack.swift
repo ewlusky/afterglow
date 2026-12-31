@@ -48,17 +48,15 @@ struct SynthBack: View {
       Menu {
         ForEach(rows, id: \.key) { r in Way(words: r.name, on: r.key == c.row) { desk.cable { $0.change(i) { $0.row = r.key } } } }
       } label: { box(row?.name ?? "No such knob", 170) }.accessibilityLabel("Moves").accessibilityValue(row?.name ?? "")
-      Slider(value: Binding(get: { c.depth }, set: { v in desk.cable { $0.change(i) { $0.depth = abs(v) < 0.03 ? 0 : v } } }), in: -1...1).tint(ink.main.color)
-        .accessibilityLabel("How far").accessibilityValue(far(c.depth))
-      Text(far(c.depth)).font(.look(15)).monospacedDigit().frame(width: 58, alignment: .trailing).accessibilityHidden(true)
+      Slider(value: Binding(get: { c.depth }, set: { v in desk.cable { $0.change(i) { $0.reach(v) } } }), in: -1...1).tint(ink.main.color)
+        .accessibilityLabel("How far").accessibilityValue(c.far)
+      Text(c.far).font(.look(15)).monospacedDigit().frame(width: 58, alignment: .trailing).accessibilityHidden(true)
       Button { desk.cable { $0.pull(i) } } label: { Image(systemName: "xmark").font(.system(size: 16, weight: .semibold)).frame(width: 44, height: 44).contentShape(Rectangle()) }
         .accessibilityLabel("Pull it out")
     }
     .padding(.horizontal, 12).padding(.vertical, 8)
     .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(ink.button.color.opacity(0.45)))
   }
-
-  private func far(_ d: Double) -> String { (d > 0.004 ? "+" : "") + "\(Int((d * 100).rounded())) %" }
 
   private func box(_ says: String, _ wide: CGFloat) -> some View {
     Text(says).font(.look(15)).foregroundColor(words.color).lineLimit(2).minimumScaleFactor(0.7).multilineTextAlignment(.leading)

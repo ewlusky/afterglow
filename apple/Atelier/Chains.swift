@@ -40,7 +40,6 @@ struct EffectChains: Codable, Equatable {
     try c.encode(of)
   }
 
-  var isEmpty: Bool { of.isEmpty }
   subscript(_ place: Int) -> One? { of[place] }
   func inChain(_ c: Int) -> [One?] { (0..<EffectChains.long).map { of[c * EffectChains.long + $0] } }
   /// The first empty place of a chain.

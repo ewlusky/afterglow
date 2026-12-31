@@ -8,6 +8,7 @@ OUT = 'io->control[0] = m->loud;'
 EFF, END = 'atelier.eff.punch:src/module.c', '  show(p, io);\n}\n\nAGM_EXPORT'          # an effect is broken at the end of its render
 EACH = '  for (int k = 0; k < io->frames; k++) for (int s = 0; s < 2; s++) io->out[s][k] '
 BAD = [  # file, old, new, what the check must say
+    (J, '"name": "Loudness"', '"name": "Loudness: how loud"', 'name has 1 to 16'),
     (C, OUT, OUT + ' io->out[0][3] = 0.0f / (io->frames - io->frames);', 'broken number'),
     (C, 'f < io->frames; f += AGM_STEP', 'f < 32; f += AGM_STEP', 'did not write'),
     (C, '* 0.12f *', '* 0.9f *', 'too loud'),
@@ -107,6 +108,7 @@ def fresh(i):
         if not kit('new.py', i, 'Again', '--into', t).returncode: return f'new.py wrote over {i}'
         r = kit('check.py', d, '--report', page, *sys.argv[1:])
         if r.returncode or ', 0 warnings' not in r.stdout: return f'new.py {i}: it does not pass clean\n{r.stdout[-900:]}'
+        if "still the example's: about" not in r.stdout or 'its sounds, its face' not in r.stdout: return f'new.py {i}: the check does not say what is still the example\'s\n{r.stdout[-900:]}'
         with open(page, encoding='utf-8') as f: s = f.read()
         lost = [w for w in ('Try "One"', i, '**passed**', 'What slowed me down') if w not in s] + [w for w in (t, os.path.basename(t), os.path.expanduser('~')) if w in s]
         return f'the page about {i}: {lost}' if lost else None

@@ -1431,6 +1431,7 @@ typedef struct hist {
   uint32_t kr0, kr1;                                 /* (a keep) kr_from before it and after */
   float bpm0, bpm1, fit;                             /* (a keep that set the tempo; else 0) before, after, and what was played */
   int32_t end, last;                                 /* its end and its last touch, in units: kp_need */
+  int home, hoff;                                    /* lp_home and lp_off as it left */
   ltrack k;                                          /* what is not in the loops */
 } hist;
 static hist HI[HI_N];
@@ -1484,6 +1485,7 @@ static int hi_out(hist *e)                           /* what e tells of leaves t
   const int t = e->t, live = e->s == lk_slot[t];
   ltrack *k = sl_at(t, e->s);
   int kept = 1;
+  e->home = lp_home; e->hoff = lp_off;
   e->live = live != 0; e->run = tp_run != 0; e->starts = tp_starts; e->off = live && tp_run ? k->ph - tp_pos : 0;
   if (!live) e->starts--;                            /* (a loop that waited has no place of its own) */
   if (live) lp_notes_off(t, e->whole ? -1 : k->nl - 1);
@@ -1572,14 +1574,31 @@ static void lp_step(int again)                       /* PE_STEP: the last change
   if (again ? hi_at >= hi_n : hi_at <= 0) { say(SAY_NOTHING_OFF, sel); return; }
   hi_step(again);
 }
+static void lp_rekey(void);
+static void lp_moved(int by);
+/* e's loop comes back where there is none: the key is counted from where it was with it there, so that it is in the octave it
+   would be in had it stayed, however the key went meanwhile. Only octaves move here (the key is what it is): what was played
+   and not kept yet stays where it was played. */
+static void hi_home(const hist *e)
+{
+  if (agp_set.lp_full != 1 || e->home < 0) return;
+  const int by = e->hoff + tr_near(agp_set.key - e->home) - lp_tr;
+  if (by % 12) return;                               /* (it was made while the loops did not go with the key) */
+  lp_home = e->home; lp_off = e->hoff;
+  if (!by) return;
+  lp_moved(by);
+  for (int t = 0; t < AG_TRACKS; t++) for (uint32_t i = kr_t[t]; i != kr_w[t]; i++) KR(t, i)->tr = (int16_t)(KR(t, i)->tr + by);
+}
 static void hi_step(int again)                       /* (there is one) */
 {
+  lp_rekey();                                        /* (a key that came in this same block has not moved the loops yet) */
   const uint32_t g = HI[ho[again ? hi_at : hi_at - 1]].grp;
   int n = 0, ok = 1, in = 0, whole = 0, t = 0, s = 0;
   while (ok && (again ? hi_at < hi_n : hi_at > 0)) {
     hist *e = &HI[ho[again ? hi_at : hi_at - 1]];
     if (e->grp != g) break;
     t = e->t; s = e->s; whole = e->whole; in = again ? e->came : !e->came;
+    if (in && !lp_any()) hi_home(e);
     ok = in ? hi_in(e) : hi_out(e);
     if (e->keep) { kr_from[t] = again ? e->kr1 : e->kr0; }
     kp_last[t] = -1;
@@ -1973,7 +1992,6 @@ static void lp_stay(void)                            /* PE_STAY */
    1 written; 0 refused (SAY_SLOTS_FULL / SAY_FULL). Nothing of memory or history is touched before every note and the
    memory need are checked. */
 static lev LWT[2 * GLOW_LOOP_MAX_NOTES];
-static void lp_rekey(void);
 static int lp_write_notes(int t, int s, int flags, int bars, const glow_note *notes, int n)
 {
   if (t < 0 || t >= AG_TRACKS || s < 0 || s >= AGL_SLOTS || bars < 1 || n < 1 || n > GLOW_LOOP_MAX_NOTES) return 0;
@@ -2169,14 +2187,9 @@ static void lp_advance(void)
 }
 
 #ifdef AG_LOOP_SLOTS
-static void lp_rekey(void)                           /* the key moved: the loops with it, at once */
+static void lp_moved(int by)                         /* every loop is played so many semitones further away; what sounds is not touched */
 {
-  if (!agp_set.lp_full) { lp_home_here(); return; }
-  if (agp_set.lp_full == 2) return;                  /* (a song is being opened: the key that comes is its own) */
-  if (lp_home < 0) lp_home_here();
-  const int to = lp_off + tr_near(agp_set.key - lp_home), by = to - lp_tr;
-  if (!by) return;
-  lp_tr = to;
+  lp_tr += by;
   for (int t = 0; t < AG_TRACKS; t++) {
     const int kit = is_kit(t), kit2 = tw_kit(t, 1);
     for (int s = 0; s < AGL_SLOTS; s++) {
@@ -2192,6 +2205,18 @@ static void lp_rekey(void)                           /* the key moved: the loops
 #ifdef AG_TWO
     if (kit2) for (int i = 0; i < hi_n; i++) if (HI[ho[i]].t == t) for (int l = 0; l < AGL_LAYERS; l++) HI[ho[i]].k.tr2[l] = (int16_t)(HI[ho[i]].k.tr2[l] + by);
 #endif
+  }
+}
+static void lp_rekey(void)                           /* the key moved: the loops with it, at once */
+{
+  if (!agp_set.lp_full) { lp_home_here(); return; }
+  if (agp_set.lp_full == 2) return;                  /* (a song is being opened: the key that comes is its own) */
+  if (lp_home < 0) lp_home_here();
+  const int to = lp_off + tr_near(agp_set.key - lp_home), by = to - lp_tr;
+  if (!by) return;
+  lp_moved(by);
+  for (int t = 0; t < AG_TRACKS; t++) {
+    const int kit = is_kit(t), kit2 = tw_kit(t, 1);
     for (int j = 0; j < LP_POLY; j++) {              /* (what sounds in them goes on in the new key; what is nearly over ends) */
       if (LN[t][j].on != 1 || (LE_IN_TWO(LN[t][j].k) ? kit2 : kit) || ln_left(t, &LN[t][j]) < U_BEAT / 2) continue;
       const int s = ct_find(SRC_LOOP, t, j);

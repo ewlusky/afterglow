@@ -107,10 +107,14 @@ struct HubPage: View {
     }
   }
 
-  private func tapped(player t: Int) {
-    desk.step(to: t)
-    into = t
+  /// The chain that the shelf puts things on, of a player or of everything; the player steps to the front.
+  private func face(_ c: Int) {
+    if c < GlowStage.tracks { desk.step(to: c) }
+    into = c
     aim = nil
+  }
+  private func tapped(player t: Int) {
+    face(t)
     if let i = module(of: t) { picked = i.id }
   }
   private func tapped(place p: Int) {
@@ -120,9 +124,7 @@ struct HubPage: View {
   }
   /// The effects, to put one in; or the ready-made chains, when those are what is being looked at.
   private func fillChain(_ c: Int) {
-    if c < GlowStage.tracks { desk.step(to: c) }
-    into = c
-    aim = nil
+    face(c)
     search = ""
     let shelf = kind == .shelf(.chains) ? HubShelf.chains : .effects
     kind = .shelf(shelf)
@@ -153,16 +155,12 @@ struct HubPage: View {
       }
       picked = id
     }
-    if c < GlowStage.tracks { desk.step(to: c) }
-    into = c
-    aim = nil
+    face(c)
     return true
   }
   private func drop(_ load: RackLoad, player t: Int) -> Bool {
     guard case .module(let id) = load, let i = list.item(id), i.fitsPlayer, let s = i.first(loved: desk.finds.loved) else { return false }
-    desk.step(to: t)
-    into = t
-    aim = nil
+    face(t)
     picked = id
     desk.put(s)
     return true
@@ -379,7 +377,7 @@ private struct RackPlayer: View {
       .contentShape(Rectangle())
     }
     .buttonStyle(Dims())
-    .dropDestination(for: String.self) { words, _ in words.first.flatMap(RackLoad.init(words:)).map(drop) ?? false } isTargeted: { over = $0 }
+    .takesModules($over, drop)
     .accessibilityElement(children: .ignore)
     .accessibilityLabel("\(Seats.name(track)): \(desk.names[track]), \(under(of))")
     .accessibilityAddTraits(desk.front == track ? [.isButton, .isSelected] : .isButton)
@@ -441,7 +439,7 @@ private struct RackPlace: View {
       ZStack {
         RackPart(name: "well", corner: 22).brightness(over ? 0.25 : waits ? 0.16 : 0)
         if let o = o {
-          let ink = of?.look.map { Ink($0) } ?? Ink.bone
+          let ink = of.ink
           Cartridge(colour: over ? .white : ink.main, off: o.off) { LinearGradient(colors: [ink.panel.color, Ink.ground.color], startPoint: .top, endPoint: .bottom) }.padding(1)
         } else {
           RoundedRectangle(cornerRadius: 9, style: .continuous).stroke(line.color, lineWidth: 2).padding(10).opacity(waits || over ? 1 : 0)
@@ -458,7 +456,7 @@ private struct RackPlace: View {
         Button(role: .destructive) { desk.takeOut(place) } label: { Label("Take it out", systemImage: "minus.circle") }
       }
     }
-    .dropDestination(for: String.self) { words, _ in words.first.flatMap(RackLoad.init(words:)).map(drop) ?? false } isTargeted: { over = $0 }
+    .takesModules($over, drop)
     .accessibilityElement(children: .ignore)
     .accessibilityLabel("\(Seats.whole(c)), effect \(place % EffectChains.long + 1)")
     .accessibilityValue(o.map { (of?.name ?? "not in this version") + ($0.off ? ", off" : "") } ?? "empty")
@@ -522,8 +520,8 @@ private struct HubCard: View {
   let chosen: Bool
 
   var body: some View {
-    let of = item.instrument, ink = of?.look.map { Ink($0) } ?? Ink.bone, who = Array(Set(players + chains)).sorted()
-    Cartridge(colour: of == nil ? RGB(item.shelf == .packs ? 0xC79A5B : 0x8496A2) : ink.main, name: item.name) { HubWindow(item: item, of: of, turns: turns, ink: ink) }
+    let of = item.instrument, ink = of.ink, who = Array(Set(players + chains)).sorted()
+    Cartridge(colour: of == nil ? item.plain : ink.main, name: item.name) { HubWindow(item: item, of: of, turns: turns, ink: ink) }
       .overlay(alignment: .topTrailing) {
         HStack(spacing: 3) { ForEach(who, id: \.self) { t in lamp(t < GlowStage.tracks ? Ink.track(t).main : Ink.cream) } }.padding(12)
       }
@@ -592,8 +590,8 @@ private struct HubDetail: View {
 
   /// It moves while it lies in the hand.
   private func picture(_ of: GlowInstrument?) -> some View {
-    let ink = of?.look.map { Ink($0) } ?? Ink.bone
-    return Cartridge(colour: of == nil ? RGB(item.shelf == .packs ? 0xC79A5B : 0x8496A2) : ink.main) {
+    let ink = of.ink
+    return Cartridge(colour: of == nil ? item.plain : ink.main) {
       if turns.isEmpty { HubWindow(item: item, of: of, turns: turns, ink: ink) } else {
         TimelineView(.animation(minimumInterval: 1.0 / 30, paused: calm)) { time in
           HubWindow(item: item, of: of, turns: turns, ink: ink, now: calm ? nil : time.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 3600))
@@ -632,7 +630,7 @@ private struct HubDetail: View {
           }
         }
       } label: {
-        Image(systemName: "ellipsis").font(.system(size: 17, weight: .bold)).foregroundColor(words.color).frame(width: 56, height: 48).background(RackPart(name: "knob", corner: 20).colorMultiply(Ink.raised.mix(.white, 0.16).color).padding(-4)).contentShape(Rectangle())
+        OtherPlaces(words: words)
       }
       .accessibilityLabel("Other places for it")
     }
@@ -657,7 +655,7 @@ private struct HubDetail: View {
   }
 
   private func chainPart(_ of: GlowInstrument?) -> some View {
-    let ink = of?.look.map { Ink($0) } ?? Ink.bone
+    let ink = of.ink
     return TurnSign(turns: [Strand.Turn(name: of?.name ?? "", about: of?.about ?? "")], main: ink.main, high: ink.high).background(Ink.ground.color)
   }
 
@@ -688,7 +686,7 @@ private struct HubDetail: View {
         // (one that answers to notes is played by a player of its own: its pads, its loops)
         Button("Play it as \(Seats.the(desk.front))") { if let s = item.first(loved: desk.finds.loved) { desk.put(s) } }
       } label: {
-        Image(systemName: "ellipsis").font(.system(size: 17, weight: .bold)).foregroundColor(words.color).frame(width: 56, height: 48).background(RackPart(name: "knob", corner: 20).colorMultiply(Ink.raised.mix(.white, 0.16).color).padding(-4)).contentShape(Rectangle())
+        OtherPlaces(words: words)
       }
       .accessibilityLabel("Other places for it")
     }
@@ -776,4 +774,30 @@ private extension StageDesk {
   func put(_ s: HubItem.Sound) {
     if let n = s.number { choose(n) } else if let m = mine(SoundShelf.id(s.id)) { choose(m) }
   }
+}
+
+private extension View {
+  /// A module that is carried here, or another place of the rack.
+  func takesModules(_ over: Binding<Bool>, _ drop: @escaping (RackLoad) -> Bool) -> some View {
+    dropDestination(for: String.self) { words, _ in words.first.flatMap(RackLoad.init(words:)).map(drop) ?? false } isTargeted: { over.wrappedValue = $0 }
+  }
+}
+
+/// The knob beside a button that puts something in the usual place.
+private struct OtherPlaces: View {
+  let words: RGB
+  var body: some View {
+    Image(systemName: "ellipsis").font(.system(size: 17, weight: .bold)).foregroundColor(words.color).frame(width: 56, height: 48)
+      .background(RackPart(name: "knob", corner: 20).colorMultiply(Ink.raised.mix(.white, 0.16).color).padding(-4)).contentShape(Rectangle())
+  }
+}
+
+private extension Optional where Wrapped == GlowInstrument {
+  /// Its own colours; bone for one without any, or one that is not in this version.
+  var ink: Ink { self?.look.map { Ink($0) } ?? Ink.bone }
+}
+
+private extension HubItem {
+  /// The colour of what is no module: a pack, or a chain.
+  var plain: RGB { RGB(shelf == .packs ? 0xC79A5B : 0x8496A2) }
 }

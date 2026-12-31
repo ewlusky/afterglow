@@ -355,7 +355,7 @@ private struct SteerKnob: View {
   private struct Other { let ink: RGB, far: Double, deep: Bool }
   private func put(_ v: Double) {
     guard let i = desk.steer(hand, way, end, of.id, row.key) else { return }
-    desk.cable { $0.change(i) { $0.depth = abs(v) < 0.03 ? 0 : min(1, max(-1, v)) } }
+    desk.cable { $0.change(i) { $0.reach(min(1, max(-1, v))) } }
   }
   private func toggle() {
     if let i = desk.steer(hand, way, end, of.id, row.key) { desk.cable { $0.pull(i) } } else { desk.steers(hand, way, end, of, row.key) }
