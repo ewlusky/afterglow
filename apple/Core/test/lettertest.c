@@ -353,6 +353,41 @@ static void keys_and_rec(void)
   for (int i = 0; i < LK[2].nev; i++) in_order &= LEV_T(lev_at(&LK[2], i)) < L_of(&LK[2]);
   OK(in_order, "a layer over 3 bars in a letter of 4 keeps its laps in order (%d laps)", LK[2].nlap);
 }
+/* a loop that was away while the key moved comes back where it would be had it stayed: undone and done again, cleared and
+   undone, with another loop laid meanwhile, and what was played before is kept in its own octave */
+static int in_a(void) { int e = -1; for (int i = 0; i < LK[0].nev && e < 0; i++) if (LE_IS_ON(LEV_K(lev_at(&LK[0], i)))) e = i; return e < 0 ? -1 : lp_pitch(0, 0, LEV_K(lev_at(&LK[0], e)), (int)(lev_at(&LK[0], e)->w1 & 127u)); }
+static void key(int k) { agp_set.key = (uint8_t)k; block(); }
+static void step(int again) { ask(PE_STEP, again, 0); block(); }
+static void away_and_back(void)
+{
+  begin(1); take(0, 1, 40); step(0); key(7); key(2); step(1);
+  OK(in_a() == 42, "undone in C, done again in D by way of G: the note is a tone up (%d)", in_a());
+  key(7); OK(in_a() == 35, "and the key is counted from the one it was made in, as before (%d)", in_a());
+  begin(1); take(0, 1, 40); ask(PE_CLEAR, 0, 0); key(7); key(2); step(0);
+  OK(in_a() == 42, "cleared, and undone: the same (%d)", in_a());
+  begin(1); take(0, 1, 40); ask(PE_CLEAR, 0, 0); key(7); take(0, 1, 60);
+  const int nw = in_a(); key(2); const int nw2 = in_a(); step(0); step(0);
+  OK(in_a() == 42 && nw == 60 && nw2 == 55, "with another laid in G meanwhile, both are right (%d, %d, %d)", nw, nw2, in_a());
+  step(1); step(1); OK(in_a() == 55, "and the other one too when it comes again (%d)", in_a());
+  /* the same block brings the key and the step */
+  begin(1); take(0, 1, 40); step(0); key(7); agp_set.key = 2; step(1);
+  OK(in_a() == 42, "the key and the step in one moment: the same (%d)", in_a());
+  /* what was played while nothing was there */
+  begin(1); take(0, 1, 40); step(0); key(7); key(2); tap(1, 64, 0.5f, 0.5f); step(1);
+  { int n = -1; for (uint32_t i = kr_t[1]; i != kr_w[1]; i++) if (LE_IS_ON(KR(1, i)->k)) n = tr_note((int)(KR(1, i)->w1 & 127u), lp_tr - KR(1, i)->tr);
+    OK(n == 64, "what was played meanwhile can still be kept as it was played (%d)", n); }
+  /* anything, over and over: it is always where it would be had it stayed */
+  int bad = 0, seen = 0;
+  for (int r = 0; r < 200; r++) {
+    begin(r & 1); seed = (unsigned)r + 1; key(rnd(12)); const int home = agp_set.key;
+    take(0, 1, 40); if (in_a() != 40) bad++;
+    for (int i = 0; i < 40; i++) {
+      switch (rnd(4)) { case 0: step(0); break; case 1: step(1); break; case 2: ask(PE_CLEAR, 0, 0); block(); break; default: key(rnd(12)); }
+      if (LK[0].bars) { seen++; if (in_a() != 40 + tr_near(agp_set.key - home)) bad++; }
+    }
+  }
+  OK(!bad && seen > 1000, "200 rounds of keys, undo, redo and clear: the loop was in its place every time it was there (%d times, %d wrong)", seen, bad);
+}
 static void counted_in(void)                         /* what is asked for while REC counts in leaves the take alone */
 {
   for (int how = 0; how < 2; how++) {
@@ -470,7 +505,7 @@ static void anything(int rounds)                     /* random playing: nothing 
 int main(int argc, char **argv)
 {
   setvbuf(stdout, 0, _IOLBF, 0);
-  lengths(); round_in_letter(); ways(); arrangement(); mixed(); effects(); a_copy(); kept(); keys_and_rec(); counted_in(); early(); keep_that(); full(); anything(argc > 1 ? atoi(argv[1]) : 40);
+  lengths(); round_in_letter(); ways(); arrangement(); mixed(); effects(); a_copy(); kept(); keys_and_rec(); away_and_back(); counted_in(); early(); keep_that(); full(); anything(argc > 1 ? atoi(argv[1]) : 40);
   printf(fails ? "lettertest: %d FAILED\n" : "lettertest: all as it should be\n", fails);
   return fails != 0;
 }
