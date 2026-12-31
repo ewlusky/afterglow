@@ -286,6 +286,7 @@ enum StageGuide {
       case .song: return Line(small: "One key and one speed for the whole stage.")
       case .songs: return Line(small: "Each song is kept as you play. Tap one to carry on.")
       case .instruments: return Line(small: "Every instrument plays the seat you give it.")
+      case .steer: return Line(small: "Give each way a knob, then slide or press on the pad.")
       }
     }
     switch m.page {
