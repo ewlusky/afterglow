@@ -353,10 +353,8 @@ final class StageDesk: ObservableObject {
     let knobs = synthKnobs, all = chains, strung = cables
     synthKnobs.reset(old.key)
     synthKnobs.keep(in: .standard)
-    change {
-      $0.clear(place)
-      $0.put(sound, at: place)
-    }
+    // (put over the old one, not after it: so it never has the old one's tag, by which a cable would find it)
+    change { $0.put(sound, at: place) }
     chainBefore = (chain: EffectChains.chain(of: place), id: sound, all: all, knobs: knobs.of.filter { k, _ in k == old.key }, cables: strung)
   }
   func unwear() {
