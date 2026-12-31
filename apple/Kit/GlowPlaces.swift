@@ -32,6 +32,8 @@ public final class GlowPlaces {
   private var busy = [Bool](repeating: false, count: GlowPlaces.count)
   /// Could not be made: not tried again and again.
   private var failed = Set<String>()
+  /// How often the engine had no room for one just then.
+  private var refused = [Int](repeating: 0, count: GlowPlaces.count)
   private let work = DispatchQueue(label: "com.evanlusky.glow.places", qos: .userInitiated)
   /// Longer than an effect takes to be passed by (ag_engine.c ins_run: 5 ms), with the buffers between.
   private static let pause = 0.06
@@ -86,9 +88,17 @@ public final class GlowPlaces {
     do {
       let ready = try made.get(), hand = ready.hand
       hand?.wear(turned?(w.key) ?? [:])
-      guard engine.put(ready, place: p) else { throw GlowLibrary.Failure("the engine did not take it") }
+      guard engine.put(ready, place: p) else {
+        refused[p] += 1
+        guard refused[p] < 5 else { throw GlowLibrary.Failure("the engine did not take it") }
+        // (too much is on its way to it, or it does not play yet: what stood there still does, and it is asked again)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.step(p) }
+        return
+      }
       held[p] = Held(key: w.key, hand: hand)
+      refused[p] = 0
     } catch {
+      refused[p] = 0
       failed.insert(w.key)
       engine.clear(place: p)
       held[p] = nil

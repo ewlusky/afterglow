@@ -269,7 +269,10 @@ final class StageDesk: ObservableObject {
     return (id: o.key, of: i.of, sound: i.sound)
   }
   func open(place: Int) {
-    guard effect(at: place) != nil else { return }
+    guard effect(at: place) != nil else {
+      if chains[place] != nil { model?.note = "This effect is not in this version of Atelier. Hold it to take it out." }
+      return
+    }
     placeOpen = place
     synthFace = true
   }

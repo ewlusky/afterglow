@@ -307,6 +307,12 @@ private struct HubChain: View {
         let place = chain * EffectChains.long + n
         Button { tap(place) } label: { one(all[n], desk.effect(at: place)?.of, line) }
           .buttonStyle(Dims())
+          .contextMenu {
+            if let o = all[n] {
+              Button { desk.change { $0.pass(place, !o.off) } } label: { Label(o.off ? "Switch it on" : "Switch it off", systemImage: "power") }
+              Button(role: .destructive) { desk.takeOut(place) } label: { Label("Take it out", systemImage: "minus.circle") }
+            }
+          }
           .accessibilityLabel("\(Seats.whole(chain)), effect \(n + 1)")
           .accessibilityValue(says(all[n], desk.effect(at: place)?.of))
       }
