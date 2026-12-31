@@ -1,17 +1,16 @@
 {
   "sounds": [
-    { "name": "Default Grains" },
-    { "name": "Fifth Stutter", "knobs": {
-      "time": 0.2, "rate": 12, "density": 70, "tilt": 20, "spread": 60, "detune": 1.0, "pitch": 7, "width": 50, "dry": 1, "wet": 0.5, "feedback": 0.2
-    } },
-    { "name": "Reverse Wash", "knobs": {
-      "time": 0.6, "rate": 8, "density": 80, "tilt": 80, "spread": 70, "detune": 1.05, "pitch": -12, "width": 80, "dry": 0.8, "wet": 0.5, "feedback": 0.25
-    } },
-    { "name": "Glitch Cloud", "knobs": {
-      "time": 0.12, "rate": 30, "density": 35, "tilt": 15, "spread": 90, "detune": 1.2, "pitch": 5, "width": 40, "dry": 1, "wet": 0.45, "feedback": 0.15
-    } },
-    { "name": "Low Drone", "knobs": {
-      "time": 1.2, "rate": 4, "density": 90, "tilt": 60, "spread": 40, "detune": 1.01, "pitch": -7, "width": 70, "dry": 0.9, "wet": 0.5, "feedback": 0.2
-    } }
+    {"name": "Default Grains"},
+    {"name": "Fifth Stutter", "knobs": {"time": 0.2, "rate": 12, "density": 70, "tilt": 20, "spread": 60, "detune": 1.0, "pitch": 7, "width": 50, "dry": 1, "wet": 0.5, "feedback": 0.2, "level": -0.7}},
+    {"name": "Reverse Wash", "knobs": {"time": 0.6, "rate": 8, "density": 80, "tilt": 80, "spread": 70, "detune": 1.05, "pitch": -12, "width": 80, "dry": 0.8, "wet": 0.5, "feedback": 0.25, "level": 2.9}},
+    {"name": "Glitch Cloud", "knobs": {"time": 0.12, "rate": 30, "density": 35, "tilt": 15, "spread": 90, "detune": 1.2, "pitch": 5, "width": 40, "dry": 1, "wet": 0.45, "feedback": 0.15}},
+    {"name": "Low Drone", "knobs": {"time": 1.2, "rate": 4, "density": 90, "tilt": 60, "spread": 40, "detune": 1.01, "pitch": -7, "width": 70, "dry": 0.9, "wet": 0.5, "feedback": 0.2, "level": 1.5}},
+    {"name": "Choir of Splinters", "knobs": {"time": 0.5, "rate": 22, "density": 90, "tilt": 50, "spread": 80, "detune": 1.01, "pitch": 0, "width": 90, "dry": 0.9, "wet": 0.6, "feedback": 0.35, "chord": 3, "forward": 1, "low": 250, "bright": 7000, "level": 1.1}},
+    {"name": "Minor Weather", "knobs": {"time": 0.9, "rate": 14, "density": 100, "tilt": 60, "spread": 100, "detune": 1.02, "pitch": -12, "width": 100, "dry": 0.8, "wet": 0.7, "feedback": 0.4, "chord": 4, "forward": 0.5, "bright": 3500, "level": 1.6}},
+    {"name": "Ticker Tape", "knobs": {"time": 0.25, "rate": 8, "density": 8, "tilt": 2, "spread": 0, "pitch": 0, "width": 80, "dry": 1, "wet": 0.6, "feedback": 0.3, "sync": 1, "forward": 1, "low": 400}},
+    {"name": "Starlings", "knobs": {"time": 0.4, "rate": 45, "density": 20, "tilt": 30, "spread": 100, "detune": 1.5, "pitch": 12, "width": 100, "dry": 1, "wet": 0.5, "feedback": 0.3, "low": 900}},
+    {"name": "Held Breath", "knobs": {"time": 1.4, "rate": 18, "density": 100, "tilt": 50, "spread": 100, "detune": 1.01, "pitch": 0, "width": 100, "dry": 0.7, "wet": 0.8, "feedback": 0.7, "forward": 1, "chord": 1, "low": 120, "bright": 5000}},
+    {"name": "Bowed Shadow", "knobs": {"time": 0.35, "rate": 20, "density": 60, "tilt": 90, "spread": 30, "pitch": -5, "width": 60, "dry": 0.85, "wet": 0.65, "feedback": 0.5, "chord": 2, "bright": 2500, "level": -0.4}},
+    {"name": "Loose Tape", "knobs": {"time": 0.18, "rate": 15, "density": 50, "tilt": 50, "spread": 15, "detune": 1.06, "pitch": 0, "width": 100, "dry": 0.8, "wet": 0.7, "forward": 1, "feedback": 0.1, "level": -0.4}}
   ]
 }

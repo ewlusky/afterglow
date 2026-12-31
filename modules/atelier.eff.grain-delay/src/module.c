@@ -1,7 +1,8 @@
 /* Grain Delay effect module for the Atelier module kit (agm.h, ABI 1).
  * SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky).
  * Stereo granular delay: timed grain clouds read from a delay line with fractional taps,
- * pan width, detune, pitch, density, tilt, spread, feedback, dry/wet and optional tempo sync.
+ * pan width, detune, pitch, density, tilt, spread, feedback, dry/wet and optional tempo sync;
+ * grains that play forwards or jump to the notes of a chord, two filters, and a freeze.
  * Its laws and constants follow GrainDelayState, grainTiming and DelayLine from EffectRack.cpp
  * in TROPIC, part of Solstice (MIT, Copyright (c) 2026 Ahmed Sabbour), with our fixes,
  * re-expressed with real row units. No externals; the stereo ring lives in the copy. */
@@ -10,7 +11,7 @@
 #include <string.h>
 #include "agm.h"
 
-#define GD_ROWS 12
+#define GD_ROWS 18
 #define GD_GRAINS 100
 #define GD_BLOCK 512
 #define GD_LIMIT 15.999f
@@ -20,7 +21,8 @@
 enum {
     GD_TIME = 0, GD_RATE = 1, GD_DENSITY = 2, GD_TILT = 3, GD_SPREAD = 4,
     GD_DETUNE = 5, GD_PITCH = 6, GD_WIDTH = 7, GD_DRY = 8, GD_WET = 9,
-    GD_FEEDBACK = 10, GD_SYNC = 11
+    GD_FEEDBACK = 10, GD_SYNC = 11,
+    GD_FORWARD = 12, GD_CHORD = 13, GD_FREEZE = 14, GD_LOW = 15, GD_BRIGHT = 16, GD_LEVEL = 17
 };
 
 typedef struct {
@@ -40,6 +42,9 @@ typedef struct {
     double slide_step;
     int slide_left, peak, end, block_offset;
     double prev_in[2], prev_out[2];
+    double forward, frozen, frozen_to, frozen_step;
+    size_t hold;                         /* how long a frozen piece is */
+    double low_k, high_k, low[2], high[2], level;
     unsigned long long rng;
     gd_grain grains[GD_GRAINS];
     int active;
@@ -48,13 +53,16 @@ typedef struct {
 } gd_state;
 
 static const float gd_defaults[GD_ROWS] = {
-    0.32f, 10.0f, 60.0f, 50.0f, 50.0f, 1.0f, 12.0f, 40.0f, 1.0f, 0.4f, 0.15f, 0.0f
+    0.32f, 10.0f, 60.0f, 50.0f, 50.0f, 1.0f, 12.0f, 40.0f, 1.0f, 0.4f, 0.15f, 0.0f,
+    0.0f, 0.0f, 0.0f, 20.0f, 15000.0f, 0.0f
 };
 static const float gd_min[GD_ROWS] = {
-    0.1f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, -12.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f
+    0.1f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, -12.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+    0.0f, 0.0f, 0.0f, 20.0f, 500.0f, -24.0f
 };
 static const float gd_max[GD_ROWS] = {
-    2.0f, 50.0f, 100.0f, 100.0f, 100.0f, 2.0f, 12.0f, 100.0f, 1.0f, 1.0f, 1.0f, 1.0f
+    2.0f, 50.0f, 100.0f, 100.0f, 100.0f, 2.0f, 12.0f, 100.0f, 1.0f, 1.0f, 1.0f, 1.0f,
+    1.0f, 4.0f, 1.0f, 2000.0f, 15000.0f, 12.0f
 };
 
 static float gd_clamp(float v, float lo, float hi, float fallback)
@@ -257,6 +265,10 @@ static void gd_recompute(gd_state *st)
     st->wet = (double)gd_mixer_gain((float)wet_norm);
     st->feedback = fmin(0.8, feedback);   /* keep the grain loop fading at the top */
     st->sync = sync;
+    st->forward = st->rows_s[GD_FORWARD];
+    st->low_k = st->rows_s[GD_LOW] <= 20.01 ? 0.0 : 1.0 - exp(-2.0 * GD_PI * st->rows_s[GD_LOW] / st->sr);
+    st->high_k = st->rows_s[GD_BRIGHT] >= 14999.0 ? 1.0 : 1.0 - exp(-2.0 * GD_PI * st->rows_s[GD_BRIGHT] / st->sr);
+    st->level = st->rows_s[GD_LEVEL] == 0.0 ? 1.0 : pow(10.0, st->rows_s[GD_LEVEL] / 20.0);
     x = (semis / 12.0) * log(2.0);
     p = (128.0 + x) / (128.0 - x);
     for (int i = 0; i < 6; ++i) p *= p;
@@ -278,6 +290,9 @@ static void gd_reset_state(gd_state *st)
     st->prev_in[0] = st->prev_in[1] = 0.0;
     st->prev_out[0] = st->prev_out[1] = 0.0;
     st->rng = 1ULL;
+    st->low[0] = st->low[1] = st->high[0] = st->high[1] = 0.0;
+    st->frozen = st->rows[GD_FREEZE] >= 0.5f ? 1.0 : 0.0;
+    st->hold = (size_t)fmax(0.5 * st->sr, st->target);
     st->scope_at = 0;
     memset(st->scope_x, 0, sizeof(st->scope_x));
 }
@@ -361,9 +376,22 @@ static void gd_launch(gd_state *st)
         double angle = half_pi * (side == 0 ? pan : 1.0 - pan);
         if (st->active < GD_GRAINS) {
             gd_grain *g = &st->grains[st->active++];
+            const int chord = (int)lrintf(st->rows[GD_CHORD]);
             double a1 = angle * angle, a2 = (half_pi - angle) * (half_pi - angle);
             g->position = position;
+            if (chord > 0) {                       /* each grain takes a note of the chord */
+                static const signed char notes[5][6] = {
+                    { 0, 0, 0, 0, 0, 0 }, { 0, 0, 12, 12, -12, 12 }, { 0, 7, 12, 0, 7, -5 },
+                    { 0, 4, 7, 12, 0, 7 }, { 0, 3, 7, 12, 0, 7 } };
+                speed *= exp2((double)notes[chord > 4 ? 4 : chord][(int)(6.0 * gd_random(st)) % 6] / 12.0);
+            }
             g->step = speed;
+            if (st->forward > 0.0 && gd_random(st) < st->forward) {
+                /* forwards, and far enough back not to run past what is there */
+                const double back = (speed - 1.0) * (double)st->end + 4.0;
+                if (st->delay - position < back) g->position = st->delay - back;
+                g->step = -speed;
+            }
             g->left = st->gain * (1.0 - a1 * (scale - (scale / 12.0) * a1));
             g->right = st->gain * (1.0 - a2 * (scale - (scale / 12.0) * a2));
             g->age = 0;
@@ -376,7 +404,7 @@ static void gd_launch(gd_state *st)
 static void gd_process_frame(gd_state *st, float *ring, float raw_l, float raw_r,
                              float *out_l, float *out_r)
 {
-    double output_l = 0.0, output_r = 0.0;
+    double output_l = 0.0, output_r = 0.0, wet[2];
     double in_l, in_r, next_l = 0.0, next_r = 0.0;
     float yl, yr;
 
@@ -390,9 +418,8 @@ static void gd_process_frame(gd_state *st, float *ring, float raw_l, float raw_r
         double window = g->age < g->peak
             ? (double)g->age / (double)g->peak
             : (double)(g->end - g->age) / (double)(g->end - g->peak);
-        double offset = st->delay - g->position;
-        if (offset >= 0.0) {
-            double tap = (double)st->block_offset + 1.0 + offset;
+        const double tap = (double)st->block_offset + 1.0 + st->delay - g->position;
+        if (tap >= 1.0) {
             output_l += (2.0 * window * g->left) * gd_read(st, ring, 0, tap);
             output_r += (2.0 * window * g->right) * gd_read(st, ring, 1, tap);
         }
@@ -426,10 +453,25 @@ static void gd_process_frame(gd_state *st, float *ring, float raw_l, float raw_r
         if (ch == 0) next_l = (double)gd_finite_sample(next);
         else next_r = (double)gd_finite_sample(next);
     }
+    /* frozen, the line hears nothing new: it writes its own last piece again */
+    st->frozen += st->frozen_step;
+    if (st->frozen > 0.0) {
+        next_l += st->frozen * (gd_read(st, ring, 0, (double)st->hold) - next_l);
+        next_r += st->frozen * (gd_read(st, ring, 1, (double)st->hold) - next_r);
+    }
     gd_write(st, ring, next_l, next_r);
-    yl = gd_limit(gd_finite_sample(st->dry * in_l + st->wet * output_l));
-    yr = gd_limit(gd_finite_sample(st->dry * in_r + st->wet * output_r));
-    if (st->dry == 1.0 && st->wet == 0.0) {
+    wet[0] = output_l; wet[1] = output_r;
+    for (int ch = 0; ch < 2; ++ch) {
+        st->high[ch] += st->high_k * (wet[ch] - st->high[ch]);
+        wet[ch] = st->high[ch];
+        st->low[ch] += st->low_k * (wet[ch] - st->low[ch]);
+        wet[ch] -= st->low[ch];
+        if (fabs(st->high[ch]) < 1e-30) st->high[ch] = 0.0;
+        if (fabs(st->low[ch]) < 1e-30) st->low[ch] = 0.0;
+    }
+    yl = gd_limit(gd_finite_sample(st->level * (st->dry * in_l + st->wet * wet[0])));
+    yr = gd_limit(gd_finite_sample(st->level * (st->dry * in_r + st->wet * wet[1])));
+    if (st->dry == 1.0 && st->wet == 0.0 && st->level == 1.0) {
         yl = (raw_l == raw_l && fabsf(raw_l) <= GD_LIMIT) ? raw_l : yl;
         yr = (raw_r == raw_r && fabsf(raw_r) <= GD_LIMIT) ? raw_r : yr;
     }
@@ -503,10 +545,18 @@ static void gd_render(void *me, const agm_io *io)
             if (changed) gd_recompute(st);
             else st->dirty = 0;
         }
+        {
+            const double to = st->rows[GD_FREEZE] >= 0.5f ? 1.0 : 0.0, by = (double)n / (0.030 * st->sr);
+            const double next = fmin(st->frozen + by, fmax(st->frozen - by, to));
+            if (st->frozen == 0.0 && to > 0.0) st->hold = (size_t)fmax(0.5 * st->sr, st->target);
+            st->frozen_step = (next - st->frozen) / n;
+            st->frozen_to = next;
+        }
         for (int sy = 0; sy < n; ++sy) {
             int i = done + sy;
             gd_process_frame(st, ring, in_l[i], in_r[i], &out_l[i], &out_r[i]);
         }
+        st->frozen = st->frozen_to;
         done += n;
     }
     if (io->light) for (int i = 0; i < AGM_SQUARES; ++i) io->light[i] = 0.0f;

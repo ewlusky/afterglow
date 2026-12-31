@@ -49,7 +49,7 @@
         {"module": "atelier.eff.grain-delay", "sound": "Reverse Wash", "knobs": {"wet": 0.35}},
         {"module": "atelier.eff.eq", "sound": "Honk Cut"},
         {"module": "atelier.eff.big-reverb", "sound": "Warm Cathedral", "knobs": {"mix": 0.4}},
-        {"module": "atelier.eff.utility-gain", "sound": "Unity", "knobs": {"gain": 4.5}}
+        {"module": "atelier.eff.utility-gain", "sound": "Unity", "knobs": {"gain": 1.5}}
       ] },
     { "id": "broken-radio", "name": "Broken Radio", "for": "any",
       "about": "Small, dirty and never quite in tune.",
