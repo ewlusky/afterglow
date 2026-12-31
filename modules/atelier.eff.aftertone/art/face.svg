@@ -1,11 +1,112 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 430" width="1000" height="430">
-  <rect width="1000" height="430" fill="#10141c"/>
-  <g fill="none" stroke="#ff8f5c">
-    <circle cx="500" cy="210" r="70" stroke-width="7" opacity="0.50"/>
-    <circle cx="500" cy="210" r="125" stroke-width="6" opacity="0.31"/>
-    <circle cx="500" cy="210" r="180" stroke-width="5" opacity="0.19"/>
-    <circle cx="500" cy="210" r="235" stroke-width="4" opacity="0.12"/>
-    <circle cx="500" cy="210" r="290" stroke-width="3" opacity="0.07"/>
-    <circle cx="500" cy="210" r="345" stroke-width="2" opacity="0.05"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 640">
+  <defs>
+    <linearGradient id="wood" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#241a0e"/>
+      <stop offset="0.5" stop-color="#1b1208"/>
+      <stop offset="1" stop-color="#0f0a05"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#e6bd74"/>
+      <stop offset="0.55" stop-color="#8a5f2a"/>
+      <stop offset="1" stop-color="#4a3014"/>
+    </linearGradient>
+    <linearGradient id="nut" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#54381a"/>
+      <stop offset="1" stop-color="#170f07"/>
+    </linearGradient>
+    <linearGradient id="strand" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#b9955c" stop-opacity="0.3"/>
+      <stop offset="0.5" stop-color="#f4e5ba" stop-opacity="0.95"/>
+      <stop offset="1" stop-color="#b9955c" stop-opacity="0.3"/>
+    </linearGradient>
+    <radialGradient id="plate" cx="0.35" cy="0.3" r="0.95">
+      <stop offset="0" stop-color="#3c2a14"/>
+      <stop offset="0.7" stop-color="#241708"/>
+      <stop offset="1" stop-color="#140d05"/>
+    </radialGradient>
+    <radialGradient id="mouth" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#33220f" stop-opacity="0.9"/>
+      <stop offset="0.65" stop-color="#1a1108" stop-opacity="0.8"/>
+      <stop offset="1" stop-color="#140d05" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="vig" cx="0.5" cy="0.45" r="0.8">
+      <stop offset="0.55" stop-color="#000000" stop-opacity="0"/>
+      <stop offset="1" stop-color="#000000" stop-opacity="0.55"/>
+    </radialGradient>
+  </defs>
+
+  <rect x="0" y="0" width="1000" height="640" fill="url(#wood)"/>
+  <path d="M0,332 C240,322 520,342 1000,330" stroke="#5a3a1c" stroke-opacity="0.22" stroke-width="1.6" fill="none"/>
+  <path d="M0,412 C300,424 640,402 1000,416" stroke="#5a3a1c" stroke-opacity="0.16" stroke-width="1.4" fill="none"/>
+  <path d="M0,484 C220,472 700,494 1000,480" stroke="#5a3a1c" stroke-opacity="0.12" stroke-width="1.2" fill="none"/>
+
+  <rect x="0" y="0" width="1000" height="212" fill="#000000" opacity="0.26"/>
+  <rect x="0" y="211" width="1000" height="2" fill="#d99a4e" opacity="0.3"/>
+
+  <g fill="url(#plate)" stroke="#d99a4e" stroke-opacity="0.38" stroke-width="1.4">
+    <circle cx="100" cy="69" r="40"/>
+    <circle cx="250" cy="69" r="40"/>
+    <circle cx="394" cy="59" r="31"/>
+    <circle cx="544" cy="59" r="31"/>
+    <circle cx="694" cy="59" r="31"/>
+    <circle cx="803" cy="54" r="26"/>
+    <circle cx="907" cy="54" r="26"/>
   </g>
+  <g fill="#d99a4e" opacity="0.6">
+    <circle cx="100" cy="69" r="2.8"/>
+    <circle cx="250" cy="69" r="2.8"/>
+    <circle cx="394" cy="59" r="2.8"/>
+    <circle cx="544" cy="59" r="2.8"/>
+    <circle cx="694" cy="59" r="2.8"/>
+    <circle cx="803" cy="54" r="2.8"/>
+    <circle cx="907" cy="54" r="2.8"/>
+  </g>
+
+  <ellipse cx="500" cy="392" rx="322" ry="112" fill="url(#mouth)"/>
+  <circle cx="500" cy="392" r="202" stroke="#d99a4e" stroke-opacity="0.16" stroke-width="2" fill="none"/>
+  <circle cx="500" cy="392" r="170" stroke="#d99a4e" stroke-opacity="0.1" stroke-width="2" fill="none"/>
+  <circle cx="500" cy="392" r="140" stroke="#d99a4e" stroke-opacity="0.07" stroke-width="2" fill="none"/>
+
+  <rect x="118" y="216" width="764" height="26" rx="13" fill="url(#gold)"/>
+  <rect x="118" y="216" width="764" height="4" rx="2" fill="#f2d9a0" opacity="0.45"/>
+
+  <g fill="url(#strand)">
+    <rect x="168.3" y="242" width="3.4" height="298"/>
+    <rect x="228.39" y="242" width="3.23" height="298"/>
+    <rect x="288.47" y="242" width="3.06" height="298"/>
+    <rect x="348.56" y="242" width="2.89" height="298"/>
+    <rect x="408.64" y="242" width="2.72" height="298"/>
+    <rect x="468.73" y="242" width="2.55" height="298"/>
+    <rect x="528.81" y="242" width="2.38" height="298"/>
+    <rect x="588.9" y="242" width="2.21" height="298"/>
+    <rect x="648.98" y="242" width="2.04" height="298"/>
+    <rect x="709.07" y="242" width="1.87" height="298"/>
+    <rect x="769.15" y="242" width="1.7" height="298"/>
+    <rect x="829.24" y="242" width="1.53" height="298"/>
+  </g>
+
+  <rect x="118" y="540" width="764" height="26" rx="13" fill="url(#nut)"/>
+  <rect x="118" y="540" width="764" height="3" rx="1.5" fill="#d99a4e" opacity="0.4"/>
+  <g fill="#d99a4e" opacity="0.5">
+    <circle cx="170" cy="553" r="3.2"/>
+    <circle cx="230" cy="553" r="3.2"/>
+    <circle cx="290" cy="553" r="3.2"/>
+    <circle cx="350" cy="553" r="3.2"/>
+    <circle cx="410" cy="553" r="3.2"/>
+    <circle cx="470" cy="553" r="3.2"/>
+    <circle cx="530" cy="553" r="3.2"/>
+    <circle cx="590" cy="553" r="3.2"/>
+    <circle cx="650" cy="553" r="3.2"/>
+    <circle cx="710" cy="553" r="3.2"/>
+    <circle cx="770" cy="553" r="3.2"/>
+    <circle cx="830" cy="553" r="3.2"/>
+  </g>
+
+  <rect x="126" y="568" width="748" height="68" rx="10" fill="#0a0602" opacity="0.7"/>
+  <rect x="126" y="568" width="748" height="68" rx="10" stroke="#3a2410" stroke-width="1.5" fill="none"/>
+
+  <circle cx="22" cy="618" r="6" fill="url(#gold)"/>
+  <circle cx="978" cy="618" r="6" fill="url(#gold)"/>
+
+  <rect x="0" y="0" width="1000" height="640" fill="url(#vig)"/>
 </svg>

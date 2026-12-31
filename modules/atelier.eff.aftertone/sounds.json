@@ -1,7 +1,16 @@
 {
   "sounds": [
-    { "name": "Third of a Second" },
-    { "name": "Slap", "knobs": { "time": 95, "again": 0.1, "mix": 0.3 } },
-    { "name": "Old Tape", "knobs": { "time": 480, "again": 0.7, "tone": 1800, "tape": 1 } }
+    { "name": "Sitar Bed", "tags": ["sitar", "warm"] },
+    { "name": "Piano Lid", "tags": ["piano", "bright"], "knobs": { "ring": 4, "bright": 6000, "hear": 0.5, "width": 0.45, "mix": 0.5 } },
+    { "name": "Temple Strings", "tags": ["deep", "long"], "knobs": { "ring": 16, "bright": 3600, "low": 36, "octaves": 3, "width": 0.8, "mix": 0.6 } },
+    { "name": "Glint", "tags": ["drums", "sparkle"], "knobs": { "ring": 1.1, "bright": 9000, "low": 60, "hear": 0.7, "width": 0.9, "mix": 0.45 } },
+    { "name": "Cathedral", "tags": ["dark", "drone"], "knobs": { "ring": 18, "bright": 700, "low": 43, "octaves": 1, "hear": 0.45, "width": 0.75, "mix": 0.62 } },
+    { "name": "Glass Harp", "tags": ["glass", "high"], "knobs": { "ring": 9, "bright": 8000, "low": 55, "width": 0.6, "mix": 0.5 } },
+    { "name": "Drum Salon", "tags": ["drums", "room"], "knobs": { "ring": 2.2, "bright": 4200, "low": 40, "hear": 0.8, "width": 0.7, "mix": 0.5 } },
+    { "name": "Wire Chorus", "tags": ["narrow", "plain"], "knobs": { "ring": 9, "bright": 3000, "low": 45, "octaves": 1, "hear": 0.6, "width": 0.15 } },
+    { "name": "Harp Bloom", "tags": ["wide", "bloom"], "knobs": { "ring": 13, "bright": 3400, "low": 43, "octaves": 4, "hear": 0.5, "width": 1, "mix": 0.6 } },
+    { "name": "Deep Well", "tags": ["sub", "dark"], "knobs": { "ring": 12, "bright": 800, "low": 24, "octaves": 1, "hear": 0.5, "width": 0.3 } },
+    { "name": "Barely There", "tags": ["subtle", "glue"], "knobs": { "ring": 12, "bright": 2300, "hear": 0.4, "width": 0.55, "mix": 0.3 } },
+    { "name": "Quick Answer", "tags": ["tight", "rhythm"], "knobs": { "ring": 2.8, "bright": 3400, "low": 47, "hear": 0.65, "width": 0.7, "mix": 0.4 } }
   ]
 }

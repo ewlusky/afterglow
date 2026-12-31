@@ -1,7 +1,9 @@
 /* parts.h - small parts that most effects need, written so that they pass the check: values that walk, delay lines whose place can
  * move, switches that don't click, a mix that leaves the sound alone at 0, a wave for the picture.
  * new.py puts a copy into your module's src folder, and that copy is yours: change it, and throw out what you don't use. The kit's own
- * copy can get better later without changing how a finished module sounds.
+ * copy can get better later without changing how a finished module sounds. Aftertone kept the parts as they came (only pt_pick waits
+ * unused) and added tame(), the soft edge its strings ring through; its pt_show draws the wave further up in view, because view 0..11
+ * belongs to the strings themselves.
  *
  * Everything lives in your copy's own memory, which starts as zeros. Nothing here is global. rate is the sample rate.
  * SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky). */
@@ -80,6 +82,16 @@ PART float pt_pole(float hz, float rate) { return 1 - expf(-6.2831853f * pt_clam
 PART float pt_low(float *mem, float x, float how) { *mem += (x - *mem) * how; if (fabsf(*mem) < 1e-15f) *mem = 0; return *mem; }
 PART float pt_dc(float *mem, float x, float rate) { return x - pt_low(mem, x, 75.4f / rate); }
 
+/* ---- a soft edge, added by Aftertone -------------------------------------------------------------------------------------------
+ * What runs through it never passes +-1: between +-1.5 it is x - x*x*x/6.75, flat outside, and the joins are smooth
+ * (at 1.5 it reaches exactly 1 with a slope of exactly 0). A string driven hard buzzes a little and cleans up as it
+ * rings; however loud the song is, the bank stays beside it. */
+PART float tame(float x) {
+  if (x > 1.5f) return 1.0f;
+  if (x < -1.5f) return -1.0f;
+  return x - x * x * x * 0.1481481f;                       /* (1/6.75: at 1.5 that is 3.375/6.75 = 1 exactly) */
+}
+
 /* ---- the end of the line --------------------------------------------------------------------------------------------------------
  * pt_mix: mix 0 is the sound as it came, to the last bit; 1 is the effect alone. Halfway neither is quieter than 0.7
  * pt_out: write every frame through it: no broken number, and nothing over the 16 an effect may reach */
@@ -95,7 +107,8 @@ PART float pt_out(float x) { return x == x ? pt_clamp(x, -15.9f, 15.9f) : 0; }
 PART float pt_chance(uint32_t *seed) { *seed = *seed * 1664525u + 1013904223u; return (float)(*seed >> 8) / 16777216.0f; }
 
 /* ---- the picture ---------------------------------------------------------------------------------------------------------------
- * pt_seen once per frame, pt_show at the end of render: view 0 to 63 is the wave, standing still, and view 64 how loud it is */
+ * pt_seen once per frame, pt_show at the end of render: the wave, standing still, at view 16 to 79, and how loud it
+ * is at 80. (Aftertone moved it up from 0: view 0 to 11 belongs to its strings.) */
 typedef struct { float x[256], sum, top; int n, at; } pt_wave;
 PART void pt_seen(pt_wave *w, float l, float r) {
   float v = 0.5f * (l + r), a = fabsf(v); w->sum += v; w->top = a > w->top ? a : w->top * 0.9998f;
@@ -104,7 +117,7 @@ PART void pt_seen(pt_wave *w, float l, float r) {
 PART void pt_show(const pt_wave *w, float *view) {
   int from = 0; if (!view) return;
   for (int i = 191; i > 0 && !from; i--) if (w->x[(w->at + i - 1) & 255] <= 0 && w->x[(w->at + i) & 255] > 0) from = i;
-  for (int i = 0; i < 64; i++) view[i] = pt_clamp(0.5f + 0.5f * w->x[(w->at + from + i) & 255], 0, 1);
-  view[64] = pt_clamp(w->top, 0, 1);
+  for (int i = 0; i < 64; i++) view[16 + i] = pt_clamp(0.5f + 0.5f * w->x[(w->at + from + i) & 255], 0, 1);
+  view[80] = pt_clamp(w->top, 0, 1);
 }
 #endif

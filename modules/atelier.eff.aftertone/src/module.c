@@ -1,56 +1,210 @@
-/* A plain echo, made of the parts in parts.h. It is where new.py starts an effect: change its sound, keep its shape.
- * SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky). */
+/* Aftertone - strings that nobody plays.
+ *
+ * Twelve tuned strings stand beside the song and ring along with whatever comes in, softly and for a long time:
+ * the free strings of a sitar, a piano with its pedal down. They are strung to the chord that sounds now (the
+ * song's key when no chord does), spread over the octaves the player chooses, the deepest on the left; when the
+ * chord moves, each string's reading place fades over to its new note in about 20 ms, one move at a time, and
+ * the ringing that was in the string rings on inside it.
+ *
+ * A string is a delay line one period long, played to by the sound that comes in, with two gentle one-pole
+ * dampers and a soft edge in its loop. The dampers' phase belongs to the loop's length, so the line is read a
+ * little early and every string is exactly in tune at every brightness. What rings on never passes +-1, however
+ * hard the song drives it: the bank stays beside the music, never over it.
+ *
+ * AGM_QUIET ducks the bank in about 2 ms, empties every line and keeps the strings deaf for the next 0.3 s:
+ * whatever keeps coming in, and whatever DC the input's own filter still holds after the song stops, nothing
+ * rings them back while they stop. Every knob walks once per frame, so a turn is always heard.
+ *
+ * SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky). Made with Atelier's module kit: parts.h began
+ * as the kit's atelier.eff.start (MIT) and keeps most of it; the rest is written for Aftertone. */
 #include "parts.h"
 
-enum { K_TIME, K_AGAIN, K_TONE, K_TAPE, K_MIX, K_LEVEL, K_N };             /* the rows of module.json, in order */
-#define LONGEST 1.5f                                                      /* seconds: the top of time */
+enum { K_MIX, K_RING, K_BRIGHT, K_HEAR, K_LOW, K_OCT, K_WIDTH, K_N };   /* the rows of module.json, in order */
 
-typedef struct {                                                          /* one copy. Nothing that changes lives outside it */
-  float rate, time;
-  pt_walk again, tone, mix, level;
-  pt_pick tape;
-  pt_line line[2]; pt_spot spot[2];
-  float low[2], dc[2];
+#define STRINGS 12        /* the strings of the bank */
+#define LONGEST 0.033f    /* seconds: the deepest string, C1 (32.7 Hz) */
+#define TRIM    0.065f    /* one string's voice beside what came in */
+#define DAMP    1.6f      /* the dampers sit this far above the Bright knob */
+
+typedef struct {          /* one copy. Nothing that changes lives outside it */
+  float rate, pole_hz, levstep, glide;
+  pt_walk mix, hear, ring, pole, width, low;
+  int oct, quiet, quiet_len, deaf, plan_wanted;
+  int chord_root, chord_bits, key_root, key_bits;
+  float hz[STRINGS], place[STRINGS], gain[STRINGS];
+  float gl[STRINGS], gr[STRINGS], glt[STRINGS], grt[STRINGS];
+  float lowst[STRINGS], lowst2[STRINGS], lev[STRINGS];
+  pt_line line[STRINGS]; pt_spot spot[STRINGS];
+  float drive_dc;
   pt_wave wave;
 } Me;
 
-static size_t size(float rate, const agm_files *f) { (void)f; return sizeof(Me) + 2 * pt_frames(LONGEST, rate) * sizeof(float); }
-static int open(void *me, float rate, const agm_files *f) {
-  Me *m = me; size_t n = pt_frames(LONGEST, rate); (void)f;
-  m->rate = rate; m->time = 0.3f * rate;
-  for (int s = 0; s < 2; s++) pt_lay(&m->line[s], (float *)(m + 1) + (size_t)s * n, n);
-  return 1;
+/* Where the strings sit: the notes of the harmony (the chord that sounds, else the key's scale), from the Low
+ * Note up through the Octaves, twelve of them spread evenly. Where the harmony is thinner than the bank, strings
+ * share a pitch a few cents apart, like the paired courses of a mandolin, and ring against each other. */
+static void rebuild(Me *m) {
+  int root = m->chord_bits ? m->chord_root : m->key_root;
+  int bits = m->chord_bits ? m->chord_bits : m->key_bits;
+  root = ((root % 12) + 12) % 12;
+  if (!bits) bits = 0xAB5;                                        /* nothing has been said: C major */
+  float base = m->low.now;
+  if (base < 24.0f) base = 24.0f;
+  if (base > 60.0f) base = 60.0f;
+  int lo = (int)(base + 0.5f), hi = lo + 12 * m->oct;
+
+  int ks[64], n = 0;                                             /* every note of the harmony in range */
+  for (int k = lo; k <= hi && n < 64; k++) {
+    int rel = ((k - root) % 12 + 12) % 12;
+    if (bits & (1 << rel)) ks[n++] = k;
+  }
+  if (n < 1) return;
+
+  float hzp = DAMP * m->pole_hz, top = 0.45f * m->rate;           /* where the dampers really are */
+  if (hzp > top) hzp = top;
+  if (hzp < 1.0f) hzp = 1.0f;
+  float a = 1.0f - expf(-6.2831853f * hzp / m->rate);             /* pt_pole's own making of them */
+  int used[64] = {0};
+  for (int s = 0; s < STRINGS; s++) {
+    int idx = (int)((float)s * (float)(n - 1) / 11.0f + 0.5f);
+    if (idx < 0) idx = 0;
+    if (idx >= n) idx = n - 1;
+    int rank = used[idx]++;
+    float key = (float)ks[idx] + (float)rank * 0.017f;           /* a doubled course rings a few cents apart */
+    float f = 440.0f * powf(2.0f, (key - 69.0f) / 12.0f);
+    m->hz[s] = f;
+    float w = 6.2831853f * f / m->rate;                          /* the dampers' phase, paid back to the pitch */
+    float ph = atan2f((1.0f - a) * sinf(w), 1.0f - (1.0f - a) * cosf(w));
+    m->place[s] = (6.2831853f - 2.0f * ph) / w;                 /* (a loop of place frames + two dampers = one period) */
+    if (m->place[s] < 2.05f) m->place[s] = 2.05f;
+  }
+}
+
+/* How the strings ring, and where they sit in the room: once per 32 frames is often enough. Ring is the same
+ * seconds for every string; the pans are only targets here and glide every frame below, so a turn of Width never
+ * steps. */
+static void regain(Me *m) {
+  float ring = m->ring.now;
+  if (ring < 0.05f) ring = 0.05f;
+  float wdt = m->width.now;
+  if (wdt < 0.0f) wdt = 0.0f;
+  if (wdt > 1.0f) wdt = 1.0f;
+  for (int s = 0; s < STRINGS; s++) {
+    float f = m->hz[s];
+    float g = f > 1.0f ? powf(10.0f, -3.0f / (ring * f)) : 0.0f; /* a 60 dB fall in Ring seconds, on every string */
+    if (g > 0.9995f) g = 0.9995f;                               /* and never a hair more: nothing rings on its own */
+    m->gain[s] = g;
+    float pos = wdt * (2.0f * (float)s / (float)(STRINGS - 1) - 1.0f);
+    float th = (pos + 1.0f) * 0.78539816f;                      /* equal power; the deepest string on the left */
+    m->glt[s] = cosf(th) * TRIM;
+    m->grt[s] = sinf(th) * TRIM;
+  }
 }
 
 static void say(void *me, const agm_event *e) {
   Me *m = me;
   if (e->what == AGM_KNOB) switch (e->index) {
-    case K_TIME:  m->time = e->v * 0.001f * m->rate; break;                /* (pt_place does the walking) */
-    case K_AGAIN: pt_to(&m->again, e->v, m->rate); break;
-    case K_TONE:  pt_to(&m->tone, pt_pole(e->v, m->rate), m->rate); break;
-    case K_TAPE:  pt_choose(&m->tape, e->v); break;
-    case K_MIX:   pt_to(&m->mix, e->v, m->rate); break;
-    case K_LEVEL: pt_to(&m->level, pt_gain(e->v), m->rate); break;
+    case K_MIX:    pt_to(&m->mix, e->v, m->rate); break;
+    case K_RING:   pt_to(&m->ring, e->v, m->rate); break;
+    case K_BRIGHT: m->pole_hz = pt_clamp(e->v, 300.0f, 12000.0f);           /* the strings' pitch sits inside the */
+                   pt_to(&m->pole, pt_pole(DAMP * m->pole_hz, m->rate), m->rate);  /* damping, so it retunes too */
+                   m->plan_wanted = 1; break;
+    case K_HEAR:   pt_to(&m->hear, e->v, m->rate); break;
+    case K_LOW:    pt_to(&m->low, e->v, m->rate); m->plan_wanted = 1; break;
+    case K_OCT:    { int v = (int)(e->v + 0.5f);
+                     if (v < 1) v = 1;
+                     if (v > 4) v = 4;
+                     if (v != m->oct) m->plan_wanted = 1;
+                     m->oct = v; } break;
+    case K_WIDTH:  pt_to(&m->width, e->v, m->rate); break;
   }
-  if (e->what == AGM_QUIET) for (int s = 0; s < 2; s++) { pt_forget(&m->line[s]); m->low[s] = m->dc[s] = 0; }
+  else if (e->what == AGM_KEY)   { m->key_root = e->index;   m->key_bits = e->id & 0xFFF;   m->plan_wanted = 1; }
+  else if (e->what == AGM_CHORD) { m->chord_root = e->index; m->chord_bits = e->id & 0xFFF; m->plan_wanted = 1; }
+  else if (e->what == AGM_QUIET) { m->quiet_len = (int)(0.002f * m->rate) + 2; m->quiet = m->quiet_len;   /* a 2 ms duck */
+                                 m->deaf = (int)(0.3f * m->rate) + 2; m->drive_dc = 0.0f; }                 /* then deaf a while */
 }
 
 static void render(void *me, const agm_io *io) {
   Me *m = me;
-  for (int i = 0; i < io->frames; i++) {
-    float again = pt_next(&m->again), tone = pt_next(&m->tone), mix = pt_next(&m->mix), level = pt_next(&m->level);
-    float up = pt_choice(&m->tape, m->rate), out[2];
-    for (int s = 0; s < 2; s++) {
-      float dry = io->in[s][i], wet = pt_low(&m->low[s], pt_place(&m->line[s], &m->spot[s], m->time, m->rate), tone);
-      if (m->tape.now) wet = tanhf(1.6f * wet) / 1.6f;                     /* tape: loud echoes get rounder */
-      wet *= up;
-      pt_write(&m->line[s], dry + again * pt_dc(&m->dc[s], wet, m->rate));
-      out[s] = io->out[s][i] = pt_out(level * pt_mix(dry, wet, mix));
+  for (int at = 0; at < io->frames; at += AGM_STEP) {             /* the slow work once per 32 frames */
+    int n = io->frames - at;
+    if (n > AGM_STEP) n = AGM_STEP;
+    if (m->plan_wanted || m->low.left) { rebuild(m); m->plan_wanted = 0; }   /* Low Note walks: follow it to the end */
+    regain(m);
+    for (int i = 0; i < n; i++) {
+      float mixv = pt_next(&m->mix), hearv = pt_next(&m->hear), polev = pt_next(&m->pole);
+      pt_next(&m->ring); pt_next(&m->width); pt_next(&m->low);    /* read once a step, but they must walk too */
+      for (int s = 0; s < STRINGS; s++) {                         /* the pans glide, so a turn of Width never steps */
+        m->gl[s] += (m->glt[s] - m->gl[s]) * m->glide;
+        m->gr[s] += (m->grt[s] - m->gr[s]) * m->glide;
+      }
+      float l = io->in[0][at + i], r = io->in[1][at + i];
+      float mid = 0.5f * (l + r);
+      if (!(mid > -1e30f && mid < 1e30f)) mid = 0.0f;             /* nothing broken ever reaches a string */
+      float drive;                                                /* what the strings hear: mono, and free of DC */
+      if (m->deaf) { m->deaf--; drive = 0.0f; }                   /* after AGM_QUIET they hear nothing for a while:
+                                                                    not the music, and not the DC the input's own
+                                                                    filter still holds - that tail rang them back */
+      else drive = pt_dc(&m->drive_dc, mid, m->rate);
+      float wetl = 0.0f, wetr = 0.0f;
+      for (int s = 0; s < STRINGS; s++) {
+        float rd = pt_place(&m->line[s], &m->spot[s], m->place[s], m->rate);
+        float d = pt_low(&m->lowst[s], rd, polev);
+        d = pt_low(&m->lowst2[s], d, polev);                      /* the string's material, twice over */
+        float v = tame(d * m->gain[s]);                           /* what rings on, with its soft edge */
+        wetl += v * m->gl[s];
+        wetr += v * m->gr[s];
+        float a = v < 0.0f ? -v : v;                              /* for the picture: how hard the string rings */
+        m->lev[s] = a > m->lev[s] ? a : m->lev[s] * m->levstep;
+        pt_write(&m->line[s], hearv * drive + v);                 /* the string is played to, and rings on */
+      }
+      if (m->quiet) {                                             /* AGM_QUIET: a 2 ms duck, then the lines are emptied */
+        float fade = (float)m->quiet / (float)m->quiet_len;
+        wetl *= fade;
+        wetr *= fade;
+        if (--m->quiet == 0) for (int s = 0; s < STRINGS; s++) {
+          pt_forget(&m->line[s]); m->lowst[s] = m->lowst2[s] = m->lev[s] = 0.0f;   /* nothing anywhere can ring them back */
+        }
+      }
+      float ol = pt_out(pt_mix(l, wetl, mixv)), orr = pt_out(pt_mix(r, wetr, mixv));
+      io->out[0][at + i] = ol;
+      io->out[1][at + i] = orr;
+      pt_seen(&m->wave, ol, orr);
     }
-    pt_seen(&m->wave, out[0], out[1]);
   }
-  if (io->light) for (int i = 0; i < AGM_SQUARES; i++) io->light[i] = 0;
-  pt_show(&m->wave, io->view);
+  if (io->view) {                                                 /* the strings seen to ring, and the voice */
+    for (int s = 0; s < STRINGS; s++) io->view[s] = pt_clamp(m->lev[s] * 1.7f, 0.0f, 1.0f);
+    for (int i = 12; i < 16; i++) io->view[i] = 0.0f;
+    pt_show(&m->wave, io->view);
+    for (int i = 81; i < AGM_VIEW; i++) io->view[i] = 0.0f;
+  }
+  if (io->light) {                                                /* the pad glows where its strings ring */
+    for (int c = 0; c < 5; c++) {
+      float b = 0.0f;
+      for (int s = 0; s < STRINGS; s++) if (s * 5 / STRINGS == c) { float v = m->lev[s]; if (v > b) b = v; }
+      b = pt_clamp(b * 1.7f, 0.0f, 1.0f);
+      for (int row = 0; row < 5; row++) io->light[row * 5 + c] = b;
+    }
+  }
+}
+
+static size_t size(float rate, const agm_files *f) {
+  (void)f;
+  return sizeof(Me) + (size_t)STRINGS * pt_frames(LONGEST, rate) * sizeof(float);
+}
+
+static int open(void *me, float rate, const agm_files *f) {
+  Me *m = me;
+  (void)f;
+  m->rate = rate;
+  m->pole_hz = 2600.0f;                                           /* the app's AGM_KNOB for every row replaces this */
+  m->key_root = 0; m->key_bits = 0xAB5;
+  m->oct = 2; m->plan_wanted = 1;
+  m->levstep = powf(2.0f, -1.0f / rate);                          /* a string's glow falls by half in a second */
+  m->glide = 1.0f - expf(-1.0f / (0.02f * rate));
+  size_t n = pt_frames(LONGEST, rate);
+  float *mem = (float *)(m + 1);
+  for (int s = 0; s < STRINGS; s++) pt_lay(&m->line[s], mem + (size_t)s * n, n);
+  return 1;
 }
 
 AGM_EXPORT(atelier_eff_aftertone) = { sizeof(agm_module), AGM_ABI, "atelier.eff.aftertone", size, open, 0, say, render, 0, 0, 0 };

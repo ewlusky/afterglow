@@ -4,16 +4,17 @@
   "family": "echo",
   "name": "Aftertone",
   "version": 1,
-  "about": "Not described yet.",
-  "tags": ["echo"],
-  "caps": { "abi": 1, "loadQ8": 4, "loadFrom": "guess" },
+  "about": "Strings tuned to the song's chord ring softly along with whatever plays, like a piano with its pedal down.",
+  "tags": ["sympathetic", "strings", "sitar", "drone", "sustain"],
+  "caps": { "abi": 1, "loadQ8": 10, "loadFrom": "guess" },
   "rows": [
-    { "key": "time", "index": 0, "name": "Time", "def": 330, "min": 20, "max": 1500, "unit": "ms", "curve": "log", "main": true },
-    { "key": "again", "index": 1, "name": "Again", "def": 0.4, "min": 0, "max": 0.95, "unit": "norm", "main": true },
-    { "key": "tone", "index": 2, "name": "Tone", "def": 5000, "min": 300, "max": 16000, "unit": "hz", "curve": "log", "main": true },
-    { "key": "tape", "index": 3, "name": "Tape", "def": 0, "min": 0, "max": 1, "unit": "bool", "main": false },
-    { "key": "mix", "index": 4, "name": "Mix", "def": 0.35, "min": 0, "max": 1, "unit": "norm", "main": true },
-    { "key": "level", "index": 5, "name": "Level", "def": 0, "min": -24, "max": 6, "unit": "db", "main": false }
+    { "key": "mix", "index": 0, "name": "Mix", "def": 0.55, "min": 0, "max": 1, "unit": "norm", "main": true },
+    { "key": "ring", "index": 1, "name": "Ring", "def": 8, "min": 1, "max": 20, "unit": "s", "curve": "log", "main": true },
+    { "key": "bright", "index": 2, "name": "Bright", "def": 4000, "min": 300, "max": 12000, "unit": "hz", "curve": "log", "main": true },
+    { "key": "hear", "index": 3, "name": "Hear", "def": 0.55, "min": 0, "max": 1, "unit": "norm", "main": true },
+    { "key": "low", "index": 4, "name": "Low Note", "def": 48, "min": 24, "max": 60, "unit": "semis", "main": true },
+    { "key": "octaves", "index": 5, "name": "Octaves", "def": 2, "min": 1, "max": 4, "unit": "count", "main": true },
+    { "key": "width", "index": 6, "name": "Width", "def": 0.65, "min": 0, "max": 1, "unit": "norm", "main": true }
   ],
   "ports": [
     { "key": "in", "name": "In", "kind": "sound", "dir": "in" },
@@ -21,28 +22,47 @@
   ],
   "faces": {
     "panel": [
-      { "name": "Echo", "sections": [
-        { "name": "Echo", "items": [ { "as": "knob", "row": "time" }, { "as": "knob", "row": "again" }, { "as": "knob", "row": "tone" }, { "as": "switch", "row": "tape" } ] },
-        { "name": "Out", "items": [ { "as": "knob", "row": "mix" }, { "as": "knob", "row": "level" } ] }
+      { "name": "Strings", "sections": [
+        { "name": "Voice", "items": [
+          { "as": "knob", "row": "ring" },
+          { "as": "knob", "row": "bright" },
+          { "as": "knob", "row": "hear" }
+        ] },
+        { "name": "Out", "items": [ { "as": "knob", "row": "mix" } ] }
+      ] },
+      { "name": "Tuning", "sections": [
+        { "name": "Where they sit", "items": [
+          { "as": "knob", "row": "low" },
+          { "as": "knob", "row": "octaves" },
+          { "as": "knob", "row": "width" }
+        ] }
       ] }
     ],
-    "lightpad": { "as": "field", "x": "time", "y": "again" }
+    "lightpad": { "as": "field", "x": "mix", "y": "hear", "press": "ring" },
+    "pencil": {
+      "press": { "row": "hear", "amount": 0.5 },
+      "tilt": { "row": "bright", "amount": 0.5 },
+      "roll": { "row": "width", "amount": 0.75 },
+      "assign": true
+    }
   },
   "look": {
-    "colors": { "back": "#10141c", "panel": "#1a2130", "ink": "#eef3ff", "accent": "#ff8f5c", "glow": "#ffd2b8" },
+    "colors": { "back": "#14100a", "panel": "#241a0e", "ink": "#f2e4c3", "accent": "#d99a4e", "glow": "#ffdca3" },
     "knob": "arc",
-    "letters": "plain",
+    "letters": "serif",
     "face": {
-      "height": 430,
+      "height": 640,
       "art": "art/face.svg",
       "items": [
-        { "as": "curve", "view": [0, 64], "draw": "ring", "x": 330, "y": 40, "w": 340, "h": 340, "color": "#ffd2b8", "glow": true },
-        { "as": "knob", "row": "time", "x": 60, "y": 60, "w": 150, "h": 150 },
-        { "as": "knob", "row": "again", "x": 110, "y": 260, "w": 110, "h": 110 },
-        { "as": "knob", "row": "tone", "x": 780, "y": 60, "w": 150, "h": 150 },
-        { "as": "knob", "row": "mix", "x": 700, "y": 270, "w": 90, "h": 90 },
-        { "as": "knob", "row": "level", "x": 800, "y": 270, "w": 90, "h": 90 },
-        { "as": "switch", "row": "tape", "x": 900, "y": 270, "w": 90, "h": 90 }
+        { "as": "curve", "view": [0, 12], "draw": "bars", "x": 140, "y": 250, "w": 720, "h": 280, "color": "#ffdca3", "glow": true, "blend": "add" },
+        { "as": "curve", "view": [16, 64], "draw": "line", "line": 5, "x": 140, "y": 574, "w": 720, "h": 52, "color": "#e8bd77", "glow": true },
+        { "as": "knob", "row": "mix", "x": 40, "y": 24, "w": 120, "h": 120 },
+        { "as": "knob", "row": "ring", "x": 190, "y": 24, "w": 120, "h": 120 },
+        { "as": "knob", "row": "bright", "x": 344, "y": 24, "w": 100, "h": 100 },
+        { "as": "knob", "row": "hear", "x": 494, "y": 24, "w": 100, "h": 100 },
+        { "as": "knob", "row": "low", "x": 644, "y": 24, "w": 100, "h": 100 },
+        { "as": "knob", "row": "octaves", "x": 758, "y": 24, "w": 90, "h": 90 },
+        { "as": "knob", "row": "width", "x": 862, "y": 24, "w": 90, "h": 90 }
       ]
     }
   }
