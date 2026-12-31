@@ -197,14 +197,20 @@ struct SynthFace: View {
 struct SynthArt: View {
   let module: String
   let file: String
-  private static let read = NSCache<NSString, UIImage>()
+  /// The pictures read so far, up to 160 MB of them unpacked (about two of the largest faces), and none after a warning that memory is short.
+  private static let read: NSCache<NSString, UIImage> = {
+    let c = NSCache<NSString, UIImage>()
+    c.totalCostLimit = 160 << 20
+    NotificationCenter.default.addObserver(c, selector: #selector(NSCache<NSString, UIImage>.removeAllObjects), name: UIApplication.didReceiveMemoryWarningNotification, object: nil)
+    return c
+  }()
 
   private var picture: UIImage? {
     if file.hasSuffix(".svg") { return UIImage(named: GlowInstrument.drawing(module, file)) }
     let name = (module + "/" + file) as NSString
     if let had = SynthArt.read.object(forKey: name) { return had }
     guard let url = GlowLibrary.file(of: module, file), let new = UIImage(contentsOfFile: url.path) else { return nil }
-    SynthArt.read.setObject(new, forKey: name)
+    SynthArt.read.setObject(new, forKey: name, cost: Int(new.size.width * new.scale * new.size.height * new.scale) * 4)
     return new
   }
   var body: some View { if let p = picture { Image(uiImage: p).resizable() } else { Color.clear } }
