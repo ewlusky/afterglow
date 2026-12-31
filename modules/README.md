@@ -37,7 +37,8 @@ app does the rest: it plays the module from any device, saves it in songs, loops
 ## Seven steps
 
 You need Python 3.9 or newer and a C compiler. If there is none, `python -m pip install ziglang` brings one on any
-computer, and the check finds it by itself.
+computer, and the check finds it by itself. **If you can't run anything,** such as an AI that only writes files, write it all the same, and say in
+SPEC.md what was never tried: we run the check and send you what it says.
 
 1. **Read** CONTRACT.md and the example's files.
 2. **Pick an id** that no folder here has: `atelier.syn.<name>` for an instrument, `atelier.eff.<name>` for an effect. It
@@ -77,6 +78,8 @@ the clicks, the crackle, the lean and the sound that never ends.
 | leans to one side | a lopsided distortion. Take out what lies under about 12 Hz at its end |
 | a global that changes | a table filled at start-up, or `static` state. Tables: `const` with the numbers written out, or fill them in `open` inside your own memory |
 | it calls ... | memory, files, locks, printing and clocks are not allowed anywhere in a module |
+| not silent after AGM_QUIET | something that still holds a little, such as the filter that takes out the lean, rings an emptied loop again. Empty everything, and let the loop hear nothing for a moment |
+| heard when a copy is new, and not when it is turned later | a value that is taken over once and then kept, or a walk to it that nobody goes on with. Read the knob again once per 32 frames |
 | still sounding 30 s after | a voice that never counts as finished. End it below about 0.0001 |
 | cents sharp or flat | a delay line that forgets the delay of the filter in its loop. The error grows with the key, so test high notes |
 | a held note does not hear these knobs | the value is read once, when the note begins. Read it once per 32 frames, and walk there |

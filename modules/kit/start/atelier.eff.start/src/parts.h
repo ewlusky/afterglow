@@ -49,7 +49,8 @@ PART float pt_choice(pt_pick *c, float rate) {
  *
  * Two ways to move the place it is read from, and both are smooth:
  * pt_read  at a place that moves a little with every frame (chorus, vibrato): the pitch bends, as on a tape
- * pt_place at a place that a knob sets: the old and the new place fade over in 20 ms, and the pitch stays */
+ * pt_place at a place that a knob sets: the old and the new place fade over in 20 ms, and the pitch stays.
+ *          A place that is asked for meanwhile waits until that is done */
 typedef struct { float *x; unsigned mask, at, kept; } pt_line;
 typedef struct { float a, b; int left, whole; } pt_spot;
 PART size_t pt_frames(float seconds, float rate) { size_t n = 64; while ((float)n < seconds * rate + 8) n *= 2; return n; }
@@ -75,6 +76,8 @@ PART float pt_place(const pt_line *d, pt_spot *s, float frames, float rate) {
 
 /* ---- filters --------------------------------------------------------------------------------------------------------------------
  * pt_low: takes the highs away above hz, gently (6 dB an octave); how = pt_pole(hz, rate). The highs alone: x - pt_low(...)
+ *         In a loop that has to be in tune it adds atan2((1 - how) * sin w, 1 - (1 - how) * cos w) / w frames, w = 2 pi hz / rate of the
+ *         tone. Take them off the line's length
  * pt_dc:  takes out what lies under about 12 Hz. At the end of whatever is lopsided, and in every loop that feeds itself */
 PART float pt_pole(float hz, float rate) { return 1 - expf(-6.2831853f * pt_clamp(hz, 1, 0.45f * rate) / rate); }
 PART float pt_low(float *mem, float x, float how) { *mem += (x - *mem) * how; if (fabsf(*mem) < 1e-15f) *mem = 0; return *mem; }

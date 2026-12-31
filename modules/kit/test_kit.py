@@ -47,6 +47,7 @@ BAD = [  # file, old, new, what the check must say
     (S, '"ratio": 3.5', '"ratio": 35', 'outside'),
     (S, '"Small Bell"', '"Glass Organ"', 'name of its own'),
     ('art/sun.svg', '<circle', '<image href="http://x/y.png"/><circle', 'plain drawing'),
+    (C, 'if (e->index >= 0 && e->index < K_N)', 'if (e->index >= 0 && e->index < K_N && !(e->index == K_WIDTH && m->age > 0))', 'not when it is turned later'),
     (EFF, END, EACH + '+= 0.1f;\n' + END, 'it leans to one side on a plain sine'),
     (EFF, END, EACH + '*= p->pos < 0.1 ? 1.0f : 0.1f;\n' + END, 'louder than it goes on'),
     (EFF, END, EACH + '*= p->row[R_GRIT] < 0.5f ? 1.0f : 0.4f;\n' + END, 'may crackle'),
@@ -54,7 +55,7 @@ BAD = [  # file, old, new, what the check must say
     (EFF, END, EACH + '*= p->row[R_STAY] < 0.5f ? 1.0f : 0.4f;\n' + END, 'switching these while it sounds clicks: stay'),
 ]
 
-WARNS = ('cents sharp', 'press changes nothing', 'dB louder than a soft one', 'may not draw', 'it leans to one side on a plain sine', 'louder than it goes on', 'may crackle', 'after the sound stopped it still sounds', 'switching these while it sounds clicks: stay')   # these pass, with a warning
+WARNS = ('not when it is turned later', 'cents sharp', 'press changes nothing', 'dB louder than a soft one', 'may not draw', 'it leans to one side on a plain sine', 'louder than it goes on', 'may crackle', 'after the sound stopped it still sounds', 'switching these while it sounds clicks: stay')   # these pass, with a warning
 
 
 def one(case):

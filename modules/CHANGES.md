@@ -2,6 +2,10 @@
 
 ## 31 December 2026
 
+- The check turns every knob again in a copy that already runs, and warns when only a new copy hears it.
+- CONTRACT.md says what the check plays through an effect and what it measures, how each way to `draw` a `curve` looks, what a set of notes may
+  hold, and which `main` knobs come first. README.md has two more things that go wrong the first time. An AI that wrote an effect from these
+  pages alone found the gaps.
 - `kit/new.py` makes a new module's folder from a small finished one, under your id and name. It passes the check at once.
 - An effect now starts from an echo built of `parts.h`: knobs that walk, delay lines whose place can move, switches that don't click, a mix,
   a picture. The copy in your folder is yours, so a finished module never changes because the kit did. Nothing asks you to use it.
