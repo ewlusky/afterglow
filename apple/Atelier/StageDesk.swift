@@ -141,6 +141,7 @@ final class StageDesk: ObservableObject {
     model.$returning.receive(on: DispatchQueue.main).sink { [weak self] _ in self?.look() }.store(in: &watching)
     model.$packs.receive(on: DispatchQueue.main).sink { [weak self] _ in self?.wantFaces() }.store(in: &watching)
     model.steered = { [weak self] in self?.wake() }
+    $cables.receive(on: DispatchQueue.main).sink { [weak self] _ in self?.lightSteers() }.store(in: &watching)
     model.$turned.removeDuplicates().sink { [weak self] now in self?.turned(from: model.turned, to: now) }.store(in: &watching)
     pictures.objectWillChange.receive(on: DispatchQueue.main).sink { [weak self] in self?.wake() }.store(in: &watching)
     pictures.start()
@@ -148,6 +149,7 @@ final class StageDesk: ObservableObject {
 
   /// The stage stands for the first time: what was kept is put back.
   private func begin(_ p: GlowStage.Picture) {
+    lightSteers()
     guard !ready, !p.strips.isEmpty, let engine = model?.engine else { return }
     (new, dials) = Dials.begin(engine, .standard)
     model?.loopsFollowKey()

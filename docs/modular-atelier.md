@@ -58,7 +58,7 @@ The order is always: touch, chords, arp, sound, its own effects, its level, effe
 ## Slice 1: Steer
 
 *Built on 31 December 2026, not yet tried on a real Lightpad.* A Lightpad, or a pad on the glass, moves knobs in place of playing notes. Loop something on the pad, tap its side button, and the loop goes on
-under it. It needs no track, so the four players stay as they are. The questions for its look are in issue #296.
+under it. It needs no track, so the four players stay as they are. How it looks and why is in [steer/](steer/README.md).
 
 - **Where it is.** Behind a pad's notes lies the chord pad or Steer: a choice for each pad, kept with the song (`SongBody.steers`; none in an older song). With Steer a tap on the side button goes there and
   back, and the player's two sounds change on the glass. Held, the button records into the pad's own player.
@@ -66,7 +66,7 @@ under it. It needs no track, so the four players stay as they are. The questions
   ends and never write to its own place, so a song saved in the middle of a slide keeps the knob where the hand put it.
 - **The finger.** Where it lands is the middle: nothing moves. From there to the edge is the whole way. The first finger leads; another waits and has to land again. Lifted, all glides back in about a tenth
   of a second. With Hold sideways and up stay, press never does; every page says so at the top, and a tap there lets go. So do another song and a pad that is unplugged.
-- **The files.** `apple/Core/glow_steer.c` is what the Lightpad and the glass both play, `Kit/GlowSteer.swift` its face for Swift, `Atelier/SteerPad.swift` the pad on the glass and the panel of its knobs. Tests:
+- **The files.** `apple/Core/glow_steer.c` is what the Lightpad and the glass both play, `Kit/GlowSteer.swift` its face for Swift, `Look/SteerLight.swift` the weave that is drawn, `Atelier/SteerPad.swift` the pad on the glass and the panel of its knobs. Tests:
   `steertest.c`, `agmtest.c`, `DeskTests.swift`.
 
 **Not built:** the player's own three knobs as ends for cables (that needs the engine), and Steer's moves in loops.

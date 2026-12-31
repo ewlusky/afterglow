@@ -1671,6 +1671,64 @@ final class DeskTests: XCTestCase {
     s.letGo()
     XCTAssertFalse(s.state.holds)
     XCTAssertTrue(s.hold, "the next push is held again")
+    s.sides = [.right, .deep]
+    XCTAssertEqual(s.sides.rawValue, 17)
+  }
+
+  /// Steer's weave: a finger that lands moves nothing, sliding takes the threads along, and let go it swings back and rests.
+  func testTheWeaveFollowsAndComesToRest() {
+    var s = Steering.Scene(), list = LightList(room: Steering.room + 1)
+    func rests(within seconds: Double, frame: Double = 1.0 / 120) -> Bool {
+      for _ in 0..<Int(seconds / frame) {
+        if s.step(frame) { return true }
+        XCTAssertLessThan(abs(s.sway.0) + abs(s.sway.1), 3.6, "the spring runs away")
+      }
+      return false
+    }
+    XCTAssertTrue(s.step(1.0 / 120), "nobody is there")
+    let flat = s.bent(0.3, 0.7)
+    XCTAssertEqual([flat.x, flat.y, flat.near], [0.3, 0.7, 0])
+    (s.state.on, s.state.x0, s.state.y0, s.state.x, s.state.y) = (true, 0.3, 0.6, 0.3, 0.6)
+    XCTAssertTrue(rests(within: 1))
+    let held = s.bent(0.3, 0.6)
+    XCTAssertEqual(held.x, 0.3, accuracy: 0.001)
+    XCTAssertEqual(held.y, 0.6, accuracy: 0.001)
+    // (all the way to the right and half the way up)
+    (s.state.across, s.state.up, s.state.x, s.state.y) = (1, 0.5, 1, 0.3)
+    XCTAssertTrue(rests(within: 1.5))
+    let taken = s.bent(0.3, 0.6)
+    XCTAssertEqual(taken.x, 1, accuracy: 0.01, "the thread is under the finger")
+    XCTAssertEqual(taken.y, 0.3, accuracy: 0.01)
+    for e in [0.0, 1] { XCTAssertEqual(s.bent(e, 0.5).x, e, accuracy: 0.001, "the frame holds the edges") }
+    s.state.press = 1
+    XCTAssertTrue(rests(within: 1))
+    s.knobs = Steering.Side.allCases.flatMap { side in (0..<3).map { Steering.Knob(name: "K\($0)", side: side, stands: 0.4, far: 0.5) } }
+    s.boxes = Steering.boxes(s.knobs, width: s.width, height: s.height)
+    s.state.hold = true
+    Steering.draw(s, in: &list)
+    XCTAssertLessThanOrEqual(list.shapes.count, Steering.room)
+    XCTAssertTrue(list.shapes.allSatisfy { $0.centre.x.isFinite && $0.centre.y.isFinite && $0.extent.x >= 0 && $0.extent.y >= 0 })
+    s.state = GlowSteer.State()
+    XCTAssertTrue(rests(within: 6), "it swings and comes to rest")
+    s.state.across = 1
+    XCTAssertTrue(rests(within: 20, frame: 0.1), "also where the frames are slow")
+  }
+
+  func testTheNamesOfSteersKnobsStandApart() {
+    func knob(_ side: Steering.Side, _ far: Double = 0.5) -> Steering.Knob { Steering.Knob(name: "Shimmer", side: side, stands: 0.5, far: far) }
+    for size in [(240.0, 240.0), (300, 420), (548, 548), (700, 380)] {
+      for each in 1...4 {
+        let all = Steering.Side.allCases.flatMap { [Steering.Knob](repeating: knob($0), count: each) }, b = Steering.boxes(all, width: size.0, height: size.1).compactMap { $0 }
+        XCTAssertGreaterThanOrEqual(b.count, 4, "\(each) on \(size)")
+        for (i, one) in b.enumerated() {
+          XCTAssertTrue(one.x >= 0 && one.y >= 0 && one.x + one.width <= size.0 && one.y + one.height <= size.1, "\(each) on \(size)")
+          for other in b[(i + 1)...] { XCTAssertFalse(one.meets(other), "\(each) on \(size)") }
+        }
+      }
+    }
+    var s = GlowSteer.State()
+    (s.across, s.press) = (-1, 1)
+    XCTAssertEqual([knob(.left).now(s), knob(.right).now(s), knob(.right, 0.2).now(s), knob(.deep, -0.3).now(s)], [1, 0, 0.3, 0.2])
   }
 
   /// A song says which pads have Steer behind their notes; one from before has the chord pad behind all.
