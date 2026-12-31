@@ -46,3 +46,8 @@ Warm Drive, Bass Growl, Bite Lead, Fuzz Wall, Gentle Grit, Drum Crush, Slow Swel
 `python modules/kit/check.py modules/atelier.eff.simple-dist` passes without a problem at 44.1, 48 and 96 kHz. On the bench each sound is within
 about 1 dB of the loudness that goes in (on a mix), sounds differ from one another, every switch was turned under a held tone,
 and every quarter of every main knob is heard. `loadQ8` is still a guess until it is measured on the iPad; nobody has listened yet.
+
+## Moved by something else
+
+A cable can swing a knob over its whole travel many times a second. Bass and Bite walk frame by frame, and what Fuzz leans on goes along at
+once, reckoned from the power of the wave, its bass and its bite: before, a fast swing of Bite went through a hole of 20 dB and a burst.
