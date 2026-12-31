@@ -3,19 +3,24 @@
   "kind": "effect",
   "family": "echo",
   "name": "Simple Delay",
-  "version": 1,
-  "about": "A stereo delay with free or tempo-synced times, feedback and wet; Link on uses the right-side rows for both sides.",
+  "version": 2,
+  "about": "Clean stereo echoes in free or musical time, with ping-pong, darker repeats, and room for your playing.",
   "tags": ["delay", "echo", "stereo", "sync", "feedback"],
   "caps": { "abi": 1, "loadQ8": 8, "loadFrom": "guess" },
   "rows": [
     { "key": "lengthL", "index": 0, "name": "Length L", "def": 500, "min": 0, "max": 2000, "unit": "ms", "curve": "lin", "main": true },
     { "key": "feedbackL", "index": 1, "name": "Feedback L", "def": 0.1, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
     { "key": "wetL", "index": 2, "name": "Wet L", "def": 0.6, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
-    { "key": "lengthR", "index": 3, "name": "Length R", "def": 500, "min": 0, "max": 2000, "unit": "ms", "curve": "lin", "main": true },
-    { "key": "feedbackR", "index": 4, "name": "Feedback R", "def": 0.1, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
-    { "key": "wetR", "index": 5, "name": "Wet R", "def": 0.6, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
+    { "key": "lengthR", "index": 3, "name": "Length R", "def": 500, "min": 0, "max": 2000, "unit": "ms", "curve": "lin", "main": false },
+    { "key": "feedbackR", "index": 4, "name": "Feedback R", "def": 0.1, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": false },
+    { "key": "wetR", "index": 5, "name": "Wet R", "def": 0.6, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": false },
     { "key": "sync", "index": 6, "name": "Sync", "def": 0, "min": 0, "max": 1, "unit": "bool", "main": false },
-    { "key": "link", "index": 7, "name": "Link", "def": 1, "min": 0, "max": 1, "unit": "bool", "main": false }
+    { "key": "link", "index": 7, "name": "Link", "def": 1, "min": 0, "max": 1, "unit": "bool", "main": false },
+    { "key": "tone", "index": 8, "name": "Tone", "def": 15000, "min": 500, "max": 15000, "unit": "hz", "curve": "log", "main": true },
+    { "key": "cut", "index": 9, "name": "Low Cut", "def": 20, "min": 20, "max": 1000, "unit": "hz", "curve": "log", "main": false },
+    { "key": "cross", "index": 10, "name": "Ping-Pong", "def": 0, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
+    { "key": "duck", "index": 11, "name": "Step Back", "def": 0, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
+    { "key": "level", "index": 12, "name": "Level", "def": 0, "min": -24, "max": 12, "unit": "db", "curve": "lin", "main": false }
   ],
   "ports": [
     { "key": "in", "name": "In", "kind": "sound", "dir": "in" },
@@ -41,9 +46,23 @@
             { "as": "switch", "row": "link" }
           ] }
         ]
+      },
+      {
+        "name": "Echoes",
+        "sections": [
+          { "name": "Colour", "items": [
+            { "as": "knob", "row": "tone" },
+            { "as": "knob", "row": "cut" }
+          ] },
+          { "name": "Place", "items": [
+            { "as": "knob", "row": "cross" },
+            { "as": "knob", "row": "duck" },
+            { "as": "knob", "row": "level" }
+          ] }
+        ]
       }
     ],
-    "lightpad": { "as": "field", "x": "lengthR", "y": "feedbackR" }
+    "lightpad": { "as": "field", "x": "lengthL", "y": "feedbackL" }
   },
   "look": {
     "colors": {

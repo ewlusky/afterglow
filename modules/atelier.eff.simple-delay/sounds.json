@@ -1,9 +1,16 @@
 {
   "sounds": [
-    { "name": "Echo 500" },
-    { "name": "Short Slap", "knobs": { "lengthL": 120, "lengthR": 120, "feedbackL": 0.15, "feedbackR": 0.15, "wetL": 0.35, "wetR": 0.35 } },
-    { "name": "Stereo Spread", "knobs": { "link": 0, "lengthL": 320, "lengthR": 480, "feedbackL": 0.3, "feedbackR": 0.25, "wetL": 0.45, "wetR": 0.45 } },
-    { "name": "Dub Echo", "knobs": { "lengthR": 750, "feedbackR": 0.55, "wetR": 0.5 } },
-    { "name": "Long Sync Tail", "knobs": { "sync": 1, "lengthL": 2000, "lengthR": 2000, "feedbackL": 0.35, "feedbackR": 0.35, "wetL": 0.4, "wetR": 0.4 } }
+    {"name": "Echo 500", "knobs": {"feedbackL": 0.3, "wetL": 0.5, "feedbackR": 0.3, "wetR": 0.5, "tone": 9000, "level": -1.7}},
+    {"name": "Short Slap", "knobs": {"lengthL": 120, "feedbackL": 0.12, "wetL": 0.4, "lengthR": 120, "feedbackR": 0.12, "wetR": 0.4, "tone": 7000, "cut": 120}},
+    {"name": "Stereo Spread", "knobs": {"link": 0, "lengthL": 320, "lengthR": 480, "feedbackL": 0.3, "feedbackR": 0.25, "wetL": 0.45, "wetR": 0.45, "cut": 80}},
+    {"name": "Dub Echo", "knobs": {"lengthL": 750, "feedbackL": 0.62, "wetL": 0.5, "lengthR": 750, "feedbackR": 0.62, "wetR": 0.5, "tone": 2200, "cut": 180}},
+    {"name": "Long Sync Tail", "knobs": {"lengthL": 1500, "feedbackL": 0.45, "wetL": 0.42, "lengthR": 1500, "feedbackR": 0.45, "wetR": 0.42, "sync": 1, "tone": 6000, "cut": 100}},
+    {"name": "Ping-Pong Eighths", "knobs": {"lengthL": 250, "feedbackL": 0.5, "wetL": 0.5, "lengthR": 250, "feedbackR": 0.5, "wetR": 0.5, "sync": 1, "cross": 1, "tone": 8000, "cut": 100, "level": -0.8}},
+    {"name": "Dotted Lead", "knobs": {"lengthL": 375, "feedbackL": 0.42, "wetL": 0.45, "lengthR": 375, "feedbackR": 0.42, "wetR": 0.45, "sync": 1, "duck": 0.3, "tone": 5000, "cut": 200, "level": 0.3}},
+    {"name": "Behind the Beat", "knobs": {"link": 0, "sync": 1, "lengthL": 375, "lengthR": 500, "feedbackL": 0.4, "feedbackR": 0.35, "wetL": 0.45, "wetR": 0.45, "cross": 0.5, "tone": 4000, "cut": 150}},
+    {"name": "Tin Can", "knobs": {"lengthL": 62, "feedbackL": 0.72, "wetL": 0.45, "lengthR": 62, "feedbackR": 0.72, "wetR": 0.45, "tone": 5000, "cut": 600}},
+    {"name": "Tight Double", "knobs": {"link": 0, "lengthL": 23, "lengthR": 34, "feedbackL": 0, "feedbackR": 0, "wetL": 0.7, "wetR": 0.7, "level": -1.7}},
+    {"name": "Far Canyon", "knobs": {"lengthL": 1100, "feedbackL": 0.72, "wetL": 0.5, "lengthR": 1100, "feedbackR": 0.72, "wetR": 0.5, "cross": 0.8, "duck": 0.35, "tone": 1600, "cut": 220, "level": 0.4}},
+    {"name": "Triplet Rain", "knobs": {"lengthL": 167, "feedbackL": 0.66, "wetL": 0.4, "lengthR": 167, "feedbackR": 0.66, "wetR": 0.4, "sync": 1, "cross": 1, "tone": 11000, "cut": 500}}
   ]
 }
