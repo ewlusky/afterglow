@@ -44,14 +44,7 @@ struct BenchSynth: View {
           if let f = face, at == 0 {
             SynthFace(s: s, face: f, ink: ink, words: words).frame(maxWidth: .infinity, maxHeight: .infinity)
           } else if screens.indices.contains(at - first) {
-            VStack(spacing: 0) {
-              ForEach(Array(screens[at - first].lines.enumerated()), id: \.offset) { _, line in
-                HStack(spacing: 0) {
-                  ForEach(line, id: \.rows) { c in control(c, s, ink, words).frame(maxWidth: .infinity) }
-                }
-                .frame(maxHeight: .infinity)
-              }
-            }
+            SynthKnobRows(s: s, screen: screens[at - first], ink: ink, words: words)
           }
         }
         .padding(8)
@@ -61,6 +54,56 @@ struct BenchSynth: View {
       .fullScreenCover(isPresented: $desk.synthFace) { SynthFacePage().environmentObject(desk) }
     } else {
       HandNote(title: "No synth here", words: "This sound has three knobs, on Shape. A sound from Synths has all of its own here.", ink: track) { desk.openSounds() }
+    }
+  }
+}
+
+/// Every knob of a module on its pages, over all the room there is: behind the face of one that is open (SynthFacePage), so that a
+/// knob its face leaves out can be reached there as well.
+struct SynthKnobPages: View {
+  let s: (id: String, of: GlowInstrument, sound: Int)
+  let ink: Ink
+  let words: RGB
+  @State private var on = 0
+
+  var body: some View {
+    let onLit = RGB.black.contrast(ink.main) > RGB.white.contrast(ink.main) ? RGB.black : RGB.white
+    GeometryReader { geo in
+      let screens = SynthScreen.fit(s.of.pages, width: Double(geo.size.width), height: Double(geo.size.height) - SynthScreen.tabs), at = min(on, max(0, screens.count - 1))
+      VStack(spacing: 6) {
+        ScrollView(.horizontal) {
+          HStack(spacing: 6) {
+            ForEach(screens.indices, id: \.self) { i in
+              Button { on = i } label: { Text(screens[i].title).foregroundColor((i == at ? onLit : words).color) }
+                .buttonStyle(Chip(on: i == at, fill: ink.button, lit: ink.main, size: 15, wide: false))
+                .accessibilityAddTraits(i == at ? .isSelected : [])
+            }
+          }
+        }
+        .scrollIndicators(.hidden)
+        .frame(height: SynthScreen.tabs - 6)
+        if screens.indices.contains(at) { SynthKnobRows(s: s, screen: screens[at], ink: ink, words: words) }
+      }
+    }
+  }
+}
+
+/// One screen of a module's knobs, line by line.
+struct SynthKnobRows: View {
+  @EnvironmentObject private var desk: StageDesk
+  let s: (id: String, of: GlowInstrument, sound: Int)
+  let screen: SynthScreen
+  let ink: Ink
+  let words: RGB
+
+  var body: some View {
+    VStack(spacing: 0) {
+      ForEach(Array(screen.lines.enumerated()), id: \.offset) { _, line in
+        HStack(spacing: 0) {
+          ForEach(line, id: \.rows) { c in control(c, s, ink, words).frame(maxWidth: .infinity) }
+        }
+        .frame(maxHeight: .infinity)
+      }
     }
   }
 

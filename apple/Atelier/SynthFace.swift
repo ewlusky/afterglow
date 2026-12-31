@@ -197,14 +197,20 @@ struct SynthFace: View {
 struct SynthArt: View {
   let module: String
   let file: String
-  private static let read = NSCache<NSString, UIImage>()
+  /// The pictures read so far, up to 160 MB of them unpacked (about two of the largest faces), and none after a warning that memory is short.
+  private static let read: NSCache<NSString, UIImage> = {
+    let c = NSCache<NSString, UIImage>()
+    c.totalCostLimit = 160 << 20
+    NotificationCenter.default.addObserver(c, selector: #selector(NSCache<NSString, UIImage>.removeAllObjects), name: UIApplication.didReceiveMemoryWarningNotification, object: nil)
+    return c
+  }()
 
   private var picture: UIImage? {
     if file.hasSuffix(".svg") { return UIImage(named: GlowInstrument.drawing(module, file)) }
     let name = (module + "/" + file) as NSString
     if let had = SynthArt.read.object(forKey: name) { return had }
     guard let url = GlowLibrary.file(of: module, file), let new = UIImage(contentsOfFile: url.path) else { return nil }
-    SynthArt.read.setObject(new, forKey: name)
+    SynthArt.read.setObject(new, forKey: name, cost: Int(new.size.width * new.scale * new.size.height * new.scale) * 4)
     return new
   }
   var body: some View { if let p = picture { Image(uiImage: p).resizable() } else { Color.clear } }
@@ -365,13 +371,15 @@ private struct FaceField: View {
   }
 }
 
-/// The face over the whole screen, with the app's own thin frame: whose it is, its sounds back and next, and the way out.
+/// The face over the whole screen, with the app's own thin frame: whose it is, its sounds back and next, all its knobs, its back, and the
+/// way out.
 struct SynthFacePage: View {
   @EnvironmentObject private var desk: StageDesk
 
   var body: some View {
     let place = desk.placeOpen
-    if let s = place.map({ desk.effect(at: $0) }) ?? desk.synth(desk.front), let face = s.of.face {
+    if let s = place.map({ desk.effect(at: $0) }) ?? desk.synth(desk.front) {
+      let face = s.of.face, side = OpenSide.shown(face: face != nil, knobs: desk.faceKnobs, back: desk.faceBack)
       let own = s.of.look, ink = own.map { Ink($0) } ?? Ink.track(desk.front), words = own.map { RGB($0.ink) } ?? Ink.cream
       VStack(spacing: 8) {
         HStack(spacing: 10) {
@@ -379,16 +387,21 @@ struct SynthFacePage: View {
           if let p = place { stands(p, ink, words) } else if s.of.isEffect { EffectAim(track: desk.front, ink: ink, words: words) }
           Spacer(minLength: 0)
           way("chevron.left", "The sound before") { desk.next(s, -1) }
-          Text(s.of.sounds[s.sound].name).font(.look(17)).lineLimit(1).minimumScaleFactor(0.7).frame(width: 190)
+          Text(s.of.sounds[s.sound].name).font(.look(17)).lineLimit(1).minimumScaleFactor(0.7).frame(minWidth: 60, idealWidth: 190, maxWidth: 190)
           way("chevron.right", "The next sound") { desk.next(s, 1) }
           Spacer(minLength: 0)
+          if face != nil || side == .back {
+            way("slider.horizontal.3", side == .knobs ? "To its face" : "All its knobs") { if side == .knobs { desk.faceKnobs = false } else { desk.faceKnobs = true } }
+              .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(side == .knobs ? ink.button.color : .clear))
+          }
           way("cable.connector", desk.faceBack ? "To its front" : "To the cables at its back") { desk.faceBack.toggle() }
             .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(desk.faceBack ? ink.button.color : .clear))
           way("arrow.uturn.backward", "Every knob as the sound came") { desk.reset(s) }.disabled(desk.synthKnobs.of[s.id] == nil).opacity(desk.synthKnobs.of[s.id] == nil ? 0.35 : 1)
           way("xmark", "Close") { desk.synthFace = false }
         }
         .foregroundColor(words.color)
-        if desk.faceBack { SynthBack(end: desk.endOpen, of: s.of, ink: ink, words: words) } else { SynthFace(s: s, face: face, ink: ink, words: words) }
+        if side == .knobs { SynthKnobPages(s: s, ink: ink, words: words).id(s.of.id) }
+        if desk.faceBack { SynthBack(end: desk.endOpen, of: s.of, ink: ink, words: words) } else if side == .face, let face { SynthFace(s: s, face: face, ink: ink, words: words) }
       }
       .padding(16)
       .background(ink.panel.color.ignoresSafeArea())
