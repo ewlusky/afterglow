@@ -1,9 +1,16 @@
 {
   "sounds": [
-    { "name": "Gentle Chorus" },
-    { "name": "Wide Slow", "knobs": { "depth": 3.5, "speed": 0.2, "width": 45, "mix": 0.35 } },
-    { "name": "Fast Shimmer", "knobs": { "depth": 1.5, "speed": 0.85, "width": 30, "mix": 0.3 } },
-    { "name": "Deep Swirl", "knobs": { "depth": 3.5, "speed": 0.5, "width": 55, "mix": 0.4 } },
-    { "name": "Subtle Width", "knobs": { "depth": 1.2, "speed": 0.25, "width": 50, "mix": 0.15 } }
+    {"name": "Gentle Chorus"},
+    {"name": "Wide Slow", "knobs": {"depth": 3.5, "speed": 0.2, "width": 45, "mix": 0.35, "bright": 3500, "level": -0.3}},
+    {"name": "Fast Shimmer", "knobs": {"depth": 1.5, "speed": 0.85, "width": 30, "mix": 0.4, "low": 250, "bright": 9000, "level": -0.3}},
+    {"name": "Deep Swirl", "knobs": {"depth": 3.5, "speed": 0.5, "width": 55, "mix": 0.45, "low": 140, "level": -1.0}},
+    {"name": "Subtle Width", "knobs": {"depth": 1.2, "speed": 0.25, "width": 50, "mix": 0.15, "bright": 5000, "level": 0.5}},
+    {"name": "Six Strings", "knobs": {"depth": 2.4, "speed": 0.45, "width": 40, "mix": 0.5, "voices": 1, "drift": 0.4, "bright": 6000, "low": 120, "level": -1.7}},
+    {"name": "Glass Choir", "knobs": {"depth": 2, "speed": 0.3, "width": 60, "mix": 0.65, "voices": 1, "drift": 0.8, "bright": 14000, "low": 300, "level": -1.5}},
+    {"name": "Worn Reel", "knobs": {"depth": 1.6, "speed": 0.6, "width": 8, "mix": 1, "vibrato": 1, "drift": 0.7, "bright": 7000, "low": 60}},
+    {"name": "Seasick", "knobs": {"depth": 5, "speed": 1, "width": 20, "mix": 1, "vibrato": 1, "bright": 4500, "low": 40, "level": 0.4}},
+    {"name": "Bass Friend", "knobs": {"depth": 3, "speed": 0.4, "width": 60, "mix": 0.5, "low": 320, "bright": 3000, "drift": 0.3, "level": -0.8}},
+    {"name": "Old Rack", "knobs": {"depth": 4.5, "speed": 0.13, "width": 60, "mix": 0.7, "bright": 1500, "low": 100, "level": -2.5}},
+    {"name": "Rotary Haze", "knobs": {"depth": 2.6, "speed": 1, "width": 60, "mix": 0.75, "vibrato": 0.45, "voices": 1, "bright": 4000, "low": 180, "level": -0.4}}
   ]
 }

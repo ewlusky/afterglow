@@ -3,7 +3,7 @@
   "kind": "effect",
   "family": "motion",
   "name": "Chorus",
-  "version": 1,
+  "version": 2,
   "about": "A warm stereo chorus with sweep depth, speed, width and dry/wet mix.",
   "tags": ["chorus", "modulation", "stereo", "width"],
   "caps": { "abi": 1, "loadQ8": 16, "loadFrom": "guess" },
@@ -11,7 +11,13 @@
     { "key": "depth", "index": 0, "name": "Depth", "def": 2.2, "min": 1, "max": 5, "unit": "ms", "curve": "lin", "main": true },
     { "key": "speed", "index": 1, "name": "Speed", "def": 0.37, "min": 0.1, "max": 1, "unit": "hz", "curve": "log", "main": true },
     { "key": "width", "index": 2, "name": "Width", "def": 15, "min": 0, "max": 60, "unit": "deg", "curve": "lin", "main": true },
-    { "key": "mix", "index": 3, "name": "Mix", "def": 0.25, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true }
+    { "key": "mix", "index": 3, "name": "Mix", "def": 0.25, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
+    { "key": "low", "index": 4, "name": "Dry Below", "def": 90, "min": 20, "max": 500, "unit": "hz", "curve": "log", "main": false },
+    { "key": "bright", "index": 5, "name": "Bright", "def": 2100, "min": 1000, "max": 16000, "unit": "hz", "curve": "log", "main": true },
+    { "key": "voices", "index": 6, "name": "Voices", "def": 0, "min": 0, "max": 1, "unit": "enum", "choices": ["Three", "Six"], "main": false },
+    { "key": "drift", "index": 7, "name": "Drift", "def": 0, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
+    { "key": "vibrato", "index": 8, "name": "Vibrato", "def": 0, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": false },
+    { "key": "level", "index": 9, "name": "Level", "def": 0, "min": -24, "max": 12, "unit": "db", "curve": "lin", "main": false }
   ],
   "ports": [
     { "key": "in", "name": "In", "kind": "sound", "dir": "in" },
@@ -28,7 +34,22 @@
           ] },
           { "name": "Out", "items": [
             { "as": "knob", "row": "width" },
-            { "as": "knob", "row": "mix" }
+            { "as": "knob", "row": "mix" },
+            { "as": "knob", "row": "level" }
+          ] }
+        ]
+      },
+      {
+        "name": "Voices",
+        "sections": [
+          { "name": "Voices", "items": [
+            { "as": "choice", "row": "voices" },
+            { "as": "knob", "row": "bright" },
+            { "as": "knob", "row": "low" }
+          ] },
+          { "name": "Movement", "items": [
+            { "as": "knob", "row": "drift" },
+            { "as": "knob", "row": "vibrato" }
           ] }
         ]
       }
