@@ -57,7 +57,7 @@ struct HubPage: View {
       came = everySound
       into = desk.front
       fill()
-      if picked == nil { picked = list.item(with: now[desk.front])?.id ?? list.items.first?.id }
+      if picked == nil { picked = module(of: desk.front)?.id ?? list.items.first?.id }
     }
     .onChange(of: desk.front) { _, t in into = t }
     .onChange(of: at) { old, new in
@@ -75,6 +75,8 @@ struct HubPage: View {
     .fullScreenCover(isPresented: $desk.synthFace) { SynthFacePage().environmentObject(desk) }
   }
 
+  /// The module a player has at its place, or while nothing sounds there the one it plays meanwhile.
+  private func module(of t: Int) -> HubItem? { list.item(with: desk.placeName(t)) ?? desk.otherName(t).flatMap { list.item(with: $0) } }
   /// What the players have, in both their places.
   private var everySound: [String] { (0..<GlowStage.tracks).flatMap { [desk.placeName($0), desk.otherName($0) ?? ""] }.filter { !$0.isEmpty } }
 
@@ -86,7 +88,7 @@ struct HubPage: View {
       ZStack(alignment: .topLeading) {
         RackPart(name: "plate", corner: 30)
         ForEach(0..<GlowStage.tracks, id: \.self) { t in
-          RackPlayer(track: t, module: list.item(with: now[t])?.name ?? "", chosen: desk.front == t, tap: { tapped(player: t, now) }, drop: { drop($0, player: t) }).standing(plan.players[t])
+          RackPlayer(track: t, module: list.item(with: now[t])?.name ?? "", chosen: desk.front == t, tap: { tapped(player: t) }, drop: { drop($0, player: t) }).standing(plan.players[t])
         }
         RackWhole(chosen: into == EffectChains.everything) { fillChain(EffectChains.everything) }.standing(plan.all)
         ForEach(0..<EffectChains.places, id: \.self) { p in
@@ -105,11 +107,11 @@ struct HubPage: View {
     }
   }
 
-  private func tapped(player t: Int, _ now: [String]) {
+  private func tapped(player t: Int) {
     desk.step(to: t)
     into = t
     aim = nil
-    picked = list.item(with: now[t])?.id
+    if let i = module(of: t) { picked = i.id }
   }
   private func tapped(place p: Int) {
     if desk.chains[p] != nil { return desk.open(place: p) }

@@ -43,7 +43,7 @@ struct TwoPlaces: View {
         } label: { Label("Put it back", systemImage: "arrow.uturn.backward") }
           .buttonStyle(Chip(fill: ink.button, size: 15, wide: false, round: 16, padding: 14)).fixedSize()
           .accessibilityLabel("Put the second sound back")
-      } else if at { Text(pad ? "The chord pad, until you pick a sound" : "Pick its second sound").font(.look(15, .medium)).foregroundColor(ink.say.color).lineLimit(1).minimumScaleFactor(0.7) }
+      } else if at { Text(pad ? "The chord pad, until you pick a sound" : "Pick its second sound").font(.look(15, .medium)).foregroundColor(ink.say.color).lineLimit(2).minimumScaleFactor(0.7) }
     }
   }
 }
