@@ -73,6 +73,10 @@ check() {
     # shellcheck disable=SC2086
     $CC $F -DAG_SPARE -I "$HERE/app" -o "$HERE/build/stealtest-ten" "$HERE/bench/stealtest.c" "$HERE/app/ag_bank.c" -lm
     # shellcheck disable=SC2086
+    $CC $F -I "$HERE/app" -o "$HERE/build/glidetest" "$HERE/bench/glidetest.c" "$HERE/app/ag_bank.c" -lm
+    # shellcheck disable=SC2086
+    $CC $F -include "$HERE/apple/Core/glow_build.h" -I "$HERE/app" -o "$HERE/build/glidetest-apps" "$HERE/bench/glidetest.c" "$HERE/app/ag_bank.c" -lm
+    # shellcheck disable=SC2086
     $CC $F -I "$HERE/app" -o "$HERE/build/sticktest" "$HERE/bench/sticktest.c" "$HERE/app/ag_stick.c" "$HERE/app/ag_bank.c" -lm
     # shellcheck disable=SC2086
     $CC $F -I "$HERE/app" -c -o "$HERE/build/ag_pad.o" "$HERE/app/ag_pad.c"
@@ -101,6 +105,9 @@ check() {
     "$HERE/build/stealtest" raw > "$HERE/build/steal-spare-off.f32"; "$HERE/build/stealtest-plain" raw > "$HERE/build/steal-plain.f32"
     cmp "$HERE/build/steal-spare-off.f32" "$HERE/build/steal-plain.f32"   # (alone on its line: set -e stops at it)
     echo "ok   with none kept back it is the engine of a build without the setting, to the last bit"
+    echo "== a sample that glides down from far above its own key: as the FM-1 reads samples, then as the apps do"
+    "$HERE/build/glidetest"
+    "$HERE/build/glidetest-apps"
     echo "== every sound: loudness, DC, ending, NaN"
     "$HERE/build/bench" sounds
     echo "== every macro and touch, heard"

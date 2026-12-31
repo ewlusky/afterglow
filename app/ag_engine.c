@@ -487,6 +487,9 @@ static const agb_zone *bk_zone(const ag_sound *s, int note, float strike)
   }
   return best < 0 ? 0 : &BK_Z[s->zone0 + best];
 }
+/* a sample is read no faster than this. Both ends of a glide are held to it before the glide is measured: one that is
+   measured from further up falls too steeply once it is held, goes under nothing, and the sample is read backwards */
+static inline float smp_top(float st) { return st > 8.0f ? 8.0f : st; }
 #ifndef AG_PCM
 static void smp_start(voice *v, const agb_zone *z)
 {
@@ -551,6 +554,7 @@ static void smp_slice(voice *v)
 /* the sample, n frames, read at a step gliding from st0 to st1 (source samples a frame), Hermite between them */
 static void smp_fill(voice *v, float st0, float st1, float *out, int n)
 {
+  st0 = smp_top(st0); st1 = smp_top(st1);
   const float *b = v->sbuf;
   uint32_t ip = v->sip;
   float fr = v->sfr, st = st0, dst = (st1 - st0) * (1.0f / (float)n);
@@ -581,6 +585,7 @@ static inline float pcm_at(const ag_pcm *m, uint32_t i, uint32_t c) { return i <
    sample's right channel into R. -> 2 for a stereo sample, else 1 */
 static int smp_fill(voice *v, float st0, float st1, float *L, float *R, int n)
 {
+  st0 = smp_top(st0); st1 = smp_top(st1);
   const ag_pcm *m = v->pm;
   uint32_t ip = v->ppos;
   float fr = v->pfr, st = st0, dst = (st1 - st0) * (1.0f / (float)n), g = v->sgain;
