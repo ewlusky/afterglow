@@ -58,7 +58,7 @@
     else if (i.as === 'switch' && s !== 'none') g.append(plate(i, M.rows[k].name, at[k] > .5, i.h - 24))
     else if (i.as === 'choice' && s !== 'none') g.append(plate(i, says(k), false, i.h - 24), words(i.x + i.w / 2, i.y + i.h - 12, M.rows[k].name, 16))
     else if (i.as === 'pad' && s !== 'none') g.append(plate(i, i.name, held === i))
-    else if (i.as === 'field') g.append(el('rect', { x: i.x, y: i.y, width: i.w, height: i.h, rx: 14, fill: C.panel, stroke: C.accent, 'stroke-width': 2, 'fill-opacity': .85 }), words(i.x + i.w / 2, i.y + i.h - 16, `${M.rows[i.x_row].name} / ${M.rows[i.y_row].name}`, 18), el('circle', { cx: i.x + travel(i.x_row) * i.w, cy: i.y + (1 - travel(i.y_row)) * i.h, r: 17, fill: C.glow }))
+    else if (i.as === 'field') i.style === 'none' ? 0 : g.append(el('rect', { x: i.x, y: i.y, width: i.w, height: i.h, rx: 14, fill: C.panel, stroke: C.accent, 'stroke-width': 2, 'fill-opacity': .85 }), words(i.x + i.w / 2, i.y + i.h - 16, `${M.rows[i.x_row].name} / ${M.rows[i.y_row].name}`, 18), el('circle', { cx: i.x + travel(i.x_row) * i.w, cy: i.y + (1 - travel(i.y_row)) * i.h, r: 17, fill: C.glow }))
     else if (i.rows) i.rows.forEach((r, n) => { const w = i.w / i.rows.length, p = travel(r); g.append(el('rect', { x: i.x + n * w + 3, y: i.y, width: w - 6, height: i.h, rx: 5, fill: C.panel }), el('rect', { x: i.x + n * w + 3, y: i.y + i.h * (1 - p), width: w - 6, height: i.h * p, rx: 5, fill: C.accent })) })
     return g
   }

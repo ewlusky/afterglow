@@ -1,4 +1,4 @@
-# atelier.eff.phaser - Phaser (module spec, version 2)
+# atelier.eff.phaser - Phaser (module spec, version 3)
 
 - **Kind:** effect (sound input -> sound output), family `motion`.
 - **Folder:** `modules/atelier.eff.phaser/` (`module.json`, `sounds.json`, `SPEC.md`,
@@ -128,6 +128,21 @@ eased step (`u*u*(3-2u)`), from an LCG with a fixed seed. It starts at +0.6 left
   `main` marks pitch, resonance, depth, rate, phase, mix and stages.
 - Declared `loadQ8 = 16` is a provisional guess; measure on iPad mini 7 at 48 kHz, 128-frame host
   buffer before default-on.
+
+## Face
+
+A soap film in a wire hoop. It shines where the sound comes through, from 40 Hz on its left to 16 kHz on its right, and the notches are the dark bands
+that sweep over it. A finger on it sets Pitch (across) and Resonance (up). What `src/face.h` writes into `io->view`, after the wave (0 to 63) and the
+loudness (64):
+
+| view | what |
+|---|---|
+| 65 to 127 | 63 strips of the film: how much of a tone of that pitch comes out on both sides, worked out from the stages where they stand now. A third of it in silence, all of it while the sound is loud |
+
+Measured on the page with real tones through the effect: the picture follows what they get (correlation over 0.97 with 4, 8 and 12 stages).
+
+The pictures were made for this module (drawn by a program; dials and frames modelled and rendered in Blender). Nothing in `src/face.h` is read by the sound:
+the output of every sound is the same, sample for sample, as in version 2.
 
 ## Sounds
 

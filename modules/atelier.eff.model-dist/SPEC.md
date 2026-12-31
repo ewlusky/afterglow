@@ -21,6 +21,21 @@
 | `level` | 5 | Level | `db` | -24..12 | lin | 0 | The very last gain, over dry and wet. |
 | `mix` | 6 | Mix | `norm` | 0..1 | lin | 1 | At 0 (and Level 0) the input passes bit for bit. |
 
+## Face
+
+Two neon signs on a brick wall. The left one is bent into the curve that the drive works with now, what goes in from left to right and what comes out from
+below to above, and bends over when Kind, Drive or Push change; the right one is the wave that comes out. A drag on the left sign sets Drive. What
+`src/face.h` writes into `io->view`, after the wave (0 to 63) and the loudness (64):
+
+| view | what |
+|---|---|
+| 65 to 127 | the curve at 63 places, 0 (all the way down) to 1, for a sound from -1/2 to 1/2 before Push, as tall as the sign |
+
+Tube is drawn at rest, without what its slow parts add. Rate Step holds in time and not in height: its steps are drawn as wide as it holds.
+
+The pictures were made for this module (drawn by a program; dials and frames modelled and rendered in Blender). Nothing in `src/face.h` is read by the sound:
+the output of every sound is the same, sample for sample, as in version 2.
+
 ## Changes before its first release, 31 Dec 2026
 
 What follows here wins over the older text under "Laws" and "Probe and kit result", which describes the module as it was sent in. Its exact

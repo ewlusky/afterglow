@@ -1,4 +1,4 @@
-# atelier.eff.flanger - Flanger (module spec, version 2)
+# atelier.eff.flanger - Flanger (module spec, version 3)
 
 Effect, family `motion`. MIT, Copyright (c) 2026 Evan (ewlusky). C11 with the standard library only; no samples, no
 presets of anyone's. It grew out of the effect rack of TROPIC, part of Solstice (MIT, Copyright (c) 2026 Ahmed Sabbour).
@@ -39,6 +39,22 @@ Sync, Mode and every knob can be turned while a note is held: no click over -45 
 - Mix: `g = 1/sqrt((1-m)^2 + m^2 w)`, with `w` the power the loop gives; dry `g(1-m)`, wet `g m`.
 - Rows walk to their new value in about 20 ms, worked out once in 32 frames. Output is held within 15.999; what is not a number counts as 0.
 - AGM_QUIET empties everything.
+
+## Face
+
+A lens with rings of colour in it, as thin air between two glasses has. From the middle outwards the pitch goes from 0 to 2 kHz, and a ring is dark where
+the flanger lets nothing through: the rings crowd together as its delay grows and run outwards as it shrinks. A finger on it sets Position (across) and
+Depth (up). What `src/face.h` writes into `io->view`, after the wave (0 to 63) and the loudness (64):
+
+| view | what |
+|---|---|
+| 65 to 108 | 44 rings from the middle outwards: how much of a tone of that pitch comes out, both sides together. A third of it in silence, all of it while the sound is loud |
+
+Measured on the page with real tones through the effect: the picture follows what they get (correlation over 0.95 at three settings). Width's mixing of the
+two sides is left out of the picture.
+
+The pictures were made for this module (drawn by a program; dials and frames modelled and rendered in Blender). Nothing in `src/face.h` is read by the sound:
+the output of every sound is the same, sample for sample, as in version 2.
 
 ## Changes
 

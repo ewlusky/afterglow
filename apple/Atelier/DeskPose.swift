@@ -158,7 +158,7 @@ extension StageDesk {
           if let s = GlowLibrary.instruments.last?.sounds.first { self.choose(s) }
           self.page = .hub
         }
-      case "chains", "chained":
+      case "chains", "chained", "knobs":
         // (effects in the chains of the player in front and of everything, one of them off)
         after(3.6) {
           let all = GlowLibrary.instruments.compactMap { $0.sounds.first }.filter { $0.isEffect }
@@ -167,7 +167,8 @@ extension StageDesk {
           if let s = all.last { self.add(effect: s.id, to: EffectChains.everything) }
           self.change { $0.pass(self.front * EffectChains.long + 1, true) }
           self.page = .hub
-          if w == "chained" { self.open(place: self.front * EffectChains.long) }
+          if w != "chains" { self.open(place: self.front * EffectChains.long) }
+          self.faceKnobs = w == "knobs"
         }
       case "cables":
         // (the back of a module that a player has, with two cables in it)

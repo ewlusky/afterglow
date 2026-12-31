@@ -53,6 +53,8 @@ typedef struct {
     int scope_at;
 } md_state;
 
+#include "face.h"
+
 static const float md_defaults[MD_ROWS] = {
     500.0f, 500.0f, 0.0f, 1.0f, 0.0f, 0.0f, 15000.0f, 20.0f, 0.0f, 0.0f,
     0.35f, 0.0f, 70.0f, 100.0f, 0.35f, 0.0f, 0.0f, 0.0f, 0.0f
@@ -117,7 +119,7 @@ static size_t md_cap_frames(double rate)
 
 static float *md_ring(md_state *st)
 {
-    return (float *)((unsigned char *)st + sizeof(md_state));
+    return (float *)((unsigned char *)st + sizeof(md_state) + sizeof(md_face));
 }
 
 static double md_angle(double hz, double sr)
@@ -289,7 +291,7 @@ static void md_settle(md_state *st)
 static size_t md_size(float rate, const agm_files *files)
 {
     (void)files;
-    return sizeof(md_state) + md_cap_frames(md_rate_or_default(rate)) * 2 * sizeof(float);
+    return sizeof(md_state) + sizeof(md_face) + md_cap_frames(md_rate_or_default(rate)) * 2 * sizeof(float);
 }
 
 static int md_open(void *me, float rate, const agm_files *files)
@@ -298,7 +300,7 @@ static int md_open(void *me, float rate, const agm_files *files)
     const double r = md_rate_or_default(rate);
     (void)files;
     if (!st) return 0;
-    memset(st, 0, sizeof(*st));
+    memset(st, 0, sizeof(*st) + sizeof(md_face));
     st->sr = r;
     st->cap = md_cap_frames(r);
     st->bpm = 120.0;
@@ -462,7 +464,10 @@ static void md_render(void *me, const agm_io *io)
         st->now = st->aim;
     }
     if (io->light) for (int i = 0; i < AGM_SQUARES; ++i) io->light[i] = 0.0f;
-    if (io->view) md_scope(st, io->out[0], io->out[1], io->frames, io->view);
+    if (io->view) {
+        md_scope(st, io->out[0], io->out[1], io->frames, io->view);
+        md_look(st, (md_face *)((unsigned char *)st + sizeof(md_state)), io);
+    }
 }
 
 AGM_EXPORT(atelier_eff_model_delay) = {

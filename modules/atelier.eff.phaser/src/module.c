@@ -60,6 +60,8 @@ typedef struct {
     int scope_at;
 } ph_state;
 
+#include "face.h"
+
 static const float ph_defaults[PH_ROWS] = {
     1000.0f, 30.0f, 12.0f, 0.416806f, 0.0f, 0.5f, 1.0f, 0.0f, 2.0f, 20.0f, 0.0f, 0.0f
 };
@@ -305,7 +307,7 @@ static size_t ph_size(float rate, const agm_files *files)
 {
     (void)rate;
     (void)files;
-    return sizeof(ph_state);
+    return sizeof(ph_state) + sizeof(ph_face);
 }
 
 static int ph_open(void *me, float rate, const agm_files *files)
@@ -313,7 +315,7 @@ static int ph_open(void *me, float rate, const agm_files *files)
     ph_state *st = (ph_state *)me;
     (void)files;
     if (!st) return 0;
-    memset(st, 0, sizeof(*st));
+    memset(st, 0, sizeof(*st) + sizeof(ph_face));
     if (!(rate == rate) || rate < 8000.0f || rate > 192000.0f) rate = 48000.0f;
     st->sr = (double)rate;
     st->bpm = 120.0;
@@ -547,7 +549,10 @@ static void ph_render(void *me, const agm_io *io)
     }
 
     if (io->light) for (int i = 0; i < AGM_SQUARES; ++i) io->light[i] = 0.0f;
-    if (io->view) ph_scope(st, out_l, out_r, frames, io->view);
+    if (io->view) {
+        ph_scope(st, out_l, out_r, frames, io->view);
+        ph_look(st, (ph_face *)(st + 1), io);
+    }
 }
 
 AGM_EXPORT(atelier_eff_phaser) = {

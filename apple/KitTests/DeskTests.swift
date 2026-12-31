@@ -1101,6 +1101,30 @@ final class DeskTests: XCTestCase {
     XCTAssertEqual(SynthScreen.fit(pages, width: 324, height: 290).map { $0.title }, ["Tone", "Tone 2", "Steps", "Steps 2"])
   }
 
+  /// Whatever its face leaves out, every knob of every module is on the pages behind it, on both iPads and in a narrow window. An
+  /// effect in a chain has no other place where it could be turned.
+  func testEveryKnobOfAnOpenModuleCanBeReached() throws {
+    let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("modules")
+    var effects = 0, left = 0
+    for id in try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted() {
+      let at = folder.appendingPathComponent(id)
+      guard let m = try? Data(contentsOf: at.appendingPathComponent("module.json")), let s = try? Data(contentsOf: at.appendingPathComponent("sounds.json")), let i = GlowInstrument(module: m, sounds: s) else { continue }
+      if i.isEffect { effects += 1 }
+      if let f = i.face, Set(f.items.filter { $0.isControl }.flatMap { $0.rows }).count < i.rows.count { left += 1 }
+      // (the room under the frame of SynthFacePage)
+      for (w, h) in [(1334.0, 930.0), (992, 1270), (1101, 650), (712, 1040), (343, 600)] {
+        let there = Set(SynthScreen.fit(i.pages, width: w, height: h - SynthScreen.tabs).flatMap { $0.lines.flatMap { $0.flatMap { $0.rows } } })
+        XCTAssertEqual(there, Set(i.rows.indices), "\(id) at \(w)x\(h)")
+      }
+    }
+    XCTAssertGreaterThan(effects, 8)
+    XCTAssertGreaterThan(left, 0, "faces do leave knobs out: that is what the pages are for")
+    XCTAssertEqual(OpenSide.shown(face: true, knobs: false, back: false), .face)
+    XCTAssertEqual(OpenSide.shown(face: true, knobs: true, back: false), .knobs)
+    XCTAssertEqual(OpenSide.shown(face: false, knobs: false, back: false), .knobs, "a module without a face still opens")
+    XCTAssertEqual(OpenSide.shown(face: false, knobs: false, back: true), .back)
+  }
+
   /// A song as the first build with songs writes it, letter for letter: every later one has to open it with all it has. A word
   /// that a later build adds does no harm, and dials that make no sense do not cost the song.
   func testASongOpensWithAllItHas() throws {
@@ -1606,6 +1630,10 @@ final class DeskTests: XCTestCase {
     let synth = try read("atelier.syn.example"), punch = try read("atelier.eff.punch")
     XCTAssertEqual(synth.gives.map { $0.key }, ["loud"])
     XCTAssertEqual(punch.gives.map { $0.name }, ["Each cut", "Lean"])
+    XCTAssertFalse(synth.gives.contains { $0.both })
+    let at = modules.appendingPathComponent("atelier.syn.example"), text = try String(contentsOf: at.appendingPathComponent("module.json"), encoding: .utf8).replacingOccurrences(of: "\"dir\": \"out\", \"min\": 0", with: "\"dir\": \"out\", \"min\": -1")
+    let swings = try XCTUnwrap(GlowInstrument(module: Data(text.utf8), sounds: Data(contentsOf: at.appendingPathComponent("sounds.json"))))
+    XCTAssertEqual(swings.gives.map { $0.both }, [true], "what goes from -1 to 1 moves a knob to both sides")
     let row = try XCTUnwrap(synth.rows.firstIndex { !$0.steps }), key = synth.rows[row].key
     var chains = EffectChains()
     chains.put("a", at: 5)

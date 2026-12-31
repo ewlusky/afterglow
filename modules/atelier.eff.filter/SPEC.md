@@ -1,4 +1,4 @@
-# atelier.eff.filter - Filter (module spec, version 1)
+# atelier.eff.filter - Filter (module spec, version 2)
 
 Effect, family `tone`. MIT, Copyright (c) 2026 Evan (ewlusky). C11 with the standard library only; no samples, no
 presets of anyone's. It grew out of the effect rack of TROPIC, part of Solstice (MIT, Copyright (c) 2026 Ahmed Sabbour).
@@ -44,6 +44,21 @@ Comb, Shape and Tone have pages of their own on the panel; their knobs do nothin
 - Memory: four comb rings of 20 ms and four cores.
 - Rows walk to their new value in about 20 ms, worked out once in 32 frames. Output is held within 15.999; what is not a number counts as 0.
 - AGM_QUIET empties everything.
+
+## Face
+
+A wall of 31 glass tubes, each for one band from 20 Hz to 15 kHz, red for the lowest to violet for the highest. What comes in lights them. Before each
+stands a steel shutter that is as far down as the filter lets that band through, so the shutters draw the curve, and one sees the sound being cut.
+A finger on the wall sets Cutoff (across) and Resonance (up). What `src/face.h` writes into `io->view`, after the wave (0 to 63) and the loudness (64):
+
+| view | what |
+|---|---|
+| 65 to 95 | how far each shutter stands open: 0 is shut (-40 dB), 0.8 passes the sound as it came, 1 is 18 dB louder. Worked out from the coefficients as they stand now, so Wobble and Follow move them, and Mix counts |
+| 96 to 126 | how brightly each tube burns: the loudness of what comes in, in its band |
+
+For Saturation and Wavefolder, which bend the wave and leave the bands, the shutters show the bend from the wave's lowest to its highest place.
+
+The pictures were modelled and rendered for this module (Blender). Nothing in `src/face.h` is read by the sound: the output of every sound is the same, sample for sample, as in version 1.
 
 ## Sounds
 

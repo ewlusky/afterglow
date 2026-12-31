@@ -54,6 +54,8 @@ typedef struct {
     int scope_at;
 } gd_state;
 
+typedef struct { float lit[64]; } gd_face;       /* what face.h keeps, between the state and the ring */
+
 static const float gd_defaults[GD_ROWS] = {
     0.32f, 10.0f, 60.0f, 50.0f, 50.0f, 1.0f, 12.0f, 40.0f, 1.0f, 0.4f, 0.15f, 0.0f,
     0.0f, 0.0f, 0.0f, 20.0f, 15000.0f, 0.0f
@@ -143,7 +145,7 @@ static size_t gd_cap_frames(double rate)
 
 static float *gd_ring(gd_state *st)
 {
-    return (float *)((unsigned char *)st + sizeof(gd_state));
+    return (float *)((unsigned char *)st + sizeof(gd_state) + sizeof(gd_face));
 }
 
 static double gd_read(const gd_state *st, const float *ring, int ch, double frames)
@@ -161,6 +163,8 @@ static double gd_read(const gd_state *st, const float *ring, int ch, double fram
     b = offset < st->valid ? (double)ring[next * 2 + (size_t)ch] : 0.0;
     return a + fraction * (b - a);
 }
+
+#include "face.h"
 
 static void gd_write(gd_state *st, float *ring, double left, double right)
 {
@@ -304,7 +308,7 @@ static size_t gd_size(float rate, const agm_files *files)
 {
     double r = gd_rate_or_default(rate);
     (void)files;
-    return sizeof(gd_state) + gd_cap_frames(r) * 2 * sizeof(float);
+    return sizeof(gd_state) + sizeof(gd_face) + gd_cap_frames(r) * 2 * sizeof(float);
 }
 
 static int gd_open(void *me, float rate, const agm_files *files)
@@ -313,7 +317,7 @@ static int gd_open(void *me, float rate, const agm_files *files)
     double r = gd_rate_or_default(rate);
     (void)files;
     if (!st) return 0;
-    memset(st, 0, sizeof(*st));
+    memset(st, 0, sizeof(*st) + sizeof(gd_face));
     st->sr = r;
     st->cap = gd_cap_frames(r);
     st->write = 0;
@@ -572,7 +576,10 @@ static void gd_render(void *me, const agm_io *io)
         done += n;
     }
     if (io->light) for (int i = 0; i < AGM_SQUARES; ++i) io->light[i] = 0.0f;
-    if (io->view) gd_scope(st, out_l, out_r, frames, io->view);
+    if (io->view) {
+        gd_scope(st, out_l, out_r, frames, io->view);
+        gd_look(st, (gd_face *)((unsigned char *)st + sizeof(gd_state)), ring, io);
+    }
 }
 
 AGM_EXPORT(atelier_eff_grain_delay) = {

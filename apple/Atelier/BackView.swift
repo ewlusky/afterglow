@@ -471,7 +471,7 @@ extension StageDesk {
     for g in givers {
       let l = letters.firstIndex(of: g.key).flatMap { UnicodeScalar(65 + $0 % 26) }.map { String(Character($0)) } ?? "+", ink = RGB(g.of.colours.first ?? 0x5AA9E6)
       all.append(BackGroup(name: g.of.name, letter: l, ink: ink, sources: g.of.gives.map { p in
-        BackSource(from: .out(g.end, module: g.of.id, port: p.key), name: p.name, sign: .letter(l), ink: ink)
+        BackSource(from: .out(g.end, module: g.of.id, port: p.key), name: p.name, sign: .letter(l), ink: ink, wide: p.both)
       }))
     }
     return all

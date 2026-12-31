@@ -682,11 +682,13 @@ static void md_reset_state(md_state *st)
     memset(st->scope_x, 0, sizeof(st->scope_x));
 }
 
+#include "face.h"
+
 static size_t md_size(float rate, const agm_files *files)
 {
     (void)rate;
     (void)files;
-    return sizeof(md_state);
+    return sizeof(md_state) + sizeof(md_face);
 }
 
 static int md_open(void *me, float rate, const agm_files *files)
@@ -695,7 +697,7 @@ static int md_open(void *me, float rate, const agm_files *files)
     double r = md_rate_or_default(rate);
     (void)files;
     if (!st) return 0;
-    memset(st, 0, sizeof(*st));
+    memset(st, 0, sizeof(*st) + sizeof(md_face));
     st->sr = r;
     st->dc_coeff = (float)(1.0 - exp(-62.831855773925781 / (r * 4.0)));
     st->ear_k = (float)(1.0 - exp(-6.2831853 * 250.0 / r));
@@ -932,7 +934,10 @@ static void md_render(void *me, const agm_io *io)
         done += n;
     }
     if (io->light) for (int i = 0; i < AGM_SQUARES; ++i) io->light[i] = 0.0f;
-    if (io->view) md_scope(st, out_l, out_r, frames, io->view);
+    if (io->view) {
+        md_scope(st, out_l, out_r, frames, io->view);
+        md_look(st, (md_face *)(st + 1), io);
+    }
 }
 
 AGM_EXPORT(atelier_eff_model_dist) = {

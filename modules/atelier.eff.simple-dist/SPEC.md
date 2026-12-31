@@ -1,4 +1,4 @@
-# atelier.eff.simple-dist - Simple Dist (module spec, version 2)
+# atelier.eff.simple-dist - Simple Dist (module spec, version 4)
 
 Effect, family `dirt`. MIT, Copyright (c) 2026 Evan (ewlusky). C11 with the standard library only; no samples, no
 presets of anyone's. It grew out of the effect rack of TROPIC, part of Solstice (MIT, Copyright (c) 2026 Ahmed Sabbour).
@@ -36,6 +36,19 @@ gate, and a sag that lets a loud start swell back.
 - Drive's knob is spread over what the clipper can use. A song saved with version 1 sounds cleaner at the same number:
   the old 16 is about 28 now.
 - Level is the level of the dirt only; before, it turned the dry sound down as well.
+
+## Face
+
+Lava under a cooled crust. Nine fields stand side by side from the lowest tones to the highest, and in each the cracks glow open as far as what comes out is
+loud there, a little further the harder it is driven. So one sees the new overtones burn their way to the right, and Tone cool them again. A finger on it sets
+Tone (across) and Drive (up). What `src/face.h` writes into `io->view`, after the wave (0 to 63) and the loudness (64):
+
+| view | what |
+|---|---|
+| 65 to 127 | nine fields with seven glows each, from the first red thread to open lava: how far each has come up |
+
+The pictures were made for this module (drawn by a program; dials and frames modelled and rendered in Blender). Nothing in `src/face.h` is read by the sound:
+the output of every sound is the same, sample for sample, as in version 3.
 
 ## Sounds
 

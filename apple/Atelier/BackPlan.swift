@@ -16,6 +16,8 @@ struct BackSource: Equatable {
   let name: String
   let sign: Sign
   let ink: RGB
+  /// What a module gives here goes from -1 to 1.
+  var wide = false
 
   /// The same source, whatever a wave's length.
   static func same(_ a: Cables.From, _ b: Cables.From) -> Bool {
@@ -28,7 +30,7 @@ struct BackSource: Equatable {
     case .player(_, let d): return d == .slide
     case .wave: return true
     case .steer(_, let p): return p != .press
-    case .out: return false
+    case .out: return wide
     }
   }
 }

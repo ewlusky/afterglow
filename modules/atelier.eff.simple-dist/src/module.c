@@ -274,10 +274,12 @@ static void sd_recompute(sd_state *st, int at_once)
     st->damping = fmin(2.0 - st->tone, 2.0 - 1.9 * 0.45);
 }
 
+#include "face.h"
+
 static size_t sd_size(float rate, const agm_files *files)
 {
     (void)rate; (void)files;
-    return sizeof(sd_state);
+    return sizeof(sd_state) + sizeof(sd_face);
 }
 
 static int sd_open(void *me, float rate, const agm_files *files)
@@ -286,7 +288,7 @@ static int sd_open(void *me, float rate, const agm_files *files)
     int i;
     (void)files;
     if (!st) return 0;
-    memset(st, 0, sizeof(*st));
+    memset(st, 0, sizeof(*st) + sizeof(sd_face));
     if (!(rate == rate) || rate < 8000.0f || rate > 192000.0f) rate = 48000.0f;
     st->sr = (double)rate;
     st->attack = 1.0 - exp(-1.0 / (0.057 * st->sr));
@@ -471,7 +473,10 @@ static void sd_render(void *me, const agm_io *io)
     }
 
     if (io->light) for (int i = 0; i < AGM_SQUARES; ++i) io->light[i] = 0.0f;
-    if (io->view) sd_scope(st, out_l, out_r, frames, io->view);
+    if (io->view) {
+        sd_scope(st, out_l, out_r, frames, io->view);
+        sd_look(st, (sd_face *)(st + 1), io);
+    }
 }
 
 AGM_EXPORT(atelier_eff_simple_dist) = {
