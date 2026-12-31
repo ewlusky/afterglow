@@ -67,6 +67,26 @@ again. A tape loop (Reverse, Stop) and the effects come after the mix.
 Outputs besides the sound: every drum that is heard, as a note (36 kick, 38 snare, 42 and 46 hats, 51 ride, 45 tom, 39 clap, 63
 percussion), so the remix can play any other instrument; a pulse on each kick, to duck a pad with; and the loudness.
 
+## The face
+
+A paper theatre. Two mountain ranges of coloured card, one behind the other, are cut into eight pieces each: the front range is the first
+bar, the back one the second. The slots in a piece are cut from the sound itself, the loudness of that eighth in the plain first beat of
+Dust, so a kick, a hat and an empty place look different. Each piece has a lamp of its own behind it, and lights when it sounds (`view` 0
+to 15). Touch a piece to play it.
+
+| What moves | What it says |
+|---|---|
+| the sky, one of four, and the lantern | Kit |
+| the lit slot of four | Beat |
+| the moon, and the blade on its rail | the place in the bar (`view` 18; 17 is the place in both bars) |
+| the dark hills behind | how loud it was, over the last second and a half (`view` 32 to 95) |
+| the cat, the two birds, the mask in halves, the spikes, the flame | Wander, Trade, Swap, Accent and Drive: each rises from behind the board as its knob goes up |
+| the die | Dice |
+
+33 pictures lie on it. At any moment one sky, the moon, the paper, the board, the blade, the five figures and the few lamps that are lit are
+drawn; the sixteen lamps are small, about a tenth of the face each. The pictures were modelled and rendered for this module; the words use the open
+font Londrina Solid (SIL Open Font License), as pixels.
+
 ## Where it comes from
 
 The idea is PIKOVIBE, firmware for the FM-1 and the VIBE FM by the same owner (ewlusky/pikovibe, MIT), made after the Erica Synths Pikocore XL. No code was copied, and none of its
@@ -75,6 +95,7 @@ sounds and drawings were made for this module. The mode ratios of a membrane are
 
 ## Known limits
 
+- **The face was only seen in a browser on a computer,** not in the app or on an iPad.
 - **Nobody has listened to it yet.** Levels and spectra were measured, the taste was not judged.
 - `loadQ8` is a guess on the high side. The check measured 0.54 % of one core on an x86 cloud machine.
 - One new finger while others are held takes over at once; the others get their turn at the next eighth.
