@@ -42,6 +42,8 @@ typedef struct {
     int scope_at;
 } ch_state;
 
+#include "face.h"
+
 static const float ch_defaults[CH_ROWS] = { 2.2f, 0.37f, 15.0f, 0.25f, 90.0f, 2100.0f, 0.0f, 0.0f, 0.0f, 0.0f };
 static const float ch_min[CH_ROWS] = { 1.0f, 0.1f, 0.0f, 0.0f, 20.0f, 1000.0f, 0.0f, 0.0f, 0.0f, -24.0f };
 static const float ch_max[CH_ROWS] = { 5.0f, 1.0f, 60.0f, 1.0f, 500.0f, 16000.0f, 1.0f, 1.0f, 1.0f, 12.0f };
@@ -200,7 +202,7 @@ static void ch_settle(ch_state *st)
 static size_t ch_size(float rate, const agm_files *files)
 {
     (void)rate; (void)files;
-    return sizeof(ch_state);
+    return sizeof(ch_state) + sizeof(ch_face);
 }
 
 static int ch_open(void *me, float rate, const agm_files *files)
@@ -209,7 +211,7 @@ static int ch_open(void *me, float rate, const agm_files *files)
     int i;
     (void)files;
     if (!st) return 0;
-    memset(st, 0, sizeof(*st));
+    memset(st, 0, sizeof(*st) + sizeof(ch_face));
     if (!(rate == rate) || rate < 8000.0f || rate > 192000.0f) rate = 48000.0f;
     st->rate = (double)rate;
     st->delay_rate = st->rate / 1.02;
@@ -348,7 +350,10 @@ static void ch_render(void *me, const agm_io *io)
     }
 
     if (io->light) for (int i = 0; i < AGM_SQUARES; ++i) io->light[i] = 0.0f;
-    if (io->view) ch_scope(st, out_l, out_r, frames, io->view);
+    if (io->view) {
+        ch_scope(st, out_l, out_r, frames, io->view);
+        ch_look(st, (ch_face *)(st + 1), io);
+    }
 }
 
 AGM_EXPORT(atelier_eff_chorus) = {

@@ -54,6 +54,8 @@ typedef struct {
     int scope_at;
 } fl_state;
 
+#include "face.h"
+
 static const float fl_defaults[FL_ROWS] = { 0.497253f, 2.5f, 3.0f, 0.65f, 100.0f, 0.0f, 0.0f, 0.5f, 0.0f, 0.0f, 20.0f, 0.0f };
 static const float fl_min[FL_ROWS] = { 0.1f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 20.0f, -24.0f };
 static const float fl_max[FL_ROWS] = { 5.0f, 10.0f, 10.0f, 1.0f, 100.0f, 359.0f, 1.0f, 1.0f, 1.0f, 1.0f, 800.0f, 12.0f };
@@ -112,7 +114,7 @@ static size_t fl_ring_frames(double rate)
 
 static float *fl_ring(fl_state *st)
 {
-    return (float *)((unsigned char *)st + sizeof(fl_state));
+    return (float *)((unsigned char *)st + sizeof(fl_state) + sizeof(fl_face));
 }
 
 static double fl_wave(double phase)
@@ -265,7 +267,7 @@ static size_t fl_size(float rate, const agm_files *files)
 {
     double r = fl_rate_or_default(rate);
     (void)files;
-    return sizeof(fl_state) + fl_ring_frames(r) * 4 * sizeof(float);
+    return sizeof(fl_state) + sizeof(fl_face) + fl_ring_frames(r) * 4 * sizeof(float);
 }
 
 static int fl_open(void *me, float rate, const agm_files *files)
@@ -274,7 +276,7 @@ static int fl_open(void *me, float rate, const agm_files *files)
     double r = fl_rate_or_default(rate);
     (void)files;
     if (!st) return 0;
-    memset(st, 0, sizeof(*st));
+    memset(st, 0, sizeof(*st) + sizeof(fl_face));
     st->sr = r;
     st->bpm = 120.0;
     st->pull = 1.0 - exp(-(double)AGM_STEP / (0.1 * r));
@@ -462,7 +464,10 @@ static void fl_render(void *me, const agm_io *io)
     }
 
     if (io->light) for (int i = 0; i < AGM_SQUARES; ++i) io->light[i] = 0.0f;
-    if (io->view) fl_scope(st, out_l, out_r, frames, io->view);
+    if (io->view) {
+        fl_scope(st, out_l, out_r, frames, io->view);
+        fl_look(st, (fl_face *)(st + 1), io);
+    }
 }
 
 AGM_EXPORT(atelier_eff_flanger) = {
