@@ -46,6 +46,10 @@ A module's **own face** (`SynthFace.swift`) stands first, before those pages, wh
 open it over the whole screen anywhere. Its drawings come from `ModuleArt.xcassets`, which `apple/tools/modules.py` writes, because iOS draws no `.svg`
 from a plain file; other pictures come from the module's own folder. The module writes what moves on it only while it is seen.
 
+Over the whole screen the button with the sliders shows every knob on the same pages (`SynthKnobPages`), and the one with the plug the back
+with the cables. An effect in a chain opens only there, so what its face leaves out is found behind that button. A module without a
+face opens on its knobs.
+
 ## Every module on one page
 
 **Modules**, the second page (`HubPage.swift`), is where a module is found and put on, whatever it is made of. At the top stand the four players,

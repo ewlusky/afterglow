@@ -52,6 +52,8 @@
     "colors": { "back": "#1c0f14", "panel": "#2b1521", "ink": "#ffe7cf", "accent": "#ff7059", "glow": "#ffc45e" },
     "knob": "dot", "letters": "serif",
     "face": { "height": 690, "art": "art/face.svg", "items": [
+      { "as": "picture", "file": "art/open.svg", "x": 140, "y": 225, "w": 380, "h": 195, "by": 97, "move": "show", "to": 8 },
+      { "as": "picture", "file": "art/shut.svg", "x": 140, "y": 225, "w": 380, "h": 195, "by": 97, "move": "fade", "to": -7 },
       { "as": "curve", "view": [0, 64], "x": 180, "y": 258, "w": 300, "h": 124, "color": "#ffc45e", "draw": "mirror" },
       { "as": "curve", "view": [64, 32], "x": 140, "y": 465, "w": 380, "h": 70, "color": "#ff7059", "draw": "bars", "glow": true },
       { "as": "knob", "row": "vowel", "x": 690, "y": 105, "w": 200, "h": 200, "style": "arc" },
