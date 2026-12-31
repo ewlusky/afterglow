@@ -1,19 +1,22 @@
 /* Simple Dist effect module for the Atelier module kit (agm.h, ABI 1).
  * SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky).
  * Stereo distortion: input low-pass, bass/bite band-pass cuts, envelope follower, aliased
- * 8x oversampled clip + FIR, shelf/peak EQ and a one-step tone SVF. Its laws and constants
+ * 8x oversampled clip + FIR, shelf/peak EQ and a one-step tone SVF; beside it the top of the dry
+ * sound (Air), a soft gate and a sag of the drive after a loud start. Its laws and constants
  * follow EffectRack.cpp and Biquad.h from TROPIC, part of Solstice (MIT, Copyright (c) 2026
  * Ahmed Sabbour), with our fixes. No externals; all state lives in the copy. */
 #include <math.h>
 #include <string.h>
 #include "agm.h"
 
-#define SD_ROWS 7
+#define SD_ROWS 10
 #define SD_LIMIT 15.999f
 #define SD_SCOPE_KEPT 256
+#define SD_SIGN (-1.0)          /* the way round in which the dirt adds to the dry sound */
 #define SD_PI 3.14159265358979323846
 
-enum { SD_DRIVE = 0, SD_BASS = 1, SD_TONE = 2, SD_FUZZ = 3, SD_BITE = 4, SD_MIX = 5, SD_LEVEL = 6 };
+enum { SD_DRIVE = 0, SD_BASS = 1, SD_TONE = 2, SD_FUZZ = 3, SD_BITE = 4, SD_MIX = 5, SD_LEVEL = 6,
+       SD_AIR = 7, SD_GATE = 8, SD_SAG = 9 };
 enum { SD_LOWPASS = 0, SD_BANDPASS = 1, SD_PEAKING = 2, SD_LOWSHELF = 3 };
 
 typedef struct {
@@ -26,7 +29,7 @@ typedef struct {
 
 typedef struct {
     sd_bq_hist input, bass, bite, shelf, peak;
-    double envelope, low, band, lean;
+    double envelope, low, band, lean, air[2];
     double samples[5];
     double clipped[33];
 } sd_hist;
@@ -40,15 +43,18 @@ typedef struct {
     double attack, release, level_out;
     double dry_gain, wet_gain;
     double tone, damping;
+    double drive_step, dry_step, wet_step, air_step;
+    double air, air_split, sag, threshold;      /* threshold 0: no gate */
+    double quick, slow, quick_up, quick_down, slow_rate, open, open_up, open_down;
     sd_biquad input_filter, bass_filter, bite_filter, shelf_filter, peak_filter;
     sd_hist hist[2];
     float scope_x[SD_SCOPE_KEPT];
     int scope_at;
 } sd_state;
 
-static const float sd_defaults[SD_ROWS] = { 16.0f, 0.5f, 15000.0f, 0.75f, 0.2f, 1.0f, 0.4f };
-static const float sd_min[SD_ROWS] = { 0.0f, 0.0f, 200.0f, 0.0f, 0.0f, 0.0f, 0.0f };
-static const float sd_max[SD_ROWS] = { 80.0f, 1.0f, 15000.0f, 1.0f, 1.0f, 1.0f, 1.0f };
+static const float sd_defaults[SD_ROWS] = { 16.0f, 0.5f, 15000.0f, 0.75f, 0.2f, 1.0f, 0.4f, 0.0f, 0.0f, 0.0f };
+static const float sd_min[SD_ROWS] = { 0.0f, 0.0f, 200.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f };
+static const float sd_max[SD_ROWS] = { 80.0f, 1.0f, 15000.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f };
 
 static const double sd_fir_taps[10] = {
     0.00029530204, 0.00476288713, 0.01267153750, 0.02705309203, 0.04195462220,
@@ -213,7 +219,7 @@ static double sd_biquad_run(const sd_biquad *f, double input, sd_bq_hist *h)
     return output;
 }
 
-static void sd_recompute(sd_state *st)
+static void sd_recompute(sd_state *st, int at_once)
 {
     const float half_pi = (float)(SD_PI / 2.0);
     float drive_db = sd_clamp(st->rows_s[SD_DRIVE], sd_min[SD_DRIVE], sd_max[SD_DRIVE], sd_defaults[SD_DRIVE]);
@@ -227,13 +233,24 @@ static void sd_recompute(sd_state *st)
     double cutoff = (double)tone_hz;
     float angle = half_pi - (float)(SD_PI * fmin(0.22, cutoff / st->sr));
 
-    st->drive = pow(10.0, (double)drive_db / 20.0);
+    /* The clipper is full at about 46 dB, so the knob's 80 are spread over those: every part of its way is heard */
+    const double drive = pow(10.0, 46.0 / 80.0 * (double)drive_db / 20.0);
+    const double air = (double)sd_unit(st->rows_s[SD_AIR], 0.0f) * fmin(1.0, 8.0 * (double)mix);
+    const double gate = (double)sd_unit(st->rows_s[SD_GATE], 0.0f);
     st->bass_gain = 1.0 + 4.0 * (double)bass;
     st->bite_gain = pow(10.0, 1.2) * (double)bite;
     st->fuzz = 2.5 * (double)fuzz;
-    st->dry_gain = (mix == 1.0f) ? 0.0 : (double)leak * (double)sd_pan_gain(half_pi * mix);
-    st->wet_gain = (mix == 0.0f) ? 0.0 : (double)leak * (double)sd_pan_gain(half_pi * (1.0f - mix))
-                 * pow(10.0, -0.9);
+    /* Mix 0 is the sound as it came; Level is the level of the dirt */
+    const double dry = mix == 0.0f ? 1.0 : mix == 1.0f ? 0.0 : (double)sd_pan_gain(half_pi * mix);
+    const double wet = (mix == 0.0f) ? 0.0 : SD_SIGN * (double)leak * (double)sd_pan_gain(half_pi * (1.0f - mix))
+                     * pow(10.0, -0.9) * (1.0 + 0.8 * pow(fmax(0.0, 1.0 - (double)drive_db / 25.0), 2.0));   /* a clean push stays as loud */
+    if (at_once) { st->drive = drive; st->dry_gain = dry; st->wet_gain = wet; st->air = air; }
+    st->drive_step = (drive - st->drive) / AGM_STEP;
+    st->dry_step = (dry - st->dry_gain) / AGM_STEP;
+    st->wet_step = (wet - st->wet_gain) / AGM_STEP;
+    st->air_step = (air - st->air) / AGM_STEP;
+    st->threshold = gate <= 0.0 ? 0.0 : pow(10.0, (-60.0 + 46.0 * gate) / 20.0);
+    st->sag = (double)sd_unit(st->rows_s[SD_SAG], 0.0f);
     st->tone = 2.0 * (double)sd_pan_gain(angle);
     st->damping = fmin(2.0 - st->tone, 2.0 - 1.9 * 0.45);
 }
@@ -266,7 +283,14 @@ static int sd_open(void *me, float rate, const agm_files *files)
         st->rows[i] = sd_defaults[i];
         st->rows_s[i] = sd_defaults[i];
     }
-    sd_recompute(st);
+    st->air_split = 1.0 - exp(-2.0 * SD_PI * 5000.0 / st->sr);
+    st->quick_up = 1.0 - exp(-1.0 / (0.002 * st->sr));
+    st->quick_down = 1.0 - exp(-1.0 / (0.050 * st->sr));
+    st->slow_rate = 1.0 - exp(-1.0 / (0.150 * st->sr));
+    st->open_up = 1.0 - exp(-1.0 / (0.002 * st->sr));
+    st->open_down = 1.0 - exp(-1.0 / (0.060 * st->sr));
+    st->open = 1.0;
+    sd_recompute(st, 1);
     return 1;
 }
 
@@ -283,7 +307,9 @@ static void sd_say(void *me, const agm_event *e)
         break;
     case AGM_QUIET:
         for (int i = 0; i < SD_ROWS; ++i) st->rows_s[i] = st->rows[i];
-        sd_recompute(st);
+        sd_recompute(st, 1);
+        st->quick = st->slow = 0.0;
+        st->open = 1.0;
         memset(st->hist, 0, sizeof(st->hist));
         break;
     default:
@@ -311,27 +337,29 @@ static double sd_clip(double input, sd_hist *h)
     return result;
 }
 
-static float sd_process_sample(sd_state *st, float raw, int ch)
+static float sd_process_sample(sd_state *st, float raw, int ch, double drive, double loud)
 {
     double dry = sd_finite_value((double)raw);
     sd_hist *h = &st->hist[ch];
     double wet = sd_biquad_run(&st->input_filter, dry, &h->input);
-    double delta;
+    double delta, top, y;
     wet -= st->bass_gain * sd_biquad_run(&st->bass_filter, wet, &h->bass);
     wet -= st->bite_gain * sd_biquad_run(&st->bite_filter, wet, &h->bite);
     delta = fabs(wet) - h->envelope;
     h->envelope += delta * (delta > 0.0 ? st->attack : st->release);
-    wet = sd_clip(st->drive * (wet + st->fuzz * h->envelope), h);
+    wet = sd_clip(drive * (wet + st->fuzz * h->envelope), h);
     wet = sd_biquad_run(&st->shelf_filter, wet, &h->shelf);
     wet = sd_biquad_run(&st->peak_filter, wet, &h->peak);
     h->low += st->tone * h->band;
     h->band += st->tone * (wet - h->low - st->damping * h->band);
     h->lean = sd_clean(h->lean + st->level_out * (h->low - h->lean));
-    if (st->wet_gain == 0.0 && st->dry_gain == 1.0) {
-        if (raw == raw && fabsf(raw) <= SD_LIMIT) return raw;
-        return sd_limit(sd_finite_sample(dry));
-    }
-    return sd_limit(sd_finite_sample(st->dry_gain * dry + st->wet_gain * (h->low - h->lean)));
+    h->air[0] = sd_clean(h->air[0] + st->air_split * (dry - h->air[0]));
+    top = dry - h->air[0];
+    h->air[1] = sd_clean(h->air[1] + st->air_split * (top - h->air[1]));
+    top -= h->air[1];
+    y = st->dry_gain * dry + st->air * top + loud * st->wet_gain * (h->low - h->lean);
+    if ((float)y == raw && fabsf(raw) <= SD_LIMIT) return raw;
+    return sd_limit(sd_finite_sample(y));
 }
 
 static void sd_scope(sd_state *st, const float *l, const float *r, int frames, float *view)
@@ -372,7 +400,7 @@ static void sd_render(void *me, const agm_io *io)
     out_r = io->out[1];
     if (!st->started) {
         for (int k = 0; k < SD_ROWS; ++k) st->rows_s[k] = st->rows[k];
-        sd_recompute(st);
+        sd_recompute(st, 1);
         st->started = 1;
     }
 
@@ -382,13 +410,34 @@ static void sd_render(void *me, const agm_io *io)
         {
             double w = 1.0 - exp(-(double)n / (0.020 * st->sr));
             for (int k = 0; k < SD_ROWS; ++k)
-                st->rows_s[k] = (float)(st->rows_s[k] + w * ((double)st->rows[k] - (double)st->rows_s[k]));
-            sd_recompute(st);
+                {
+                const double gap = (double)st->rows[k] - (double)st->rows_s[k];
+                st->rows_s[k] = fabs(gap) <= 1e-6 * fmax(1.0, fabs((double)st->rows[k])) ? st->rows[k] : (float)((double)st->rows_s[k] + w * gap);
+            }
+            sd_recompute(st, 0);
         }
         for (int sy = 0; sy < n; ++sy) {
             int i = done + sy;
-            out_l[i] = sd_process_sample(st, in_l[i], 0);
-            out_r[i] = sd_process_sample(st, in_r[i], 1);
+            const double a = fmax(fabs(sd_finite_value((double)in_l[i])), fabs(sd_finite_value((double)in_r[i])));
+            double start, open = 1.0, drive, loud;
+            st->drive += st->drive_step;
+            st->dry_gain += st->dry_step;
+            st->wet_gain += st->wet_step;
+            st->air += st->air_step;
+            st->quick = sd_clean(st->quick + (a > st->quick ? st->quick_up : st->quick_down) * (a - st->quick));
+            st->slow = sd_clean(st->slow + st->slow_rate * (a - st->slow));
+            /* a loud start pushes the drive down, and it swells back */
+            start = fmax(0.0, st->quick - 1.3 * st->slow) / (st->quick + 0.01);
+            if (st->threshold > 0.0) {
+                const double over = st->quick / st->threshold;
+                open = over * over * over * over;
+                open /= 1.0 + open;
+            }
+            st->open += (open > st->open ? st->open_up : st->open_down) * (open - st->open);
+            drive = st->drive * (1.0 - 0.85 * st->sag * start);
+            loud = st->open * (1.0 - 0.7 * st->sag * start);
+            out_l[i] = sd_process_sample(st, in_l[i], 0, drive, loud);
+            out_r[i] = sd_process_sample(st, in_r[i], 1, drive, loud);
         }
         done += n;
     }

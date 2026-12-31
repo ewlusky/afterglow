@@ -1,64 +1,69 @@
-/* Model Delay effect module for the Atelier module kit (agm.h, ABI 1).
+/* Echo Machine effect module for the Atelier module kit (agm.h, ABI 1).
  * SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky).
- * Stereo model delay: three delay models (word-cut/DC, held digital, tape/reverse with
- * emphasis and saturation), ping-pong, filters, tone, crossover, width and sync. Its laws
- * follow DelayState ModelDelay and helpers from EffectRack.cpp in TROPIC, part of Solstice
- * (MIT, Copyright (c) 2026 Ahmed Sabbour), with our fixes, re-expressed in real row units. */
+ * A stereo echo with three machines: Clean (a one-pole tone in the loop), Digital (a slower clock
+ * and fewer bits each time round) and Tape (emphasis, a soft tape and a little wow). Times glide or
+ * fade, everything else walks in 32 frames, and the loop's gain never reaches 1, so all of it fades
+ * away. It grew out of a delay whose laws followed EffectRack.cpp in TROPIC, part of Solstice (MIT,
+ * Copyright (c) 2026 Ahmed Sabbour); the loop is new. No externals; the ring follows the header. */
 #include <math.h>
 #include <stddef.h>
 #include <string.h>
 #include "agm.h"
 
-#define MD_ROWS 16
+#define MD_ROWS 19
 #define MD_LIMIT 15.999f
 #define MD_SCOPE_KEPT 256
 #define MD_PI 3.14159265358979323846
-#define MD_PASS_Q 1.212
 #define MD_BUTTER 0.70710678118654752
-#define MD_TAPE_KNEE 0.75
-#define MD_PING_FB 0.8
+#define MD_LONGEST 2.4            /* seconds: what a musical length may come to */
 
 enum {
     MD_LEN_L = 0, MD_LEN_R = 1, MD_SYNC = 2, MD_LINK = 3, MD_MODEL = 4, MD_PING = 5,
     MD_LOWPASS = 6, MD_HIGHPASS = 7, MD_INGAIN = 8, MD_SLEW = 9, MD_FEEDBACK = 10,
-    MD_CROSS = 11, MD_TONE = 12, MD_WIDTH = 13, MD_MIX = 14, MD_DRIVE = 15
+    MD_CROSS = 11, MD_TONE = 12, MD_WIDTH = 13, MD_MIX = 14, MD_DRIVE = 15,
+    MD_WOBBLE = 16, MD_DUCK = 17, MD_LEVEL = 18
 };
 
 typedef struct { double b0, b1, b2, a1, a2; } md_bq;
 typedef struct { double z1, z2; } md_hist;
 
 typedef struct {
-    double sr;
-    int started, dirty;
+    double sr, bpm;
+    int started;
     float rows[MD_ROWS];
     double rows_s[MD_ROWS];
     size_t cap, head, valid;
-    double bpm, tempo;
-    double target[2], tap[2], step[2];
-    double dry[2], wet[2], feedback[2];
-    int pingpong, model_type, hold_frames, hold_phase;
-    double cross, width, drive_gain, drive_slope, input_gain;
-    double tap_speed, reverse_speed, hold_share, word_steps;
-    double previous[2], held[2];
-    md_bq high_pass, low_pass, tone, emphasis, de_emphasis;
-    md_hist high_hist[2], low_hist[2], tone_hist[2], emphasis_hist[2], de_emphasis_hist[2];
-    double dc_coeff, input_dc, output_dc;
-    size_t tape_frame;
+    double target[2], from[2], to[2], fade[2], fade_step;   /* the place read from: fades (Slew 0) ... */
+    double glide;                                           /* ... or glides there, so that the pitch swoops */
+    double wow, flutter, sway[2], sway_step[2];             /* the tape's wobble, in frames */
+    /* walked evenly through 32 frames */
+    struct {
+        double dry, wet, feedback, cross, width, in, drive, makeup, duck, level;
+        double machine[3];               /* how much each machine counts: a change fades over */
+        double dark, low_on, high_on;    /* the tone in the loop, and whether the two passes are in at all */
+        double clock, words;             /* Digital: its clock per frame, and its steps */
+        md_bq low, high;
+    } now, aim, step;
+    md_bq emphasis, de_emphasis;
+    md_hist low_hist[2], high_hist[2], emphasis_hist[2], de_emphasis_hist[2];
+    double toned[2], still[2], still_rate;
+    double held[2], held_phase;
+    double loud, loud_up, loud_down;
     float scope_x[MD_SCOPE_KEPT];
     int scope_at;
 } md_state;
 
 static const float md_defaults[MD_ROWS] = {
-    500.0f, 500.0f, 0.0f, 1.0f, 0.0f, 0.0f, 15000.0f, 20.0f, 0.0f, 50.0f,
-    0.1f, 0.0f, 100.0f, 100.0f, 0.5f, 0.0f
+    500.0f, 500.0f, 0.0f, 1.0f, 0.0f, 0.0f, 15000.0f, 20.0f, 0.0f, 0.0f,
+    0.35f, 0.0f, 70.0f, 100.0f, 0.35f, 0.0f, 0.0f, 0.0f, 0.0f
 };
 static const float md_min[MD_ROWS] = {
     0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 20.0f, 20.0f, 0.0f, 0.0f,
-    0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f
+    0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, -24.0f
 };
 static const float md_max[MD_ROWS] = {
     2000.0f, 2000.0f, 1.0f, 1.0f, 2.0f, 1.0f, 15000.0f, 15000.0f, 20.0f, 100.0f,
-    1.0f, 100.0f, 100.0f, 100.0f, 1.0f, 20.0f
+    1.0f, 100.0f, 100.0f, 100.0f, 1.0f, 20.0f, 1.0f, 1.0f, 12.0f
 };
 
 static float md_clamp(float v, float lo, float hi, float fallback)
@@ -107,8 +112,7 @@ static double md_rate_or_default(float rate)
 
 static size_t md_cap_frames(double rate)
 {
-    size_t frames = (size_t)ceil(rate * 2.002) + 3;   /* longest Time 2 s (+ model 2's .00125 s) */
-    return frames < 3 ? 3 : frames;
+    return (size_t)ceil(rate * (MD_LONGEST + 0.03)) + 8;
 }
 
 static float *md_ring(md_state *st)
@@ -121,13 +125,9 @@ static double md_angle(double hz, double sr)
     return 2.0 * MD_PI * fmin(hz / sr, 0.45);
 }
 
-static double md_delay_beats(double raw)
+static double md_pole(double hz, double sr)
 {
-    static const double third[3] = { 1.0, 4.0 / 3.0, 1.5 };
-    int step = (int)nearbyint(28.0 * raw);
-    int stop = 28 - step;
-    if (step == 0) return 0.0;
-    return 16.0 * exp2(-ceil((double)stop / 3.0)) * third[(3 - stop % 3) % 3];
+    return 1.0 - exp(-md_angle(hz, sr));
 }
 
 static md_bq md_make(int response, double w, double q, double gain_db)
@@ -167,175 +167,149 @@ static double md_run(const md_bq *f, double input, md_hist *h)
     return output;
 }
 
-static double md_read(const md_state *st, const float *ring, int ch, double frames,
-                      size_t current_block, int cubic)
+/* The musical length, 1/32 to four bars with dots and triplets, nearest to this time as a ratio */
+static double md_musical(double seconds, double bpm)
 {
-    size_t size = st->cap, offset, index, next;
-    double fraction, a, b, linear;
-    if (frames < 1.0) frames = 1.0;
-    if (frames > (double)(size - 2)) frames = (double)(size - 2);
-    offset = (size_t)frames;
-    fraction = frames - (double)offset;
-    index = st->head >= offset ? st->head - offset : st->head + size - offset;
-    next = (index == 0 ? size : index) - 1;
-    a = (offset <= st->valid && offset > current_block) ? (double)ring[index * 2 + (size_t)ch] : 0.0;
-    b = (offset < st->valid && offset >= current_block) ? (double)ring[next * 2 + (size_t)ch] : 0.0;
-    linear = a + fraction * (b - a);
-    if (!cubic || fraction == 0.0) return linear;
-    {
-        double before = (offset - 1 <= st->valid && offset - 1 > current_block)
-            ? (double)ring[((index + 1) % size) * 2 + (size_t)ch] : 0.0;
-        size_t after_index = (next == 0 ? size : next) - 1;
-        double after = (offset + 2 <= st->valid && offset + 2 > current_block)
-            ? (double)ring[after_index * 2 + (size_t)ch] : 0.0;
-        return linear + fraction * (fraction - 1.0) / 6.0
-            * ((2.0 - fraction) * (before - 2.0 * a + b) + (1.0 + fraction) * (a - 2.0 * b + after));
+    static const double third[3] = { 1.0, 0.75, 2.0 / 3.0 };
+    double best = seconds, off = 1e9;
+    if (seconds < 0.005) return seconds;
+    for (int k = -3; k <= 4; ++k) for (int q = 0; q < 3; ++q) {
+        const double s = exp2((double)k) * third[q] * 60.0 / bpm, o = fabs(log(s / seconds));
+        if (s <= MD_LONGEST && o < off) { off = o; best = s; }
     }
+    return best;
 }
 
-static void md_write(md_state *st, float *ring, double left, double right)
+static double md_at(const md_state *st, const float *ring, size_t back, int ch)
 {
-    ring[st->head * 2] = md_finite_sample(left);
-    ring[st->head * 2 + 1] = md_finite_sample(right);
-    if (++st->head == st->cap) st->head = 0;
-    if (st->valid < st->cap) ++st->valid;
+    size_t index;
+    if (back > st->valid || back < 1) return 0.0;
+    index = st->head >= back ? st->head - back : st->head + st->cap - back;
+    return (double)ring[index * 2 + (size_t)ch];
 }
 
-/* Beat step nearest to the knob's own seconds, no longer than `most`. */
-static double md_nearest(double bpm, double wanted, double most)
+/* The sound `frames` ago, through four points; on a whole frame it is that frame, exactly */
+static double md_read(const md_state *st, const float *ring, int ch, double frames)
 {
-    double best = 0.0, off = 0.0;
-    if (wanted <= 0.0) return 0.0;
-    for (int i = 1; i <= 28; ++i) {
-        double s = md_delay_beats((double)i / 28.0) * 60.0 / bpm;
-        double d = fabs(log(s / wanted));
-        if (s <= most && (best == 0.0 || d < off)) {
-            best = s;
-            off = d;
-        }
-    }
-    return best > 0.0 ? best : wanted;
+    size_t back;
+    double f, a, b, c, d, m, n;
+    frames = fmax(2.0, fmin((double)(st->cap - 4), frames));
+    back = (size_t)frames;
+    f = frames - (double)back;
+    b = md_at(st, ring, back, ch);
+    if (f == 0.0) return b;
+    a = md_at(st, ring, back - 1, ch); c = md_at(st, ring, back + 1, ch); d = md_at(st, ring, back + 2, ch);
+    m = 0.5 * (c - a); n = 0.5 * (d - b);
+    return b + f * (m + f * (3.0 * (c - b) - 2.0 * m - n + f * (2.0 * (b - c) + m + n)));
 }
 
-static void md_prepare_tempo(md_state *st)
-{
-    double bpm = (st->bpm > 0.0 && fabs(st->bpm) <= 1.7976931348623157e308)
-        ? fmax(30.0, st->bpm) : 120.0;
-    double seconds[2];
-    int link, sync;
-    if (st->tempo == bpm || (st->tempo != 0.0 && st->rows_s[MD_SYNC] < 0.5)) return;
-    st->tempo = bpm;
-    link = st->rows_s[MD_LINK] >= 0.5;
-    sync = st->rows_s[MD_SYNC] >= 0.5;
-    for (int ch = 0; ch < 2; ++ch) {
-        int side = link ? 1 : ch;
-        float len = side == 0 ? (float)st->rows_s[MD_LEN_L] : (float)st->rows_s[MD_LEN_R];
-        double raw = (double)md_clamp(len, 0.0f, 2000.0f, 500.0f) / 2000.0;
-        double sec = 2.0 * raw;
-        if (sync) sec = md_nearest(bpm, sec, 2.0);
-        if (st->model_type == 2) sec = fmin(4.0, fmax(0.005, sec + 0.00125));
-        else sec = fmax(0.005, sec);
-        seconds[ch] = sec;
-        st->target[ch] = st->sr * sec;
-    }
-    st->hold_frames = (int)(64.0 * seconds[1] * st->hold_share + 1e-9);
-}
-
+/* Where everything should be at the end of this block of 32 */
 static void md_recompute(md_state *st)
 {
-    double low_hz = (double)md_clamp((float)st->rows_s[MD_LOWPASS], 20.0f, 15000.0f, 15000.0f);
-    double high_hz = (double)md_clamp((float)st->rows_s[MD_HIGHPASS], 20.0f, 15000.0f, 20.0f);
-    double in_db = (double)md_clamp((float)st->rows_s[MD_INGAIN], 0.0f, 20.0f, 0.0f);
-    double slew = (double)md_clamp((float)st->rows_s[MD_SLEW], 0.0f, 100.0f, 50.0f) / 100.0;
-    double fb = (double)md_clamp((float)st->rows_s[MD_FEEDBACK], 0.0f, 1.0f, 0.1f);
-    double cross = (double)md_clamp((float)st->rows_s[MD_CROSS], 0.0f, 100.0f, 0.0f) / 100.0;
-    double tone = (double)md_clamp((float)st->rows_s[MD_TONE], 0.0f, 100.0f, 100.0f) / 100.0;
-    double width = (double)md_clamp((float)st->rows_s[MD_WIDTH], 0.0f, 100.0f, 100.0f) / 100.0;
-    double mix = (double)md_clamp((float)st->rows_s[MD_MIX], 0.0f, 1.0f, 0.5f);
-    double drive_db = (double)md_clamp((float)st->rows_s[MD_DRIVE], 0.0f, 20.0f, 0.0f);
-    int model = (int)lrint((double)md_clamp((float)st->rows[MD_MODEL], 0.0f, 2.0f, 0.0f));
-    if (model < 0) model = 0;
-    if (model > 2) model = 2;
-    st->model_type = model;
-    st->pingpong = st->rows_s[MD_PING] >= 0.5;
-    st->high_pass = md_make(1, md_angle(high_hz, st->sr), MD_PASS_Q, 0.0);
-    st->low_pass = md_make(0, md_angle(low_hz, st->sr), MD_PASS_Q, 0.0);
-    st->input_gain = pow(model == 2 ? 10.3 : 10.0, in_db / 20.0);
-    st->drive_gain = pow(10.0, drive_db / 20.0);
-    st->drive_slope = hypot(0.3, 0.6 * st->drive_gain);
-    st->feedback[0] = st->feedback[1] = fmin(fb, 0.6 / st->drive_gain);   /* loop gain <= .6 so every model fades */
-    st->cross = 0.5 * cross;
-    st->width = width;
-    st->wet[0] = st->wet[1] = mix;
-    st->dry[0] = st->dry[1] = 1.0 - mix;
-    if (model != 2) {
-        double slew_frames = model == 0 ? 1229.0 : 81.0 + 16.0 * floor(624.0 * slew);
-        st->tap_speed = fmin(1.0, 48000.0 / (st->sr * slew_frames));
-        if (model == 1) st->hold_share = 1.0 / (1.0 + 15.0 * tone);
-        else st->word_steps = exp2(7.0 + 16.0 * pow(tone, 1.5));
-        {
-            double angle = model == 1 ? md_angle(10000.0, st->sr) : 0.8 * MD_PI;
-            st->tone = md_make(0, angle, MD_BUTTER, 0.0);
-        }
-    } else {
-        double ms1 = floor(3.0 + 997.0 * slew), ms2 = floor(3.0 + 1997.0 * slew);
-        st->tap_speed = 1.0 / fmax(32.0, st->sr * ms1 * 0.001);
-        st->reverse_speed = 1.0 / fmax(32.0, st->sr * ms2 * 0.001);
-        st->tone = md_make(0, md_angle(1000.0 + 6500.0 * tone, st->sr), MD_BUTTER, 0.0);
-        st->emphasis = md_make(2, md_angle(500.0, st->sr), 0.5, 6.0);
-        st->de_emphasis = md_make(2, md_angle(500.0, st->sr), 0.5, -6.0);
+    const double *r = st->rows_s;
+    const int sync = st->rows[MD_SYNC] >= 0.5f, link = st->rows[MD_LINK] >= 0.5f;
+    const int model = (int)lrintf(st->rows[MD_MODEL]);
+    const double tone = r[MD_TONE] / 100.0, slew = r[MD_SLEW] / 100.0, mix = r[MD_MIX], db = r[MD_LEVEL];
+    const double k = 1.0 - exp(-(double)AGM_STEP / (0.010 * st->sr));
+    const double drive = pow(10.0, r[MD_DRIVE] / 20.0);
+    double sway, wow, flutter;
+    for (int ch = 0; ch < 2; ++ch) {
+        const int side = link ? 0 : ch;           /* linked, the left time drives both sides */
+        double seconds = (double)st->rows[side ? MD_LEN_R : MD_LEN_L] / 1000.0;
+        if (sync) seconds = md_musical(seconds, st->bpm);
+        st->target[ch] = floor(fmax(0.003, seconds) * st->sr + 0.5);
     }
-    st->dc_coeff = 1.0 - exp(-2.0 * MD_PI * 10.0 / st->sr);
-    st->tempo = 0.0;
-    md_prepare_tempo(st);
+    st->glide = slew <= 0.01 ? 0.0 : 1.0 / (st->sr * 0.02 * pow(60.0, slew));
+    /* at half way both are whole, so that Mix never makes a hole */
+    st->aim.dry = fmin(1.0, 2.0 * (1.0 - mix));
+    st->aim.wet = fmin(1.0, 2.0 * mix);
+    st->aim.feedback = 0.95 * r[MD_FEEDBACK];
+    st->aim.cross = r[MD_CROSS] / 100.0;
+    if (st->rows[MD_PING] >= 0.5f) st->aim.cross = 1.0;
+    st->aim.cross = st->now.cross + k * (st->aim.cross - st->now.cross);
+    st->aim.width = r[MD_WIDTH] / 100.0;
+    st->aim.in = pow(10.0, r[MD_INGAIN] / 20.0);
+    st->aim.drive = 0.7 * drive;
+    st->aim.makeup = pow(drive, 0.30);
+    st->aim.duck = r[MD_DUCK];
+    st->aim.level = db == 0.0 ? 1.0 : pow(10.0, db / 20.0);
+    for (int i = 0; i < 3; ++i) {
+        const double to = i == model ? 1.0 : 0.0, now = st->now.machine[i] + k * (to - st->now.machine[i]);
+        st->aim.machine[i] = fabs(to - now) < 1e-4 ? to : now;
+    }
+    {
+        /* Tone: how much of its top an echo keeps each time round. All the way up, Clean and Digital keep it all. */
+        const double clean = tone >= 0.999 ? 1.0 : md_pole(600.0 * pow(25.0, tone), st->sr);
+        const double tape = md_pole(900.0 * pow(10.0, tone), st->sr);
+        st->aim.dark = st->aim.machine[0] * clean + st->aim.machine[1] + st->aim.machine[2] * tape;
+    }
+    st->aim.clock = fmin(1.0, 2500.0 * pow(20.0, tone) / st->sr);
+    if (tone >= 0.999) st->aim.clock = 1.0;
+    st->aim.words = exp2(6.0 + 10.0 * tone);
+    st->aim.low_on = fmin(1.0, fmax(0.0, (15000.0 - r[MD_LOWPASS]) / 1500.0));
+    st->aim.high_on = fmin(1.0, fmax(0.0, (r[MD_HIGHPASS] - 20.0) / 8.0));
+    st->aim.low = md_make(0, md_angle(r[MD_LOWPASS], st->sr), MD_BUTTER, 0.0);
+    st->aim.high = md_make(1, md_angle(r[MD_HIGHPASS], st->sr), MD_BUTTER, 0.0);
+    /* the tape's own wow is a few cents; Wobble takes any machine up to about 40 */
+    st->wow += (double)AGM_STEP * 0.63 / st->sr;
+    st->flutter += (double)AGM_STEP * 6.1 / st->sr;
+    st->wow -= floor(st->wow);
+    st->flutter -= floor(st->flutter);
+    wow = (0.0003 * st->aim.machine[2] + 0.0055 * r[MD_WOBBLE] * r[MD_WOBBLE]) * st->sr;
+    flutter = (0.000012 * st->aim.machine[2] + 0.00012 * r[MD_WOBBLE]) * st->sr;
+    for (int ch = 0; ch < 2; ++ch) {
+        sway = wow * (1.0 + sin(2.0 * MD_PI * (st->wow + 0.12 * ch))) + flutter * (1.0 + sin(2.0 * MD_PI * (st->flutter + 0.2 * ch)));
+        st->sway_step[ch] = (sway - st->sway[ch]) / AGM_STEP;
+    }
 }
 
-static void md_reset_state(md_state *st)
+static void md_settle(md_state *st)
 {
+    const int model = (int)lrintf(st->rows[MD_MODEL]);
+    for (int i = 0; i < MD_ROWS; ++i) st->rows_s[i] = (double)st->rows[i];
+    for (int i = 0; i < 3; ++i) st->now.machine[i] = i == model ? 1.0 : 0.0;
+    st->now.cross = st->rows[MD_PING] >= 0.5f ? 1.0 : st->rows_s[MD_CROSS] / 100.0;
+    st->wow = st->flutter = 0.0;
+    st->sway[0] = st->sway[1] = 0.0;
+    md_recompute(st);
+    st->now = st->aim;
+    for (int ch = 0; ch < 2; ++ch) {
+        st->sway[ch] = st->sway_step[ch] * AGM_STEP;
+        st->from[ch] = st->to[ch] = st->target[ch];
+        st->fade[ch] = 1.0;
+        st->low_hist[ch] = st->high_hist[ch] = st->emphasis_hist[ch] = st->de_emphasis_hist[ch] = (md_hist){ 0.0, 0.0 };
+        st->toned[ch] = st->still[ch] = st->held[ch] = 0.0;
+    }
+    st->held_phase = 0.0;
+    st->loud = 0.0;
     st->head = 0;
-    st->valid = 0;
-    st->tape_frame = 0;
-    st->held[0] = st->held[1] = 0.0;
-    st->previous[0] = st->previous[1] = 0.0;
-    st->hold_phase = 0;
-    st->input_dc = st->output_dc = 0.0;
-    st->high_hist[0] = st->high_hist[1] = (md_hist){ 0.0, 0.0 };
-    st->low_hist[0] = st->low_hist[1] = (md_hist){ 0.0, 0.0 };
-    st->tone_hist[0] = st->tone_hist[1] = (md_hist){ 0.0, 0.0 };
-    st->emphasis_hist[0] = st->emphasis_hist[1] = (md_hist){ 0.0, 0.0 };
-    st->de_emphasis_hist[0] = st->de_emphasis_hist[1] = (md_hist){ 0.0, 0.0 };
-    st->tap[0] = st->tap[1] = 0.0;   /* source ModelDelay reset: taps glide from zero */
-    st->step[0] = st->step[1] = 0.0;
-    st->scope_at = 0;
-    memset(st->scope_x, 0, sizeof(st->scope_x));
+    st->valid = 0;          /* (the ring needs no clearing: `valid` says how much of it counts) */
 }
 
 static size_t md_size(float rate, const agm_files *files)
 {
-    double r = md_rate_or_default(rate);
     (void)files;
-    return sizeof(md_state) + md_cap_frames(r) * 2 * sizeof(float);
+    return sizeof(md_state) + md_cap_frames(md_rate_or_default(rate)) * 2 * sizeof(float);
 }
 
 static int md_open(void *me, float rate, const agm_files *files)
 {
     md_state *st = (md_state *)me;
-    double r = md_rate_or_default(rate);
+    const double r = md_rate_or_default(rate);
     (void)files;
     if (!st) return 0;
     memset(st, 0, sizeof(*st));
     st->sr = r;
     st->cap = md_cap_frames(r);
     st->bpm = 120.0;
-    st->tempo = 0.0;
-    for (int i = 0; i < MD_ROWS; ++i) {
-        st->rows[i] = md_defaults[i];
-        st->rows_s[i] = (double)md_defaults[i];
-    }
-    st->hold_share = 1.0;
-    st->word_steps = exp2(7.0 + 16.0);
-    md_recompute(st);
-    /* Host memory arrives zeroed; valid 0 guards the ring; taps start at zero as source reset. */
+    st->fade_step = 1.0 / (0.030 * r);
+    st->still_rate = 1.0 - exp(-2.0 * MD_PI * 10.0 / r);
+    st->loud_up = 1.0 - exp(-1.0 / (0.010 * r));
+    st->loud_down = 1.0 - exp(-1.0 / (0.250 * r));
+    st->emphasis = md_make(2, md_angle(1500.0, r), 0.5, 6.0);
+    st->de_emphasis = md_make(2, md_angle(1500.0, r), 0.5, -6.0);
+    for (int i = 0; i < MD_ROWS; ++i) st->rows[i] = md_defaults[i];
+    md_settle(st);
     return 1;
 }
 
@@ -345,138 +319,97 @@ static void md_say(void *me, const agm_event *e)
     if (!st || !e) return;
     switch (e->what) {
     case AGM_KNOB:
-        if (e->index >= 0 && e->index < MD_ROWS) {
-            st->rows[e->index] = md_clamp(e->v, md_min[e->index], md_max[e->index],
-                                          md_defaults[e->index]);
-            if (!st->started) st->rows_s[e->index] = (double)st->rows[e->index];
-            st->dirty = 1;
-        }
+        if (e->index >= 0 && e->index < MD_ROWS)
+            st->rows[e->index] = md_clamp(e->v, md_min[e->index], md_max[e->index], md_defaults[e->index]);
         break;
     case AGM_TEMPO:
-        st->bpm = (e->v == e->v && fabsf(e->v) <= 3.4028234e38f && e->v > 0.0f)
-                ? (double)e->v : 120.0;
-        if (st->started && st->rows_s[MD_SYNC] >= 0.5) md_prepare_tempo(st);
+        if (e->v >= 5.0f && e->v <= 2000.0f) st->bpm = (double)e->v;
         break;
     case AGM_QUIET:
-        for (int i = 0; i < MD_ROWS; ++i) st->rows_s[i] = (double)st->rows[i];
-        md_recompute(st);
-        md_reset_state(st);
-        st->dirty = 0;
+        md_settle(st);
         break;
     default:
         break;
     }
 }
 
-static double md_filter(md_state *st, double signal, int ch)
+/* One echo out of the ring, at a place that fades or glides */
+static double md_tap(md_state *st, const float *ring, int ch)
 {
-    signal = md_run(&st->high_pass, signal, &st->high_hist[ch]);
-    signal = md_run(&st->low_pass, signal, &st->low_hist[ch]);
-    return md_run(&st->tone, signal, &st->tone_hist[ch]);
+    double y;
+    st->sway[ch] += st->sway_step[ch];
+    if (st->fade[ch] >= 1.0) {
+        st->from[ch] = st->to[ch];
+        if (st->glide > 0.0) {
+            const double far = st->target[ch] - st->to[ch];
+            const double go = fmax(-0.6, fmin(0.6, far * st->glide));
+            st->to[ch] = fabs(far) < 0.02 ? st->target[ch] : st->to[ch] + go + (far > 0.0 ? 0.002 : -0.002);
+            return md_read(st, ring, ch, st->to[ch] + st->sway[ch]);
+        }
+        if (st->target[ch] == st->to[ch]) return md_read(st, ring, ch, st->to[ch] + st->sway[ch]);
+        st->to[ch] = st->target[ch];
+        st->fade[ch] = 0.0;
+    }
+    st->fade[ch] = fmin(1.0, st->fade[ch] + st->fade_step);
+    y = md_read(st, ring, ch, st->from[ch] + st->sway[ch]);
+    return y + st->fade[ch] * (md_read(st, ring, ch, st->to[ch] + st->sway[ch]) - y);
 }
 
-static void md_block_shared_dc(md_state *st, double value[2], double *state)
+static float md_out(float raw, double y)
 {
-    for (int ch = 0; ch < 2; ++ch) {
-        value[ch] -= *state;
-        *state += st->dc_coeff * value[ch];
-    }
+    if ((float)y == raw && fabsf(raw) <= MD_LIMIT) return raw;
+    return md_limit(md_finite_sample(y));
 }
 
-static void md_cut_words(md_state *st, double value[2])
+static void md_process_frame(md_state *st, float *ring, float raw_l, float raw_r, float *out_l, float *out_r)
 {
+    const double in[2] = { md_finite_value((double)raw_l), md_finite_value((double)raw_r) };
+    const double playing = fmax(fabs(in[0]), fabs(in[1]));
+    double *now = (double *)&st->now, echo[2], next[2], into[2], back = 1.0, mid, side, c;
+    const double *step = (const double *)&st->step;
+    int tick;
+    for (size_t k = 0; k < sizeof st->now / sizeof(double); ++k) now[k] += step[k];
+    c = st->now.cross;
+    st->loud += (playing > st->loud ? st->loud_up : st->loud_down) * (playing - st->loud);
+    if (st->now.duck > 0.0) {                    /* the echoes step back while you play */
+        const double far = st->loud / (st->loud + 0.06);
+        back = 1.0 / (1.0 + st->now.duck * 7.6 * far * far);
+    }
+    st->held_phase += st->now.clock;
+    tick = st->held_phase >= 1.0;
+    if (tick) st->held_phase -= floor(st->held_phase);
     for (int ch = 0; ch < 2; ++ch) {
-        if (value[ch] == 0.0 || fabs(value[ch]) < 0.5 / st->word_steps) value[ch] = 0.0;
-        else value[ch] = (floor(value[ch] * st->word_steps) + 0.5) / st->word_steps;
+        double x = md_tap(st, ring, ch);
+        if (st->now.machine[2] > 0.0) x += st->now.machine[2] * (md_run(&st->de_emphasis, x, &st->de_emphasis_hist[ch]) - x);
+        else st->de_emphasis_hist[ch] = (md_hist){ 0.0, 0.0 };
+        if (tick) st->held[ch] = trunc(x * st->now.words) / st->now.words;
+        x += st->now.machine[1] * (st->held[ch] - x);
+        st->toned[ch] = md_clean(st->toned[ch] + st->now.dark * (x - st->toned[ch]));
+        x = st->toned[ch];
+        x += st->now.low_on * (md_run(&st->now.low, x, &st->low_hist[ch]) - x);
+        x += st->now.high_on * (md_run(&st->now.high, x, &st->high_hist[ch]) - x);
+        st->still[ch] = md_clean(st->still[ch] + st->still_rate * (x - st->still[ch]));
+        echo[ch] = x - st->still[ch];
     }
-}
-
-static void md_clock_input(md_state *st, double value[2])
-{
-    double mix;
-    if (++st->hold_phase >= st->hold_frames) {
-        st->previous[0] = st->held[0];
-        st->previous[1] = st->held[1];
-        st->held[0] = value[0];
-        st->held[1] = value[1];
-        st->hold_phase = 0;
-    }
-    mix = 0.5 * (1.0 - (double)st->hold_phase / (double)st->hold_frames);
-    for (int ch = 0; ch < 2; ++ch)
-        value[ch] = st->held[ch] + mix * (st->previous[ch] - st->held[ch]);
-}
-
-static void md_process_frame(md_state *st, float *ring, float raw_l, float raw_r,
-                             size_t frame, float *out_l, float *out_r)
-{
-    double input[2], delayed[2], next[2], left_tap, mono, right;
-    input[0] = md_finite_value((double)raw_l);
-    input[1] = md_finite_value((double)raw_r);
-    delayed[0] = delayed[1] = 0.0;
+    /* Crossover: the playing leans to the left and every echo comes back on the other side; all the way is ping-pong */
+    into[0] = in[0] + c * (0.7071 * (in[0] + in[1]) - in[0]);
+    into[1] = (1.0 - c) * in[1];
     for (int ch = 0; ch < 2; ++ch) {
-        double distance = st->target[ch] - st->tap[ch];
-        if (st->model_type != 2 || st->tape_frame == 0 || (st->tape_frame + 1) % 32 == 0) {
-            double speed = (st->model_type == 2 && distance < 0.0) ? st->reverse_speed : st->tap_speed;
-            st->step[ch] = ceil(fabs(distance) * speed * 1000.0) / 1000.0;
-        }
-        st->tap[ch] += copysign(fmin(st->step[ch], fabs(distance)), distance);
-        {
-            double raw = md_read(st, ring, ch, st->tap[ch], frame % 512, st->model_type == 2);
-            double filtered = md_filter(st, raw, ch);
-            delayed[ch] = st->model_type == 2
-                ? md_run(&st->de_emphasis, filtered, &st->de_emphasis_hist[ch])
-                : (st->drive_gain / st->drive_slope) * tanh(st->drive_slope * filtered);
-        }
+        const double g = st->now.drive;
+        double x = st->now.in * into[ch] + st->now.feedback * (echo[ch] + c * (echo[1 - ch] - echo[ch]));
+        if (st->now.machine[2] > 0.0) x += st->now.machine[2] * (md_run(&st->emphasis, x, &st->emphasis_hist[ch]) - x);
+        else st->emphasis_hist[ch] = (md_hist){ 0.0, 0.0 };
+        next[ch] = tanh(g * x) / g;              /* never steeper than 1, so the loop always fades */
     }
-    if (st->model_type == 2) st->tape_frame = (st->tape_frame + 1) % 512;
-    next[0] = input[0];
-    next[1] = input[1];
-    left_tap = delayed[0];
-    if (st->model_type == 0) md_block_shared_dc(st, next, &st->input_dc);
-    md_block_shared_dc(st, delayed, &st->output_dc);
-    mono = 0.5 * (next[0] + next[1]);
-    for (int ch = 0; ch < 2; ++ch) {
-        if (st->pingpong) {
-            next[ch] = ch == 0 ? st->input_gain * mono + MD_PING_FB * st->feedback[0] * delayed[1]
-                               : left_tap;
-        } else {
-            next[ch] = st->input_gain * next[ch] + st->feedback[ch]
-                * ((1.0 - st->cross) * delayed[ch] + st->cross * delayed[1 - ch]);
-        }
-    }
-    if (st->model_type == 0) {
-        md_cut_words(st, next);
-    } else if (st->model_type == 1) {
-        if (st->hold_frames > 0) md_clock_input(st, next);
-        right = next[1];
-        if (st->pingpong) next[1] = next[0];
-        md_block_shared_dc(st, next, &st->input_dc);
-        if (st->pingpong) next[1] = right;
-    }
-    if (st->model_type == 2)
-        for (int ch = 0; ch < 2; ++ch)
-            next[ch] = md_run(&st->emphasis, next[ch], &st->emphasis_hist[ch]);
-    for (int ch = 0; ch < 2; ++ch)
-        next[ch] = st->model_type == 2
-            ? tanh(next[ch] * st->drive_gain * MD_TAPE_KNEE) / MD_TAPE_KNEE
-            : tanh(0.8 * next[ch]) / 0.8;
-    md_write(st, ring, next[0], next[1]);
-    {
-        double mid = 0.5 * (delayed[0] + delayed[1]);
-        double side = 0.5 * st->width * (delayed[0] - delayed[1]);
-        delayed[0] = mid + side;
-        delayed[1] = mid - side;
-    }
-    {
-        float yl = md_limit(md_finite_sample(st->dry[0] * input[0] + st->wet[0] * delayed[0]));
-        float yr = md_limit(md_finite_sample(st->dry[1] * input[1] + st->wet[1] * delayed[1]));
-        if (st->wet[0] == 0.0) {
-            if (raw_l == raw_l && fabsf(raw_l) <= MD_LIMIT) yl = raw_l;
-            if (raw_r == raw_r && fabsf(raw_r) <= MD_LIMIT) yr = raw_r;
-        }
-        *out_l = yl;
-        *out_r = yr;
-    }
+    ring[st->head * 2] = md_finite_sample(next[0]);
+    ring[st->head * 2 + 1] = md_finite_sample(next[1]);
+    if (++st->head == st->cap) st->head = 0;
+    if (st->valid < st->cap) ++st->valid;
+    mid = 0.5 * (echo[0] + echo[1]);
+    side = 0.5 * st->now.width * (echo[0] - echo[1]);
+    back *= st->now.wet * st->now.makeup;
+    *out_l = md_out(raw_l, st->now.level * (st->now.dry * in[0] + back * (mid + side)));
+    *out_r = md_out(raw_r, st->now.level * (st->now.dry * in[1] + back * (mid - side)));
 }
 
 static void md_scope(md_state *st, const float *l, const float *r, int frames, float *view)
@@ -506,53 +439,30 @@ static void md_render(void *me, const agm_io *io)
 {
     md_state *st = (md_state *)me;
     float *ring;
-    const float *in_l, *in_r;
-    float *out_l, *out_r;
-    int done = 0, frames;
-
     if (!st || !io) return;
-    frames = io->frames;
     ring = md_ring(st);
-    in_l = io->in[0];
-    in_r = io->in[1];
-    out_l = io->out[0];
-    out_r = io->out[1];
     if (!st->started) {
-        for (int k = 0; k < MD_ROWS; ++k) st->rows_s[k] = (double)st->rows[k];
-        md_recompute(st);
-        md_reset_state(st);
-        st->dirty = 0;
+        md_settle(st);
         st->started = 1;
     }
-    while (done < frames) {
-        int n = frames - done;
-        if (n > AGM_STEP) n = AGM_STEP;
-        if (st->dirty) {
-            double w = 1.0 - exp(-(double)n / (0.020 * st->sr));
-            double wl = 1.0 - exp(-(double)n / (0.250 * st->sr));
-            int changed = 0;
-            for (int k = 0; k < MD_ROWS; ++k) {
-                double target = (double)st->rows[k];
-                double old = st->rows_s[k];
-                double wk = (k == MD_LEN_L || k == MD_LEN_R) ? wl : w;
-                double value = old + wk * (target - old);
-                if (fabs(target - value) <= 1e-7 * fmax(1.0, fabs(target))) value = target;
-                if (value != old) {
-                    st->rows_s[k] = value;
-                    changed = 1;
-                }
-            }
-            if (changed) md_recompute(st);
-            else st->dirty = 0;
+    for (int done = 0; done < io->frames; done += AGM_STEP) {
+        const double w = 1.0 - exp(-(double)AGM_STEP / (0.020 * st->sr));
+        double *now = (double *)&st->now, *step = (double *)&st->step;
+        const double *aim = (const double *)&st->aim;
+        for (int k = 0; k < MD_ROWS; ++k) {
+            const double target = (double)st->rows[k], old = st->rows_s[k];
+            const int hz = k == MD_LOWPASS || k == MD_HIGHPASS;     /* these walk in octaves */
+            const double value = old == target ? target : hz ? old * pow(target / old, w) : old + w * (target - old);
+            st->rows_s[k] = fabs(target - value) <= 1e-6 * fmax(1.0, fabs(target)) ? target : value;
         }
-        for (int sy = 0; sy < n; ++sy) {
-            int i = done + sy;
-            md_process_frame(st, ring, in_l[i], in_r[i], (size_t)sy, &out_l[i], &out_r[i]);
-        }
-        done += n;
+        md_recompute(st);
+        for (size_t k = 0; k < sizeof st->now / sizeof(double); ++k) step[k] = (aim[k] - now[k]) / AGM_STEP;
+        for (int i = done; i < done + AGM_STEP; ++i)
+            md_process_frame(st, ring, io->in[0][i], io->in[1][i], &io->out[0][i], &io->out[1][i]);
+        st->now = st->aim;
     }
     if (io->light) for (int i = 0; i < AGM_SQUARES; ++i) io->light[i] = 0.0f;
-    if (io->view) md_scope(st, out_l, out_r, frames, io->view);
+    if (io->view) md_scope(st, io->out[0], io->out[1], io->frames, io->view);
 }
 
 AGM_EXPORT(atelier_eff_model_delay) = {

@@ -1,9 +1,16 @@
 {
   "sounds": [
-    { "name": "Warm Drive" },
-    { "name": "Bass Growl", "knobs": { "drive": 24, "bass": 0.85, "tone": 7000, "fuzz": 0.55, "bite": 0.35, "level": 0.5 } },
-    { "name": "Bite Lead", "knobs": { "drive": 28, "bass": 0.35, "tone": 10000, "fuzz": 0.9, "bite": 0.7, "level": 0.45 } },
-    { "name": "Fuzz Wall", "knobs": { "drive": 34, "bass": 0.6, "tone": 5000, "fuzz": 1, "bite": 0.25, "level": 0.38 } },
-    { "name": "Gentle Grit", "knobs": { "drive": 8, "tone": 12000, "fuzz": 0.3, "bite": 0.1, "mix": 0.5, "level": 0.55 } }
+    {"name": "Warm Drive", "knobs": {"drive": 28, "air": 0.35, "level": 0.35}},
+    {"name": "Bass Growl", "knobs": {"drive": 42, "bass": 0.85, "tone": 7000, "fuzz": 0.55, "bite": 0.35, "level": 0.3}},
+    {"name": "Bite Lead", "knobs": {"drive": 49, "bass": 0.35, "tone": 10000, "fuzz": 0.9, "bite": 0.7, "gate": 0.3, "level": 0.35}},
+    {"name": "Fuzz Wall", "knobs": {"drive": 59, "bass": 0.6, "tone": 5000, "fuzz": 1, "bite": 0.25, "gate": 0.4, "level": 0.35}},
+    {"name": "Gentle Grit", "knobs": {"drive": 14, "tone": 12000, "fuzz": 0.3, "bite": 0.1, "mix": 0.5, "air": 0.5, "level": 0.42}},
+    {"name": "Drum Crush", "knobs": {"drive": 38, "bass": 0.2, "tone": 15000, "fuzz": 0.4, "bite": 0.5, "mix": 0.6, "air": 0.9, "sag": 0.5, "level": 0.33}},
+    {"name": "Slow Swell", "knobs": {"drive": 52, "bass": 0.5, "tone": 6500, "fuzz": 0.7, "bite": 0.3, "sag": 1, "level": 0.37}},
+    {"name": "Sputter", "knobs": {"drive": 66, "bass": 1, "tone": 9000, "fuzz": 1, "bite": 0.9, "gate": 0.9}},
+    {"name": "Tiny Speaker", "knobs": {"drive": 34, "bass": 1, "tone": 2200, "fuzz": 0.5, "bite": 0, "level": 0.29}},
+    {"name": "Clean Push", "knobs": {"drive": 0, "bass": 0.3, "tone": 15000, "fuzz": 0.05, "bite": 0.15, "mix": 0.7, "air": 0.7, "level": 0.56}},
+    {"name": "Velvet Lead", "knobs": {"drive": 36, "bass": 0.45, "tone": 3400, "fuzz": 0.2, "bite": 0.05, "sag": 0.4, "air": 0.1, "level": 0.32}},
+    {"name": "All the Way", "knobs": {"drive": 80, "bass": 0.4, "tone": 15000, "fuzz": 0.8, "bite": 0.6, "gate": 0.5, "air": 0.2, "level": 0.32}}
   ]
 }

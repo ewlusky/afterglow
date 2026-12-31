@@ -2,28 +2,31 @@
   "id": "atelier.eff.model-delay",
   "kind": "effect",
   "family": "echo",
-  "name": "Model Delay",
+  "name": "Echo Machine",
   "version": 1,
-  "about": "A stereo model delay with three characters, ping-pong, filters, drive and tempo sync.",
-  "tags": ["delay", "echo", "model", "tape", "stereo"],
+  "about": "Echoes from three machines, clean, digital or tape, that darken, wobble, swoop and step back for you.",
+  "tags": ["delay", "echo", "digital", "tape", "stereo"],
   "caps": { "abi": 1, "loadQ8": 16, "loadFrom": "guess" },
   "rows": [
-    { "key": "lengthL", "index": 0, "name": "Length L", "def": 500, "min": 0, "max": 2000, "unit": "ms", "curve": "lin", "main": false },
-    { "key": "lengthR", "index": 1, "name": "Length R", "def": 500, "min": 0, "max": 2000, "unit": "ms", "curve": "lin", "main": true },
+    { "key": "lengthL", "index": 0, "name": "Length L", "def": 500, "min": 0, "max": 2000, "unit": "ms", "curve": "lin", "main": true },
+    { "key": "lengthR", "index": 1, "name": "Length R", "def": 500, "min": 0, "max": 2000, "unit": "ms", "curve": "lin", "main": false },
     { "key": "sync", "index": 2, "name": "Sync", "def": 0, "min": 0, "max": 1, "unit": "bool", "main": false },
     { "key": "link", "index": 3, "name": "Link", "def": 1, "min": 0, "max": 1, "unit": "bool", "main": false },
-    { "key": "model", "index": 4, "name": "Model", "def": 0, "min": 0, "max": 2, "unit": "enum", "choices": ["Model 0", "Model 1", "Model 2"], "main": true },
-    { "key": "pingpong", "index": 5, "name": "Ping Pong", "def": 0, "min": 0, "max": 1, "unit": "bool", "main": true },
+    { "key": "model", "index": 4, "name": "Machine", "def": 0, "min": 0, "max": 2, "unit": "enum", "choices": ["Clean", "Digital", "Tape"], "main": true },
+    { "key": "pingpong", "index": 5, "name": "Ping Pong", "def": 0, "min": 0, "max": 1, "unit": "bool", "main": false },
     { "key": "lowPass", "index": 6, "name": "Low Pass", "def": 15000, "min": 20, "max": 15000, "unit": "hz", "curve": "log", "main": false },
     { "key": "highPass", "index": 7, "name": "High Pass", "def": 20, "min": 20, "max": 15000, "unit": "hz", "curve": "log", "main": false },
     { "key": "inputGain", "index": 8, "name": "Input Gain", "def": 0, "min": 0, "max": 20, "unit": "db", "curve": "lin", "main": false },
-    { "key": "slew", "index": 9, "name": "Slew", "def": 50, "min": 0, "max": 100, "unit": "percent", "curve": "lin", "main": false },
-    { "key": "feedback", "index": 10, "name": "Feedback", "def": 0.1, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
+    { "key": "slew", "index": 9, "name": "Swoop", "def": 0, "min": 0, "max": 100, "unit": "percent", "curve": "lin", "main": false },
+    { "key": "feedback", "index": 10, "name": "Feedback", "def": 0.35, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
     { "key": "crossover", "index": 11, "name": "Crossover", "def": 0, "min": 0, "max": 100, "unit": "percent", "curve": "lin", "main": false },
-    { "key": "tone", "index": 12, "name": "Tone", "def": 100, "min": 0, "max": 100, "unit": "percent", "curve": "lin", "main": true },
-    { "key": "width", "index": 13, "name": "Width", "def": 100, "min": 0, "max": 100, "unit": "percent", "curve": "lin", "main": true },
-    { "key": "mix", "index": 14, "name": "Mix", "def": 0.5, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
-    { "key": "drive", "index": 15, "name": "Drive", "def": 0, "min": 0, "max": 20, "unit": "db", "curve": "lin", "main": true }
+    { "key": "tone", "index": 12, "name": "Tone", "def": 70, "min": 0, "max": 100, "unit": "percent", "curve": "lin", "main": true },
+    { "key": "width", "index": 13, "name": "Width", "def": 100, "min": 0, "max": 100, "unit": "percent", "curve": "lin", "main": false },
+    { "key": "mix", "index": 14, "name": "Mix", "def": 0.35, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
+    { "key": "drive", "index": 15, "name": "Drive", "def": 0, "min": 0, "max": 20, "unit": "db", "curve": "lin", "main": true },
+    { "key": "wobble", "index": 16, "name": "Wobble", "def": 0, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
+    { "key": "duck", "index": 17, "name": "Step Back", "def": 0, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
+    { "key": "level", "index": 18, "name": "Level", "def": 0, "min": -24, "max": 12, "unit": "db", "curve": "lin", "main": false }
   ],
   "ports": [
     { "key": "in", "name": "In", "kind": "sound", "dir": "in" },
@@ -32,34 +35,51 @@
   "faces": {
     "panel": [
       {
-        "name": "Model Delay",
+        "name": "Echo",
         "sections": [
-          { "name": "Echo", "items": [
+          { "name": "Time", "items": [
             { "as": "knob", "row": "lengthL" },
             { "as": "knob", "row": "lengthR" },
             { "as": "switch", "row": "sync" },
             { "as": "switch", "row": "link" },
-            { "as": "choice", "row": "model" },
-            { "as": "switch", "row": "pingpong" }
+            { "as": "knob", "row": "slew" }
           ] },
-          { "name": "Tone", "items": [
-            { "as": "knob", "row": "lowPass" },
-            { "as": "knob", "row": "highPass" },
-            { "as": "knob", "row": "inputGain" },
-            { "as": "knob", "row": "slew" },
+          { "name": "Machine", "items": [
+            { "as": "choice", "row": "model" },
             { "as": "knob", "row": "feedback" },
+            { "as": "knob", "row": "tone" },
+            { "as": "knob", "row": "wobble" }
+          ] }
+        ]
+      },
+      {
+        "name": "Colour",
+        "sections": [
+          { "name": "In the Loop", "items": [
+            { "as": "knob", "row": "drive" },
+            { "as": "knob", "row": "inputGain" },
+            { "as": "knob", "row": "lowPass" },
+            { "as": "knob", "row": "highPass" }
+          ] }
+        ]
+      },
+      {
+        "name": "Place",
+        "sections": [
+          { "name": "Sides", "items": [
+            { "as": "switch", "row": "pingpong" },
             { "as": "knob", "row": "crossover" },
-            { "as": "knob", "row": "tone" }
+            { "as": "knob", "row": "width" }
           ] },
           { "name": "Out", "items": [
-            { "as": "knob", "row": "width" },
+            { "as": "knob", "row": "duck" },
             { "as": "knob", "row": "mix" },
-            { "as": "knob", "row": "drive" }
+            { "as": "knob", "row": "level" }
           ] }
         ]
       }
     ],
-    "lightpad": { "as": "field", "x": "lengthR", "y": "feedback" }
+    "lightpad": { "as": "field", "x": "lengthL", "y": "feedback" }
   },
   "look": {
     "colors": {
@@ -81,12 +101,12 @@
         { "as": "text", "text": "Length R", "x": 320, "y": 206, "w": 120, "h": 20, "size": 16, "align": "center", "color": "#f2f7b8" },
         { "as": "text", "text": "Sync", "x": 560, "y": 206, "w": 120, "h": 20, "size": 16, "align": "center", "color": "#f2f7b8" },
         { "as": "text", "text": "Link", "x": 800, "y": 206, "w": 120, "h": 20, "size": 16, "align": "center", "color": "#f2f7b8" },
-        { "as": "text", "text": "Model", "x": 80, "y": 321, "w": 120, "h": 20, "size": 16, "align": "center", "color": "#f2f7b8" },
+        { "as": "text", "text": "Machine", "x": 80, "y": 321, "w": 120, "h": 20, "size": 16, "align": "center", "color": "#f2f7b8" },
         { "as": "text", "text": "Ping Pong", "x": 320, "y": 321, "w": 120, "h": 20, "size": 16, "align": "center", "color": "#f2f7b8" },
         { "as": "text", "text": "Low Pass", "x": 560, "y": 321, "w": 120, "h": 20, "size": 16, "align": "center", "color": "#f2f7b8" },
         { "as": "text", "text": "High Pass", "x": 800, "y": 321, "w": 120, "h": 20, "size": 16, "align": "center", "color": "#f2f7b8" },
         { "as": "text", "text": "Input Gain", "x": 80, "y": 436, "w": 120, "h": 20, "size": 16, "align": "center", "color": "#f2f7b8" },
-        { "as": "text", "text": "Slew", "x": 320, "y": 436, "w": 120, "h": 20, "size": 16, "align": "center", "color": "#f2f7b8" },
+        { "as": "text", "text": "Swoop", "x": 320, "y": 436, "w": 120, "h": 20, "size": 16, "align": "center", "color": "#f2f7b8" },
         { "as": "text", "text": "Feedback", "x": 560, "y": 436, "w": 120, "h": 20, "size": 16, "align": "center", "color": "#f2f7b8" },
         { "as": "text", "text": "Crossover", "x": 800, "y": 436, "w": 120, "h": 20, "size": 16, "align": "center", "color": "#f2f7b8" },
         { "as": "text", "text": "Tone", "x": 80, "y": 551, "w": 120, "h": 20, "size": 16, "align": "center", "color": "#f2f7b8" },
