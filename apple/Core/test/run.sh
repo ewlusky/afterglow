@@ -63,6 +63,9 @@ $CC $FLAGS -Wno-unused-function -Wno-error=unused-function -I "$core" -I "$core/
 # the loops by letter and the arrangement, with the player included whole
 # shellcheck disable=SC2086
 $CC $FLAGS -Wno-unused-function -Wno-error=unused-function -include "$core/glow_build.h" -I "$root/app" -o "$out/lettertest" "$here/lettertest.c" "$root/app/ag_engine.c" "$root/app/ag_bank.c" $LIBS
+# a sample that glides down from far above its own key, with the engine included whole
+# shellcheck disable=SC2086
+$CC $FLAGS -Wno-unused-function -Wno-error=unused-function -include "$core/glow_build.h" -I "$root/app" -o "$out/glidetest" "$root/bench/glidetest.c" "$root/app/ag_bank.c" $LIBS
 # what the arrangement does to the mix, with the engine included whole; and what each letter has of its own, with the glue
 # shellcheck disable=SC2086
 $CC $FLAGS -Wno-unused-function -Wno-error=unused-function -include "$core/glow_build.h" -I "$root/app" -o "$out/ridetest" "$here/ridetest.c" "$root/app/ag_bank.c" $LIBS
@@ -132,6 +135,7 @@ if [ "$kind" != tsan ]; then
   $RUN "$out/lettertest" "$([ "$kind" = plain ] && echo 40 || echo 6)" || fails=$((fails + 1))
   $RUN "$out/ridetest" || fails=$((fails + 1))
   $RUN "$out/jamtest" || fails=$((fails + 1))
+  $RUN "$out/glidetest" || fails=$((fails + 1))
 fi
 if [ "$kind" != tsan ]; then
   # a Lightpad and a LUMI keyboard, each a pretend one, through the native layer (rolitest.c)
