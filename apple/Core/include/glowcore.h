@@ -213,6 +213,14 @@ void glow_sound_free(glow_sound *GLOW_NULLABLE s);   /* one that was never given
    slot holds what it held. */
 int glow_put(glow *g, int slot, glow_sound *s);
 int glow_clear(glow *g, int slot);       /* the slot empty (its voices stop): 1, or 0 as glow_put */
+/* The same for an effect (glow_agm_prepare_effect) that no track has to stand for: place 0 .. GLOW_FX_PLACES - 1. Each player has a
+   chain of GLOW_CHAIN of them, one after the other, and everything together has the last (GLOW_CHAIN * player + n; player 4:
+   everything). It is in from the next block. GS_FX_OFF passes it by without a click: before it is exchanged or cleared, that. */
+#define GLOW_CHAIN 4
+#define GLOW_FX_PLACES 20
+int glow_fx_put(glow *g, int place, glow_sound *s);
+int glow_fx_clear(glow *g, int place);
+int glow_fx_place(glow *g, int place);   /* GLOW_SLOT_EMPTY and on */
 enum { GLOW_SLOT_EMPTY, GLOW_SLOT_COMING, GLOW_SLOT_PLAYS };   /* COMING: the audio thread has not taken it yet */
 int glow_slot(glow *g, int slot);
 size_t glow_slot_bytes(glow *g, int slot);   /* the samples' bytes of the sound last put there */

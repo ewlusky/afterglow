@@ -1,0 +1,152 @@
+{
+  "id": "atelier.syn.knell",
+  "kind": "sound",
+  "family": "keys",
+  "name": "Knell",
+  "version": 1,
+  "about": "A struck and bowed modal body that rings like wood, glass or bronze under your fingers.",
+  "tags": ["modal", "mallet", "bell", "resonator", "mpe"],
+  "caps": { "abi": 1, "loadQ8": 24, "loadFrom": "guess" },
+  "rows": [
+    { "key": "material", "index": 0, "name": "Material", "def": 0.35, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
+    { "key": "damp", "index": 1, "name": "Damp", "def": 0.45, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
+    { "key": "tone", "index": 2, "name": "Tone", "def": 0.55, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
+    { "key": "bow", "index": 3, "name": "Bow", "def": 0.15, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
+    { "key": "noise", "index": 4, "name": "Noise", "def": 0.25, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
+    { "key": "attack", "index": 5, "name": "Attack", "def": 0.12, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": false },
+    { "key": "release", "index": 6, "name": "Release", "def": 0.35, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": false },
+    { "key": "vibrato", "index": 7, "name": "Vibrato", "def": 0.15, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": false },
+    { "key": "spread", "index": 8, "name": "Spread", "def": 0.45, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": false },
+    { "key": "drive", "index": 9, "name": "Drive", "def": 0.25, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
+    { "key": "glide", "index": 10, "name": "Glide", "def": 0.15, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": false },
+    { "key": "level", "index": 11, "name": "Level", "def": 0.72, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true }
+  ],
+  "ports": [
+    { "key": "notes", "name": "Notes", "kind": "notes", "dir": "in" },
+    { "key": "out", "name": "Out", "kind": "sound", "dir": "out" }
+  ],
+  "faces": {
+    "panel": [
+      {
+        "name": "Body",
+        "sections": [
+          { "name": "Material", "items": [
+            { "as": "knob", "row": "material" },
+            { "as": "knob", "row": "tone" },
+            { "as": "knob", "row": "damp" }
+          ] },
+          { "name": "Excite", "items": [
+            { "as": "knob", "row": "bow" },
+            { "as": "knob", "row": "noise" },
+            { "as": "knob", "row": "drive" }
+          ] }
+        ]
+      },
+      {
+        "name": "Touch",
+        "sections": [
+          { "name": "Shape", "items": [
+            { "as": "knob", "row": "attack" },
+            { "as": "knob", "row": "release" },
+            { "as": "knob", "row": "vibrato" },
+            { "as": "knob", "row": "glide" },
+            { "as": "knob", "row": "spread" },
+            { "as": "knob", "row": "level" }
+          ] }
+        ]
+      }
+    ],
+    "lightpad": { "as": "field", "x": "material", "y": "tone" }
+  },
+  "look": {
+    "colors": {"back": "#07080b", "panel": "#15181f", "ink": "#f3e8d2", "accent": "#ff9a3c", "glow": "#ffd48a"},
+    "knob": "dot",
+    "letters": "wide",
+    "face": {
+      "height": 640,
+      "art": "art/rig.jpg",
+      "items": [
+        {"as": "picture", "file": "art/plate-glass.png", "x": 250, "y": 70, "w": 500, "h": 500, "row": "material", "move": "fade", "to": 0},
+        {"as": "picture", "file": "art/plate-glass.png", "x": 250, "y": 70, "w": 500, "h": 500, "row": "material", "move": "fade", "to": 0},
+        {"as": "picture", "file": "art/plate-glass.png", "x": 250, "y": 70, "w": 500, "h": 500, "row": "material", "move": "fade", "to": 0},
+        {"as": "picture", "file": "art/plate-glass.png", "x": 250, "y": 70, "w": 500, "h": 500, "row": "material", "move": "fade", "to": 0},
+        {"as": "picture", "file": "art/plate-wood.png", "x": 250, "y": 70, "w": 500, "h": 500, "row": "material", "move": "fade", "to": -1},
+        {"as": "picture", "file": "art/grit.png", "x": 257.5, "y": 77.5, "w": 485, "h": 485, "row": "noise", "move": "show", "to": 0.9},
+        {"as": "picture", "file": "art/mode-01.png", "x": 257.5, "y": 77.5, "w": 485, "h": 485, "by": 66, "move": "show", "to": 0.9, "blend": "add"},
+        {"as": "picture", "file": "art/mode-02.png", "x": 257.5, "y": 77.5, "w": 485, "h": 485, "by": 67, "move": "show", "to": 0.82, "blend": "add"},
+        {"as": "picture", "file": "art/mode-03.png", "x": 257.5, "y": 77.5, "w": 485, "h": 485, "by": 68, "move": "show", "to": 0.8, "blend": "add"},
+        {"as": "picture", "file": "art/mode-04.png", "x": 257.5, "y": 77.5, "w": 485, "h": 485, "by": 69, "move": "show", "to": 0.76, "blend": "add"},
+        {"as": "picture", "file": "art/mode-05.png", "x": 257.5, "y": 77.5, "w": 485, "h": 485, "by": 70, "move": "show", "to": 0.76, "blend": "add"},
+        {"as": "picture", "file": "art/mode-06.png", "x": 257.5, "y": 77.5, "w": 485, "h": 485, "by": 71, "move": "show", "to": 0.72, "blend": "add"},
+        {"as": "picture", "file": "art/mode-07.png", "x": 257.5, "y": 77.5, "w": 485, "h": 485, "by": 72, "move": "show", "to": 0.72, "blend": "add"},
+        {"as": "picture", "file": "art/mode-08.png", "x": 257.5, "y": 77.5, "w": 485, "h": 485, "by": 73, "move": "show", "to": 0.72, "blend": "add"},
+        {"as": "picture", "file": "art/mode-09.png", "x": 257.5, "y": 77.5, "w": 485, "h": 485, "by": 74, "move": "show", "to": 0.72, "blend": "add"},
+        {"as": "picture", "file": "art/mode-10.png", "x": 257.5, "y": 77.5, "w": 485, "h": 485, "by": 75, "move": "show", "to": 0.72, "blend": "add"},
+        {"as": "picture", "file": "art/mode-11.png", "x": 257.5, "y": 77.5, "w": 485, "h": 485, "by": 76, "move": "show", "to": 0.74, "blend": "add"},
+        {"as": "picture", "file": "art/mode-12.png", "x": 257.5, "y": 77.5, "w": 485, "h": 485, "by": 77, "move": "show", "to": 0.78, "blend": "add"},
+        {"as": "picture", "file": "art/flash.png", "x": 300, "y": 120, "w": 400, "h": 400, "by": 65, "move": "show", "to": 0.5, "blend": "add"},
+        {"as": "picture", "file": "art/spill.png", "x": 0, "y": 0, "w": 1000, "h": 640, "by": 64, "move": "show", "to": 1, "blend": "add"},
+        {"as": "picture", "file": "art/rim.png", "x": 250, "y": 70, "w": 500, "h": 500, "row": "drive", "move": "show", "to": 0.75, "blend": "add"},
+        {"as": "picture", "file": "art/heat.png", "x": 770, "y": 403, "w": 210, "h": 210, "row": "drive", "move": "show", "to": 1, "blend": "add"},
+        {"as": "picture", "file": "art/damp.png", "x": 10, "y": 240, "w": 200, "h": 160, "row": "damp", "move": "right", "to": 98},
+        {"as": "picture", "file": "art/bow.png", "x": 790, "y": 240, "w": 200, "h": 160, "row": "bow", "move": "right", "to": -98},
+        {"as": "picture", "file": "art/lamp-01.png", "x": 795.1, "y": 163.9, "w": 48, "h": 48, "row": "tone", "move": "show", "to": 0.62, "blend": "add"},
+        {"as": "picture", "file": "art/lamp-01.png", "x": 795.1, "y": 163.9, "w": 48, "h": 48, "by": 66, "move": "show", "to": 1, "blend": "add"},
+        {"as": "picture", "file": "art/lamp-02.png", "x": 777.0, "y": 135.6, "w": 48, "h": 48, "row": "tone", "move": "show", "to": 0.59, "blend": "add"},
+        {"as": "picture", "file": "art/lamp-02.png", "x": 777.0, "y": 135.6, "w": 48, "h": 48, "by": 67, "move": "show", "to": 1, "blend": "add"},
+        {"as": "picture", "file": "art/lamp-03.png", "x": 772.2, "y": 102.4, "w": 48, "h": 48, "row": "tone", "move": "show", "to": 0.56, "blend": "add"},
+        {"as": "picture", "file": "art/lamp-03.png", "x": 772.2, "y": 102.4, "w": 48, "h": 48, "by": 68, "move": "show", "to": 1, "blend": "add"},
+        {"as": "picture", "file": "art/lamp-04.png", "x": 781.7, "y": 70.1, "w": 48, "h": 48, "row": "tone", "move": "show", "to": 0.53, "blend": "add"},
+        {"as": "picture", "file": "art/lamp-04.png", "x": 781.7, "y": 70.1, "w": 48, "h": 48, "by": 69, "move": "show", "to": 1, "blend": "add"},
+        {"as": "picture", "file": "art/lamp-05.png", "x": 803.7, "y": 44.8, "w": 48, "h": 48, "row": "tone", "move": "show", "to": 0.5, "blend": "add"},
+        {"as": "picture", "file": "art/lamp-05.png", "x": 803.7, "y": 44.8, "w": 48, "h": 48, "by": 70, "move": "show", "to": 1, "blend": "add"},
+        {"as": "picture", "file": "art/lamp-06.png", "x": 834.2, "y": 30.8, "w": 48, "h": 48, "row": "tone", "move": "show", "to": 0.47, "blend": "add"},
+        {"as": "picture", "file": "art/lamp-06.png", "x": 834.2, "y": 30.8, "w": 48, "h": 48, "by": 71, "move": "show", "to": 1, "blend": "add"},
+        {"as": "picture", "file": "art/lamp-07.png", "x": 867.8, "y": 30.8, "w": 48, "h": 48, "row": "tone", "move": "show", "to": 0.44, "blend": "add"},
+        {"as": "picture", "file": "art/lamp-07.png", "x": 867.8, "y": 30.8, "w": 48, "h": 48, "by": 72, "move": "show", "to": 1, "blend": "add"},
+        {"as": "picture", "file": "art/lamp-08.png", "x": 898.3, "y": 44.8, "w": 48, "h": 48, "row": "tone", "move": "show", "to": 0.41, "blend": "add"},
+        {"as": "picture", "file": "art/lamp-08.png", "x": 898.3, "y": 44.8, "w": 48, "h": 48, "by": 73, "move": "show", "to": 1, "blend": "add"},
+        {"as": "picture", "file": "art/lamp-09.png", "x": 920.3, "y": 70.1, "w": 48, "h": 48, "row": "tone", "move": "show", "to": 0.38, "blend": "add"},
+        {"as": "picture", "file": "art/lamp-09.png", "x": 920.3, "y": 70.1, "w": 48, "h": 48, "by": 74, "move": "show", "to": 1, "blend": "add"},
+        {"as": "picture", "file": "art/lamp-10.png", "x": 929.8, "y": 102.4, "w": 48, "h": 48, "row": "tone", "move": "show", "to": 0.35, "blend": "add"},
+        {"as": "picture", "file": "art/lamp-10.png", "x": 929.8, "y": 102.4, "w": 48, "h": 48, "by": 75, "move": "show", "to": 1, "blend": "add"},
+        {"as": "picture", "file": "art/lamp-11.png", "x": 925.0, "y": 135.6, "w": 48, "h": 48, "row": "tone", "move": "show", "to": 0.32, "blend": "add"},
+        {"as": "picture", "file": "art/lamp-11.png", "x": 925.0, "y": 135.6, "w": 48, "h": 48, "by": 76, "move": "show", "to": 1, "blend": "add"},
+        {"as": "picture", "file": "art/lamp-12.png", "x": 906.9, "y": 163.9, "w": 48, "h": 48, "row": "tone", "move": "show", "to": 0.29, "blend": "add"},
+        {"as": "picture", "file": "art/lamp-12.png", "x": 906.9, "y": 163.9, "w": 48, "h": 48, "by": 77, "move": "show", "to": 1, "blend": "add"},
+        {"as": "picture", "file": "art/pointer.png", "x": 65, "y": 72, "w": 120, "h": 120, "row": "material", "move": "turn", "to": 270},
+        {"as": "value", "row": "material", "x": 85, "y": 112, "w": 80, "h": 40, "size": 25, "align": "center", "color": "#fff3dc"},
+        {"as": "picture", "file": "art/pointer.png", "x": 815, "y": 72, "w": 120, "h": 120, "row": "tone", "move": "turn", "to": 270},
+        {"as": "value", "row": "tone", "x": 835, "y": 112, "w": 80, "h": 40, "size": 25, "align": "center", "color": "#fff3dc"},
+        {"as": "picture", "file": "art/pointer.png", "x": 65, "y": 448, "w": 120, "h": 120, "row": "noise", "move": "turn", "to": 270},
+        {"as": "value", "row": "noise", "x": 85, "y": 488, "w": 80, "h": 40, "size": 25, "align": "center", "color": "#fff3dc"},
+        {"as": "picture", "file": "art/pointer.png", "x": 815, "y": 448, "w": 120, "h": 120, "row": "drive", "move": "turn", "to": 270},
+        {"as": "value", "row": "drive", "x": 835, "y": 488, "w": 80, "h": 40, "size": 25, "align": "center", "color": "#fff3dc"},
+        {"as": "value", "row": "damp", "x": 84, "y": 240, "w": 40, "h": 22, "size": 18, "align": "left", "color": "#f1e4c8"},
+        {"as": "value", "row": "bow", "x": 946, "y": 240, "w": 40, "h": 22, "size": 18, "align": "left", "color": "#f1e4c8"},
+        {"as": "knob", "row": "material", "x": 20, "y": 27, "w": 210, "h": 210, "style": "none"},
+        {"as": "knob", "row": "tone", "x": 770, "y": 27, "w": 210, "h": 210, "style": "none"},
+        {"as": "knob", "row": "noise", "x": 20, "y": 403, "w": 210, "h": 215, "style": "none"},
+        {"as": "knob", "row": "drive", "x": 770, "y": 403, "w": 210, "h": 215, "style": "none"},
+        {"as": "knob", "row": "damp", "x": 10, "y": 262, "w": 238, "h": 120, "style": "none"},
+        {"as": "knob", "row": "bow", "x": 752, "y": 262, "w": 238, "h": 120, "style": "none", "flip": true},
+        {"as": "pad", "note": 74, "name": "D5", "x": 272, "y": 92, "w": 152, "h": 152, "style": "none"},
+        {"as": "pad", "note": 79, "name": "G5", "x": 424, "y": 92, "w": 152, "h": 152, "style": "none"},
+        {"as": "pad", "note": 72, "name": "C5", "x": 576, "y": 92, "w": 152, "h": 152, "style": "none"},
+        {"as": "pad", "note": 67, "name": "G4", "x": 272, "y": 244, "w": 152, "h": 152, "style": "none"},
+        {"as": "pad", "note": 48, "name": "C3", "x": 424, "y": 244, "w": 152, "h": 152, "style": "none"},
+        {"as": "pad", "note": 69, "name": "A4", "x": 576, "y": 244, "w": 152, "h": 152, "style": "none"},
+        {"as": "pad", "note": 60, "name": "C4", "x": 272, "y": 396, "w": 152, "h": 152, "style": "none"},
+        {"as": "pad", "note": 55, "name": "G3", "x": 424, "y": 396, "w": 152, "h": 152, "style": "none"},
+        {"as": "pad", "note": 62, "name": "D4", "x": 576, "y": 396, "w": 152, "h": 152, "style": "none"}
+      ]
+    }
+  },
+  "phrase": [
+    { "at": 0, "len": 2, "note": 48, "strike": 0.7 },
+    { "at": 0.5, "len": 1.5, "note": 55, "strike": 0.4, "press": 0.3 },
+    { "at": 1, "len": 2, "note": 60, "strike": 0.9, "press": 0.7, "slide": -0.3 },
+    { "at": 2.5, "len": 2, "note": 64, "strike": 0.6, "press": 0.5, "slide": 0.4 },
+    { "at": 4, "len": 2.5, "note": 67, "strike": 0.5 }
+  ]
+}

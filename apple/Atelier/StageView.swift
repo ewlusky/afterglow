@@ -71,7 +71,7 @@ private struct Players: View {
 
   private func name(_ t: Int, large: Bool) -> some View {
     let on = desk.front == t, laying = model.picture.recording == t, ink = Ink.track(t)
-    return Button {
+    return Moving(moves: desk.moves) { Button {
       desk.step(to: t)
       desk.panel = .sounds
     } label: {
@@ -95,7 +95,7 @@ private struct Players: View {
     .accessibilityAdjustableAction { d in
       let level = Double(desk.strip(t)?.level ?? 0.8)
       model.setLevel(min(1, max(0, level + (d == .increment ? 0.05 : -0.05))), track: t)
-    }
+    } }
   }
 
   private func mix(_ t: Int) -> String { desk.strip(t).map { StagePlan.said(level: Double($0.level), pan: Double($0.pan)) } ?? "" }

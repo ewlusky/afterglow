@@ -75,7 +75,7 @@ HUB_SNAP = [
     ("bpm", 6),
     ("bpmN", 7),
     ("was", 8),
-    ("hubBase", 149),    # (AG_HUB native) SNAP_HUB after the tail (52), the slots (65), the punch-ins (4) and the letters (28): 149 from the tail's start
+    ("hubBase", 145),    # (AG_HUB native) SNAP_HUB after the tail (52), the slots (65), the punch-ins (4) and the letters (24): 145 from the tail's start
     ("hubMacro", 0),     # 12: AGM_MACRO offsets (-1..1)
     ("hubLevel", 12),    # 4: AGM_LEVEL offsets
     ("hubPan", 16),      # 4: AGM_PAN offsets

@@ -86,11 +86,25 @@ typedef struct {
   void (*say)(void *ctx, int what, int at, int ch, int note, float v);
   void (*render)(void *ctx, float *l, float *r, int n);
   int song;                                     /* 1: it is told the song's place, key and chord */
+  void (*fx)(void *ctx, float *l, float *r, int n);   /* 0, or it is an effect (render is then never called) */
 } ag_host;
+/* An effect of the host's is a sound like the others: it stands on a track, that track's notes play it (a pad that is held),
+   its loops play it again, its macros turn it. What it works on is another player or everything (ag_prm.fx_aim): each block,
+   whether a note is held or not, fx gets that sound in l and r and leaves there what it makes of it, n frames by 32. On one
+   player it stands before the chorus, the echo and the room, so what goes there has been through it too. On everything it
+   stands after them and before the punch-ins and the FX pad; a player outside the FX pad's mask is not in it. Several on the
+   same player work one after the other, in the order of their tracks. With its own track muted the sound passes it by. */
 void ag_host_song(int run, float beat, int key, int scale, int root, int chord);   /* each block, from the player */
 /* b as above (its name, kind, colours, macros' names and gain are read). h = 0: the sound's name and colours only, for a
    copy of the engine that never plays. 1, or 0 (the slot is then empty) */
 int ag_pcm_slot_host(int slot, const agb_sound *b, const ag_host *h);
+/* Places for effects that no track has to stand for: a chain of AG_CHAIN for each player and one for everything (the last).
+   Place AG_CHAIN * (player) + n is that chain's n-th, and works before the effects that stand on tracks. An effect here has
+   no notes and no macros, and no track's mute stops it; ag_prm.fx_off passes it by, in 5 ms, and it is then not asked for
+   anything. h 0: the place is empty. 1, or 0 (it is then empty) */
+#define AG_CHAIN 4
+#define AG_FX_PLACES (AG_CHAIN * (AG_TRACKS + 1))
+int ag_fx_place(int place, const ag_host *h);
 #endif
 void ag_pcm_clear(int slot);
 #endif
@@ -118,6 +132,16 @@ typedef struct {
   float pan;                          /* -1..1 */
   int32_t mute;
 } ag_track_prm;
+#ifdef AG_LOOP_SLOTS
+typedef struct {                      /* (all 0 but part: nothing is changed, to the last bit) */
+  float part[AG_TRACKS];              /* how loud each track is, over its own level: 1 as it is */
+  float sweep, echo, crush, rise;     /* the arrangement's filter, -1 (the highs go) .. 1 (the lows go); its throw into the echo,
+                                         its coarser grain, its rise of noise, 0 .. 1 */
+  float bend, throw_;                 /* the bend it repeats, -1 .. 1, and its throw into the echo, 0 .. 1 */
+  float hand, hand_throw;             /* and the finger's own, instead while hand_on */
+  int32_t cut, hand_on;               /* 1: silence; 1: a finger bends */
+} ag_ride;
+#endif
 typedef struct {
   ag_track_prm tr[AG_TRACKS];
   float space;                        /* 0..1, 0.5 = each sound's own echo and room; past it more and a bigger room */
@@ -148,6 +172,10 @@ typedef struct {
   int32_t headroom;                   /* 1: a mix too loud for the output's soft knee is turned down before it gets there
                                          (ag_engine.c headroom_sub) */
 #endif
+#ifdef AG_HOST_SLOTS
+  int32_t fx_aim[AG_TRACKS];          /* what the effect on this track works on (ag_host.fx): 0 everything, 1 .. 4 that player */
+  uint32_t fx_off;                    /* the effects in places of their own that are passed by, a bit each (ag_fx_place) */
+#endif
 #ifdef AG_FX_LINE
   int32_t fx_line;                    /* 1: EMULSION's and WOBBLER's delays listen while they are off, so that they are full
                                          when one comes on (ag_fx_dsp.h fxmd_listen) */
@@ -155,6 +183,9 @@ typedef struct {
 #ifdef AG_PUNCH
   float punch[3];                     /* the punch-ins' DICE, TOUCH and TIGHT for the page's own fingers, 0..1 (0.5: as they
                                          come); a player whose sound is PUNCH-INS has its own three knobs for them */
+#endif
+#ifdef AG_LOOP_SLOTS
+  ag_ride ride;                       /* what the arrangement and the bend under a finger do to the mix (ag_ride.h) */
 #endif
 } ag_params;
 extern ag_params ag_prm;
@@ -198,6 +229,7 @@ void ag_track_off(int track);                 /* the notes of a track let go (it
 #define AG_PUNCHES 16
 #define AG_SOUND_PUNCH 1000           /* PUNCH-INS as a track's sound: past every built-in one and every slot, so that no other
                                          sound's number moves (ag_sound_count does not count it) */
+void ag_punch_as(int who, int pad, int on, float lean);   /* the same for the arrangement: who 1 (0: as ag_punch) */
 void ag_punch(int pad, int on, float lean);   /* a finger of the page's own on a pad, leaning in 0..1; on 0: it left */
 void ag_punch_fx(int slot, int on);            /* the FX pad's own finger on a slot (PE_FX): beside the pads on the same one */
 void ag_punch_clock(int run, int bar, float u);   /* each block, from the player. run 1: the loops' clock: its bar, and the units

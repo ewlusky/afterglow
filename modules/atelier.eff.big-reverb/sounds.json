@@ -1,0 +1,17 @@
+{
+  "sounds": [
+    { "name": "Default Hall" },
+    { "name": "Small Chamber", "knobs": {
+      "size": 20, "decay": 50, "density": 30, "dampfreq": 9000, "predelay": 8, "early": 70, "late": 55, "width": 50, "mix": 0.3
+    } },
+    { "name": "Warm Cathedral", "knobs": {
+      "size": 85, "decay": 88, "density": 20, "dampgain": -12, "dampfreq": 6500, "predelay": 40, "early": 60, "late": 85, "width": 75, "mix": 0.45
+    } },
+    { "name": "Bright Plate", "knobs": {
+      "size": 45, "decay": 75, "density": 60, "dampgain": -3, "dampfreq": 18000, "predelay": 5, "early": 80, "late": 80, "width": 85, "mix": 0.4
+    } },
+    { "name": "Dark Room", "knobs": {
+      "size": 35, "decay": 60, "density": 10, "dampgain": -20, "dampfreq": 3500, "predelay": 20, "early": 90, "late": 45, "width": 30, "mix": 0.35
+    } }
+  ]
+}

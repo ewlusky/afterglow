@@ -172,10 +172,12 @@ private struct BenchPlayers: View {
       RailHost(across: true, step: step, middle: 22, radius: 16)
       HStack(spacing: 0) {
         ForEach(0..<GlowStage.tracks, id: \.self) { t in
-          Button { desk.step(to: t) } label: { Color.clear.frame(width: step, height: 44).contentShape(Rectangle()) }
-            .buttonStyle(Pressed())
-            .accessibilityLabel("\(desk.names[t]), \(Seats.name(t)), \(desk.states[t])")
-            .accessibilityAddTraits(desk.front == t ? [.isButton, .isSelected] : .isButton)
+          Moving(moves: desk.moves) {
+            Button { desk.step(to: t) } label: { Color.clear.frame(width: step, height: 44).contentShape(Rectangle()) }
+              .buttonStyle(Pressed())
+              .accessibilityLabel("\(desk.names[t]), \(Seats.name(t)), \(desk.states[t])")
+              .accessibilityAddTraits(desk.front == t ? [.isButton, .isSelected] : .isButton)
+          }
         }
       }
     }
@@ -349,7 +351,7 @@ private struct BenchContent<Header: View>: View {
   }
 }
 
-private extension BenchModule {
+extension BenchModule {
   /// The ones to choose from: a synth's knobs only where a synth is built in.
   static var here: [BenchModule] { allCases.filter { $0 != .synth || !GlowLibrary.instruments.isEmpty } }
 }
@@ -480,10 +482,10 @@ private struct BenchMixer: View {
       }
       .buttonStyle(Dims())
       .accessibilityAddTraits(desk.front == t ? .isSelected : [])
-      DotFader(label: "How loud \(desk.names[t]) is", value: Double(s?.level ?? 0.8), ink: ink, reset: Double(GlowStage.start[t]), live: { [weak desk] in
+      Moving(moves: desk.moves) { DotFader(label: "How loud \(desk.names[t]) is", value: Double(s?.level ?? 0.8), ink: ink, reset: Double(GlowStage.start[t]), live: { [weak desk] in
         let live = desk?.model?.live.now.peaks ?? []
         return t < live.count ? min(1, Double(live[t]).squareRoot()) : 0
-      }, rests: !desk.sounds, quiet: muted) { model.setLevel($0, track: t) }
+      }, rests: !desk.sounds, quiet: muted) { model.setLevel($0, track: t) } }
         .frame(minHeight: 44)
       Button { model.setMuted(!muted, track: t) } label: { Text(muted ? "Muted" : "Mute") }
         .buttonStyle(Chip(on: muted, size: 14.5, wide: false, padding: 8))

@@ -39,6 +39,8 @@ struct SoundShelf: Equatable, Codable {
 
   static func own(_ engineName: String) -> String { "own/" + engineName }
   static func mine(_ id: String) -> String { "mine/" + id }
+  /// The sound's own id again.
+  static func id(_ mine: String) -> String { mine.hasPrefix("mine/") ? String(mine.dropFirst(5)) : mine }
 
   mutating func love(_ s: String) { if let i = loved.firstIndex(of: s) { loved.remove(at: i) } else { loved.insert(s, at: 0) } }
   mutating func stayed(with s: String) { recent = Array(([s] + recent.filter { $0 != s }).prefix(SoundShelf.remembers)) }

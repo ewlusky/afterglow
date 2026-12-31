@@ -1,7 +1,33 @@
 # Changes in the module kit
 
+## 31 December 2026
+
+- `kit/new.py` makes a new module's folder from a small finished one, under your id and name. It passes the check at once.
+- An effect now starts from an echo built of `parts.h`: knobs that walk, delay lines whose place can move, switches that don't click, a mix,
+  a picture. The copy in your folder is yours, so a finished module never changes because the kit did. Nothing asks you to use it.
+- `kit/check.py ... --numbers FILE.md` measures a module: loudness and brightness of each sound, an effect at ten frequencies, each knob at
+  five places. No test program of your own is needed for that.
+- `kit/check.py ... --report FILE.md` writes the page to send along: everything the check said and measured, and three lists to fill in.
+- The check switches choices, switches and counts while a sound plays, and warns when that clicks.
+- Effects have places of their own in Atelier: a chain of four for each player and one for everything. No player is given up for one any more.
+  A module needs no change for it. In such a place it gets no notes (CONTRACT.md, "An effect").
+
 ## 30 December 2026, later
 
+- The check warns when an effect still sounds 30 s after what came in has stopped and hardly gets quieter, with any knob at its top or bottom.
+- The check plays one plain sine through every effect and warns when it starts much louder than it goes on, leans to one side, or gets an edge
+  from a knob or the tempo that moves. The test sound it had before has edges of its own, which hid these. They are warnings.
+- A face's knob may rise to the left: `flip`. And said clearly: a picture's opacity stops at 0 and 1, so `to` may lie outside.
+- An effect's sound no longer fails for a peak over full scale. The check warns when it peaks more than 9 dB above what comes in.
+- A face can draw its own controls: pictures and lamps that follow a knob (`row`, `at`), `value`, six ways to draw a `curve`, `glow`, `blend`,
+  two more kinds of `letters`, and a `pad` that plays a note. Everything that worked before still does. The page of `face.py` is live.
+- The check warns about an svg with filters, text, masks or style sheets, which iOS may not draw.
+- The app's engine plays effects: on one player before its echo and room, or on everything. CONTRACT.md, "An effect", says what one hears.
+  In Atelier they stand under "Effect modules" in the list of sounds. An effect may go over full scale: the check allows it 16, an instrument 4.
+- The check measures tuning, strike, and whether a held note hears press, slide and the knobs. These are warnings, so nothing that passed fails now.
+- New, for modules to carry already: `faces.pencil`, what an Apple Pencil Pro does. The app does not read it yet.
+- Said more clearly: how to keep a face's drawing inside its frame and off the knobs' names, and how much sound a `curve` needs.
+- Atelier draws a module's own face (`look.face`): beside its pages where there is room, and over the whole screen.
 - Atelier shows a module's standard pages in its colours, as **Synth** on the bench. What a player turns is kept with the song by the rows' keys.
 - A copy hears the song: `AGM_PLAY`, `AGM_BEAT`, `AGM_STOP`, `AGM_KEY` and `AGM_CHORD` come from the player.
 - Atelier has a module's sounds in its list of sounds, under "Synths". `apple/tools/modules.py` builds a module in (INTAKE.md, step 8).

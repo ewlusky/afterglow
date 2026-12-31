@@ -63,6 +63,11 @@ $CC $FLAGS -Wno-unused-function -Wno-error=unused-function -I "$core" -I "$core/
 # the loops by letter and the arrangement, with the player included whole
 # shellcheck disable=SC2086
 $CC $FLAGS -Wno-unused-function -Wno-error=unused-function -include "$core/glow_build.h" -I "$root/app" -o "$out/lettertest" "$here/lettertest.c" "$root/app/ag_engine.c" "$root/app/ag_bank.c" $LIBS
+# what the arrangement does to the mix, with the engine included whole; and what each letter has of its own, with the glue
+# shellcheck disable=SC2086
+$CC $FLAGS -Wno-unused-function -Wno-error=unused-function -include "$core/glow_build.h" -I "$root/app" -o "$out/ridetest" "$here/ridetest.c" "$root/app/ag_bank.c" $LIBS
+# shellcheck disable=SC2086
+$CC $FLAGS -Wno-unused-function -Wno-error=unused-function -include "$core/glow_build.h" -I "$root/app" -I "$root/ipad/core" -o "$out/jamtest" "$here/jamtest.c" "$root/app/ag_play.c" "$root/app/ag_engine.c" "$root/app/ag_bank.c" "$root/app/ag_pad.c" "$root/app/ag_grid.c" $LIBS
 T="$RUN $out/glowtest"
 Q="$RUN $out/quadtest"
 R="$RUN $out/rolitest"
@@ -125,6 +130,8 @@ if [ "$kind" != tsan ]; then
   # shellcheck disable=SC2086
   $RUN "$out/punchtest" || fails=$((fails + 1))
   $RUN "$out/lettertest" "$([ "$kind" = plain ] && echo 40 || echo 6)" || fails=$((fails + 1))
+  $RUN "$out/ridetest" || fails=$((fails + 1))
+  $RUN "$out/jamtest" || fails=$((fails + 1))
 fi
 if [ "$kind" != tsan ]; then
   # a Lightpad and a LUMI keyboard, each a pretend one, through the native layer (rolitest.c)
@@ -344,5 +351,9 @@ if [ "$kind" != arm64 ]; then
   $T threads "${GLOW_THREAD_SECS:-3}" "$here/golden" || fails=$((fails + 1))
   # shellcheck disable=SC2086
   $R threads "${GLOW_THREAD_SECS:-3}" || fails=$((fails + 1))
+fi
+if [ "$kind" = tsan ]; then
+  # the effects' own places, put and cleared by one thread while the other renders
+  sh "$here/chainrace.sh" tsan "${GLOW_THREAD_SECS:-3}" || fails=$((fails + 1))
 fi
 if [ "$fails" -eq 0 ]; then echo "run.sh $kind: all passed"; else echo "run.sh $kind: $fails FAILED"; exit 1; fi

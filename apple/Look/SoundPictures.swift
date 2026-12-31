@@ -122,6 +122,11 @@ final class SoundPictures: ObservableObject {
   func want(_ sound: GlowPackSound) {
     let key = SoundKey.mine(sound.id)
     guard all[key] == nil else { return }
+    if sound.isEffect {
+      let p = SoundPicture.effect(sound.id)
+      DispatchQueue.main.async { if self.all[key] == nil { self.all[key] = p } }
+      return
+    }
     queue.async { [weak self] in
       guard let self = self, self.wanted.insert(key).inserted else { return }
       guard let p = self.kept(key) ?? self.with(sound, { engine, n in SoundPictures.plain(engine, n) }) else { return }

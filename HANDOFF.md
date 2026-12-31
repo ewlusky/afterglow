@@ -7,6 +7,9 @@ repo. Where this page and the code differ, the code is right; where it and an ol
 
 - **Cacophony** (iPhone) and **Atelier** (iPad) are native apps in private testing on TestFlight. Every merge to `main` that changes an
   app sends the next build.
+- **Cacophony is an alpha.** Work on it rests until it has been played on a real iPhone. The work goes on in Atelier.
+- **Atelier takes modules:** synths, drum machines and effects that come as a folder of their own, each with its own face. How to make one is in
+  [modules/](modules/README.md), how one comes in is in [modules/INTAKE.md](modules/INTAKE.md). Chops and the punch-ins are in.
 - **Presets of a person's own** for Strobe2, Cypher2 and Equator 1 and 2 play in both apps, on three engines: SOLO, TRIO and TROPIC.
 - **ATELIER Synth,** a synthesizer of its own, is built and tested and waits for its entry in App Store Connect.
 - **AFTERGLOW for the FM-1** is at 0.10, not released.
@@ -27,17 +30,22 @@ In the code Cacophony has its old name, AFTERGLOW (its scheme in Xcode is Afterg
 
 **What works,** shown by tests, in simulators and with pretend instruments: the touch grid with all five dimensions of touch, 31 built-in
 sounds (three of them kits), 19 scales, four tracks with twelve loops each that are kept when the app closes, "Keep that" (a loop of what was
-just played), loops that move with the key (drums stay), many songs, Undo and Redo, mixer, chords, arpeggiator, effects, packs as zips, search and favourites for sounds. Atelier has the stage for a
+just played), loops that move with the key (drums stay), in Atelier loops by letter (whole jams of 1 to 32 bars with their own sounds, built into a song of blocks and played by hand: `app/ag_letters.h`, `apple/Arrange`), many songs, Undo and Redo, mixer, chords, arpeggiator, effects, packs as zips, search and favourites for sounds. Atelier has the stage for a
 Lightpad, LUMI keys and a second Lightpad, each with its own sound, seven touch layouts, and sixteen punch-in pads (stops, rolls, reverses and more, on all that plays; held on the
 Effects page, or given to a player, whose loop then records them: `app/ag_punch.h`, `apple/Atelier/PunchPage.swift`). Both record what is heard to a sound
 file. The instruments' drivers have run on real ones, by cable from a Windows PC.
 
+**Cacophony's tests:** every page has a tap test; the head of `taps/CacophonyTaps.swift` lists which. `testASongIsTheSameAfterARestart` reads 330 things
+off the pages, ends the app, opens it and reads them again, and `testASongIsTheSameAfterAnother` does it with a second song in between: nothing differed.
+On purpose not kept with a song: the "Smoother room" switch, which is a trial, and whether the drummer was playing.
+
 **What a player would miss,** checked in the code:
 
-- **Both:** snap to the beat; a drummer (it is in the engine, `app/ag_groove.h`, and no native screen asks for it); more than the grid on a real
+- **Both:** snap to the beat; more than the grid on a real
   Lightpad (a kit shows its drums); settings for the touch's sensitivity; a way to load a Scala tuning (`apple/Kit/GlowTouch.swift` can);
   the apps as plug-ins; Ableton Link.
 - **Cacophony:** the seven touch layouts.
+- **Atelier:** a drummer (the engine's, `app/ag_groove.h`; Cacophony's Beat page plays it, `apple/App/Beat.swift`).
 - **Atelier:** pages on the Lightpad; five controls named by each sound; a chord's own shape when it is
   played from pads or keys (the wheel has it); shaping each layer of the arpeggiator; chord and arpeggio lights on the LUMI keys.
 - **Atelier's bench** ([docs/bench.md](docs/bench.md)): modules are moved from their menus, not dragged; the arp's steps are shown, not edited.

@@ -57,6 +57,47 @@ final class InstrumentTests: XCTestCase {
     XCTAssertEqual(b.rows[1].value(at: 0.6), 1, "whole numbers only")
   }
 
+  func testItsOwnFaceIsRead() throws {
+    let m = try XCTUnwrap(try read("atelier.syn.example")), f = try XCTUnwrap(m.face)
+    XCTAssertEqual(f.height, 420)
+    XCTAssertEqual(f.items.map { $0.what }, [.curve, .picture, .knob, .knob, .knob, .knob, .picture, .knob, .value, .text, .picture, .knob, .value, .text])
+    XCTAssertEqual(f.items[0].count, 64)
+    XCTAssertEqual(f.items[1].by, 64)
+    XCTAssertEqual(f.items[1].move, "grow")
+    XCTAssertEqual(f.items[2].rows, [0])
+    XCTAssertEqual(f.items[2].style, "cap", "the look's, where it says none itself")
+    XCTAssertEqual(f.items[7].style, "none")
+    XCTAssertEqual(f.items[6].rows, [4], "its own drawing follows the knob")
+    XCTAssertNil(f.items[6].by)
+    XCTAssertEqual(f.items[6].moved(m.rows[4], 0.25), 0.25)
+    XCTAssertEqual(f.items[8].align, "center")
+    XCTAssertEqual(f.items[0].draw, "line")
+    XCTAssertEqual(f.least, 90)
+    XCTAssertEqual(m.letters, "round")
+    XCTAssertEqual(GlowInstrument.drawing(m.id, f.art ?? ""), "atelier_syn_example_art_face")
+  }
+
+  func testAFacesOwnParts() throws {
+    let module = #"{"id":"a.syn.b","kind":"sound","family":"keys","name":"B","about":"","rows":[{"key":"b","index":0,"name":"B","def":1,"min":0,"max":2,"unit":"enum","choices":["x","y","z"]}],"ports":[{"key":"n","name":"N","kind":"notes","dir":"in"},{"key":"o","name":"O","kind":"sound","dir":"out"}],"look":{"letters":"wide","face":{"height":300,"items":[{"as":"pad","note":36,"name":"Kick","x":0,"y":0,"w":90,"h":90},{"as":"picture","file":"art/l.svg","row":"b","at":2,"move":"show","to":2,"x":0,"y":0,"w":9,"h":9,"blend":"add"},{"as":"curve","view":[3,8],"draw":"ring","line":2,"glow":true,"x":0,"y":0,"w":9,"h":9},{"as":"value","row":"none","x":0,"y":0,"w":9,"h":9},{"as":"text","text":"T","letters":"mono","x":0,"y":0,"w":9,"h":9},{"as":"knob","row":"b","flip":true,"x":0,"y":200,"w":90,"h":90},{"as":"picture","file":"art/l.svg","row":"b","move":"fade","to":-1,"x":0,"y":0,"w":9,"h":9}]}}}"#
+    let m = try XCTUnwrap(GlowInstrument(module: Data(module.utf8), sounds: Data(#"{"sounds":[{"name":"S"}]}"#.utf8))), f = try XCTUnwrap(m.face)
+    XCTAssertEqual(f.items.map { $0.what }, [.pad, .picture, .curve, .text, .knob, .picture], "a value of no knob is left out")
+    XCTAssertEqual(f.items[0].note, 36)
+    XCTAssertEqual(f.items[0].text, "Kick")
+    XCTAssertEqual(f.least, 90, "a pad is touched as a knob is")
+    XCTAssertEqual([0, 1, 2].map { f.items[1].moved(m.rows[0], $0) }, [0, 0, 1], "a lamp beside one choice")
+    XCTAssertTrue(f.items[1].adds)
+    XCTAssertEqual(f.items[2].draw, "ring")
+    XCTAssertEqual(f.items[2].line, 2)
+    XCTAssertTrue(f.items[2].glow)
+    XCTAssertEqual(m.letters, "wide")
+    XCTAssertEqual(f.items[3].letters, "mono")
+    XCTAssertEqual(f.items[0].letters, "wide")
+    XCTAssertEqual([0, 0.25, 0.5, 1].map { f.items[1].seen($0) }, [0, 0.5, 1, 1], "whole halfway, and it stays so")
+    XCTAssertEqual([0, 0.25, 0.5, 1].map { f.items[5].seen($0) }, [1, 0.5, 0, 0], "gone halfway, and it stays so")
+    XCTAssertTrue(f.items[4].flip)
+    XCTAssertFalse(f.items[0].flip)
+  }
+
   func testAKnobsTravelAndWords() throws {
     let m = try XCTUnwrap(try read("atelier.syn.example")), attack = m.rows[2]
     for r in m.rows {
@@ -72,6 +113,22 @@ final class InstrumentTests: XCTestCase {
     XCTAssertEqual(m.rows[1].says(3.5), "3.5")
     XCTAssertEqual(m.rows[4].says(0.5), "50")
     XCTAssertEqual(m.rows[4].says(1), "100")
+  }
+
+  /// An effect needs a sound to work on; notes it may do without.
+  func testAnEffectIsRead() throws {
+    func made(_ kind: String, _ ports: [String]) -> GlowInstrument? {
+      let all = ports.map { p in let w = p.split(separator: " "); return "{\"kind\":\"\(w[0])\",\"dir\":\"\(w[1])\"}" }.joined(separator: ",")
+      let text = "{\"id\":\"a.eff.b\",\"kind\":\"\(kind)\",\"family\":\"dirt\",\"name\":\"B\",\"about\":\"\",\"rows\":[],\"ports\":[\(all)]}"
+      return GlowInstrument(module: Data(text.utf8), sounds: Data("{\"sounds\":[{\"name\":\"One\"}]}".utf8))
+    }
+    let e = try XCTUnwrap(made("effect", ["sound in", "sound out"]))
+    XCTAssertTrue(e.isEffect)
+    XCTAssertTrue(try XCTUnwrap(made("effect", ["notes in", "sound in", "sound out"])).isEffect)
+    XCTAssertNil(made("effect", ["notes in", "sound out"]))
+    XCTAssertNil(made("sound", ["sound in", "sound out"]))
+    XCTAssertFalse(try XCTUnwrap(made("sound", ["notes in", "sound out"])).isEffect)
+    XCTAssertEqual(GlowInstrument.category(of: "dirt"), GlowInstrument.category(of: "texture"))
   }
 
   func testWhatIsNoModuleIsNotRead() {

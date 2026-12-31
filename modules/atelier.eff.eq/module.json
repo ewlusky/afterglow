@@ -1,0 +1,105 @@
+{
+  "id": "atelier.eff.eq",
+  "kind": "effect",
+  "family": "tone",
+  "name": "EQ",
+  "version": 1,
+  "about": "A five-band stereo peaking equalizer with frequency, gain and Q for each band.",
+  "tags": ["eq", "equalizer", "tone", "filter", "peaking"],
+  "caps": { "abi": 1, "loadQ8": 16, "loadFrom": "guess" },
+  "rows": [
+    { "key": "band1.freq", "index": 0, "name": "B1 Freq", "def": 60.284668, "min": 20, "max": 15000, "unit": "hz", "curve": "log", "main": false },
+    { "key": "band1.gain", "index": 1, "name": "B1 Gain", "def": 0, "min": -24, "max": 24, "unit": "db", "curve": "lin", "main": true },
+    { "key": "band1.q", "index": 2, "name": "B1 Q", "def": 2.08, "min": 0.1, "max": 10, "unit": "ratio", "curve": "log", "main": false },
+    { "key": "band2.freq", "index": 3, "name": "B2 Freq", "def": 181.712059, "min": 20, "max": 15000, "unit": "hz", "curve": "log", "main": false },
+    { "key": "band2.gain", "index": 4, "name": "B2 Gain", "def": 0, "min": -24, "max": 24, "unit": "db", "curve": "lin", "main": true },
+    { "key": "band2.q", "index": 5, "name": "B2 Q", "def": 2.08, "min": 0.1, "max": 10, "unit": "ratio", "curve": "log", "main": false },
+    { "key": "band3.freq", "index": 6, "name": "B3 Freq", "def": 547.722558, "min": 20, "max": 15000, "unit": "hz", "curve": "log", "main": false },
+    { "key": "band3.gain", "index": 7, "name": "B3 Gain", "def": 0, "min": -24, "max": 24, "unit": "db", "curve": "lin", "main": true },
+    { "key": "band3.q", "index": 8, "name": "B3 Q", "def": 2.08, "min": 0.1, "max": 10, "unit": "ratio", "curve": "log", "main": false },
+    { "key": "band4.freq", "index": 9, "name": "B4 Freq", "def": 1650.963624, "min": 20, "max": 15000, "unit": "hz", "curve": "log", "main": false },
+    { "key": "band4.gain", "index": 10, "name": "B4 Gain", "def": 0, "min": -24, "max": 24, "unit": "db", "curve": "lin", "main": true },
+    { "key": "band4.q", "index": 11, "name": "B4 Q", "def": 2.08, "min": 0.1, "max": 10, "unit": "ratio", "curve": "log", "main": false },
+    { "key": "band5.freq", "index": 12, "name": "B5 Freq", "def": 4976.389692, "min": 20, "max": 15000, "unit": "hz", "curve": "log", "main": false },
+    { "key": "band5.gain", "index": 13, "name": "B5 Gain", "def": 0, "min": -24, "max": 24, "unit": "db", "curve": "lin", "main": true },
+    { "key": "band5.q", "index": 14, "name": "B5 Q", "def": 2.08, "min": 0.1, "max": 10, "unit": "ratio", "curve": "log", "main": false }
+  ],
+  "ports": [
+    { "key": "in", "name": "In", "kind": "sound", "dir": "in" },
+    { "key": "out", "name": "Out", "kind": "sound", "dir": "out" }
+  ],
+  "faces": {
+    "panel": [
+      {
+        "name": "EQ",
+        "sections": [
+          { "name": "Low", "items": [
+            { "as": "knob", "row": "band1.freq" },
+            { "as": "knob", "row": "band1.gain" },
+            { "as": "knob", "row": "band1.q" }
+          ] },
+          { "name": "Low-Mid", "items": [
+            { "as": "knob", "row": "band2.freq" },
+            { "as": "knob", "row": "band2.gain" },
+            { "as": "knob", "row": "band2.q" }
+          ] },
+          { "name": "Mid", "items": [
+            { "as": "knob", "row": "band3.freq" },
+            { "as": "knob", "row": "band3.gain" },
+            { "as": "knob", "row": "band3.q" }
+          ] },
+          { "name": "High-Mid", "items": [
+            { "as": "knob", "row": "band4.freq" },
+            { "as": "knob", "row": "band4.gain" },
+            { "as": "knob", "row": "band4.q" }
+          ] },
+          { "name": "High", "items": [
+            { "as": "knob", "row": "band5.freq" },
+            { "as": "knob", "row": "band5.gain" },
+            { "as": "knob", "row": "band5.q" }
+          ] }
+        ]
+      }
+    ],
+    "lightpad": { "as": "field", "x": "band1.gain", "y": "band5.gain" }
+  },
+  "look": {
+    "colors": {
+      "back": "#08120f",
+      "panel": "#12241d",
+      "ink": "#f3f7ee",
+      "accent": "#4fd1a5",
+      "glow": "#b6f5dc"
+    },
+    "knob": "dot",
+    "letters": "mono",
+    "face": {
+      "height": 620,
+      "art": "art/face.svg",
+      "items": [
+        { "as": "curve", "view": [0, 64], "x": 35, "y": 25, "w": 560, "h": 180, "color": "#b6f5dc", "line": 6 },
+        { "as": "picture", "file": "art/emblem.svg", "x": 760, "y": 20, "w": 190, "h": 190, "by": 64, "move": "fade", "to": 1.0 },
+        { "as": "text", "text": "Low", "x": 77, "y": 232, "w": 86, "h": 24, "size": 16, "align": "center", "color": "#b6f5dc" },
+        { "as": "text", "text": "Low-Mid", "x": 267, "y": 232, "w": 86, "h": 24, "size": 16, "align": "center", "color": "#b6f5dc" },
+        { "as": "text", "text": "Mid", "x": 457, "y": 232, "w": 86, "h": 24, "size": 16, "align": "center", "color": "#b6f5dc" },
+        { "as": "text", "text": "High-Mid", "x": 647, "y": 232, "w": 86, "h": 24, "size": 16, "align": "center", "color": "#b6f5dc" },
+        { "as": "text", "text": "High", "x": 837, "y": 232, "w": 86, "h": 24, "size": 16, "align": "center", "color": "#b6f5dc" },
+        { "as": "knob", "row": "band1.freq", "x": 77, "y": 270, "w": 86, "h": 86 },
+        { "as": "knob", "row": "band1.gain", "x": 77, "y": 380, "w": 86, "h": 86 },
+        { "as": "knob", "row": "band1.q", "x": 77, "y": 490, "w": 86, "h": 86 },
+        { "as": "knob", "row": "band2.freq", "x": 267, "y": 270, "w": 86, "h": 86 },
+        { "as": "knob", "row": "band2.gain", "x": 267, "y": 380, "w": 86, "h": 86 },
+        { "as": "knob", "row": "band2.q", "x": 267, "y": 490, "w": 86, "h": 86 },
+        { "as": "knob", "row": "band3.freq", "x": 457, "y": 270, "w": 86, "h": 86 },
+        { "as": "knob", "row": "band3.gain", "x": 457, "y": 380, "w": 86, "h": 86 },
+        { "as": "knob", "row": "band3.q", "x": 457, "y": 490, "w": 86, "h": 86 },
+        { "as": "knob", "row": "band4.freq", "x": 647, "y": 270, "w": 86, "h": 86 },
+        { "as": "knob", "row": "band4.gain", "x": 647, "y": 380, "w": 86, "h": 86 },
+        { "as": "knob", "row": "band4.q", "x": 647, "y": 490, "w": 86, "h": 86 },
+        { "as": "knob", "row": "band5.freq", "x": 837, "y": 270, "w": 86, "h": 86 },
+        { "as": "knob", "row": "band5.gain", "x": 837, "y": 380, "w": 86, "h": 86 },
+        { "as": "knob", "row": "band5.q", "x": 837, "y": 490, "w": 86, "h": 86 }
+      ]
+    }
+  }
+}

@@ -89,6 +89,95 @@ final class AtelierTaps: Taps {
     XCTAssertTrue(until(10) { surfaces("Chord pad").isEmpty }, "it is still there")
   }
 
+  /// Two jams, a song built of them with a blend and an effect, a block dragged to another place, and the song played; then a
+  /// part played by hand over it, and what was played kept.
+  func testASongOfJams() throws {
+    try open()
+    try lay(0)
+    try tap("Loops")
+    try see("Tap + for a new jam")
+    try tap("B")
+    try see("Hold a letter or a loop for more.", within: 20)
+    picture("jams")
+    try tap("Build")
+    for l in ["A", "A", "B"] { try tap("Add jam \(l)") }
+    try see("Block 3, jam B")
+    try tap("Blend after block 2")
+    try tap("Echo out")
+    XCTAssertTrue(until(5) { find("Blend after block 2", in: look())?.value == "Echo out" }, "no blend")
+    try tap("Block 2, jam A")
+    // (the effects are under the players: the look into a block scrolls)
+    let title = try see("Block 2").middle
+    for _ in 0..<5 where !(find("Muffle", in: look()).map { $0.frame.maxY < app.frame.height - 90 } ?? false) {
+      spot(CGPoint(x: title.x, y: app.frame.height * 0.75)).press(forDuration: 0.05, thenDragTo: spot(CGPoint(x: title.x, y: app.frame.height * 0.45)))
+      wait(1)
+    }
+    try tap("Muffle")
+    XCTAssertTrue(until(5) { find("Block 2, jam A", in: look())?.value.contains("Muffle") ?? false }, "no effect")
+    picture("build")
+    let third = try see("Block 3, jam B"), first = try see("Block 1, jam A")
+    // (as a hand does it: lifted, carried over and held there. iOS asks the place under a drag whether it takes it, and a drag let go
+    // the moment it arrives was sometimes over before a busy simulator had asked)
+    spot(third.middle).press(forDuration: 1.2, thenDragTo: spot(first.middle), withVelocity: 220, thenHoldForDuration: 1)
+    XCTAssertTrue(sees("Block 1, jam B", within: 10), "the block was not moved")
+    try tap("Undo in the song")
+    try see("Block 1, jam A")
+    try tap("Open jam B")
+    try see("What you change here is heard wherever B plays.")
+    picture("jam")
+    try tap("Done")
+    try tap("Play the song")
+    XCTAssertTrue(until(10) { look().contains { $0.label.hasPrefix("Block ") && $0.value.contains("plays") } }, "the song does not play")
+    try tap("Perform")
+    // (the song is in A: the left pad goes to B by hand, and what is heard from then on is kept)
+    try tap("Left pad from B")
+    try see("Back to the song")
+    try tap("Keep what I play")
+    wait(6)
+    picture("perform")
+    try tap("Stop and keep it", within: 15)
+    try tap("Build")
+    try see("Block 4, ")
+    // (closed, and opened again: the same song of blocks)
+    wait(5)
+    let blocks = look().filter { $0.label.hasPrefix("Block ") && $0.label.contains(", ") }.map { $0.label }.sorted()
+    app.terminate()
+    try open(fresh: false)
+    try tap("Loops")
+    try tap("Build")
+    try see("Block 4, ")
+    XCTAssertEqual(look().filter { $0.label.hasPrefix("Block ") && $0.label.contains(", ") }.map { $0.label }.sorted(), blocks)
+    try tap("Play the song")
+    XCTAssertTrue(until(10) { look().contains { $0.label.hasPrefix("Block ") && $0.value.contains("plays") } }, "it does not play again")
+  }
+
+  /// A menu keeps still while a loop goes round. (The pages were made again with every bar and whenever a sound had died away, an open
+  /// menu with them, and a tap that met that did nothing.)
+  func testALoopIsClearedWhileItGoes() throws {
+    try open()
+    try lay(0)
+    let tile = "\(parts(0).name), \(AtelierTaps.seats[0])"
+    try tap("Loops")
+    wait(2)
+    let menu = { self.look().contains { $0.label == tile } }
+    let rounds = 12
+    var lost = 0
+    for i in 0..<rounds {
+      XCTAssertTrue(until(10, menu), "round \(i): there is no loop")
+      try tap(tile)
+      XCTAssertTrue(sees("Clear this loop", within: 10), "round \(i): a tap on the loop opens no menu")
+      try tap("Clear this loop")
+      if !until(4, { !menu() && !sees("Clear this loop") }) {
+        lost += 1
+        note("round \(i): nothing was cleared, and the menu is \(sees("Clear this loop") ? "still open" : "closed")")
+        if sees("Clear this loop") { try tap("Clear this loop") }
+      }
+      try tap("Undo")
+    }
+    note("cleared by the first tap: \(rounds - lost) times of \(rounds)")
+    XCTAssertEqual(lost, 0, "a tap on “Clear this loop” did nothing")
+  }
+
   func testUndoAndRedo() throws {
     try open()
     try lay(0)

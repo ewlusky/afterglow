@@ -43,22 +43,24 @@ struct EffectsHead: View {
   var body: some View {
     let i = desk.card
     HStack(spacing: 4) {
-      Menu {
-        if let engine = app.engine {
-          ForEach(0..<Effects.count, id: \.self) { k in
-            Way(words: "\(Said.name(Effects.name(k, engine))): \(Effects.says(k).lowercased())", on: desk.extras.cards[i].kind == k) { desk.change(card: i, to: k) }
+      Steady(key: [i, desk.extras.cards[i].kind, app.engine == nil ? 0 : 1]) {
+        Menu {
+          if let engine = app.engine {
+            ForEach(0..<Effects.count, id: \.self) { k in
+              Way(words: "\(Said.name(Effects.name(k, engine))): \(Effects.says(k).lowercased())", on: desk.extras.cards[i].kind == k) { desk.change(card: i, to: k) }
+            }
           }
+        } label: {
+          HStack(alignment: .firstTextBaseline, spacing: 7) {
+            Text(desk.effect(i)).font(.look(30, .title)).tracking(-0.4).minimumScaleFactor(0.55).foregroundColor(Ink.cream.color)
+            Image(systemName: "chevron.down").font(.system(size: 15, weight: .bold)).foregroundColor(Ink.quiet.color)
+            Text("on the whole mix").font(.look(14.5, .medium)).foregroundColor(Ink.quiet.color).minimumScaleFactor(0.8)
+          }
+          .lineLimit(1)
+          .frame(height: 48)
         }
-      } label: {
-        HStack(alignment: .firstTextBaseline, spacing: 7) {
-          Text(desk.effect(i)).font(.look(30, .title)).tracking(-0.4).minimumScaleFactor(0.55).foregroundColor(Ink.cream.color)
-          Image(systemName: "chevron.down").font(.system(size: 15, weight: .bold)).foregroundColor(Ink.quiet.color)
-          Text("on the whole mix").font(.look(14.5, .medium)).foregroundColor(Ink.quiet.color).minimumScaleFactor(0.8)
-        }
-        .lineLimit(1)
-        .frame(height: 48)
+        .accessibilityLabel("\(desk.effect(i)), on the whole mix. All effects")
       }
-      .accessibilityLabel("\(desk.effect(i)), on the whole mix. All effects")
       Spacer(minLength: 4)
       arrow("chevron.left", -1, "The effect before")
       arrow("chevron.right", 1, "The next effect")
@@ -83,17 +85,20 @@ struct EffectsMain: View {
               level: { [weak app] in Double(app?.live.snap.peak.max() ?? 0) }) { [weak desk] at in desk?.touch(card: i, at) }
       .id(i)
       .accessibilityLabel("\(desk.effect(i)): touch to hear it")
+      .accessibilityValue("\(word(0, dial.kind)) \(Int((dial.x * 100).rounded())) percent, \(word(1, dial.kind)) \(Int((dial.y * 100).rounded())) percent")
       .overlay(alignment: .topLeading) { knob(1, dial.kind, "arrow.up", first: true) }
       .overlay(alignment: .bottomTrailing) { knob(0, dial.kind, "arrow.right", first: false) }
       .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
       .onChange(of: of, initial: true) { _, new in desk.measure(new) }
   }
 
+  private func word(_ k: Int, _ kind: Int) -> String { app.engine.map { Said.name(Effects.knob(kind, k, $0)) } ?? "" }
+
   /// What a direction turns.
   private func knob(_ k: Int, _ kind: Int, _ icon: String, first: Bool) -> some View {
     HStack(spacing: 7) {
       if first { Image(systemName: icon).font(.system(size: 13, weight: .bold)) }
-      Text(app.engine.map { Said.name(Effects.knob(kind, k, $0)) } ?? "").font(.look(15.5))
+      Text(word(k, kind)).font(.look(15.5))
       if !first { Image(systemName: icon).font(.system(size: 13, weight: .bold)) }
     }
     .foregroundColor(Ink.quiet.color)

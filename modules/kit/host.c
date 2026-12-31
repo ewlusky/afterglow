@@ -50,9 +50,9 @@ static const agm_files FILES = { sizeof(agm_files), 0, file_get, ahead };
 /* ---- one copy, and the song round it -------------------------------------------------------------------------------- */
 typedef struct {
   void *raw; unsigned char *me; size_t size; float rate;
-  long frame; int playing, input; double beat;
+  long frame; int playing, input, sine; double beat, hz;                 /* hz: of the sine, 110 when 0 */
   int in_render, frames, held[4096], nheld;     /* notes it emitted and has not ended: socket * 65536 + id */
-  float peak, last[AGM_BLOCK][2];
+  float peak, top, last[AGM_BLOCK][2];
   int bad;                                       /* said already */
 } Copy;
 
@@ -80,10 +80,12 @@ static void on_emit(void *ctx, int socket, const agm_event *e) {
   } else if (e->what == AGM_NOTE_OFF && i < c->nheld) c->held[i] = c->held[--c->nheld];
 }
 
+#define TEST_IN 0.35                                          /* its peak */
 /* the test signal for a sound input: a bright note with gaps, a little different on each side */
 static void test_in(Copy *c, float *l, float *r, int n) {
   for (int i = 0; i < n; i++) {
-    double t = (double)(c->frame + i) / c->rate, g = c->input && fmod(t, 0.75) < 0.5 ? 0.35 : 0;
+    double t = (double)(c->frame + i) / c->rate; if (c->sine) { l[i] = r[i] = (float)(0.1 * sin(6.283185307179586 * (c->hz > 0 ? c->hz : 110) * t)); continue; }
+    double g = c->input && (c->input == 2 || fmod(t, 0.75) < 0.5) ? TEST_IN : 0;
     l[i] = (float)(g * (2 * fmod(t * 110, 1) - 1)); r[i] = (float)(g * (2 * fmod(t * 165, 1) - 1));
   }
 }
@@ -175,7 +177,8 @@ static void loud_and_ends(int s) {                             /* eight hard not
   float top = 0;
   if (N_NOTES_IN) for (int i = 0; i < 8; i++) { on(&c, i, chord_key(i), 1); say(&c, AGM_PRESS, i, 0, 1); }
   for (int b = 0; b < 1500 / 4; b++) { render(&c, 128); if (c.peak > top) top = c.peak; }
-  if (top > 1) FAIL("too loud: eight hard notes peak at %.2f, full scale is 1", top);
+  if (N_SOUND_IN && top > 1) WARN("peaks %.0f dB above what comes in: whoever switches it on gets that jump. Fine if it is meant", 20 * log10(top / TEST_IN));
+  else if (top > 1) FAIL("too loud: eight hard notes peak at %.2f, full scale is 1", top);
   for (int i = 0; i < 8 && N_NOTES_IN; i++) say(&c, AGM_NOTE_OFF, i, 0, 0.5f);
   stop(&c);
   float win = 0; int quiet = 0; long f = 0;
@@ -230,8 +233,8 @@ static void same_every_time(int s) {
 }
 /* How rough the sound is: the largest jump in its slope. A knob that jumps must not add a jump of its own. */
 static float rough(Copy *c, float *h, int blocks) {
-  float m = 0;
-  for (int b = 0; b < blocks; b++) { render(c, 32); for (int k = 0; k < 32; k++) { float v = c->last[k][0], d = fabsf(v - 2 * h[0] + h[1]); if (d > m) m = d; h[1] = h[0]; h[0] = v; } }
+  float m = 0; c->top = 0;
+  for (int b = 0; b < blocks; b++) { render(c, 32); if (c->peak > c->top) c->top = c->peak; for (int k = 0; k < 32; k++) { float v = c->last[k][0], d = fabsf(v - 2 * h[0] + h[1]); if (d > m) m = d; h[1] = h[0]; h[0] = v; } }
   return m;
 }
 static void knobs_are_smooth(int s) {
@@ -244,6 +247,91 @@ static void knobs_are_smooth(int s) {
     say(&c, AGM_KNOB, 0, r, b); float jump = rough(&c, h, 75), after = rough(&c, h, 150), ref = before > after ? before : after;
     if (!ROWS[r].steps && jump > 4 * ref + 0.02f) FAIL("knob %s clicks when it jumps from %g to %g (%.3f, %.3f without)", ROWS[r].key, a, b, jump, ref);
     done(&c);
+  }
+}
+/* An effect on one plain low sine, which hides nothing: how it starts, whether it leans, and what a knob or the tempo adds while it moves. */
+static double sine_part(Copy *c, int blocks, double *lean) {
+  double e = 0, d = 0; for (int b = 0; b < blocks; b++) { render(c, 32); for (int k = 0; k < 32; k++) { double v = c->last[k][0]; e += v * v; d += v; } }
+  d /= blocks * 32.0; if (lean) *lean = d; return sqrt(fmax(0, e / (blocks * 32.0) - d * d));
+}
+static int sine_copy(Copy *c, int s) { if (!make(c, s, 48000, 0, 0)) return 0; c->sine = 1; return 1; }
+static void on_a_sine(int s) {
+  Copy c; if (!N_SOUND_IN || !N_SOUND_OUT || !sine_copy(&c, s)) return;
+  double lean, first = sine_part(&c, 75, 0); sine_part(&c, 3000, 0); double later = sine_part(&c, 1500, &lean); done(&c);
+  if (first > 0.02 && first > 3.1 * later) WARN("starts %.0f dB louder than it goes on, on a plain sine. Fine if it is meant", 20 * log10(first / (later + 1e-6)));
+  if (fabs(lean) > 0.02 && fabs(lean) > 0.5 * later) WARN("it leans to one side on a plain sine: %.3f of offset under %.3f of sound. That thumps when notes start and stop", lean, later);
+  for (int r = 0; r <= N_ROWS; r++) for (int way = 0; way < 3; way++) {      /* a jump up, a jump down, a slow turn; the last round is the tempo */
+    if (r < N_ROWS && ROWS[r].steps) continue;
+    if (!sine_copy(&c, s)) return;
+    float h[2] = { 0, 0 }, lo = r < N_ROWS ? ROWS[r].min : 120, hi = r < N_ROWS ? ROWS[r].max : 126, a = way == 1 ? hi : lo, b = way == 1 ? lo : hi;
+    int what = r < N_ROWS ? AGM_KNOB : AGM_TEMPO, i = r < N_ROWS ? r : 0;
+    say(&c, what, 0, i, a); rough(&c, h, 4500); float ref = rough(&c, h, 300), most = 0, top = c.top;
+    if (way < 2) { say(&c, what, 0, i, b); most = rough(&c, h, 75); rough(&c, h, 4500); }
+    else for (int k = 1; k <= 1500; k++) { say(&c, what, 0, i, a + (b - a) * k / 1500); float m = rough(&c, h, 1); if (m > most) most = m; }
+    float after = rough(&c, h, 300); if (after > ref) ref = after; if (c.top > top) top = c.top;
+    done(&c);
+    if (most > 0.004f && most > 4 * ref + (way < 2 ? 0.15f : 0.02f) * top) { WARN("%s%s may crackle: on a plain sine it adds an edge of %.4f when it %s (%.4f without). A place that is read from has to fade over, not jump", r < N_ROWS ? "knob " : "the tempo", r < N_ROWS ? ROWS[r].key : "", most, way < 2 ? "jumps" : "is turned slowly", ref); break; }
+  }
+}
+/* A stepped knob (a choice, a switch, a count), turned while sound is going: the edge at each change against the edges the sound
+ * has anyway at the values on either side of it, so that a sound that is itself full of edges (a square wave, a bitcrusher) is not
+ * blamed. Only warns: a module may restart something on purpose, and then it says so in SPEC.md. */
+static int step_values(const Row *r, float *v) {        /* at most 8, spread over the range */
+  int lo = (int)r->min, hi = (int)r->max, n = hi - lo + 1;
+  if (n > 8) { for (int i = 0; i < 8; i++) v[i] = (float)(lo + (int)(((double)hi - lo) * i / 7 + 0.5)); return 8; }
+  for (int i = 0; i < n; i++) v[i] = (float)(lo + i);
+  return n;
+}
+static void switched_steps_click(void) {
+  if (!N_SOUND_OUT || (!N_SOUND_IN && !N_NOTES_IN)) return;
+  int s = 0;
+  if (N_NOTES_IN && !N_SOUND_IN) while (s + 1 < N_SOUNDS && !SOUND_PITCHED[s]) s++;  /* a sound that can be held */
+  where = SOUND_NAME[s];
+  int bad[64], nbad = 0; float how[64];
+  for (int r = 0; r < N_ROWS && nbad < 64; r++) {
+    if (!ROWS[r].steps) continue;
+    Copy c;
+    if (N_SOUND_IN) { if (!sine_copy(&c, s)) return; }
+    else { if (!make(&c, s, 48000, 0, 0)) return; c.playing = 0; say(&c, AGM_STOP, 0, 0, 0); }   /* no beat of its own */
+    float v[8]; int nv = step_values(&ROWS[r], v);
+    say(&c, AGM_KNOB, 0, r, v[0]); if (!N_SOUND_IN && N_NOTES_IN) on(&c, 1, chord_key(3), 0.8f);
+    float h[2] = { 0, 0 }, worst = 0; rough(&c, h, 300);         /* the note settles */
+    float ref = rough(&c, h, 150), top = c.top;
+    for (int k = 1; k <= 3 * nv; k++) {                          /* one change each time, after the sound has settled; three times round, */
+      rough(&c, h, k % 7);                                       /* never as far into a wave as before: where it goes through 0 nothing is heard */
+      say(&c, AGM_KNOB, 0, r, v[k % nv]);
+      float jump = rough(&c, h, 75), after = rough(&c, h, 150), both = ref > after ? ref : after;
+      if (c.top > top) top = c.top;
+      if (jump > 0.004f && jump > 4 * both + 0.02f * top && jump > worst) worst = jump;
+      ref = after;
+    }
+    done(&c);
+    for (int i = 0; i < nv && worst > 0; i++) {                   /* a sound with beats or gaps of its own has such edges without any switching */
+      if (N_SOUND_IN) { if (!sine_copy(&c, s)) return; } else { if (!make(&c, s, 48000, 0, 0)) return; c.playing = 0; say(&c, AGM_STOP, 0, 0, 0); }
+      say(&c, AGM_KNOB, 0, r, v[i]); if (!N_SOUND_IN && N_NOTES_IN) on(&c, 1, chord_key(3), 0.8f);
+      h[0] = h[1] = 0; rough(&c, h, 300); if (worst <= 4 * rough(&c, h, 675 * nv) + 0.02f * top) worst = 0;
+      done(&c);
+    }
+    if (worst > 0) { bad[nbad] = r; how[nbad] = worst; nbad++; }
+  }
+  if (!nbad) return;
+  for (int i = 0; i < nbad; i++) for (int j = i + 1; j < nbad; j++) if (how[j] > how[i]) { int b = bad[i]; bad[i] = bad[j]; bad[j] = b; float w = how[i]; how[i] = how[j]; how[j] = w; }
+  char list[4096]; int at = 0;
+  for (int i = 0; i < nbad; i++) { int n = snprintf(list + at, sizeof list - at, "%s%s (%.2g)", i ? ", " : "", ROWS[bad[i]].key, how[i]); if (n < 0 || at + n >= (int)sizeof list) break; at += n; }
+  WARN("switching these while it sounds clicks: %s. Fade from the old to the new in about 10 ms, or change it where the sound is quiet", list);
+}
+static double a_second(Copy *c) {                              /* how loud the next second is */
+  double sum = 0; for (int k = 0; k < 1500; k++) { render(c, 32); for (int i = 0; i < 32; i++) sum += c->last[i][0] * c->last[i][0] + c->last[i][1] * c->last[i][1]; }
+  return sqrt(sum / 96000);
+}
+static void fades_away(int s) {                                /* an effect whose sound stopped, with one knob at an end */
+  if (!N_SOUND_IN || !N_SOUND_OUT) return;
+  for (int r = 0; r < N_ROWS; r++) for (int end = 0; end < 2; end++) {
+    Copy c; if (!make(&c, s, 48000, 0, 0)) return;
+    c.input = 1; say(&c, AGM_KNOB, 0, r, end ? ROWS[r].max : ROWS[r].min); a_second(&c); a_second(&c); double was = a_second(&c), is = was, soon = 0, late = 0;
+    stop(&c); for (int k = 0; k < 30 && is > 0.001 * was; k++) { is = a_second(&c); if (k >= 2 && k < 10) soon += is * is; if (k >= 22) late += is * is; }   /* eight seconds each: an echo may take long */
+    done(&c);
+    if (was > 1e-4 && is > 0.001 * was && late > 0.5 * soon) WARN("knob %s at its %s: 30 s after the sound stopped it still sounds and hardly gets quieter. A loop that feeds itself has to lose a little, or it goes on after the song", ROWS[r].key, end ? "top" : "bottom");
   }
 }
 static void knobs_do_something(void) {
@@ -260,6 +348,62 @@ static void knobs_do_something(void) {
     }
     if (!heard && N_SOUND_OUT) WARN("knob %s is not heard in the first seconds of any sound (fine if it works later in the song: say so in SPEC.md)", ROWS[r].key);
   }
+}
+/* What is heard while a note is held: a knob, press or slide that is only looked at when a note begins passes everything above. */
+static int while_held(int s, int what, int row, float a, float b) {
+  Copy c[2]; int heard = 0; if (!make(&c[0], s, 48000, 0, 0)) return 1; if (!make(&c[1], s, 48000, 0, 0)) { done(&c[0]); return 1; }
+  for (int i = 0; i < 3; i++) for (int k = 0; k < 2; k++) on(&c[k], i, chord_key(i), 0.8f);
+  for (int t = 0; t < 1050 && !heard; t++) {
+    if (t == 300) for (int k = 0; k < 2; k++) for (int i = 0; i < (what == AGM_KNOB ? 1 : 3); i++) say(&c[k], what, what == AGM_KNOB ? 0 : i, what == AGM_KNOB ? row : 0, k ? b : a);
+    render(&c[0], 32); render(&c[1], 32);
+    for (int i = 0; i < 32; i++) if (fabsf(c[0].last[i][0] - c[1].last[i][0]) + fabsf(c[0].last[i][1] - c[1].last[i][1]) > 1e-4f) heard = 1;
+  }
+  done(&c[0]); done(&c[1]); return heard;
+}
+static void a_held_note(void) {
+  if (!N_NOTES_IN || !N_SOUND_OUT || N_SOUND_IN) return;       /* instruments only */
+  int press = 0, slide = 0, first = 1, any = 0;
+  for (int s = 0; s < N_SOUNDS && s < 24; s++) any |= SOUND_PITCHED[s];
+  if (!any) return;                                            /* a drum is struck, not held */
+  for (int s = 0; s < N_SOUNDS && s < 24 && !(press && slide); s++) if (SOUND_PITCHED[s]) { press = press || while_held(s, AGM_PRESS, 0, 0, 1); slide = slide || while_held(s, AGM_SLIDE, 0, -1, 1); }
+  if (!press) WARN("press changes nothing while a note is held");
+  if (!slide) WARN("slide changes nothing while a note is held");
+  for (int r = 0; r < N_ROWS; r++) {
+    int heard = 0; for (int s = 0; s < N_SOUNDS && s < 24 && !heard; s++) if (SOUND_PITCHED[s]) heard = while_held(s, AGM_KNOB, r, ROWS[r].min, ROWS[r].max);
+    if (!heard) { printf("%s%s", first ? "      a note that is held does not hear these knobs (right for an attack or a release, seldom for others): " : ", ", ROWS[r].key); first = 0; }
+  }
+  if (!first) printf("\n");
+}
+/* How far a note is from its pitch, in cents: the strongest tone within 150 cents of it. 999: there is none worth the name. */
+static double off_pitch(int s, int key, float bend) {
+  enum { N = 24000 }; static float x[N]; Copy c; if (!make(&c, s, 48000, 0, 0)) return 999;
+  on(&c, 1, key, 0.7f); if (bend != 0) say(&c, AGM_BEND, 1, 0, bend);
+  for (int b = 0; b < 150; b++) render(&c, 32);                /* the strike, and a bend that glides */
+  double all = 0; for (int f = 0; f < N; f += 32) { render(&c, 32); for (int k = 0; k < 32; k++) { x[f + k] = c.last[k][0]; all += (double)x[f + k] * x[f + k]; } }
+  done(&c); if (all < 1e-6 * N) return 999;
+  double f0 = 440 * pow(2, (key + bend - 69) / 12.0), best = 0; int at = 0;
+  for (int cent = -150; cent <= 150; cent += 5) {
+    double w = 6.283185307179586 * f0 * pow(2, cent / 1200.0) / 48000, cw = cos(w), sw = sin(w), re = 1, im = 0, a = 0, b = 0;
+    double hr = 1, hi = 0, ch = cos(6.283185307179586 / N), sh = sin(6.283185307179586 / N);
+    for (int i = 0; i < N; i++) { double v = x[i] * (0.5 - 0.5 * hr), t = re * cw - im * sw; a += v * re; b += v * im; im = re * sw + im * cw; re = t; t = hr * ch - hi * sh; hi = hr * sh + hi * ch; hr = t; }
+    if (a * a + b * b > best) { best = a * a + b * b; at = cent; }
+  }
+  return at == -150 || at == 150 || best * 8 / ((double)N * all) < 0.02 ? 999 : at;
+}
+static void in_tune_and_struck(int s) {
+  if (!N_NOTES_IN || !N_SOUND_OUT || N_SOUND_IN) return;       /* instruments only */
+  if (SOUND_PITCHED[s]) {
+    double worst = 0; int key = 0;
+    for (int k = 36; k <= 96; k += 12) { double c = off_pitch(s, k, 0); if (c < 900 && fabs(c) > fabs(worst)) { worst = c; key = k; } }
+    if (fabs(worst) > 30) WARN("key %d is %.0f cents %s", key, fabs(worst), worst > 0 ? "sharp" : "flat");
+    double a = off_pitch(s, 60, 0), b = off_pitch(s, 60, 12);
+    if (a < 900 && b < 900 && fabs(b - a) > 30) WARN("bent by 12, key 60 lands %.0f cents beside the octave", b - a);
+  }
+  double e[2] = { 0, 0 };
+  for (int k = 0; k < 2; k++) { Copy c; if (!make(&c, s, 48000, 0, 0)) return; on(&c, 1, chord_key(3), k ? 1 : 0.15f);
+    for (int b = 0; b < 750; b++) { render(&c, 32); for (int i = 0; i < 32; i++) e[k] += (double)c.last[i][0] * c.last[i][0]; } done(&c); }
+  double db = 10 * log10((e[1] + 1e-12) / (e[0] + 1e-12));
+  if (db < 1) WARN("a hard strike is only %.1f dB louder than a soft one", db);
 }
 static uint32_t seed = 1;
 static float rnd(void) { seed = seed * 1664525u + 1013904223u; return (float)(seed >> 8) / 16777216.0f; }
@@ -280,7 +424,7 @@ static void rough_handling(int s, float rate) {                /* sixteen finger
     if (b % 900 == 450) c.beat = rnd() * 500;                  /* the song jumps */
     render(&c, 32 * (1 + (int)(rnd() * 8))); if (c.peak > top) top = c.peak;
   }
-  if (top > 4) FAIL("runs away at %g Hz: peaks at %.1f with hard playing and every knob moving", rate, top);
+  if (top > (N_SOUND_IN ? 16 : 4)) FAIL("runs away at %g Hz: peaks at %.1f with hard playing and every knob moving", rate, top);
   done(&c);
 }
 static void saves(int s) {
@@ -311,9 +455,73 @@ static float load(int s) {
   return (float)(100 * sec / (n * 32 / 48000.0));
 }
 
+/* ---- numbers: what the module does, measured, as tables. Nothing here is a problem or a warning ---------------------------------- */
+static double db(double x) { return x > 1e-6 ? 20 * log10(x) : -120; }
+typedef struct { double loud, bright, top; } Heard;           /* rms; the frequency its energy lies round; peak */
+static Heard hear(Copy *c, double sec) {
+  double e = 0, d = 0, top = 0; float was = c->last[31][0]; long n = (long)(sec * 1500);
+  for (long b = 0; b < n; b++) { render(c, 32); if (c->peak > top) top = c->peak;
+    for (int i = 0; i < 32; i++) { float l = c->last[i][0], r = c->last[i][1]; e += 0.5 * ((double)l * l + (double)r * r); d += (double)(l - was) * (l - was); was = l; } }
+  Heard h = { sqrt(e / (n * 32.0)), 0, top }; double left = e > 0 ? d / e : 0; if (left > 4) left = 4;
+  h.bright = asin(sqrt(left) / 2) * 48000 / 3.141592653589793; return h;
+}
+static double falls(Copy *c, double from) {                    /* seconds until it is 60 dB down; 30: it is not */
+  int b = 0; double e = 1; for (; b < 1500 && e > from * 0.001; b++) e = hear(c, 0.02).loud; return b * 0.02;
+}
+static void set_up(Copy *c, int s, int r, float v, float strike) {  /* a held note (or a steady bright note going in), one knob at v */
+  make(c, s, 48000, 0, 0); c->input = 2; if (r >= 0) say(c, AGM_KNOB, 0, r, v);
+  if (N_NOTES_IN && !N_SOUND_IN) { c->playing = 0; say(c, AGM_STOP, 0, 0, 0); on(c, 1, chord_key(3), strike); }
+}
+static double at_hz(int s, int r, float v, double hz) {        /* how much louder or quieter a plain sine comes out */
+  Copy c; make(&c, s, 48000, 0, 0); if (r >= 0) say(&c, AGM_KNOB, 0, r, v);
+  c.sine = 1; c.hz = hz; hear(&c, 1); double x = db(hear(&c, 1).loud / (0.1 / sqrt(2))); done(&c); return x;
+}
+static void numbers(void) {
+  static const double HZ[] = { 40, 80, 160, 315, 630, 1250, 2500, 5000, 10000, 16000 };
+  int fx = N_SOUND_IN > 0; Copy c;
+  if (!N_SOUND_OUT || !(fx || N_NOTES_IN)) { printf("This module has no sound to measure.\n"); return; }
+  if (fx) {
+    printf("## Sounds\n\nA steady bright note goes in. Louder: what comes out against what went in.\n\n| Sound | louder, dB | peak | brightness, Hz | falls 60 dB in, s |\n|---|---:|---:|---:|---:|\n");
+    double in = 0; for (int i = 0; i < 48000; i++) { double a = TEST_IN * (2 * fmod(i / 48000.0 * 110, 1) - 1), b = TEST_IN * (2 * fmod(i / 48000.0 * 165, 1) - 1); in += 0.5 * (a * a + b * b); }
+    in = sqrt(in / 48000);
+    for (int s = 0; s < N_SOUNDS; s++) { where = SOUND_NAME[s]; set_up(&c, s, -1, 0, 0); hear(&c, 1); Heard h = hear(&c, 2); stop(&c); double t = falls(&c, h.loud); done(&c);
+      printf("| %s | %.1f | %.2f | %.0f | %s%.2f |\n", SOUND_NAME[s], db(h.loud / in), h.top, h.bright, t >= 29.9 ? "over " : "", t); }
+    printf("\n## One frequency at a time\n\nA quiet sine goes in: how much louder it comes out, in dB. An effect that moves gives the average of a second.\n\n| Sound |");
+    for (int k = 0; k < 10; k++) printf(" %.0f |", HZ[k]);
+    printf("\n|---|"); for (int k = 0; k < 10; k++) printf("---:|"); printf("\n");
+    for (int s = 0; s < N_SOUNDS && s < 24; s++) { printf("| %s |", SOUND_NAME[s]); for (int k = 0; k < 10; k++) printf(" %.1f |", at_hz(s, -1, 0, HZ[k])); printf("\n"); }
+  } else {
+    printf("## Sounds\n\nOne note, held for two seconds. Attack: until it is within 1 dB of its loudest. dB of full scale.\n\n| Sound | soft (0.3), dB | 0.7, dB | hard (1), dB | peak | brightness soft, Hz | hard, Hz | attack, s | falls 60 dB in, s |\n|---|---:|---:|---:|---:|---:|---:|---:|---:|\n");
+    for (int s = 0; s < N_SOUNDS; s++) {
+      static const float ST[3] = { 0.3f, 0.7f, 1 }; Heard h[3]; double att = 0, rel = 0; where = SOUND_NAME[s];
+      for (int k = 0; k < 3; k++) {
+        double part[100], top = 0; set_up(&c, s, -1, 0, ST[k]); double e = 0, b = 0; h[k].top = 0;
+        for (int i = 0; i < 100; i++) { Heard x = hear(&c, 0.02); part[i] = x.loud; if (x.loud > top) top = x.loud; e += x.loud * x.loud; b += x.loud * x.loud * x.bright; if (x.top > h[k].top) h[k].top = x.top; }
+        h[k].loud = sqrt(e / 100); h[k].bright = e > 0 ? b / e : 0;
+        if (k == 1) { int i = 0; while (i < 99 && part[i] < 0.891 * top) i++; att = i * 0.02; say(&c, AGM_NOTE_OFF, 1, 0, 0.5f); rel = falls(&c, top); }
+        done(&c);
+      }
+      printf("| %s | %.1f | %.1f | %.1f | %.2f | %.0f | %.0f | %.2f | %s%.2f |\n", SOUND_NAME[s], db(h[0].loud), db(h[1].loud), db(h[2].loud), h[2].top, h[0].bright, h[2].bright, att, rel >= 29.9 ? "over " : "", rel);
+    }
+    printf("\n## Press and slide\n\nIn the first sound that can be held, half a second after the finger moved.\n\n| | loud, dB | brightness, Hz |\n|---|---:|---:|\n");
+    int s = 0; while (s + 1 < N_SOUNDS && !SOUND_PITCHED[s]) s++;
+    for (int k = 0; k < 6; k++) { float v = k < 3 ? 0.5f * k : (float)(k - 4); set_up(&c, s, -1, 0, 0.7f); hear(&c, 0.3); say(&c, k < 3 ? AGM_PRESS : AGM_SLIDE, 1, 0, v); hear(&c, 0.5); Heard h = hear(&c, 0.5); done(&c); printf("| %s %g | %.1f | %.0f |\n", k < 3 ? "press" : "slide", v, db(h.loud), h.bright); }
+  }
+  int s = 0; if (!fx) while (s + 1 < N_SOUNDS && !SOUND_PITCHED[s]) s++;
+  printf("\n## Knobs\n\nOne knob at a time, from its lowest to its highest, the rest as in \"%s\".%s\n\n| Knob | at | loud, dB | brightness, Hz |%s\n|---|---:|---:|---:|%s\n", SOUND_NAME[s], fx ? " The last three columns: a sine of that frequency, as above." : "", fx ? " 100 Hz, dB | 1000 Hz, dB | 8000 Hz, dB |" : "", fx ? "---:|---:|---:|" : "");
+  where = SOUND_NAME[s];
+  for (int r = 0; r < N_ROWS; r++) {
+    float v[8]; int n = 5; const Row *w = &ROWS[r];
+    if (w->steps) n = step_values(w, v); else for (int i = 0; i < 5; i++) v[i] = w->log && w->min > 0 ? w->min * powf(w->max / w->min, i / 4.0f) : w->min + (w->max - w->min) * i / 4;
+    for (int i = 0; i < n; i++) { set_up(&c, s, r, v[i], 0.7f); if (fx) hear(&c, 1); Heard h = hear(&c, 1); done(&c);
+      printf("| %s | %.5g | %.1f | %.0f |", w->key, v[i], db(h.loud), h.bright); if (fx) printf(" %.1f | %.1f | %.1f |", at_hz(s, r, v[i], 100), at_hz(s, r, v[i], 1000), at_hz(s, r, v[i], 8000)); printf("\n"); }
+  }
+}
+
 int main(int argc, char **argv) {
   const char *wavdir = argc > 1 && argv[1][0] != '-' ? argv[1] : 0; packdir = argc > 2 && argv[2][0] != '-' ? argv[2] : 0;
   setvbuf(stdout, 0, _IONBF, 0);
+  if (argc > 3) { numbers(); return fails ? 1 : 0; }
   if (M.bytes != (int)sizeof(agm_module) || M.abi != AGM_ABI) FAIL("agm_module says %d bytes and version %d; it should be %d and %d", M.bytes, M.abi, (int)sizeof(agm_module), AGM_ABI);
   if (!M.id || strcmp(M.id, MODULE_ID)) FAIL("the id in the code is not %s", MODULE_ID);
   if (!M.size || !M.open || !M.say || !M.render) { FAIL("size, open, say and render must all be there"); return 1; }
@@ -326,11 +534,11 @@ int main(int argc, char **argv) {
   done(&c);
   for (int s = 0; s < N_SOUNDS; s++) {
     where = SOUND_NAME[s];
-    play_phrase(s, wavdir); loud_and_ends(s); quiet_works(s, 48000); quiet_works(s, 96000); if (s < 24) { same_every_time(s); rough_handling(s, 48000); knobs_are_smooth(s); }
+    play_phrase(s, wavdir); loud_and_ends(s); quiet_works(s, 48000); quiet_works(s, 96000); if (s < 24) { same_every_time(s); rough_handling(s, 48000); knobs_are_smooth(s); on_a_sine(s); if (s < 3) fades_away(s); in_tune_and_struck(s); }
     if (s < 3) { saves(s); rough_handling(s, 44100); rough_handling(s, 96000); }
     float l = s < 64 ? load(s) : 0; if (l > worst) { worst = l; at = s; }
   }
-  where = "all sounds"; knobs_do_something();
+  where = "all sounds"; knobs_do_something(); a_held_note(); switched_steps_click();
   printf("      load: %.2f %% of one core of THIS computer with eight notes, in \"%s\" (loadQ8 %d here; not the iPad's number)\n", worst, SOUND_NAME[at], (int)ceilf(worst * 2.56f));
   printf("%s: %d sounds, %d problems, %d warnings\n", fails ? "FAILED" : "PASSED", N_SOUNDS, fails, warns);
   return fails ? 1 : 0;

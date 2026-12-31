@@ -1,0 +1,87 @@
+{
+  "id": "atelier.eff.phaser",
+  "kind": "effect",
+  "family": "motion",
+  "name": "Phaser",
+  "version": 1,
+  "about": "A stereo phaser with swept allpass stages, resonance, invert and free or synced rate.",
+  "tags": ["phaser", "motion", "modulation", "allpass", "stereo"],
+  "caps": { "abi": 1, "loadQ8": 16, "loadFrom": "guess" },
+  "rows": [
+    { "key": "pitch", "index": 0, "name": "Pitch", "def": 1000, "min": 20, "max": 20000, "unit": "hz", "curve": "log", "main": true },
+    { "key": "resonance", "index": 1, "name": "Resonance", "def": 30, "min": 0, "max": 100, "unit": "percent", "curve": "lin", "main": true },
+    { "key": "depth", "index": 2, "name": "Depth", "def": 12, "min": -60, "max": 60, "unit": "semis", "curve": "lin", "main": true },
+    { "key": "rate", "index": 3, "name": "Rate", "def": 0.416806, "min": 0.03, "max": 64, "unit": "hz", "curve": "log", "main": true },
+    { "key": "phase", "index": 4, "name": "Phase", "def": 0, "min": 0, "max": 359, "unit": "deg", "curve": "lin", "main": true },
+    { "key": "mix", "index": 5, "name": "Mix", "def": 0.5, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
+    { "key": "sync", "index": 6, "name": "Sync", "def": 1, "min": 0, "max": 1, "unit": "bool", "main": false },
+    { "key": "feedback", "index": 7, "name": "Invert", "def": 0, "min": 0, "max": 1, "unit": "bool", "main": false },
+    { "key": "stages", "index": 8, "name": "Stages", "def": 2, "min": 0, "max": 3, "unit": "enum", "choices": ["4", "6", "8", "12"], "main": true }
+  ],
+  "ports": [
+    { "key": "in", "name": "In", "kind": "sound", "dir": "in" },
+    { "key": "out", "name": "Out", "kind": "sound", "dir": "out" }
+  ],
+  "faces": {
+    "panel": [
+      {
+        "name": "Phaser",
+        "sections": [
+          { "name": "Colour", "items": [
+            { "as": "knob", "row": "pitch" },
+            { "as": "knob", "row": "resonance" },
+            { "as": "knob", "row": "depth" }
+          ] },
+          { "name": "Motion", "items": [
+            { "as": "knob", "row": "rate" },
+            { "as": "switch", "row": "sync" },
+            { "as": "knob", "row": "phase" }
+          ] },
+          { "name": "Output", "items": [
+            { "as": "switch", "row": "feedback" },
+            { "as": "choice", "row": "stages" },
+            { "as": "knob", "row": "mix" }
+          ] }
+        ]
+      }
+    ],
+    "lightpad": { "as": "field", "x": "pitch", "y": "resonance" }
+  },
+  "look": {
+    "colors": {
+      "back": "#071018",
+      "panel": "#10212e",
+      "ink": "#f0faff",
+      "accent": "#35d6ff",
+      "glow": "#b8f1ff"
+    },
+    "knob": "cap",
+    "letters": "mono",
+    "face": {
+      "height": 620,
+      "art": "art/face.svg",
+      "items": [
+        { "as": "curve", "view": [0, 64], "x": 35, "y": 25, "w": 560, "h": 170, "color": "#b8f1ff", "line": 5 },
+        { "as": "picture", "file": "art/emblem.svg", "x": 750, "y": 20, "w": 190, "h": 170, "by": 64, "move": "fade", "to": 1.0 },
+        { "as": "text", "text": "Pitch", "x": 150, "y": 202, "w": 110, "h": 20, "size": 16, "align": "center", "color": "#b8f1ff" },
+        { "as": "text", "text": "Resonance", "x": 445, "y": 202, "w": 110, "h": 20, "size": 16, "align": "center", "color": "#b8f1ff" },
+        { "as": "text", "text": "Depth", "x": 740, "y": 202, "w": 110, "h": 20, "size": 16, "align": "center", "color": "#b8f1ff" },
+        { "as": "text", "text": "Rate", "x": 150, "y": 330, "w": 110, "h": 20, "size": 16, "align": "center", "color": "#b8f1ff" },
+        { "as": "text", "text": "Phase", "x": 445, "y": 330, "w": 110, "h": 20, "size": 16, "align": "center", "color": "#b8f1ff" },
+        { "as": "text", "text": "Mix", "x": 740, "y": 330, "w": 110, "h": 20, "size": 16, "align": "center", "color": "#b8f1ff" },
+        { "as": "text", "text": "Sync", "x": 150, "y": 458, "w": 110, "h": 20, "size": 16, "align": "center", "color": "#b8f1ff" },
+        { "as": "text", "text": "Invert", "x": 445, "y": 458, "w": 110, "h": 20, "size": 16, "align": "center", "color": "#b8f1ff" },
+        { "as": "text", "text": "Stages", "x": 740, "y": 458, "w": 110, "h": 20, "size": 16, "align": "center", "color": "#b8f1ff" },
+        { "as": "knob", "row": "pitch", "x": 150, "y": 225, "w": 110, "h": 95 },
+        { "as": "knob", "row": "resonance", "x": 445, "y": 225, "w": 110, "h": 95 },
+        { "as": "knob", "row": "depth", "x": 740, "y": 225, "w": 110, "h": 95 },
+        { "as": "knob", "row": "rate", "x": 150, "y": 353, "w": 110, "h": 95 },
+        { "as": "knob", "row": "phase", "x": 445, "y": 353, "w": 110, "h": 95 },
+        { "as": "knob", "row": "mix", "x": 740, "y": 353, "w": 110, "h": 95 },
+        { "as": "switch", "row": "sync", "x": 150, "y": 481, "w": 110, "h": 95 },
+        { "as": "switch", "row": "feedback", "x": 445, "y": 481, "w": 110, "h": 95 },
+        { "as": "choice", "row": "stages", "x": 740, "y": 481, "w": 110, "h": 95 }
+      ]
+    }
+  }
+}

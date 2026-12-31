@@ -7,31 +7,6 @@ import UIKit
 import GlowKit
 import GlowCore
 
-/// The player's events (app/ag_play.h PE_*). The numbers are generated: apple/tools/hubgen.py -> GlowHub.gen.swift.
-enum PE {
-  static let select = HubPE.select
-  static let sustain = HubPE.sustain
-  static let trackOff = HubPE.trackOff
-  static let demo = HubPE.demo
-  static let rec = HubPE.rec
-  static let undo = HubPE.undo
-  static let clear = HubPE.clear
-  static let clearAll = HubPE.clearAll
-  static let btnPlay = HubPE.btnPlay
-  static let panic = HubPE.panic
-  /// (the native engine's loop slots, AG_LOOP_SLOTS) a track's slot in on the next bar line; a set of them
-  static let queue = HubPE.queue
-  static let queueSet = HubPE.queueSet
-  /// "Keep that": what was just played on a track becomes a loop
-  static let keep = HubPE.keep
-  /// a slot's loop goes, the one that plays or one that waits
-  static let clearSlot = HubPE.clearSlot
-  /// the last change to the loops undone (0), or done again (1)
-  static let step = HubPE.step
-  /// right after a Keep that which set the speed: the one there was before
-  static let stay = HubPE.stay
-}
-
 /// A built-in sound, as the browser lists it.
 struct BuiltIn: Identifiable, Equatable {
   let id: Int
@@ -101,6 +76,8 @@ final class Live {
   var meters: [Float] = [0, 0, 0, 0]
   /// Called when the grid's light changed (the grid wakes to draw it).
   var onGlow: (() -> Void)?
+  /// Called on every beat of the clock.
+  var onBeat: (() -> Void)?
 }
 
 final class Afterglow: ObservableObject {
@@ -349,6 +326,7 @@ final class Afterglow: ObservableObject {
       guard let self = self, ok, let engine = self.engine else { return done(false) }
       var next = next()
       self.sustain(false)
+      engine.post(.screen, PE.groove, 0, 0)
       engine.letGo()
       for t in 0..<Afterglow.tracks {
         engine.post(.screen, PE.trackOff, t, 0)
@@ -376,6 +354,7 @@ final class Afterglow: ObservableObject {
     guard let engine = engine else { return }
     engine.pump()
     guard let raw = engine.snapshot(), let s = Snap(raw, voices: voices, fxSlots: fxSlots) else { return }
+    let beats = s.beat != live.snap.beat || s.bar != live.snap.bar
     live.snap = s
     let t = Transport(s)
     if t != transport { transport = t }
@@ -413,6 +392,7 @@ final class Afterglow: ObservableObject {
       live.glowColour = looks[sel].colour.mix(.white, 0.6)
       live.onGlow?()
     }
+    if beats { live.onBeat?() }
   }
 
   // MARK: the tracks

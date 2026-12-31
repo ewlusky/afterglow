@@ -1,5 +1,5 @@
-// AFTERGLOW for the iPhone – what the song does not keep: each instrument's chords and arp beyond on and off, and the four
-// effects. The engine holds them; this is how they are read, set and kept.
+// AFTERGLOW for the iPhone – what the song does not keep: each instrument's chords and arp beyond on and off, the four
+// effects, and the beat. The engine holds them; this is how they are read, set and kept.
 // SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
 //
 // Nothing of Apple's here: it is tested on Linux too (KitTests/LookTests.swift).
@@ -12,17 +12,21 @@ struct Extras: Equatable, Codable {
 
   var tracks = [PlayerDials](repeating: PlayerDials(), count: Extras.tracks)
   var cards = [EffectDial](repeating: EffectDial(), count: Extras.cards)
+  /// nil: kept before there was one.
+  var beat: Beat?
 
   init() {}
 
   init(reading engine: GlowEngine) {
     tracks = tracks.indices.map { PlayerDials(reading: engine, track: $0) }
     cards = cards.indices.map { EffectDial(reading: engine, card: $0) }
+    beat = Beat(reading: engine)
   }
 
   func put(on engine: GlowEngine, over old: Extras? = nil) {
     for (t, n) in tracks.enumerated() { n.put(on: engine, track: t, over: old?.tracks[t]) }
     for (i, n) in cards.enumerated() { n.put(on: engine, card: i, over: old?.cards[i]) }
+    (beat ?? Beat()).put(on: engine)
   }
 
   /// A launch: what was kept goes back onto the engine, but for what the song has put there already (the knobs, and
@@ -47,10 +51,11 @@ struct Extras: Equatable, Codable {
   static var new: Extras {
     var e = Extras()
     e.cards = Effects.first.map { EffectDial(kind: $0) }
+    e.beat = Beat()
     return e
   }
 
-  var sane: Bool { tracks.count == Extras.tracks && cards.count == Extras.cards && tracks.allSatisfy { $0.knobs.count == 3 } }
+  var sane: Bool { tracks.count == Extras.tracks && cards.count == Extras.cards && tracks.allSatisfy { $0.knobs.count == 3 } && beat?.sane ?? true }
 
   // MARK: kept between launches
 

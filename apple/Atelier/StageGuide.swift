@@ -8,11 +8,12 @@ import Foundation
 import GlowKit
 
 enum StagePage: Int, CaseIterable {
-  case stage, bench, sound, chords, effects, loops
+  case stage, hub, bench, sound, chords, effects, loops
 
   var title: String {
     switch self {
     case .stage: return "Stage"
+    case .hub: return "Modules"
     case .bench: return "Bench"
     case .sound: return "Sound"
     case .chords: return "Chords"
@@ -42,6 +43,8 @@ enum Seats {
   static func name(_ t: Int) -> String { ["Left pad", "Keys", "Right pad", "Fourth"][min(3, max(0, t))] }
   /// Inside a sentence: "the left pad".
   static func the(_ t: Int) -> String { ["the left pad", "the keys", "the right pad", "the fourth player"][min(3, max(0, t))] }
+  /// Whose a chain of effects is: a player's, or everything's.
+  static func whole(_ chain: Int) -> String { chain >= GlowStage.tracks ? "Everything" : name(chain) }
   static func short(_ t: Int) -> String { ["left pad", "keys", "right pad", "extra"][min(3, max(0, t))] }
 }
 
@@ -114,7 +117,7 @@ struct StageLayout: Equatable {
 }
 
 /// The loops' page: a row is a player – its face, the loop it is at from end to end, all twelve of its loops as small tiles,
-/// how loud it is – and a column of the small ones is a part of the song, with its number at the foot.
+/// how loud it is – and a column of the small ones is a part of the song, with its letter at the foot (Arrange/).
 struct LoopsLayout: Equatable {
   static let gap = 12.0, column = 8.0, between = 16.0, foot = 46.0, over = 10.0
   /// There is room for a fader in each row.
@@ -199,6 +202,8 @@ enum StageGuide {
     var lays: Int?
     /// The bench's menus are put away.
     var locked = false
+    /// The loops' page is turned to building a song or to playing by hand; nil: it shows the loops.
+    var jams: (mode: JamMode, jams: Jams, blocks: Int)?
   }
 
   static func line(_ m: Moment) -> Line {
@@ -210,7 +215,7 @@ enum StageGuide {
     if !m.loading.isEmpty { return Line(small: "\(m.loading) is on its way.") }
     let p = m.picture
     if p.saidCode != 0,
-       let l = LoopTalk.said(p.saidCode, p.saidArgument, names: m.names, selected: m.front, slots: p.strips.map { $0.slots.at }, free: p.strips.contains { $0.loop.state == .empty },
+       let l = LoopTalk.said(p.saidCode, p.saidArgument, names: m.names, selected: m.front, slots: p.strips.map { $0.slots.at }, free: p.strips.contains { $0.loop.state == .empty }, letters: true,
                              more: (next: "Now add another player to it.", mix: "All four are playing. Drag them to mix.")) { return l }
     return rest(m)
   }
@@ -256,13 +261,18 @@ enum StageGuide {
 
   /// Other loops come in on the next bar line.
   private static func coming(_ m: Moment) -> Line? {
+    let l = m.live.letters
+    if let next = l.next, l.asked != .no, let go = l.beatsToGo {
+      let name = GlowLetters.name(next), n = max(1, Int(go.rounded(.up))), now = l.now.map(GlowLetters.name) ?? "what plays"
+      return Line(big: l.asked == .end && n > 4 ? "\(name) when \(now == "what plays" ? "this" : now) ends" : "\(name) in \(LoopTalk.beats(n))", small: "Tap it again and \(now) goes on.", tone: .strong)
+    }
     let sets = m.picture.sets, turning = Parts.turning(sets), n = Parts.beats(sets, toGo: m.live.beatsToSwitch)
     guard n > 0, let t = turning.first, let row = sets[t].queued, t < m.names.count else { return nil }
     if turning.count > 1 {
-      return Line(big: turning.allSatisfy { sets[$0].queued == row } ? "Part \(row + 1) in \(LoopTalk.beats(n))" : "New loops in \(LoopTalk.beats(n))", small: "They come in together on the bar.", tone: .strong)
+      return Line(big: turning.allSatisfy { sets[$0].queued == row } ? "\(GlowLetters.name(row)) in \(LoopTalk.beats(n))" : "New loops in \(LoopTalk.beats(n))", small: "They come in together on the bar.", tone: .strong)
     }
     if m.lays == t { return Line(big: "Recording \(m.names[t]) in \(n)", small: "Find your first note.", tone: .strong) }
-    return Line(big: "Loop \(row + 1) in \(LoopTalk.beats(n))", small: "Tap it again and \(m.names[t]) stays as it is.", tone: .strong)
+    return Line(big: "Loop \(GlowLetters.name(row)) in \(LoopTalk.beats(n))", small: "Tap it again and \(m.names[t]) stays as it is.", tone: .strong)
   }
 
   /// Nothing is happening: what this page is for.
@@ -281,6 +291,7 @@ enum StageGuide {
       if m.picture.strips.contains(where: { $0.loop.state != .empty }) { return Line(small: "Drag a player to mix it. Hold it to mute it.") }
       if m.played { return Line(small: LoopTalk.keepIt) }
       return Line(small: m.live.playedLast < 0 ? "Play any of them. Tap a name to change its sound." : "Tap Record and play: it becomes a loop.")
+    case .hub: return Line(small: "Tap a module, then put it on \(Seats.the(m.front)).")
     case .bench: return Line(small: m.locked ? "The lock lets you change what is here." : "Tap a module’s name to put another in its place.")
     case .sound: return Line(small: m.shown.isEmpty ? "White is what a touch or a knob adds." : m.shown)
     case .chords:
@@ -291,7 +302,11 @@ enum StageGuide {
       if let p = m.punch { return Line(big: "\(p.name): \(p.does)", small: p.all ? "Let go and the music is where it would have been." : "Slide up, or press a Pencil harder, for more of it.", tone: .strong) }
       return Line(small: m.punching ? "Hold one: it works on all that plays. Slide up for more." : "On the whole mix. White is what each one adds.")
     case .loops:
-      if Parts.rows(m.picture.sets) > 2 { return Line(small: "Tap a loop to bring it in, or a number for the whole part.") }
+      if let j = m.jams {
+        let l = Arranging.line(j.mode, j.jams, blocks: j.blocks)
+        return Line(big: l.big, small: l.small)
+      }
+      if Parts.rows(m.picture.sets) > 2 { return Line(small: "Tap a loop to bring it in, or a letter for the whole part.") }
       if m.picture.memory >= 60 { return Line(small: "The loops have used \(m.picture.memory) % of their room. Clear one you do not need.") }
       return Line(small: "Tap a row to record it, or for what its loop can do.")
     }
