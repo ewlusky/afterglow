@@ -1,17 +1,16 @@
 {
   "sounds": [
-    { "name": "Classic Jet" },
-    { "name": "Slow Sweep", "knobs": {
-      "rate": 0.15, "depth": 6, "position": 2.5, "feedback": 0.55, "width": 100, "mix": 0.55
-    } },
-    { "name": "Metallic", "knobs": {
-      "rate": 0.3, "depth": 1.2, "position": 1.5, "feedback": 0.8, "width": 100, "phase": 120, "mix": 0.6
-    } },
-    { "name": "Phase Motion", "knobs": {
-      "rate": 0.8, "depth": 4, "position": 4, "feedback": 0.25, "width": 60, "phase": 180, "mix": 0.45
-    } },
-    { "name": "Negative Flange", "knobs": {
-      "rate": 0.45, "depth": 3.5, "position": 2, "feedback": 0.6, "width": 100, "mode": 1, "mix": 0.55
-    } }
+    {"name": "Classic Jet", "knobs": {"level": 0.7}},
+    {"name": "Slow Sweep", "knobs": {"rate": 0.15, "depth": 6, "position": 2.5, "feedback": 0.55, "mix": 0.55}},
+    {"name": "Metallic", "knobs": {"rate": 0.3, "depth": 1.2, "position": 1.5, "feedback": 0.8, "phase": 120, "mix": 0.6, "low": 120, "level": 1.0}},
+    {"name": "Phase Motion", "knobs": {"rate": 0.8, "depth": 4, "position": 4, "feedback": 0.25, "width": 60, "phase": 180, "mix": 0.45, "level": 0.9}},
+    {"name": "Negative Flange", "knobs": {"rate": 0.45, "depth": 3.5, "position": 2, "feedback": 0.6, "mode": 1, "mix": 0.55, "low": 180, "level": 0.6}},
+    {"name": "Through Zero", "knobs": {"rate": 0.12, "depth": 5, "position": 0.3, "feedback": 0.12, "width": 0, "mix": 0.5, "through": 1, "mode": 1, "low": 60, "level": 1.1}},
+    {"name": "Tape Reels", "knobs": {"rate": 0.2, "depth": 3, "position": 0.2, "feedback": 0.05, "width": 60, "mix": 0.5, "through": 1, "low": 40, "level": 0.8}},
+    {"name": "Four Bar Rise", "knobs": {"rate": 0.125, "depth": 8, "position": 0.5, "feedback": 0.72, "sync": 1, "mix": 0.55, "low": 100, "level": 0.6}},
+    {"name": "Eighth Pulse", "knobs": {"rate": 4, "depth": 1.6, "position": 0.6, "feedback": 0.5, "sync": 1, "mix": 0.5, "low": 150, "level": 1.0}},
+    {"name": "Robot Pipe", "knobs": {"rate": 0.1, "depth": 0.5, "position": 7, "feedback": 0.93, "width": 40, "mix": 0.5, "low": 90, "level": 1.0}},
+    {"name": "Wide Water", "knobs": {"rate": 0.6, "depth": 1.5, "position": 6, "feedback": 0.1, "phase": 90, "mix": 0.5, "low": 200, "level": 0.5}},
+    {"name": "Deep Drain", "knobs": {"rate": 0.1, "depth": 10, "position": 0.1, "feedback": 0.85, "mode": 1, "mix": 0.6, "low": 80, "level": 0.9}}
   ]
 }

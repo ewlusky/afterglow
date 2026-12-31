@@ -4,13 +4,13 @@
  * and DC block, stereo width crossfeed, phase offset and tap inversion. Its laws and constants
  * follow FlangerState and flangerRingFrames from EffectRack.cpp in TROPIC, part of Solstice (MIT,
  * Copyright (c) 2026 Ahmed Sabbour), with our fixes, re-expressed with real row units. No
- * externals; the stereo ring lives in the same copy after the header. */
+ * externals; the rings of the wet and of the dry sound live in the same copy after the header. */
 #include <math.h>
 #include <stddef.h>
 #include <string.h>
 #include "agm.h"
 
-#define FL_ROWS 8
+#define FL_ROWS 12
 #define FL_LIMIT 15.999f
 #define FL_SCOPE_KEPT 256
 #define FL_PI 3.14159265358979323846
@@ -27,7 +27,8 @@
 
 enum {
     FL_RATE = 0, FL_DEPTH = 1, FL_POSITION = 2, FL_FEEDBACK = 3,
-    FL_WIDTH = 4, FL_PHASE = 5, FL_MODE = 6, FL_MIX = 7
+    FL_WIDTH = 4, FL_PHASE = 5, FL_MODE = 6, FL_MIX = 7,
+    FL_SYNC = 8, FL_THROUGH = 9, FL_LOW = 10, FL_LEVEL = 11
 };
 
 typedef struct {
@@ -40,15 +41,22 @@ typedef struct {
     double feedback, input_gain, high_pass;
     double sign, cross, mix, phase_offset;
     double phase, phase_inc, delay_slew;
-    double delay[2], dc[2];
+    double delay[2], dc[2], aim[2];         /* aim: the sweep, once smoothed, so that a new speed bends in */
+    double sign_to, sign_step, inc_to, tug;
     size_t ring_size, ring_mask, write;
+    double through, middle, dry_delay;      /* how far the dry waits for the sweep to pass it */
+    double split, low[2];                   /* below Low the sound stays dry */
+    double dry_gain, wet_gain, level;       /* as they are now, and their steps for this block of 32 */
+    double dry_to, wet_to, level_to, dry_step, wet_step, level_step;
+    int playing;
+    double bpm, beat, pull, cycle_beats;    /* the song's place, and the sweep's length in beats (0: free) */
     float scope_x[FL_SCOPE_KEPT];
     int scope_at;
 } fl_state;
 
-static const float fl_defaults[FL_ROWS] = { 0.497253f, 2.5f, 3.0f, 0.65f, 100.0f, 0.0f, 0.0f, 0.5f };
-static const float fl_min[FL_ROWS] = { 0.1f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f };
-static const float fl_max[FL_ROWS] = { 5.0f, 10.0f, 10.0f, 1.0f, 100.0f, 359.0f, 1.0f, 1.0f };
+static const float fl_defaults[FL_ROWS] = { 0.497253f, 2.5f, 3.0f, 0.65f, 100.0f, 0.0f, 0.0f, 0.5f, 0.0f, 0.0f, 20.0f, 0.0f };
+static const float fl_min[FL_ROWS] = { 0.1f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 20.0f, -24.0f };
+static const float fl_max[FL_ROWS] = { 5.0f, 10.0f, 10.0f, 1.0f, 100.0f, 359.0f, 1.0f, 1.0f, 1.0f, 1.0f, 800.0f, 12.0f };
 
 static float fl_clamp(float v, float lo, float hi, float fallback)
 {
@@ -151,6 +159,27 @@ static double fl_tap(const float *ring, const fl_state *st, int ch)
     return st->sign * (((A * fraction + B) * fraction + C) * fraction + b);
 }
 
+/* The dry sound `back` frames ago; back 0 is the sample itself, bit for bit. */
+static double fl_dry(const float *ring, const fl_state *st, int ch, double back)
+{
+    const float *r = ring + (size_t)(2 + ch) * st->ring_size;
+    size_t at = st->write - (size_t)back;
+    double f = back - floor(back);
+    double b = (double)r[at & st->ring_mask], c = (double)r[(at - 1) & st->ring_mask];
+    if (f == 0.0) return b;
+    if (back < 1.0) return b + f * (c - b);
+    {
+        double a = (double)r[(at + 1) & st->ring_mask], e = (double)r[(at - 2) & st->ring_mask];
+        double line = b + f * (c - b);
+        double A = 0.5 * (b - c) + (e - a) * FL_ONE_SIXTH;
+        double B = 0.5 * (c + a) - b;
+        double C = (c - a * FL_ONE_THIRD) - b * 0.5 - e * FL_ONE_SIXTH;
+        double curve = ((A * f + B) * f + C) * f + b;
+        double w = back < 2.0 ? back - 1.0 : 1.0;
+        return line + w * (curve - line);
+    }
+}
+
 static double fl_feedback_sample(fl_state *st, double input, int ch)
 {
     double clipped = 0.5 * (fabs(input + 2.0) - fabs(input - 2.0));
@@ -177,24 +206,57 @@ static void fl_recompute(fl_state *st)
     st->feedback = fmin(0.985, sqrt(fb));   /* at 1 what is in the loop would never fade */
     st->input_gain = sqrt(fmax(0.0, 1.0 - 0.95 * st->feedback));
     st->high_pass = fmin(1.0, FL_HP_FREQ / st->sr);
-    st->sign = 1.0 - 2.0 * mode;
+    st->sign_to = 1.0 - 2.0 * mode;
     st->cross = 0.5 - 0.5 * width / 100.0;
     st->mix = mix;
-    st->phase_offset = phase_deg / 360.0;
-    st->phase_inc = fmin(1.0, fmax(0.0, rate_hz / st->sr));
-    st->delay_slew = fmin(1.0, 8.0 * st->phase_inc);
+    /* Phase turns the right sweep; Width carries it a quarter turn further, so a mono sound opens up too */
+    st->phase_offset = phase_deg / 360.0 + 0.25 * width / 100.0;
+    st->phase_offset -= floor(st->phase_offset);
+    st->through = (double)fl_clamp((float)st->rows_s[FL_THROUGH], 0.0f, 1.0f, 0.0f) * fmin(1.0, 8.0 * mix);
+    st->middle = st->base_delay + 0.5 * st->delay_span + 2.0;
+    st->split = 1.0 - exp(-2.0 * FL_PI * (double)fl_clamp((float)st->rows_s[FL_LOW], 20.0f, 800.0f, 20.0f) / st->sr);
+    {
+        double db = (double)fl_clamp((float)st->rows_s[FL_LEVEL], -24.0f, 12.0f, 0.0f);
+        double loop = fmin(0.9, st->feedback * st->feedback);
+        double wet = st->input_gain * st->input_gain / (1.0 - loop);
+        double gain = 1.0 / sqrt((1.0 - mix) * (1.0 - mix) + mix * mix * wet);
+        st->level_to = db == 0.0 ? 1.0 : pow(10.0, db / 20.0);
+        st->dry_to = mix > 0.0 ? gain * (1.0 - mix) : 1.0;
+        st->wet_to = mix > 0.0 ? gain * mix : 0.0;
+    }
+    st->cycle_beats = 0.0;
+    if (st->rows[FL_SYNC] >= 0.5f) {
+        /* the musical length nearest to Rate at this tempo */
+        static const double lengths[] = { 64, 48, 32, 24, 16, 12, 8, 6, 4, 3, 2, 1.5, 1, 0.75, 0.5, 1.0 / 3.0, 0.25 };
+        double wanted = log(st->bpm / (60.0 * rate_hz)), best = 1e9;
+        for (int i = 0; i < (int)(sizeof lengths / sizeof lengths[0]); ++i) {
+            double off = fabs(log(lengths[i]) - wanted);
+            if (off < best) { best = off; st->cycle_beats = lengths[i]; }
+        }
+        rate_hz = st->bpm / (60.0 * st->cycle_beats);
+    }
+    st->inc_to = fmin(1.0, fmax(0.0, rate_hz / st->sr));
 }
 
 static void fl_reset_line(fl_state *st)
 {
     float *ring = fl_ring(st);
-    memset(ring, 0, st->ring_size * 2 * sizeof(float));
+    memset(ring, 0, st->ring_size * 4 * sizeof(float));
     st->write = 0;
-    st->phase = 0.0;
+    st->phase = st->playing && st->cycle_beats > 0.0 ? st->beat / st->cycle_beats - floor(st->beat / st->cycle_beats) : 0.0;
+    st->low[0] = st->low[1] = 0.0;
+    st->dry_delay = st->through * st->middle;
+    st->dry_gain = st->dry_to;
+    st->wet_gain = st->wet_to;
+    st->level = st->level_to;
     st->dc[0] = 0.0;
     st->dc[1] = 0.0;
-    st->delay[0] = fl_target(st, 0.0);
-    st->delay[1] = fl_target(st, st->phase_offset);
+    st->sign = st->sign_to;
+    st->phase_inc = st->inc_to;
+    st->delay_slew = fmin(1.0, 14.0 * st->phase_inc);
+    st->tug = st->playing && st->cycle_beats > 0.0 ? 1.0 : 0.0;
+    st->delay[0] = st->aim[0] = fl_target(st, st->phase);
+    st->delay[1] = st->aim[1] = fl_target(st, st->phase + st->phase_offset);
     st->scope_at = 0;
     memset(st->scope_x, 0, sizeof(st->scope_x));
 }
@@ -203,7 +265,7 @@ static size_t fl_size(float rate, const agm_files *files)
 {
     double r = fl_rate_or_default(rate);
     (void)files;
-    return sizeof(fl_state) + fl_ring_frames(r) * 2 * sizeof(float);
+    return sizeof(fl_state) + fl_ring_frames(r) * 4 * sizeof(float);
 }
 
 static int fl_open(void *me, float rate, const agm_files *files)
@@ -214,6 +276,8 @@ static int fl_open(void *me, float rate, const agm_files *files)
     if (!st) return 0;
     memset(st, 0, sizeof(*st));
     st->sr = r;
+    st->bpm = 120.0;
+    st->pull = 1.0 - exp(-(double)AGM_STEP / (0.1 * r));
     st->ring_size = fl_ring_frames(r);
     st->ring_mask = st->ring_size - 1;
     st->write = 0;
@@ -223,9 +287,7 @@ static int fl_open(void *me, float rate, const agm_files *files)
     }
     fl_recompute(st);
     /* Host memory arrives zeroed; the ring is zero here and valid until written. */
-    st->phase = 0.0;
-    st->delay[0] = fl_target(st, 0.0);
-    st->delay[1] = fl_target(st, st->phase_offset);
+    fl_reset_line(st);
     return 1;
 }
 
@@ -242,6 +304,15 @@ static void fl_say(void *me, const agm_event *e)
             st->dirty = 1;
         }
         break;
+    case AGM_TEMPO:
+        if (e->v >= 5.0f && e->v <= 2000.0f && (double)e->v != st->bpm) { st->bpm = (double)e->v; st->dirty = 1; }
+        break;
+    case AGM_BEAT:
+        if (e->v == e->v && fabsf(e->v) <= 1.0e12f) { st->beat = (double)e->v; st->playing = 1; }
+        break;
+    case AGM_STOP:
+        st->playing = 0;
+        break;
     case AGM_QUIET:
         for (int i = 0; i < FL_ROWS; ++i) st->rows_s[i] = (double)st->rows[i];
         fl_recompute(st);
@@ -253,47 +324,68 @@ static void fl_say(void *me, const agm_event *e)
     }
 }
 
-static float fl_dry_or_limit(float raw, double filtered)
+static float fl_out(float raw, double y)
 {
-    if (raw == raw && fabsf(raw) <= FL_LIMIT) return raw;
-    return fl_limit(fl_finite_sample(filtered));
+    if ((float)y == raw && fabsf(raw) <= FL_LIMIT) return raw;
+    return fl_limit(fl_finite_sample(y));
+}
+
+/* Once per 32 frames: the sweep glides to the song's place, never jumps. */
+static void fl_follow_song(fl_state *st, int frames)
+{
+    if (st->playing && st->cycle_beats > 0.0) {
+        double gap = st->beat / st->cycle_beats - st->phase;
+        gap -= floor(gap + 0.5);
+        st->tug += 0.02 * (1.0 - st->tug);
+        st->phase += st->pull * st->tug * gap;
+        st->phase -= floor(st->phase);
+        st->beat += (double)frames / st->sr * st->bpm / 60.0;
+    } else st->tug = 0.0;
+    st->phase_inc += 0.02 * (st->inc_to - st->phase_inc);
+    st->delay_slew = fmin(1.0, 14.0 * st->phase_inc);
+    st->sign_step = (st->sign_to - st->sign) / frames;
+    st->dry_step = (st->dry_to - st->dry_gain) / frames;
+    st->wet_step = (st->wet_to - st->wet_gain) / frames;
+    st->level_step = (st->level_to - st->level) / frames;
 }
 
 static void fl_process_frame(fl_state *st, float *ring, float raw_l, float raw_r,
                              float *out_l, float *out_r)
 {
-    size_t mask = st->ring_mask;
-    size_t fixed_idx;
-    double right_sweep, tap_l, tap_r, fixed_l, fixed_r, same;
-    double in_l, in_r;
+    const size_t mask = st->ring_mask, size = st->ring_size;
+    const double in[2] = { fl_finite_value((double)raw_l), fl_finite_value((double)raw_r) };
+    double tap[2], dry[2], y[2], back;
+    int ch;
     st->write = (st->write + 1) & mask;
     st->phase = fmod(st->phase + st->phase_inc, 1.0);
-    right_sweep = fmod(st->phase + st->phase_offset, 1.0);
-    st->delay[0] += (fl_target(st, st->phase) - st->delay[0]) * st->delay_slew;
-    st->delay[1] += (fl_target(st, right_sweep) - st->delay[1]) * st->delay_slew;
-    tap_l = fl_tap(ring, st, 0);
-    tap_r = fl_tap(ring, st, 1);
-    fixed_idx = (st->write - 2) & mask;
-    fixed_l = (double)ring[fixed_idx];
-    fixed_r = (double)ring[st->ring_size + fixed_idx];
-    same = 1.0 - st->cross;
-    in_l = fl_finite_value((double)raw_l);
-    in_r = fl_finite_value((double)raw_r);
-    if (st->mix == 0.0) {
-        *out_l = fl_dry_or_limit(raw_l, in_l);
-        *out_r = fl_dry_or_limit(raw_r, in_r);
-    } else {
-        double yl = in_l * (1.0 - st->mix)
-                  + ((tap_r * st->cross + tap_l * same) + fixed_l) * (0.5 * st->mix);
-        double yr = in_r * (1.0 - st->mix)
-                  + ((tap_r * same + tap_l * st->cross) + fixed_r) * (0.5 * st->mix);
-        *out_l = fl_limit(fl_finite_sample(yl));
-        *out_r = fl_limit(fl_finite_sample(yr));
+    st->aim[0] += (fl_target(st, st->phase) - st->aim[0]) * st->delay_slew;
+    st->aim[1] += (fl_target(st, fmod(st->phase + st->phase_offset, 1.0)) - st->aim[1]) * st->delay_slew;
+    st->delay[0] += (st->aim[0] - st->delay[0]) * 0.002;
+    st->delay[1] += (st->aim[1] - st->delay[1]) * 0.002;
+    st->sign += st->sign_step;
+    back = st->through * st->middle;
+    st->dry_delay += (back - st->dry_delay) * 0.0004;
+    if (fabs(back - st->dry_delay) < 1e-3) st->dry_delay = back;
+    st->dry_gain += st->dry_step;
+    st->wet_gain += st->wet_step;
+    st->level += st->level_step;
+    for (ch = 0; ch < 2; ++ch) {
+        ring[(size_t)(2 + ch) * size + st->write] = (float)in[ch];
+        tap[ch] = fl_tap(ring, st, ch);
+        dry[ch] = fl_dry(ring, st, ch, st->dry_delay);
     }
-    ring[st->write] = fl_finite_sample(
-        fl_feedback_sample(st, in_l * st->input_gain + st->feedback * tap_l, 0));
-    ring[st->ring_size + st->write] = fl_finite_sample(
-        fl_feedback_sample(st, in_r * st->input_gain + st->feedback * tap_r, 1));
+    for (ch = 0; ch < 2; ++ch) {
+        const double wet = tap[ch] + st->cross * (tap[1 - ch] - tap[ch]);
+        double high;
+        /* what lies below Low passes by; the rest is swept */
+        st->low[ch] += st->split * (dry[ch] - st->low[ch]);
+        high = dry[ch] - st->low[ch];
+        y[ch] = st->level * (dry[ch] + (st->dry_gain - 1.0) * high + st->wet_gain * wet);
+        ring[(size_t)ch * size + st->write] = fl_finite_sample(
+            fl_feedback_sample(st, high * st->input_gain + st->feedback * tap[ch], ch));
+    }
+    *out_l = fl_out(raw_l, y[0]);
+    *out_r = fl_out(raw_r, y[1]);
 }
 
 static void fl_scope(fl_state *st, const float *l, const float *r, int frames, float *view)
@@ -361,6 +453,7 @@ static void fl_render(void *me, const agm_io *io)
             if (changed) fl_recompute(st);
             else st->dirty = 0;
         }
+        fl_follow_song(st, n);
         for (int sy = 0; sy < n; ++sy) {
             int i = done + sy;
             fl_process_frame(st, ring, in_l[i], in_r[i], &out_l[i], &out_r[i]);
