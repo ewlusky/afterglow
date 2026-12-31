@@ -1,6 +1,6 @@
 # How Steer looks
 
-A drawing of Steer that was played with a finger, not code for the app: `steer.js` is the page's own drawing and spring, and the numbers below come from it.
+Built in `Look/SteerLight.swift`, `Atelier/SteerPad.swift` and `Core/glow_steer.c`. It was drawn first as a page that is played with a finger: `steer.js` is the page's own drawing and spring, and the numbers below come from it.
 What Steer does is settled in issue 296 and nothing here changes it. Checked by 23 touch tests on that page, with Prism's own sound; not seen in Atelier, on
 an iPad or on a Lightpad.
 
@@ -13,7 +13,7 @@ an iPad or on a Lightpad.
   the whole pad shows how far it has gone and from where. There is no line and no circle: Evan has asked for none, on any pad.
 - **Each way has its colour, everywhere**: sideways `#4FD8FF`, up and down `#FF6FB0`, press `#FFD27A`. The frame keeps the player's colour.
 - The side the pad leans to fills with that way's light, and the threads near the finger go white.
-- Lifted, the weave swings back like a plucked string and is still after about half a second. The knobs are home in a tenth, as the plan says: only the picture swings.
+- Lifted, the weave swings back like a plucked string and dies down in about a second. The knobs are home in a tenth, as the plan says: only the picture swings.
 - Press draws the threads together round the finger, in gold.
 - A knob's name stands on the side that turns it **up**, with a small line under it: the dot is where it is now, the coloured part how far it has moved.
 

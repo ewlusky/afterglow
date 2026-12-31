@@ -28,7 +28,7 @@ function letgo(){steer.a=steer.u=0;if(!steer.on)steer.p=0}
 /* ---- time */
 let T=0;function step(dt){T+=dt;const go=1-Math.exp(-dt/.03),to=[steer.a,steer.u,steer.p];for(let i=0;i<3;i++){lane[i]+=(to[i]-lane[i])*go;if(Math.abs(lane[i]-to[i])<.001)lane[i]=to[i]}
  const v={};rows.forEach(r=>v[r.key]=at[r.key]);for(const t of ties)v[t.k]+=t.far*lane[t.way];for(const k in v)tell(k,v[k]);now=v;
- const n4=Math.max(1,Math.ceil(dt/.004));for(let q=0;q<n4;q++){const h=dt/n4;for(const i of[0,1]){const t=i?steer.u:steer.a,w=steer.on?26:15,d=steer.on?.62:.10;sway[2+i]+=h*(w*w*(t-sway[i])-2*d*w*sway[2+i]);sway[i]+=h*sway[2+i]}}
+ const n4=Math.max(1,Math.ceil(dt/.004));for(let q=0;q<n4;q++){const h=dt/n4;for(const i of[0,1]){const t=i?steer.u:steer.a,w=steer.on?26:15,d=steer.on?.62:.16;sway[2+i]+=h*(w*w*(t-sway[i])-2*d*w*sway[2+i]);sway[i]+=h*sway[2+i]}}
  if(chord){chT+=dt;if(chT>5){chT=0;ci++;sing(true)}}
  if(!node)for(let n=Math.min(.05,dt)*rate;n>0;n-=128)E.render(128)}
 let now={...at};const val=k=>Math.min(1,Math.max(0,now[k]));
