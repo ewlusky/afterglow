@@ -59,7 +59,35 @@ struct SongsPanel: View {
   @EnvironmentObject private var model: AtelierModel
   @EnvironmentObject private var desk: StageDesk
   @EnvironmentObject private var songs: Songs
-  @State private var going: SavedSong?
+
+  /// All that the panel shows. (Not where the loops are: what is in it keeps still while they go round, or a tap in the menu of a
+  /// song, and on “Delete”, is lost now and then: Arrange/Steady.swift.)
+  private struct Now: Equatable { let name: String, stage: GlowStage.Kept?, others: [SongLine], busy: Bool, records: Bool }
+
+  var body: some View {
+    let now = Now(name: songs.name, stage: desk.songNow?.stage, others: songs.others.map { SongLine(id: $0.id, name: $0.name, about: about($0), stage: $0.body.stage) },
+                  busy: songs.busy, records: model.picture.recording >= 0)
+    Steady(key: now) { SongList(name: now.name, stage: now.stage, others: now.others, busy: now.busy, still: now.busy || now.records) }
+  }
+
+  private func about(_ s: SavedSong) -> String {
+    let d = s.body.dials
+    return Songs.says(key: model.engine?.keyName(d.key) ?? "", scale: model.engine?.scaleName(d.scale) ?? "", tempo: Int(d.tempo.rounded()), loops: s.count)
+  }
+}
+
+/// What the panel says of one of the others.
+private struct SongLine: Equatable { let id: UUID, name: String, about: String, stage: GlowStage.Kept }
+
+/// The songs and the recordings. `still`: none can be opened or deleted now.
+private struct SongList: View {
+  @EnvironmentObject private var songs: Songs
+  let name: String
+  let stage: GlowStage.Kept?
+  let others: [SongLine]
+  let busy: Bool
+  let still: Bool
+  @State private var going: SongLine?
 
   var body: some View {
     VStack(spacing: 6) {
@@ -70,29 +98,17 @@ struct SongsPanel: View {
         NewSongButton()
         Button { songs.copy() } label: { Text("Copy this one") }
           .buttonStyle(Chip(height: 48, size: 16, wide: false, whole: true, round: 24, padding: 22))
-          .disabled(songs.busy)
+          .disabled(busy)
       }
       ScrollView {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 300), spacing: 12, alignment: .top)], spacing: 12) {
-          if let now = desk.songNow {
-            SongCard(name: songs.name, about: "Open now", stage: now.stage, open: true).accessibilityElement(children: .combine).accessibilityAddTraits(.isSelected)
+          if let stage = stage {
+            SongCard(name: name, about: "Open now", stage: stage, open: true).accessibilityElement(children: .combine).accessibilityAddTraits(.isSelected)
           }
-          ForEach(songs.others, id: \.id) { s in
-            Button {
-              desk.panel = nil
-              songs.open(s)
-            } label: { SongCard(name: s.name, about: about(s), stage: s.body.stage) }
-              .buttonStyle(Dims())
-              .accessibilityElement(children: .combine)
-              .accessibilityHint("Opens it. The song that is open now is kept.")
-              .overlay(alignment: .topTrailing) {
-                Menu {
-                  Button(role: .destructive) { going = s } label: { Label("Delete", systemImage: "trash") }
-                } label: { Image(systemName: "ellipsis").font(.system(size: 17, weight: .semibold)).foregroundColor(Ink.quiet.color).frame(width: 52, height: 48) }
-                  .accessibilityLabel("More for \(s.name)")
-              }
+          ForEach(others, id: \.id) { s in
+            OtherSong(line: s) { going = s }
           }
-          .disabled(songs.busy || model.picture.recording >= 0)
+          .disabled(still)
         }
         .padding(.top, 6)
         TakeList().padding(.bottom, 10)
@@ -102,14 +118,43 @@ struct SongsPanel: View {
     .padding(.horizontal, 24)
     .padding(.top, 10)
     .confirmationDialog("Delete “\(going?.name ?? "")”?", isPresented: Binding(get: { going != nil }, set: { if !$0 { going = nil } }), titleVisibility: .visible, presenting: going) { s in
-      Button("Delete the song", role: .destructive) { songs.remove(s) }
+      Button("Delete the song", role: .destructive) { if let one = songs.others.first(where: { $0.id == s.id }) { songs.remove(one) } }
       Button("Cancel", role: .cancel) {}
     } message: { _ in Text("Its loops and settings go for good.") }
   }
+}
 
-  private func about(_ s: SavedSong) -> String {
-    let d = s.body.dials
-    return Songs.says(key: model.engine?.keyName(d.key) ?? "", scale: model.engine?.scaleName(d.scale) ?? "", tempo: Int(d.tempo.rounded()), loops: s.count)
+/// One of the others: a tap opens it, and its menu deletes it.
+private struct OtherSong: View {
+  let line: SongLine
+  let delete: () -> Void
+
+  var body: some View {
+    OpenSong(line: line)
+      .overlay(alignment: .topTrailing) {
+        Menu {
+          Button(role: .destructive, action: delete) { Label("Delete", systemImage: "trash") }
+        } label: { Image(systemName: "ellipsis").font(.system(size: 17, weight: .semibold)).foregroundColor(Ink.quiet.color).frame(width: 52, height: 48) }
+          .accessibilityLabel("More for \(line.name)")
+      }
+  }
+}
+
+/// (a view of its own: it is made again with the desk, and the menu over it is not)
+private struct OpenSong: View {
+  @EnvironmentObject private var desk: StageDesk
+  @EnvironmentObject private var songs: Songs
+  let line: SongLine
+
+  var body: some View {
+    Button {
+      guard let one = songs.others.first(where: { $0.id == line.id }) else { return }
+      desk.panel = nil
+      songs.open(one)
+    } label: { SongCard(name: line.name, about: line.about, stage: line.stage) }
+      .buttonStyle(Dims())
+      .accessibilityElement(children: .combine)
+      .accessibilityHint("Opens it. The song that is open now is kept.")
   }
 }
 
