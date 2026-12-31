@@ -18,7 +18,7 @@ How builds go out is in [apple/README.md](../apple/README.md#to-a-device-through
 ## Pictures of the screens
 
 `screens.yml`, by hand, on the branch to be looked at. Its inputs `ipad`, `iphone` and `small` are lists of states, or `none`; all 39 take about an hour, so name only those you need. `rows:28` waits 28 s
-after the launch. The inputs' defaults name nearly all there are; the rest are in `apple/App/Shots.swift` and `apple/Atelier/StageDesk.swift` (an unknown name gives a picture of the idle screen and no error).
+after the launch. The inputs' defaults name nearly all there are; the rest are in `apple/App/Shots.swift` and `apple/Atelier/DeskPose.swift` (an unknown name gives a picture of the idle screen and no error).
 For the iPad `-turned` is landscape. They come out of the job's log as JPEG in base64 between `@@SHOT <scheme> <name> <width> <height>` and `@@END`; skip a line that is not pure base64. The
 `-turned` ones lie on their side.
 
