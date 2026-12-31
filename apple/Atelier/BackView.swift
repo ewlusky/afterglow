@@ -278,25 +278,34 @@ struct ModuleBack: View {
     change { hand, all in hand.up(onto: onto, lost: lost, &all) }
   }
   private func change(_ how: (inout BackHand, inout Cables) -> Bool) {
-    var h = hand, fits = true
+    var h = hand
     let before = desk.cables.all.count
-    desk.cable { fits = how(&h, &$0) }
+    desk.cable { _ = how(&h, &$0) }
     if h.pull == nil, desk.cables.all.count > before, let one = desk.cables.all.last { life.push(one.row + one.from.word, 260) }
     hand = h
-    if !fits { model.note = "\(of.name) has \(Cables.most) cables already. Pull one out first." }
   }
 
   // MARK: the foot
+
+  /// What a hand can do next.
+  private var hint: String {
+    if hand.full { return "\(of.name) has \(Cables.most) cables already. Pull one out first." }
+    if hand.pull?.moved == true { return "Drop it on a knob, or let go to leave it out." }
+    return hand.armed != nil ? "Now tap the knob it goes to." : "Pull a cable from a socket to a knob. Turn a ring to say how far."
+  }
 
   @ViewBuilder private func foot(_ plan: BackPlan, _ groups: [BackGroup], pages: Int) -> some View {
     let f = plan.foot
     VStack(alignment: .leading, spacing: 6) {
       if let i = hand.picked, desk.cables.into(end, of.id).contains(i) { line(i, plan, groups) } else {
         HStack(spacing: 10) {
-          Text(hand.pull?.moved == true ? "Drop it on a knob, or let go to leave it out." : hand.armed != nil ? "Now tap the knob it goes to." : "Pull a cable from a socket to a knob. Turn a ring to say how far.")
+          Text(hint)
             .font(.look(15)).foregroundColor(Ink.cream.color).lineLimit(2).minimumScaleFactor(0.8)
           Spacer(minLength: 0)
-          if plan.sourcePages > 1 { more("Other modules") { sources = (sources + 1) % plan.sourcePages } }
+          if plan.sourcePages > 1 { more("Other modules") {
+            sources = (sources + 1) % plan.sourcePages
+            hand.otherSources()
+          } }
           if pages > 1 { more(knobs == 0 ? "More knobs" : "Next knobs") { turnPage(pages) } }
         }
         .frame(minHeight: 44)
@@ -308,7 +317,7 @@ struct ModuleBack: View {
   }
   private func turnPage(_ pages: Int) {
     knobs = (knobs + 1) % pages
-    hand.forget()
+    hand.otherKnobs()
   }
   private func more(_ says: String, _ act: @escaping () -> Void) -> some View {
     Button(action: act) { Text(says) }.buttonStyle(Chip(fill: Ink.raised, size: 15, wide: false, round: 22, padding: 16)).fixedSize()

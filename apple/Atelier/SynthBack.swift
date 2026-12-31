@@ -41,6 +41,26 @@ struct SynthBack: View {
   }
 
   private func line(_ i: Int, _ c: Cables.One) -> some View {
+    // (on a page that stands upright "How far" has a line of its own: beside the others a finger would hardly hit it)
+    ViewThatFits(in: .horizontal) {
+      HStack(spacing: 12) {
+        goes(i, c)
+        far(i, c)
+        out(i)
+      }
+      VStack(spacing: 6) {
+        HStack(spacing: 12) {
+          goes(i, c)
+          Spacer(minLength: 0)
+          out(i)
+        }
+        far(i, c)
+      }
+    }
+    .padding(.horizontal, 12).padding(.vertical, 8)
+    .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(ink.button.color.opacity(0.45)))
+  }
+  private func goes(_ i: Int, _ c: Cables.One) -> some View {
     let row = of.rows.first { $0.key == c.row }
     return HStack(spacing: 12) {
       Menu { sources(i) } label: { box(desk.says(c.from), 270) }.accessibilityLabel("Comes from").accessibilityValue(desk.says(c.from))
@@ -48,14 +68,19 @@ struct SynthBack: View {
       Menu {
         ForEach(rows, id: \.key) { r in Way(words: r.name, on: r.key == c.row) { desk.cable { $0.change(i) { $0.row = r.key } } } }
       } label: { box(row?.name ?? "No such knob", 170) }.accessibilityLabel("Moves").accessibilityValue(row?.name ?? "")
+    }
+  }
+  private func far(_ i: Int, _ c: Cables.One) -> some View {
+    HStack(spacing: 12) {
       Slider(value: Binding(get: { c.depth }, set: { v in desk.cable { $0.change(i) { $0.reach(v) } } }), in: -1...1).tint(ink.main.color)
+        .frame(minWidth: 160, idealWidth: 160, maxWidth: .infinity)
         .accessibilityLabel("How far").accessibilityValue(c.far)
       Text(c.far).font(.look(15)).monospacedDigit().frame(width: 58, alignment: .trailing).accessibilityHidden(true)
-      Button { desk.cable { $0.pull(i) } } label: { Image(systemName: "xmark").font(.system(size: 16, weight: .semibold)).frame(width: 44, height: 44).contentShape(Rectangle()) }
-        .accessibilityLabel("Pull it out")
     }
-    .padding(.horizontal, 12).padding(.vertical, 8)
-    .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(ink.button.color.opacity(0.45)))
+  }
+  private func out(_ i: Int) -> some View {
+    Button { desk.cable { $0.pull(i) } } label: { Image(systemName: "xmark").font(.system(size: 16, weight: .semibold)).frame(width: 44, height: 44).contentShape(Rectangle()) }
+      .accessibilityLabel("Pull it out")
   }
 
   private func box(_ says: String, _ wide: CGFloat) -> some View {
