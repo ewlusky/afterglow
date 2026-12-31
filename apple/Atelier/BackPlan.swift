@@ -221,7 +221,7 @@ struct BackHand {
     return true
   }
   mutating func move(_ p: BackPlan.Spot, _ c: inout Cables) {
-    if let l = landed, hypot(p.x - l.at.x, p.y - l.at.y) > 12 { landed = nil }
+    if let l = landed, hypot(p.x - l.at.x, p.y - l.at.y) > 12 { (landed, armed) = (nil, nil) }
     if let h = held, hypot(p.x - h.at.x, p.y - h.at.y) > 14, c.all.indices.contains(h.cable) {
       let old = c.all[h.cable]
       c.pull(h.cable)
