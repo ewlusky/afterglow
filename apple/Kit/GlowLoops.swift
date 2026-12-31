@@ -473,6 +473,8 @@ public final class GlowJams {
   private var named = [[Named?]](repeating: [Named?](repeating: nil, count: GlowStage.tracks), count: GlowLetters.most)
   /// The letter each player is at; -1: not known.
   public private(set) var at = [Int](repeating: -1, count: GlowStage.tracks)
+  /// What the stage had when a song's letters came: what differs from it by the first picture was picked since, and stays.
+  private var found = [Named?](repeating: nil, count: GlowStage.tracks)
   private var on = false
   static let values = GJ_TWO - 1
 
@@ -491,15 +493,28 @@ public final class GlowJams {
         moved = true
         if was >= 0 { named[was][t] = now(t, stage) }
         at[t] = to
+        let picks = was < 0 ? picked(t, stage) : []
         stage.engine.set(GS_JAM_AT, t, Float(to))
         if let n = named[to][t] {
           stage.wears(t, sound: n.sound, pack: n.pack, level: get(GJ_LEVEL, t, to, stage), pan: get(GJ_PAN, t, to, stage), second: n.second)
         } else { named[to][t] = now(t, stage) }
+        for p in picks { stage.setSound(p.number, track: t, pack: p.pack, second: p.second) }
+        found[t] = nil
       }
       // (a loop that came to be in a letter this player was never at, by Keep that or in a song from before: with what it has now)
       for l in 0..<GlowLetters.most where l != to && slots[t].filled(l) && named[l][t] == nil { copy(t, to, l, stage) }
     }
     return moved
+  }
+  /// The sounds a player was given between a song's letters and the first picture of where it is in them.
+  private func picked(_ t: Int, _ stage: GlowStage) -> [(number: Int, pack: String, second: Bool)] {
+    guard let was = found[t] else { return [] }
+    let n = now(t, stage)
+    var all: [(number: Int, pack: String, second: Bool)] = []
+    if n.sound != was.sound || n.pack != was.pack { all.append((number: Int(stage.engine.get(GS_SOUND, t)), pack: n.pack, second: false)) }
+    let two = Int(stage.engine.get(GS_TWO_SOUND, t))
+    if let s = n.second, two >= 0, s.sound != was.second?.sound || s.pack != was.second?.pack { all.append((number: two, pack: s.pack, second: true)) }
+    return all
   }
   private func now(_ t: Int, _ stage: GlowStage) -> Named {
     let n = stage.has(t)
@@ -542,6 +557,7 @@ public final class GlowJams {
     engine.set(GS_JAM_PART, -1, 0)
     named = [[Named?]](repeating: [Named?](repeating: nil, count: GlowStage.tracks), count: GlowLetters.most)
     at = [Int](repeating: -1, count: GlowStage.tracks)
+    found = (0..<GlowStage.tracks).map { now($0, stage) }
     for (l, parts) in (song ?? []).prefix(GlowLetters.most).enumerated() {
       for (t, p) in parts.prefix(GlowStage.tracks).enumerated() {
         guard let p = p, engine.isOwn(sound: p.sound), p.values.count == GlowJams.values, p.values.allSatisfy({ $0.isFinite && $0 > -999 }) else { continue }
