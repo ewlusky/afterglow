@@ -1973,6 +1973,7 @@ static void lp_stay(void)                            /* PE_STAY */
    1 written; 0 refused (SAY_SLOTS_FULL / SAY_FULL). Nothing of memory or history is touched before every note and the
    memory need are checked. */
 static lev LWT[2 * GLOW_LOOP_MAX_NOTES];
+static void lp_rekey(void);
 static int lp_write_notes(int t, int s, int flags, int bars, const glow_note *notes, int n)
 {
   if (t < 0 || t >= AG_TRACKS || s < 0 || s >= AGL_SLOTS || bars < 1 || n < 1 || n > GLOW_LOOP_MAX_NOTES) return 0;
@@ -2014,6 +2015,7 @@ static int lp_write_notes(int t, int s, int flags, int bars, const glow_note *no
   if (nfree < need) { say(SAY_FULL, t); return 0; }
   static ltrack nk; memset(&nk, 0, sizeof nk);
   for (int i = 0; i < need; i++) nk.ch[nk.nch++] = lfree[--nfree];
+  lp_rekey();                                         /* (a key that came in this same block has not moved the loops yet) */
   if (!lp_any()) lp_home_here();
   nk.bars = bars; nk.nl = 1; nk.nlap = 1; nk.ly0[0] = 0; TR_SET(&nk, 0, lp_tr);   /* (as written, in the key there is now) */
   nk.lp[0].ev0 = 0; nk.lp[0].n = ne; nk.lp[0].cur = 0; nk.lp[0].layer = 0; nk.lp[0].open = 0;
