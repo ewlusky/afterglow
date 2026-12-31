@@ -3,21 +3,26 @@
   "kind": "effect",
   "family": "space",
   "name": "Big Reverb",
-  "version": 1,
-  "about": "A stereo big reverb with early reflections, animated diffusion, damping and width.",
+  "version": 4,
+  "about": "A lush stereo reverb: halls to cathedrals, early reflections, damping, ducking, shimmer and width.",
   "tags": ["reverb", "space", "hall", "diffusion", "stereo"],
   "caps": { "abi": 1, "loadQ8": 32, "loadFrom": "guess" },
   "rows": [
     { "key": "size", "index": 0, "name": "Size", "def": 50, "min": 0, "max": 100, "unit": "percent", "curve": "lin", "main": true },
-    { "key": "decay", "index": 1, "name": "Decay", "def": 70, "min": 0, "max": 100, "unit": "percent", "curve": "lin", "main": true },
+    { "key": "decay", "index": 1, "name": "Decay", "def": 50, "min": 0, "max": 100, "unit": "percent", "curve": "lin", "main": true },
     { "key": "density", "index": 2, "name": "Density", "def": 14, "min": 0, "max": 100, "unit": "percent", "curve": "lin", "main": true },
     { "key": "dampgain", "index": 3, "name": "Damp Gain", "def": -6.4, "min": -24, "max": -2, "unit": "db", "curve": "lin", "main": true },
-    { "key": "dampfreq", "index": 4, "name": "Damp Freq", "def": 12363.8, "min": 500, "max": 20000, "unit": "hz", "curve": "log", "main": false },
+    { "key": "dampfreq", "index": 4, "name": "Damp Freq", "def": 3000, "min": 500, "max": 20000, "unit": "hz", "curve": "log", "main": false },
     { "key": "predelay", "index": 5, "name": "Pre-Delay", "def": 13.15711, "min": 0.1, "max": 120, "unit": "ms", "curve": "lin", "main": true },
     { "key": "early", "index": 6, "name": "Early", "def": 75, "min": 0, "max": 100, "unit": "percent", "curve": "lin", "main": true },
     { "key": "late", "index": 7, "name": "Late", "def": 75, "min": 0, "max": 100, "unit": "percent", "curve": "lin", "main": true },
     { "key": "width", "index": 8, "name": "Width", "def": 60, "min": 0, "max": 100, "unit": "percent", "curve": "lin", "main": false },
-    { "key": "mix", "index": 9, "name": "Mix", "def": 0.4, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true }
+    { "key": "mix", "index": 9, "name": "Mix", "def": 0.4, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
+    { "key": "motion", "index": 10, "name": "Motion", "def": 0.5, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": false },
+    { "key": "low", "index": 11, "name": "Low Cut", "def": 20, "min": 20, "max": 600, "unit": "hz", "curve": "log", "main": false },
+    { "key": "duck", "index": 12, "name": "Duck", "def": 0, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": false },
+    { "key": "shimmer", "index": 13, "name": "Shimmer", "def": 0, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": false },
+    { "key": "level", "index": 14, "name": "Level", "def": 0, "min": -24, "max": 12, "unit": "db", "curve": "lin", "main": false }
   ],
   "ports": [
     { "key": "in", "name": "In", "kind": "sound", "dir": "in" },
@@ -43,6 +48,22 @@
             { "as": "knob", "row": "late" },
             { "as": "knob", "row": "width" },
             { "as": "knob", "row": "mix" }
+          ] }
+        ]
+      },
+      {
+        "name": "Motion & Air",
+        "sections": [
+          { "name": "Motion", "items": [
+            { "as": "knob", "row": "motion" },
+            { "as": "knob", "row": "duck" }
+          ] },
+          { "name": "Air", "items": [
+            { "as": "knob", "row": "low" },
+            { "as": "knob", "row": "shimmer" }
+          ] },
+          { "name": "Output", "items": [
+            { "as": "knob", "row": "level" }
           ] }
         ]
       }

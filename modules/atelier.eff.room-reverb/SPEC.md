@@ -1,74 +1,136 @@
-# atelier.eff.room-reverb — Room Reverb (clean-room module, version 1)
+# atelier.eff.room-reverb — Room Reverb (clean-room module, version 3)
 
 - **Kind:** effect (whole-mix or per-seat target).
-- **Descriptor:** `module.json` (4 rows).
+- **Descriptor:** `module.json` (9 rows).
 - **Provenance:** Paladin's own clean-room design, 30 Dec 2026. No third-party code, samples or
   presets. C11, standard library only; `module.c` includes `agm.h` from the module kit on main. The
-  equations follow the documented room-reverb semantics of the TROPIC effect rack (Solstice MIT,
-  Copyright (c) 2026 Ahmed Sabbour, with our fixes), re-expressed with real row units.
+  comb and allpass shapes follow the documented room-reverb semantics of the TROPIC effect rack
+  (Solstice MIT, Copyright (c) 2026 Ahmed Sabbour, with our fixes), re-expressed with real row
+  units; the wet-energy law, the damping map, motion, duck, freeze and the level trim are our own.
 
 ## What it does
 
-Room Reverb is a compact stereo room: a pre-delayed dry signal feeds eight damped comb filters per
-channel, then four allpasses per channel, then a mid/side pass; the result is added to the dry signal
-as `dry + 3 * mix * wet`. `mix = 0` copies the input bit for bit while the wet path keeps running.
+Room Reverb is a compact stereo room. The dry signal passes untouched; a pre-delayed, low-cut mono
+send feeds eight damped combs per side, then four allpasses per side, then a mid/side pass. The
+comb read places drift slowly through a cubic (Hermite) hand, which takes the metallic ring off
+drums. The wet comes back as `level * (dry_gain * dry + wet_gain * duck_gain * wet)`, and its
+energy is held to one value across size and damping, so mix means the same everywhere. Mix 0 with
+level at 0 dB copies the input bit for bit while the wet path keeps running.
 
 ## Parameters (real units where useful)
 
 | key | index | name | unit | range | curve | default | meaning |
 |---|---|---|---|---|---|---|---|
-| `delay` | 0 | Pre-delay | `ms` | 0..100 | lin | 15 | Pre-delay: target frames `1 + floor(clamp(delay / 1000, 0, 0.1) * sr)`, clamped to ring capacity `1 + floor(0.1 * sr)`; moving to a new target fades for 20 ms from the old read place to the new one, one move at a time. |
-| `size` | 1 | Size | `norm` | 0..1 | lin | 0.1 | Comb feedback `0.7 + 0.28 * size` (0.70 .. 0.98). |
-| `damping` | 2 | Damping | `norm` | 0..1 | lin | 0.7 | Comb damping gain `0.4 * damping` (0 .. 0.4). |
-| `mix` | 3 | Mix | `norm` | 0..1 | lin | 0.25 | Dry/wet: `out = dry + 3.0 * mix * wet` (not a crossfade; 0 = dry only). |
+| `delay` | 0 | Pre-delay | `ms` | 0..100 | lin | 15 | read place `1 + floor(clamp(delay/1000, 0, 0.1) * sr)`, clamped to ring capacity; a new place fades in over 20 ms, one move at a time. |
+| `size` | 1 | Size | `norm` | 0..1 | lin | 0.1 | comb feedback `0.7 + 0.28*size` (0.70..0.98): the tail fades in roughly 1 s to 12 s. |
+| `damping` | 2 | Damping | `norm` | 0..1 | lin | 0.7 | loop low-pass cutoff `14000 * (900/14000)^damping` Hz: 14 kHz down to 900 Hz, log in the knob, each quarter about an octave. The one-pole coefficient comes from the half-power law at the copy's rate. |
+| `mix` | 3 | Mix | `norm` | 0..1 | lin | 0.25 | wet `3.646 * mix / sqrt(E)`; dry 1 up to 0.5, then `2*(1-mix)` down to 0 at 1. |
+| `low` | 4 | Low Cut | `hz` | 20..600 | log | 20 | one-pole highpass on the mono send; 20 Hz is off for all practical purposes. |
+| `motion` | 5 | Motion | `norm` | 0..1 | lin | 0.2 | the comb read places drift by up to `0.7 ms * motion`, each comb at its own slow rate (0.05..0.16 Hz) and reach (0.5..1 of the full swing), read with Hermite; 0 is still. |
+| `duck` | 6 | Duck | `norm` | 0..1 | lin | 0 | the wet steps back by up to `15 dB * duck` while the input is loud: envelope up in 10 ms, back in 300 ms, full dip once peaks pass 0.25. |
+| `freeze` | 7 | Freeze | `bool` | 0..1 | lin | 0 | the send fades out, the loop gain goes to 0.985 and the loop filter opens: the tail hangs as it rang, takes no new input, and is silent within about 17 s. Ramps with the rows. |
+| `level` | 8 | Level | `db` | -24..12 | lin | 0 | the last gain on the whole output, `10^(db/20)`, exactly 1 at 0 dB. |
 
 ## Network (stereo, sample rate `sr`)
 
-- Pre-delay rings `pre_l` / `pre_r`: capacity `1 + floor(0.1 * sr)` (4801 frames at 48 kHz), fixed at
-  open; changing the active delay only changes the read place, so history is kept across changes.
-  When the knob asks for a new read place, the ring reads the old and new places and fades between
-  them over 20 ms (one move at a time, starting the next only after the last fade has finished), so
-  a moving pre-delay does not step or crackle and does not change pitch. The finite input is stored
-  at `index` and `index` advances.
-- 8 damped combs per channel (`comb_bases = 1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617` at
-  44.1 kHz; right adds spread `+23`): length `floor(sr * (base + spread) / 44100)`; float storage.
-  `DampedComb`: read `out` at head; `last = dampingGain * last + (1 - dampingGain) * out`; store
-  `finiteSample(input + feedbackGain * last)`; advance. Return `out`.
-- 4 allpasses per channel (`allpass_bases = 556, 441, 341, 225`, right `+23`), gain `0.5`,
-  feedforward gain `1.0`: `out = line[head]`; `line[head] = finiteSample(in + 0.5 * out)`;
-  advance; return `finiteSample(out - in)`.
-- Per frame:
-  1. `dl = preDelayLeft(dryL)`, `dr = preDelayRight(dryR)`; `combIn = (dl + dr) * 0.015`.
-  2. `wetL = sum(8 combs left on combIn)`, `wetR = sum(8 combs right on combIn)`.
-  3. Chain 4 allpasses in order on each side.
-  4. Mid/side step (identity as written): `mid = 0.5*(wetL+wetR)`, `side = 0.5*(wetL-wetR)`,
-     `wetL = mid + side`, `wetR = mid - side`.
-  5. `outL = dryL + 3.0 * mix * wetL`, `outR = dryR + 3.0 * mix * wetR`, finite-flushed and
-     guarded to ±15.999 (stays under 16).
-- `AGM_QUIET` clears pre-delay rings, all comb lines and `last` state, all allpass lines, snaps row
-  targets and clears smoothing.
-- Parameter changes use a 20 ms row smoothing per 32-frame sub-block (snap before first render);
-  delay changes only move the read place, never clear history, and fade over 20 ms. This is a module
-  addition against zipper noise; the source state sets values immediately.
+- Pre-delay rings as in version 1: capacity `1 + floor(0.1*sr)` fixed at open, 20 ms fades between
+  read places, one move at a time, history never cleared by a move.
+- Send: `s = preL + preR`; low cut `hp += k*(s - hp)` with `k = 1 - exp(-2*pi*low/sr)`;
+  `combIn = (s - hp) * 0.015 * (1 - freeze)`, the freeze share ramped per sample between
+  32-frame chunk values.
+- Combs, 8 per side (`comb_bases = 1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617` at 44.1 kHz,
+  right +23 samples): each ring holds `cap = len + 144` frames, the write point cycles the whole
+  ring, and the read is `len + o` frames back through a 4-point Hermite hand, so the drift only
+  reaches deeper into history — the loop is never shorter than `len` minus the drift's reach and
+  the hand never nears the write point; `o = 0` is the plain comb of version 1;
+  loop `last = a*last + (1-a)*out`; store `finiteSample(in + fb*last)`; advance.
+  - `fb = 0.7 + 0.28*size`, blended to 0.985 by the freeze share.
+  - `a` from the damping cutoff, times `(1 - freeze)`: a frozen loop filter is open, so every
+    frequency decays at 0.985 a round and the held tail keeps its spectrum.
+- Allpasses, 4 per side (`556, 441, 341, 225`, right +23), gain 0.5: unchanged from version 1.
+- Mid/side step (identity as written), then
+  `out = level * (dry_gain * dry + wet_gain * duck_gain * wet)`, finite-flushed and guarded to
+  ±15.999.
+- **Wet energy, held flat.** One comb round is worth, in mean energy,
+  `E = 1 + g^2*(1-a)^2 / sqrt((1-a)^2*(1-g^2) * ((1+a)^2 - g^2*(1-a)^2))`
+  with loop gain `g` and filter `a`; with no damping this is the plain comb `1/(1-g^2)`. The wet
+  gain is `3.646 * mix / sqrt(E)`, so the wet energy is `(3.646*mix)^2 * 8 * sendEnergy` at every
+  size and damping. `3.646 = 3*sqrt(1.4767)`, which keeps version 1's default wet level.
+- **Duck.** Envelope on `0.5*(|L|+|R|)` of the input, up in 10 ms, back in 300 ms; per chunk the
+  wet gain target is `10^(-15*duck*env/20)` with `env` full at a 0.25 peak, ramped per sample.
+- **Motion.** Eight slow sines, one per comb pair (shared left and right, so the image stays
+  still), advanced once per 32-frame chunk and read per sample as a straight ramp; the offsets
+  swing at most 0.7 ms either side of the nominal length (134 samples at 192 kHz, always clamped
+  inside the 144 frames of spare ring), read with Hermite; 0 is still.
+- Parameter changes keep version 1's 20 ms row smoothing per 32-frame sub-block; the freeze share,
+  the duck gain and the drift offsets ramp per sample between chunk values, so nothing clicks.
+- `AGM_QUIET` clears pre-delay rings, whole comb rings (all `cap` frames, so a drifting read
+  cannot bring back what the quiet cleared) and `last` state, allpass lines, the low-cut and
+  duck states and the drift offsets, and snaps the rows.
 - No allocation or lock on the audio thread after construction; all state lives in the copy.
 
 ## Tests to write / notes
 
-- Comb lengths at 48 kHz: `floor(48000 * base / 44100)` (+23 spread right); allpass lengths same rule.
-- `size = 0` -> feedback 0.7, `size = 1` -> 0.98; `damping = 0` -> no damping, `damping = 1` -> 0.4.
-- Pre-delay frame counts: `delay = 0` -> 1 frame; `delay = 15` -> `1 + floor(0.015*sr)` (721 at 48 kHz);
-  clamp at `1 + floor(0.1*sr)`.
-- `mix = 0` is exact dry; reset clears tails; `NaN` input finite.
-- Short impulse: default pre-delay is 721 frames at 48 kHz and the first returns are at 1935 and
-  1960 frames (default comb lengths 1214 left and 1239 right).
-- **View:** `io->view` shows a 256-entry x 4-frame history from the latest rising zero crossing plus
-  peak meter at 64.
-- **Look:** deep plum/copper palette, own `art/face.svg` and `art/emblem.svg`.
-- Declared `loadQ8 = 38` is a provisional guess capped at the kit's 15 % effect ceiling (the source
-  spec weight suggested 40); measure on iPad mini 7 at 48 kHz, 128-frame host buffer before
-  default-on. No listening test yet.
+- Comb lengths at 48 kHz: `floor(48000 * base / 44100)` (+23 spread right), each ring
+  `len + 144` frames (the drift's reach: 0.7 ms is 134 frames at 192 kHz, plus the hand); the
+  length clamp leaves that much of `RV_MAX_COMB`; allpass lengths same rule; pre-delay
+  1..4801 frames at 48 kHz. As version 1 apart from the ring room.
+- Size quarters: feedback 0.77, 0.84, 0.91, 0.98 — the tail fades in roughly 0.8, 1.5, 3, 12 s
+  (longest comb, 44.1 kHz).
+- Damping quarters: 14 kHz, 7 kHz, 3.5 kHz, 1.8 kHz, 900 Hz.
+- Freeze: loop gain 0.985 a round; at 44.1 kHz the longest comb (1617) is silent in about 17 s,
+  within the contract's 30 s.
+- `mix = 0` with `level` at 0 dB is exact dry; `AGM_QUIET` + NaN/Inf input stays finite; reset
+  clears tails; `level` at 0 dB multiplies by exactly 1.
+- **View:** `io->view` shows a 256-entry x 4-frame history from the latest rising zero crossing
+  plus a peak meter at 64. **Look:** deep plum/copper palette, own `art/face.svg` and
+  `art/emblem.svg`.
+- Declared `loadQ8 = 18`: version 2's kit run measured 2.27 % of one core (loadQ8 6) in
+  "Drum Room Punch" with eight notes, and three times that is the contract's fair guess. The
+  Hermite reads, the send filter and the envelope are what lifted version 1's 0.62 %.
 
-## Common test result (module kit on main `ffa5d5b`, 30 Dec 2026)
+## Changes, 31 Dec 2026
+
+- The wet no longer grows with size: its energy is held to one value over the whole size range
+  (and over damping too), so mix means the same everywhere and the big halls — Cathedral was
+  8 dB over its input, Stone Hall 3 — no longer push above what comes in.
+- Damping did almost nothing; it now runs the loop low-pass from 14 kHz down to 900 Hz, and the
+  sounds were set anew so each keeps its character: Stone Hall stays stone-bright, Dark Chamber
+  is now properly dark, Small Room keeps its bright small-room voice.
+- Mix keeps the dry whole below half and fades it to nothing at 1; below half the reverb is added
+  on top, as before.
+- New rows at the end: Low Cut (20..600 Hz on what goes into the reverb), Motion (a slow small
+  drift of the comb read places through a Hermite hand, which takes the metallic ring away),
+  Duck (the reverb steps back by up to 15 dB while the input is loud, 10 ms down, 300 ms back),
+  Freeze (holds the tail that rings now, takes no new input, and fades to nothing by itself) and
+  Level (the last gain).
+- The sounds grew from five to thirteen; the tags say where each suits a live set.
+- Version 2. The common test result below is version 1's; the new run comes after this change.
+
+## Changes, 31 Dec 2026 (version 3)
+
+- The drift read was inside out, and that one bug was behind every failure of version 2's run.
+  The comb read went to `head + o`, which reads `len - o` frames back only while `o` is
+  positive; whenever the drift swung negative it read a few frames behind the write point
+  instead, and near zero the Hermite hand reached across the write point. So every comb spent
+  part of each drift cycle as a loop a few frames long, ringing at gains up to `1/(1-g)`. That
+  was the tinny ring, the halls that towered over the input (Stone Hall +14.7, Cathedral
+  +37.8, Vanishing Hall +37.0 dB against what came in), the one-sided lean, the motion
+  crackle that hit the output limiter, and the freeze clicks, which were those short loops
+  changing gain in a millisecond.
+- Each comb ring now holds its loop length plus 144 frames, and the read reaches `len + o`
+  frames back: the drift only goes deeper into history, never shorter, and the hand never
+  nears the write point. A drifting comb is the same comb with a wobbling length. The motion
+  scale is clamped inside that spare room, and the length clamp in `open` now leaves room for
+  it in `RV_MAX_COMB`.
+- `AGM_QUIET` clears the whole ring, not just the loop length, so a drifting read cannot bring
+  back what the quiet cleared.
+- The sounds, rows and defaults stand as version 2 set them: with the loop whole, the damping
+  map and the wet-energy law do what they say, and each sound keeps the character it was given.
+- Declared load is 18 now (three times the 6 that version 2's run measured), not the ceiling
+  cap. Version 3.
+
+## Common test result (module kit on main `ffa5d5b`, 30 Dec 2026 — version 1)
 
 Run `python modules/kit/check.py modules/atelier.eff.room-reverb` with Python 3.13 + `ziglang`
 0.17.1:

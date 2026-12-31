@@ -3,15 +3,20 @@
   "kind": "effect",
   "family": "space",
   "name": "Room Reverb",
-  "version": 1,
-  "about": "A small stereo room reverb with pre-delay, size, damping and a wet mix that blooms.",
-  "tags": ["reverb", "space", "room", "stereo", "ambience"],
-  "caps": { "abi": 1, "loadQ8": 38, "loadFrom": "guess" },
+  "version": 3,
+  "about": "A stereo room reverb with pre-delay, size, damping, motion, ducking, low cut and freeze.",
+  "tags": ["reverb", "space", "room", "stereo", "ambience", "motion", "freeze", "duck"],
+  "caps": { "abi": 1, "loadQ8": 18, "loadFrom": "guess" },
   "rows": [
     { "key": "delay", "index": 0, "name": "Pre-delay", "def": 15, "min": 0, "max": 100, "unit": "ms", "curve": "lin", "main": true },
     { "key": "size", "index": 1, "name": "Size", "def": 0.1, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
     { "key": "damping", "index": 2, "name": "Damping", "def": 0.7, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
-    { "key": "mix", "index": 3, "name": "Mix", "def": 0.25, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true }
+    { "key": "mix", "index": 3, "name": "Mix", "def": 0.25, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
+    { "key": "low", "index": 4, "name": "Low Cut", "def": 20, "min": 20, "max": 600, "unit": "hz", "curve": "log" },
+    { "key": "motion", "index": 5, "name": "Motion", "def": 0.2, "min": 0, "max": 1, "unit": "norm", "curve": "lin" },
+    { "key": "duck", "index": 6, "name": "Duck", "def": 0, "min": 0, "max": 1, "unit": "norm", "curve": "lin" },
+    { "key": "freeze", "index": 7, "name": "Freeze", "def": 0, "min": 0, "max": 1, "unit": "bool", "curve": "lin" },
+    { "key": "level", "index": 8, "name": "Level", "def": 0, "min": -24, "max": 12, "unit": "db", "curve": "lin" }
   ],
   "ports": [
     { "key": "in", "name": "In", "kind": "sound", "dir": "in" },
@@ -29,6 +34,24 @@
           { "name": "Tail", "items": [
             { "as": "knob", "row": "damping" },
             { "as": "knob", "row": "mix" }
+          ] }
+        ]
+      },
+      {
+        "name": "Depth",
+        "sections": [
+          { "name": "Send", "items": [
+            { "as": "knob", "row": "low" }
+          ] },
+          { "name": "Move", "items": [
+            { "as": "knob", "row": "motion" },
+            { "as": "knob", "row": "duck" }
+          ] },
+          { "name": "Hold", "items": [
+            { "as": "switch", "row": "freeze" }
+          ] },
+          { "name": "Out", "items": [
+            { "as": "knob", "row": "level" }
           ] }
         ]
       }
