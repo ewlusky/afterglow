@@ -3,7 +3,7 @@
   "kind": "sound",
   "family": "voice",
   "name": "Larynx",
-  "version": 2,
+  "version": 3,
   "about": "A singer without words: every note is a throat that moves from vowel to vowel, hums, whispers, wails and growls.",
   "tags": ["voice", "vowel", "formant", "choir", "creature", "breath", "talkbox"],
   "caps": { "abi": 1, "loadQ8": 20, "loadFrom": "guess" },
@@ -52,7 +52,7 @@
     "colors": { "back": "#1c0f14", "panel": "#2b1521", "ink": "#ffe7cf", "accent": "#ff7059", "glow": "#ffc45e" },
     "knob": "dot", "letters": "serif",
     "face": { "height": 690, "art": "art/face.svg", "items": [
-      { "as": "curve", "view": [0, 64], "x": 180, "y": 258, "w": 300, "h": 124, "color": "#ffc45e", "draw": "mirror", "glow": true },
+      { "as": "curve", "view": [0, 64], "x": 180, "y": 258, "w": 300, "h": 124, "color": "#ffc45e", "draw": "mirror" },
       { "as": "curve", "view": [64, 32], "x": 140, "y": 465, "w": 380, "h": 70, "color": "#ff7059", "draw": "bars", "glow": true },
       { "as": "knob", "row": "vowel", "x": 690, "y": 105, "w": 200, "h": 200, "style": "arc" },
       { "as": "text", "text": "ah", "x": 674, "y": 284, "w": 50, "h": 24, "size": 18, "align": "center" },
