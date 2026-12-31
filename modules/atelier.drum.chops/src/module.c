@@ -542,12 +542,12 @@ static void render(void *me, const agm_io *io)
   }
   if (io->control) { io->control[0] = clampf(c->kick, 0, 1); io->control[1] = clampf(c->loud, 0, 1); }
   /* the lights, from the top left: the slice one hears, and how far each effect is in. The face: the sixteen pieces, how loud, where the
-   * scissors are, and the last second and a half as a line */
+   * scissors are, and the last second and a half as a line; 18 is the place in the bar */
   { static const int8_t HOLD[25] = { R_SINK, R_FILTER, R_CRUSH, R_ECHO, R_FILL, -1, -1, -1, -1, R_STOP, -1, -1, -1, -1, R_REVERSE, -1, -1, -1, -1, R_BUILD, -1, -1, -1, -1, R_ROLL };
     int s = c->hand ? c->hslice : c->running && !c->hushed && c->src_step >= 0 && c->want[R_RUN] > 0.5f ? c->src_step >> 1 : -1;
     if (s >= 0) { c->light[(4 - (s >> 2)) * 5 + (s & 3)] = c->hand ? 1.0f : 0.6f; c->view[s] = 1; }
     for (int k = 0; k < 25; k++) if (HOLD[k] >= 0) c->light[k] = clampf(c->now[HOLD[k]], 0, 1);
-    c->view[16] = clampf(c->loud, 0, 1); { double b = c->pos / (32 * TICKS); c->view[17] = clampf((float)(b - floor(b)), 0, 1); }
+    c->view[16] = clampf(c->loud, 0, 1); { double b = c->pos / (32 * TICKS); c->view[17] = clampf((float)(b - floor(b)), 0, 1); c->view[18] = clampf((float)(2 * b - floor(2 * b)), 0, 1); }
     if (io->light) memcpy(io->light, c->light, sizeof c->light);
     if (io->view) memcpy(io->view, c->view, sizeof c->view); }
 }
