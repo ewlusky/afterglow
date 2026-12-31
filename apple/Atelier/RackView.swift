@@ -134,9 +134,12 @@ struct TurnSign: View {
 private final class StrandLoudness {
   private var at = [Double](repeating: 0, count: GlowStage.tracks)
   private var last = 0.0
+  /// The light's own time, in seconds: it stands while the light rests, so that the strands go on where they were.
+  private(set) var time = 0.0
   func follow(_ now: [Double], _ time: Double) -> [Double] {
-    let k = exp(-min(0.2, max(0, time - last)) * 3.2)
+    let gone = min(0.2, max(0, time - last)), k = exp(-gone * 3.2)
     last = time
+    self.time = (self.time + gone).truncatingRemainder(dividingBy: 3600)
     for t in at.indices { at[t] = max(t < now.count ? now[t] : 0, at[t] * k) }
     return at
   }
@@ -152,9 +155,10 @@ struct RackLight: View {
   @State private var loudness = StrandLoudness()
 
   var body: some View {
-    TimelineView(.animation(minimumInterval: 1.0 / 30, paused: calm)) { time in
-      let t = calm ? 1.7 : time.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 3600)
-      let loud = calm ? [Double](repeating: 0.5, count: GlowStage.tracks) : loudness.follow((0..<GlowStage.tracks).map { desk.sounding($0).values.max() ?? 0 }, t)
+    // (under an open module nobody sees it, and drawing it all the same made the module's face late)
+    TimelineView(.animation(minimumInterval: 1.0 / 30, paused: calm || desk.synthFace)) { time in
+      let loud = calm ? [Double](repeating: 0.5, count: GlowStage.tracks) : loudness.follow((0..<GlowStage.tracks).map { desk.sounding($0).values.max() ?? 0 }, time.date.timeIntervalSinceReferenceDate)
+      let t = calm ? 1.7 : loudness.time
       Canvas { gc, _ in draw(gc, loud, t) }
     }
     .allowsHitTesting(false)

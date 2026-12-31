@@ -593,7 +593,7 @@ private struct HubDetail: View {
     let ink = of.ink
     return Cartridge(colour: of == nil ? item.plain : ink.main) {
       if turns.isEmpty { HubWindow(item: item, of: of, turns: turns, ink: ink) } else {
-        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: calm)) { time in
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: calm || desk.synthFace)) { time in
           HubWindow(item: item, of: of, turns: turns, ink: ink, now: calm ? nil : time.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 3600))
         }
       }
