@@ -66,7 +66,7 @@ final class StageDesk: ObservableObject {
   @Published var benchSeek: BenchModule?
   private var scaleRun = 0
   /// "Show me" is under way.
-  @Published private(set) var shows = false
+  @Published var shows = false
   /// The keys on the glass start from this C.
   @Published var low = 48
   /// What the picture on the sound's page shows in white, in words.
@@ -90,9 +90,9 @@ final class StageDesk: ObservableObject {
   /// The engine was given cables.
   private var strung = false
   /// The surfaces that are on the screen: woken when something sounds.
-  private struct Weak { weak var it: LightSurface? }
+  struct Weak { weak var it: LightSurface? }
   private var surfaces: [Weak] = []
-  private var seats: [Int: Weak] = [:]
+  var seats: [Int: Weak] = [:]
   // who played last, and when each was last heard to
   private var playedNotes = 0
   /// The notes of a person since there was a loop.
@@ -101,10 +101,10 @@ final class StageDesk: ObservableObject {
   private var take = TakeClock()
   private var countAt = (count: 0, at: 0.0)
   private var note = (text: "", at: -99.0)
-  private var showLine: Line?
-  private var showTimer: CADisplayLink?
-  private var showAt = 0.0
-  private var hit = -1
+  var showLine: Line?
+  var showTimer: CADisplayLink?
+  var showAt = 0.0
+  var hit = -1
   /// What fingers hold on the app's own pads and on the wheel.
   private var held = Strikes()
   /// The layout a person gave the pads for a sound, by the sound; and which sound each player had when it was last looked.
@@ -1126,7 +1126,7 @@ final class StageDesk: ObservableObject {
   }
 
   /// Nothing the app's own pads, wheel or finger started sounds on.
-  private func letGo() {
+  func letGo() {
     stopTrying()
     facePadsUp()
     pressed = []
@@ -1284,7 +1284,7 @@ final class StageDesk: ObservableObject {
     speak()
   }
 
-  fileprivate func showStep() {
+  func showStep() {
     let t = CACurrentMediaTime() - showAt, seat = front == 3 ? 1 : front
     guard t >= 0 else { return }
     guard let v = seats[seat]?.it as? FingerSurface, v.window != nil, !v.played else { return stopShowing() }
@@ -1370,9 +1370,12 @@ final class StageDesk: ObservableObject {
   }
 
 #if DEBUG
+  func emptyChains() { chains = EffectChains() }
+#endif
+#if DEBUG
   /// A picture of a page was asked for (AtelierModel.shot plays the made-up instruments): "seated-sound-turned" is the sound's page,
   /// "seated-rows-turned" the loops' with more of them, one always on its way.
-  private func pose() {
+  func pose() {
     guard let what = ProcessInfo.processInfo.environment["ATELIER_SHOT"] else { return }
     let words = what.split(separator: "-").map(String.init)
     func after(_ s: Double, _ work: @escaping () -> Void) { DispatchQueue.main.asyncAfter(deadline: .now() + s, execute: work) }
@@ -1525,7 +1528,7 @@ final class StageDesk: ObservableObject {
         // (effects in the chains of the player in front and of everything, one of them off)
         after(3.6) {
           let all = GlowLibrary.instruments.compactMap { $0.sounds.first }.filter { $0.isEffect }
-          self.chains = EffectChains()
+          self.emptyChains()
           for s in all.prefix(3) { self.add(effect: s.id, to: self.front) }
           if let s = all.last { self.add(effect: s.id, to: EffectChains.everything) }
           self.change { $0.pass(self.front * EffectChains.long + 1, true) }
