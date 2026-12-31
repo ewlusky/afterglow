@@ -1,5 +1,16 @@
 # Changes in the module kit
 
+## 31 December 2026, evening
+
+- A pad can steer: a finger on it moves the knobs a player picks, in place of playing notes. No module needs a change for it. CONTRACT.md, under
+  "Sockets", says what a knob goes through then.
+- The check hears a knob that goes round, such as vowels that end where they began. It used to say that such a knob does nothing.
+- The check has a line "still the example's" for what `new.py` put there and nobody has changed: `about`, the tag, the sounds, the face. In the page of
+  `--numbers` the last column of an instrument's sounds says from when it counts: from the moment the key is let go.
+- An AI that wrote an instrument from these pages alone, without being able to run anything, found more gaps. The check now names what is wrong with a
+  socket. CONTRACT.md says how a cable's depth is counted, how fast a knob should follow, how long a socket's name may be, which way a field goes, when a
+  phrase's keys are let go, and what a wide vibrato does to the tuning test.
+
 ## 31 December 2026, later
 
 - A player can have two sounds and flip between them. No module needs a change for it. CONTRACT.md, "One copy, from start to end", says what a copy

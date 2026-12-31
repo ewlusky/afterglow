@@ -117,6 +117,10 @@ struct Cables: Codable, Equatable {
 
     init(from: From, to: End, module: String, row: String, depth: Double) { (self.from, self.to, self.module, self.row, self.depth) = (from, to, module, row, One.held(depth)) }
     static func held(_ d: Double) -> Double { d >= -1 ? min(d, 1) : d < -1 ? -1 : 0 }
+    /// A slider was moved: near the middle it is nothing.
+    mutating func reach(_ d: Double) { depth = abs(d) < 0.03 ? 0 : d }
+    /// How far, in words: "+40 %".
+    var far: String { (depth > 0.004 ? "+" : "") + "\(Int((depth * 100).rounded())) %" }
 
     private enum CodingKeys: String, CodingKey { case from, to, module, row, depth }
     init(from decoder: Decoder) throws {

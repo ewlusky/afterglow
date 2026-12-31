@@ -229,9 +229,9 @@ struct SteerPanel: View {
         Text(desk.says(c.to)).font(.look(14, .medium)).foregroundColor(Ink.quiet.color)
       }
       .lineLimit(1).minimumScaleFactor(0.7).frame(width: 200, alignment: .leading)
-      Slider(value: Binding(get: { c.depth }, set: { v in desk.cable { $0.change(i) { $0.depth = abs(v) < 0.03 ? 0 : v } } }), in: -1...1).tint(Ink.track(hand).main.color)
+      Slider(value: Binding(get: { c.depth }, set: { v in desk.cable { $0.change(i) { $0.reach(v) } } }), in: -1...1).tint(Ink.track(hand).main.color)
         .accessibilityLabel("How far \(desk.knob(i))").accessibilityValue("\(Int((c.depth * 100).rounded())) %")
-      Text((c.depth > 0.004 ? "+" : "") + "\(Int((c.depth * 100).rounded())) %").font(.look(15)).monospacedDigit().foregroundColor(Ink.cream.color).frame(width: 58, alignment: .trailing).accessibilityHidden(true)
+      Text(c.far).font(.look(15)).monospacedDigit().foregroundColor(Ink.cream.color).frame(width: 58, alignment: .trailing).accessibilityHidden(true)
       Button { desk.cable { $0.pull(i) } } label: { Image(systemName: "xmark").font(.system(size: 16, weight: .semibold)).foregroundColor(Ink.cream.color).frame(width: 44, height: 44).contentShape(Rectangle()) }
         .accessibilityLabel("Take \(desk.knob(i)) off")
     }
