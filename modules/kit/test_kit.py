@@ -51,9 +51,10 @@ BAD = [  # file, old, new, what the check must say
     (EFF, END, EACH + '*= p->pos < 0.1 ? 1.0f : 0.1f;\n' + END, 'louder than it goes on'),
     (EFF, END, EACH + '*= p->row[R_GRIT] < 0.5f ? 1.0f : 0.4f;\n' + END, 'may crackle'),
     (EFF, END, EACH + '+= p->row[R_GRIT] > 0.99f ? 0.02f * (k & 1) : 0.0f;\n' + END, 'after the sound stopped it still sounds'),
+    (EFF, END, EACH + '*= p->row[R_STAY] < 0.5f ? 1.0f : 0.4f;\n' + END, 'switching these while it sounds clicks: stay'),
 ]
 
-WARNS = ('cents sharp', 'press changes nothing', 'dB louder than a soft one', 'may not draw', 'it leans to one side on a plain sine', 'louder than it goes on', 'may crackle', 'after the sound stopped it still sounds')   # these pass, with a warning
+WARNS = ('cents sharp', 'press changes nothing', 'dB louder than a soft one', 'may not draw', 'it leans to one side on a plain sine', 'louder than it goes on', 'may crackle', 'after the sound stopped it still sounds', 'switching these while it sounds clicks: stay')   # these pass, with a warning
 
 
 def one(case):
@@ -68,7 +69,28 @@ def one(case):
     return None if want in r.stdout else f'caught for another reason ({want!r} not said): {new[:60]}\n{r.stdout[-900:]}'
 
 
-with concurrent.futures.ThreadPoolExecutor(max(1, min(4, os.cpu_count() or 1))) as ex: res = list(ex.map(one, BAD))
-for r in res:
+def kit(*a): return subprocess.run([sys.executable, os.path.join(HERE, a[0])] + list(a[1:]), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding='utf-8', errors='replace')
+
+
+def fresh(i):
+    """new.py makes a module that passes, with a page about it that names no folder of this computer."""
+    with tempfile.TemporaryDirectory() as t:
+        made = kit('new.py', i, 'Try "One"', '--into', t); d, page = os.path.join(t, i), os.path.join(t, 'page.md')
+        if made.returncode: return f'new.py {i}: {made.stdout[-300:]}'
+        if not kit('new.py', i, 'Again', '--into', t).returncode: return f'new.py wrote over {i}'
+        r = kit('check.py', d, '--report', page, *sys.argv[1:])
+        if r.returncode or ', 0 warnings' not in r.stdout: return f'new.py {i}: it does not pass clean\n{r.stdout[-900:]}'
+        with open(page, encoding='utf-8') as f: s = f.read()
+        lost = [w for w in ('Try "One"', i, '**passed**', 'What slowed me down') if w not in s] + [w for w in (t, os.path.basename(t), os.path.expanduser('~')) if w in s]
+        return f'the page about {i}: {lost}' if lost else None
+
+
+MORE = [lambda i=i: fresh(i) for i in ('atelier.syn.try-one', 'atelier.drum.try', 'atelier.eff.try')] + [
+    lambda: None if kit('new.py', 'atelier.syn.Try', 'x').returncode else 'new.py took an id with a capital',
+    lambda: None if kit('new.py', 'atelier.eff.punch', 'x').returncode else 'new.py took the id of a module that is there',
+    lambda: None if kit('check.py', '--all', '--report', 'x.md').returncode else '--report took --all']
+
+with concurrent.futures.ThreadPoolExecutor(max(1, min(4, os.cpu_count() or 1))) as ex: res, more = list(ex.map(one, BAD)), list(ex.map(lambda f: f(), MORE))
+for r in res + more:
     if r: print(r)
-n = sum(bool(r) for r in res); print(f'{len(BAD) - n} of {len(BAD)} broken modules behaved as they should'); sys.exit(1 if n else 0)
+n = sum(bool(r) for r in res); print(f'{len(BAD) - n} of {len(BAD)} broken modules behaved as they should, {len(MORE) - sum(map(bool, more))} of {len(MORE)} tries of new.py and --report'); sys.exit(1 if n or any(more) else 0)

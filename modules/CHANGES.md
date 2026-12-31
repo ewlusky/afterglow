@@ -2,6 +2,9 @@
 
 ## 31 December 2026
 
+- `kit/new.py` makes a new module's folder from a small finished one, under your id and name. It passes the check at once.
+- `kit/check.py ... --report FILE.md` writes the page to send along: everything the check said and measured, and three lists to fill in.
+- The check switches choices, switches and counts while a sound plays, and warns when that clicks.
 - Effects have places of their own in Atelier: a chain of four for each player and one for everything. No player is given up for one any more.
   A module needs no change for it. In such a place it gets no notes (CONTRACT.md, "An effect").
 

@@ -14,6 +14,7 @@ app does the rest: it plays the module from any device, saves it in songs, loops
 | [CONTRACT.md](CONTRACT.md) | every rule and every field. Read it before you write code |
 | [agm.h](agm.h) | the interface: the only header of ours that you include |
 | [atelier.syn.example](atelier.syn.example) | a small finished module that passes every check. Copy its shape |
+| [kit/new.py](kit/new.py) | makes your folder, ready to be changed |
 | [kit/check.py](kit/check.py) | tests a module the way we do, and writes its sounds as wav files |
 | [kit/face.py](kit/face.py) | draws its faces into a web page, so that you can look at them |
 | [CHANGES.md](CHANGES.md) | what is new in the kit |
@@ -39,8 +40,10 @@ computer, and the check finds it by itself.
 
 1. **Read** CONTRACT.md and the example's files.
 2. **Pick an id** that no folder here has: `atelier.syn.<name>` for an instrument, `atelier.eff.<name>` for an effect. It
-   can never change. Copy the example's folder under that name. Change the id in `module.json` and in the last line of
-   `src/module.c`, where dots and dashes become underscores.
+   can never change. This makes the folder, from a small finished module, and it passes the check at once:
+
+       python modules/kit/new.py atelier.syn.<name> "Its Name"
+
 3. **Write SPEC.md first**, one page: what it is good for, what each part of the touch does, how the sound is made, where the
    ideas and the code come from, what is unfinished.
 4. **Write the sound** in `src/module.c` (or `module.cpp`). Run the check early, with one plain sound, and often after that:
@@ -68,6 +71,7 @@ computer, and the check finds it by itself.
 | still sounding 30 s after | a voice that never counts as finished. End it below about 0.0001 |
 | cents sharp or flat | a delay line that forgets the delay of the filter in its loop. The error grows with the key, so test high notes |
 | a held note does not hear these knobs | the value is read once, when the note begins. Read it once per 32 frames, and walk there |
+| switching these while it sounds clicks | a choice or a switch that changes the sound from one sample to the next. Let the old and the new run side by side for about 10 ms and fade over |
 | a different sound the second time | memory you did not set, or chance without a fixed seed |
 
 ## Sending it in
@@ -80,8 +84,12 @@ Either way, send only your folder `modules/<id>/`:
 This repository is public. Recordings, waves from elsewhere and bought presets never go in: they travel as a
 [pack](CONTRACT.md#packs), privately.
 
-Write with it: what it is in one sentence, the last lines of the check, where the code, waves and pictures come from,
-what you know is unfinished, and your questions.
+Send the page about it along, as the text of the pull request or as a file beside the folder:
+
+    python modules/kit/check.py modules/<id> --report report.md
+
+It has everything the check said and measured. Fill in its last three lists: why a warning may stay, what you could not test, and
+what slowed you down in this kit. Where the code, waves and pictures come from stands in SPEC.md.
 
 **What happens then.** We read the code, run the same check with stricter memory tests, measure its load on the iPad and
 play it. You get one answer with three lists, and each point names the file and the rule:
@@ -90,8 +98,8 @@ play it. You get one answer with three lists, and each point names the file and 
 2. **We changed** this, and why, so your copy and ours stay the same.
 3. **Ideas**, which are yours to take or leave.
 
-Evan decides whether a module goes in and whether it sounds right. Then it is built into the app, with its maker's name in
-SPEC.md. Later versions come the same way, with `version` one higher.
+When it is good, it is built into the app, with its maker's name in SPEC.md, and Evan plays it there. What Evan's ears say comes back to
+you. Later versions come the same way, with `version` one higher.
 
 **Questions** go into a GitHub issue whose title starts with "Module kit:", or to whoever asked you. If the answer was
 missing from these pages, we add it here. If you need something the contract doesn't have, say what your module wants

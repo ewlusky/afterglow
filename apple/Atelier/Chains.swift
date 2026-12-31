@@ -54,6 +54,14 @@ struct EffectChains: Codable, Equatable {
     guard (0..<EffectChains.places).contains(place) else { return }
     of[place] = One(sound: sound, tag: (of.values.map { $0.tag }.max() ?? 0) + 1, off: false)
   }
+  /// A whole chain at once, in place of what it had. The names the knobs of each are kept by.
+  mutating func fill(_ c: Int, with sounds: [String]) -> [String] {
+    guard (0...EffectChains.everything).contains(c) else { return [] }
+    // (counted from the highest there was: what was turned for one that goes is not another's)
+    let last = of.values.map { $0.tag }.max() ?? 0
+    for n in 0..<EffectChains.long { of[c * EffectChains.long + n] = n < sounds.count ? One(sound: sounds[n], tag: last + 1 + n, off: false) : nil }
+    return inChain(c).compactMap { $0?.key }
+  }
   /// Another sound for the one that is there: it stays as it was, on or off.
   mutating func exchange(_ place: Int, for sound: String) { of[place]?.sound = sound }
   mutating func clear(_ place: Int) { of[place] = nil }
@@ -72,4 +80,27 @@ struct EffectChains: Codable, Equatable {
   private static let name = "desk.chains.v1"
   static func kept(in store: UserDefaults) -> EffectChains? { store.data(forKey: name).flatMap { try? JSONDecoder().decode(EffectChains.self, from: $0) } }
   func keep(in store: UserDefaults) { if let data = try? JSONEncoder().encode(self) { store.set(data, forKey: EffectChains.name) } }
+}
+
+/// A chain that is ready to use (modules/chains.json, which tools/modules.py checks and puts into the app).
+struct ReadyChain: Decodable, Identifiable, Equatable {
+  struct Effect: Decodable, Equatable {
+    let module: String
+    let sound: String
+    /// What differs from that sound, by the rows' keys.
+    let knobs: [String: Double]?
+    /// The sound's own name (GlowPackSound.id).
+    var id: String { "/module/" + module + "/" + sound }
+  }
+  let id: String
+  let name: String
+  let about: String
+  /// What it was made for: drums, bass, any or everything. It can stand anywhere.
+  let `for`: String
+  let effects: [Effect]
+
+  static func read(_ data: Data) -> [ReadyChain] {
+    struct File: Decodable { let chains: [ReadyChain] }
+    return ((try? JSONDecoder().decode(File.self, from: data))?.chains ?? []).filter { (1...EffectChains.long).contains($0.effects.count) }
+  }
 }

@@ -273,6 +273,47 @@ static void on_a_sine(int s) {
     if (most > 0.004f && most > 4 * ref + (way < 2 ? 0.15f : 0.02f) * top) { WARN("%s%s may crackle: on a plain sine it adds an edge of %.4f when it %s (%.4f without). A place that is read from has to fade over, not jump", r < N_ROWS ? "knob " : "the tempo", r < N_ROWS ? ROWS[r].key : "", most, way < 2 ? "jumps" : "is turned slowly", ref); break; }
   }
 }
+/* A stepped knob (a choice, a switch, a count), turned while sound is going: the edge at each change against the edges the sound
+ * has anyway at the values on either side of it, so that a sound that is itself full of edges (a square wave, a bitcrusher) is not
+ * blamed. Only warns: a module may restart something on purpose, and then it says so in SPEC.md. */
+static int step_values(const Row *r, float *v) {        /* at most 8, spread over the range */
+  int lo = (int)r->min, hi = (int)r->max, n = hi - lo + 1;
+  if (n > 8) { for (int i = 0; i < 8; i++) v[i] = (float)(lo + (int)(((double)hi - lo) * i / 7 + 0.5)); return 8; }
+  for (int i = 0; i < n; i++) v[i] = (float)(lo + i);
+  return n;
+}
+static void switched_steps_click(void) {
+  if (!N_SOUND_OUT || (!N_SOUND_IN && !N_NOTES_IN)) return;
+  int s = 0;
+  if (N_NOTES_IN && !N_SOUND_IN) while (s + 1 < N_SOUNDS && !SOUND_PITCHED[s]) s++;  /* a sound that can be held */
+  where = SOUND_NAME[s];
+  int bad[64], nbad = 0; float how[64];
+  for (int r = 0; r < N_ROWS && nbad < 64; r++) {
+    if (!ROWS[r].steps) continue;
+    Copy c;
+    if (N_SOUND_IN) { if (!sine_copy(&c, s)) return; }
+    else { if (!make(&c, s, 48000, 0, 0)) return; c.playing = 0; say(&c, AGM_STOP, 0, 0, 0); }   /* no beat of its own */
+    float v[8]; int nv = step_values(&ROWS[r], v);
+    say(&c, AGM_KNOB, 0, r, v[0]); if (!N_SOUND_IN && N_NOTES_IN) on(&c, 1, chord_key(3), 0.8f);
+    float h[2] = { 0, 0 }, worst = 0; rough(&c, h, 300);         /* the note settles */
+    float ref = rough(&c, h, 150), top = c.top;
+    for (int k = 1; k <= 3 * nv; k++) {                          /* one change each time, after the sound has settled; three times round, */
+      rough(&c, h, k % 7);                                       /* never as far into a wave as before: where it goes through 0 nothing is heard */
+      say(&c, AGM_KNOB, 0, r, v[k % nv]);
+      float jump = rough(&c, h, 75), after = rough(&c, h, 150), both = ref > after ? ref : after;
+      if (c.top > top) top = c.top;
+      if (jump > 0.004f && jump > 4 * both + 0.02f * top && jump > worst) worst = jump;
+      ref = after;
+    }
+    done(&c);
+    if (worst > 0) { bad[nbad] = r; how[nbad] = worst; nbad++; }
+  }
+  if (!nbad) return;
+  for (int i = 0; i < nbad; i++) for (int j = i + 1; j < nbad; j++) if (how[j] > how[i]) { int b = bad[i]; bad[i] = bad[j]; bad[j] = b; float w = how[i]; how[i] = how[j]; how[j] = w; }
+  char list[4096]; int at = 0;
+  for (int i = 0; i < nbad; i++) { int n = snprintf(list + at, sizeof list - at, "%s%s (%.2g)", i ? ", " : "", ROWS[bad[i]].key, how[i]); if (n < 0 || at + n >= (int)sizeof list) break; at += n; }
+  WARN("switching these while it sounds clicks: %s. Fade from the old to the new in about 10 ms, or change it where the sound is quiet", list);
+}
 static double a_second(Copy *c) {                              /* how loud the next second is */
   double sum = 0; for (int k = 0; k < 1500; k++) { render(c, 32); for (int i = 0; i < 32; i++) sum += c->last[i][0] * c->last[i][0] + c->last[i][1] * c->last[i][1]; }
   return sqrt(sum / 96000);
@@ -427,7 +468,7 @@ int main(int argc, char **argv) {
     if (s < 3) { saves(s); rough_handling(s, 44100); rough_handling(s, 96000); }
     float l = s < 64 ? load(s) : 0; if (l > worst) { worst = l; at = s; }
   }
-  where = "all sounds"; knobs_do_something(); a_held_note();
+  where = "all sounds"; knobs_do_something(); a_held_note(); switched_steps_click();
   printf("      load: %.2f %% of one core of THIS computer with eight notes, in \"%s\" (loadQ8 %d here; not the iPad's number)\n", worst, SOUND_NAME[at], (int)ceilf(worst * 2.56f));
   printf("%s: %d sounds, %d problems, %d warnings\n", fails ? "FAILED" : "PASSED", N_SOUNDS, fails, warns);
   return fails ? 1 : 0;

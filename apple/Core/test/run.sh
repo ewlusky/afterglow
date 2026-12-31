@@ -352,4 +352,8 @@ if [ "$kind" != arm64 ]; then
   # shellcheck disable=SC2086
   $R threads "${GLOW_THREAD_SECS:-3}" || fails=$((fails + 1))
 fi
+if [ "$kind" = tsan ]; then
+  # the effects' own places, put and cleared by one thread while the other renders
+  sh "$here/chainrace.sh" tsan "${GLOW_THREAD_SECS:-3}" || fails=$((fails + 1))
+fi
 if [ "$fails" -eq 0 ]; then echo "run.sh $kind: all passed"; else echo "run.sh $kind: $fails FAILED"; exit 1; fi

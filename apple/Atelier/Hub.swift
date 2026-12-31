@@ -8,13 +8,14 @@ import Foundation
 
 /// The parts of the list, in their order.
 enum HubShelf: String, CaseIterable {
-  case synths, drums, effects, house, packs, tools
+  case synths, drums, effects, chains, house, packs, tools
 
   var title: String {
     switch self {
     case .synths: return "Synths"
     case .drums: return "Drum machines"
     case .effects: return "Effects"
+    case .chains: return "Ready-made chains"
     case .house: return "Atelier’s own sounds"
     case .packs: return "Your packs"
     case .tools: return "Bench tools"
@@ -40,6 +41,8 @@ struct HubItem: Identifiable, Equatable {
   var sounds: [Sound] = []
   /// What the bench calls it.
   var tool: BenchModule?
+  /// Up to four effects at once, for a chain.
+  var chain: ReadyChain?
 
   /// The sound that is put on when nobody picked one: the first that is loved, else the first there is.
   func first(loved: [String]) -> Sound? {
@@ -52,6 +55,7 @@ struct HubItem: Identifiable, Equatable {
     return fit.isEmpty ? sounds : fit.map { sounds[$0] }
   }
 
+  static func chains(_ all: [ReadyChain]) -> [HubItem] { all.map { HubItem(id: "chain/" + $0.id, shelf: .chains, name: $0.name, about: $0.about, chain: $0) } }
   static func tools(_ all: [BenchModule]) -> [HubItem] {
     all.map { HubItem(id: "tool/" + $0.rawValue, shelf: .tools, name: $0.title, about: $0.says.prefix(1).uppercased() + $0.says.dropFirst() + ".", tool: $0) }
   }

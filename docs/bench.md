@@ -64,6 +64,13 @@ off, moved along its chain or taken out. An effect that answers to notes (the pu
 `Kit/GlowPlaces.swift` puts them on the engine: the effect that was there is passed by first (`GS_FX_OFF`, 5 ms), then exchanged, so nothing clicks.
 In the engine they are `ag_fx_place` (`app/ag_engine.h`), and they work before an effect that stands on a player and is aimed there.
 
+## Ready-made chains
+
+`modules/chains.json` has chains of one to four effects that go together: for each effect its module, one of its sounds and what differs from that
+sound. They stand on the Modules page on a shelf of their own and take the place of a whole chain, which can be put back until something else
+there is changed. A song keeps the effects, not the ready-made chain, so one can be made better later without a song changing.
+`python3 apple/tools/modules.py` says when one names a module, a sound or a knob that is not there. Each should be about as loud as what goes in.
+
 ## Not there yet
 
 - A module's light on a Lightpad, and its sockets.
