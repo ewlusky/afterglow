@@ -20,7 +20,7 @@ struct NoteLook {
 
   init(engine: GlowEngine, track: Int) {
     self.engine = engine
-    sound = Int(engine.get(GS_SOUND, track))
+    sound = Int(engine.get(GS_NOW_SOUND, track))
     kit = engine.soundIsKit(sound)
     let k = Int(engine.get(GS_KEY))
     key = k

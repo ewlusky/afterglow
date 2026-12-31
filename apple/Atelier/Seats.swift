@@ -22,10 +22,14 @@ struct PadSeat: View {
           ChordPad(quads: quads).padding(6)
         } else if strip.instruments.contains(where: { $0.kind == .lightpad }) {
           PadsHost(seat: seat, board: board(strip, look, ink))
-        } else if strip.sound == GlowEngine.punchIns {
-          PunchPads(track: t).padding(6)
         } else {
-          LayoutHost(seat: seat, layout: Layouts.layout(max(0, strip.layout), look: look), ink: ink)
+          // (under the punch-ins the layout stays: a finger that holds a note while its player goes to them goes on holding it)
+          let punches = strip.sound == GlowEngine.punchIns
+          ZStack {
+            LayoutHost(seat: seat, layout: Layouts.layout(max(0, strip.layout), look: look), ink: ink, up: !punches)
+              .opacity(punches ? 0 : 1).allowsHitTesting(!punches).accessibilityHidden(punches)
+            if punches { PunchPads(track: t).padding(6) }
+          }
         }
       }
       .background(ink.panel.color)
@@ -74,15 +78,28 @@ private struct PadsHost: UIViewRepresentable {
       return (v?.board.notes ?? []).map { Float(lit[$0] ?? 0) }
     }
     v.counting = { [weak desk] in desk?.model?.picture.recording == t ? desk?.counting() ?? (0, 0) : (0, 0) }
-    v.onHeld = { [weak desk, weak v] held, _ in if !held.isEmpty, v?.played ?? false { desk?.stopShowing() } }
+    let later = context.coordinator
+    v.onHeld = { [weak desk, weak v] held, _ in
+      if !held.isEmpty, v?.played ?? false { desk?.stopShowing() }
+      if held.isEmpty, let b = later.board {
+        later.board = nil
+        v?.board = b
+      }
+    }
     desk.seat(t, v)
     return v
   }
 
   func updateUIView(_ v: PadSurface, context: Context) {
     v.chords = desk.dials.tracks[seat.rawValue].chords
-    v.board = board
+    // (other pads would let go of what is held: they come up once the fingers have left)
+    let waits = v.played && v.board.side != board.side
+    context.coordinator.board = waits ? board : nil
+    if !waits { v.board = board }
   }
+
+  final class Coordinator { var board: PadBoard? }
+  func makeCoordinator() -> Coordinator { Coordinator() }
 }
 
 private struct LayoutHost: UIViewRepresentable {
@@ -91,6 +108,8 @@ private struct LayoutHost: UIViewRepresentable {
   let seat: GlowStage.Seat
   let layout: TouchLayout
   let ink: Ink
+  /// It is seen: nothing lies over it.
+  let up: Bool
 
   func makeUIView(context: Context) -> LayoutSurface {
     let v = LayoutSurface(), t = seat.rawValue, glass = model.surface(of: seat)
@@ -108,6 +127,7 @@ private struct LayoutHost: UIViewRepresentable {
   func updateUIView(_ v: LayoutSurface, context: Context) {
     v.ink = ink
     v.layout = layout
+    if up { desk.seatAgain(seat.rawValue, v) }
   }
 }
 
@@ -125,8 +145,11 @@ struct KeySeat: View {
       let look = NoteLook(engine: engine, track: t), ink = Ink.track(t)
       Group {
         // (which player's they are is settled when they come up)
-        if look.sound == GlowEngine.punchIns { PunchPads(track: t).padding(6).id(t) } else {
-          KeysHost(board: Keys.board(low: desk.low, whites: KeySeat.whites(desk.strip(1), width), ink: ink, look: look), track: t)
+        let punches = look.sound == GlowEngine.punchIns
+        ZStack {
+          KeysHost(board: Keys.board(low: desk.low, whites: KeySeat.whites(desk.strip(1), width), ink: ink, look: look), track: t, up: !punches)
+            .opacity(punches ? 0 : 1).allowsHitTesting(!punches).accessibilityHidden(punches)
+          if punches { PunchPads(track: t).padding(6).id(t) }
         }
       }
         .background(ink.panel.color)
@@ -141,11 +164,19 @@ private struct KeysHost: UIViewRepresentable {
   @EnvironmentObject private var desk: StageDesk
   let board: KeyBoard
   let track: Int
+  let up: Bool
 
   func makeUIView(context: Context) -> KeySurface {
     let v = KeySurface()
     v.sounding = { [weak desk] in desk.map { $0.sounding($0.keysTrack) } ?? [:] }
-    v.onHeld = { [weak desk, weak v] held, _ in if !held.isEmpty, v?.played ?? false { desk?.stopShowing() } }
+    let later = context.coordinator
+    v.onHeld = { [weak desk, weak v] held, _ in
+      if !held.isEmpty, v?.played ?? false { desk?.stopShowing() }
+      if held.isEmpty, let b = later.board {
+        later.board = nil
+        v?.board = b
+      }
+    }
     desk.seat(1, v)
     return v
   }
@@ -157,10 +188,18 @@ private struct KeysHost: UIViewRepresentable {
     }
     let t = track
     v.emit = { [weak desk] s, a, b in desk?.send(s, a, b, track: t) }
-    v.board = board
+    // (from keys to drums and back while a note is held: the others come up once the fingers have left, or it would end here)
+    let waits = v.played && v.board.tiles.contains { $0.isDrum } != board.tiles.contains { $0.isDrum }
+    context.coordinator.board = waits ? board : nil
+    if !waits { v.board = board }
+    if up { desk.seatAgain(1, v) }
   }
 
-  final class Coordinator { var track = 1 }
+  final class Coordinator {
+    var track = 1
+    /// The keys that wait for the fingers to leave.
+    var board: KeyBoard?
+  }
   func makeCoordinator() -> Coordinator { Coordinator() }
 }
 
@@ -215,7 +254,18 @@ struct SeatLabel: View {
       }
       .accessibilityLabel("\(Seats.name(t)): \(here.isEmpty ? "played on the screen" : here.map { $0.name }.joined(separator: ", "))")
       Spacer(minLength: 0)
-      if seat == .keys { range } else {
+      let mine = seat == .keys ? desk.keysTrack : t
+      if desk.strip(mine)?.hasSecond ?? false { FlipButton(track: mine) }
+      // (the fourth player has no seat of its own on the stage while somebody sits at the keys)
+      if seat == .keys, mine != 3, desk.strip(3)?.hasSecond ?? false {
+        Text("Fourth").font(.look(14, .medium)).foregroundColor(Ink.quiet.color).lineLimit(1).fixedSize()
+        FlipButton(track: 3)
+      }
+      if seat == .keys {
+        // (a tap on its side button goes to the other sound then)
+        if desk.strip(t)?.hasSecond ?? false, here.contains(where: { $0.kind == .lightpad }) { over(model.turned.contains(t)) }
+        range
+      } else {
         let turned = model.turned.contains(t)
         if turned { ChordPadMenu(seat: seat) } else if !here.contains(where: { $0.kind == .lightpad }) { layout(strip) }
         over(turned)

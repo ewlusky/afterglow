@@ -305,6 +305,9 @@ static void release_all(int hard)
   mods_reset();
   for (int i = 0; i < AG_TOUCH; i++) { if (CT[i].on) lr_end(i, 0.5f); CT[i].on = CT[i].sus = 0; }
   for (int t = 0; t < AG_TRACKS; t++) lp_track_cut(t);
+#ifdef AG_TWO
+  for (int t = 0; t < AG_TRACKS; t++) lp_track_cut(t | 4);
+#endif
   sustain_set(0);
   surface_reset();
   scr_reset();
@@ -320,8 +323,10 @@ static void link_lost(void)                          /* (the pad's and the keybo
 static void track_off(int t)                          /* its sound changed: what it holds lets go, and the slots are free */
 {
 #ifdef AG_TWO
-  if (t & 4) {                                       /* (t | 4: its second sound changed; the first one's notes and the loops play on) */
+  if (t & 4) {                                       /* (t | 4: its second sound changed; the first one's notes play on, a loop's too) */
+    lp_renew(t);
     for (int i = 0; i < AG_TOUCH; i++) if (CT[i].on && CT[i].track == (t & 3) && tn_two(i)) { lr_end(i, 0.5f); CT[i].on = CT[i].sus = 0; }
+    lp_track_cut(t);
     mods_track_off(t);
     ag_track_off(t);
     return;

@@ -20,6 +20,7 @@ struct glow_play {
   uint32_t drums[16];
   voice f[GLOW_LAY_FINGERS];
   int hold, hold_wait;
+  int two;                               /* the strips move the macros of the track's second sound */
   int tuned, t_keys, t_middle; uint32_t t_scale;   /* keys before the tuning repeats, one it starts on, those with a note */
   float pitch[128];
 };
@@ -37,6 +38,16 @@ static int bend14(const glow_play *p, float st)
   const float s = st > -200.0f ? st < 200.0f ? st : 200.0f : -200.0f;                 /* (a tuning file may say anything) */
   const int v = (int)floorf(8192.0f + s * 8192.0f / RANGE[b >= 0 && b < 6 ? b : 0] + 0.5f);
   return v < 0 ? 0 : v > 16383 ? 16383 : v;
+}
+/* the strips move, and show, the sound that is up; but a finger that holds one keeps it on the sound it landed on, or a strip
+ * let go after a flip would spring back in the other one */
+static void place(glow_play *p, int t)
+{
+  for (int i = 0; i < GLOW_LAY_FINGERS; i++) {
+    const glow_lay_finger *f = &p->lay.f[i];
+    if (f->down && f->live && (f->zone.kind == GLOW_Z_STRIP || f->zone.kind == GLOW_Z_XY)) return;
+  }
+  p->two = p->e->g_get(GS_TWO, t) > 0.5f && p->e->g_get(GS_TWO_SOUND, t) >= 0.0f;
 }
 static void send(glow_play *p, const glow_lay_event *ev, int n)
 {
@@ -62,7 +73,7 @@ static void send(glow_play *p, const glow_lay_event *ev, int n)
     case GLOW_E_SLIDE: { const int s = (int)floorf(64.0f + (e->v - 0.5f) * 126.0f + 0.5f); if (v->on && s != v->slide) midi(p, id, 0xB0, 74, s); v->slide = s; break; }
     case GLOW_E_PRESS: { const int s = seven(e->v); if (v->on && s != v->press) midi(p, id, 0xD0, s, 0); v->press = s; break; }
     case GLOW_E_CONTROL:
-      if (e->control < HOLD) glow_set(p->g, GS_MACRO, (e->tag & 3) | e->control << 2, e->v);
+      if (e->control < HOLD) glow_set(p->g, p->two ? GS_TWO_MACRO : GS_MACRO, (e->tag & 3) | e->control << 2, e->v);
       else {
         const int on = e->v > 0.5f;
         glow_post(p->g, GLOW_PORT_SCREEN, 0, PE_SUSTAIN, on, 0);
@@ -92,7 +103,7 @@ int glow_play_follow(glow_play *p, int track, int made, int hold)
 {
   const glow_engine *e = p->e;
   const int t = track < 0 ? 0 : track > 3 ? 3 : track;
-  const int s = (int)e->g_get(GS_SOUND, t), kit = e->names.g_sound_is_kit(s), cat = e->names.g_sound_cat(s);
+  const int s = (int)e->g_get(GS_NOW_SOUND, t), kit = e->names.g_sound_is_kit(s), cat = e->names.g_sound_cat(s);
   /* (a layout's number is its category's: glow_layout.h. A sound filed under the drums that is no kit has notes) */
   const int own = cat >= 0 && cat < CAT_DRUMS ? cat : GLOW_MADE_KEYS;
   const int m = kit ? GLOW_MADE_DRUMS : made >= 0 && made < GLOW_MADE_N ? made : own;
@@ -118,7 +129,8 @@ int glow_play_follow(glow_play *p, int track, int made, int hold)
     glow_lay_set(&p->lay, &GLOW_MADE[m], &k);
     p->shown = 1; p->made = m; p->key = k;
   }
-  for (int i = 0; i < HOLD; i++) glow_lay_show(&p->lay, i, e->g_get(GS_MACRO, t | i << 2));
+  place(p, t);
+  for (int i = 0; i < HOLD; i++) glow_lay_show(&p->lay, i, e->g_get(p->two ? GS_TWO_MACRO : GS_MACRO, t | i << 2));
   /* a pedal just tapped is as it was tapped until the engine says the same: its picture is a few milliseconds old */
   if (hold >= 0) {
     if (p->hold_wait && (hold != 0) != p->hold) p->hold_wait--;

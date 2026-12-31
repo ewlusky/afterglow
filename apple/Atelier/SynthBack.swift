@@ -80,7 +80,7 @@ struct SynthBack: View {
     let givers = desk.givers
     if !givers.isEmpty {
       Section("What a module gives") {
-        ForEach(givers, id: \.end) { g in
+        ForEach(givers, id: \.key) { g in
           Menu("\(g.of.name) (\(desk.says(g.end)))") { ForEach(g.of.gives, id: \.key) { p in from(i, .out(g.end, module: g.of.id, port: p.key), p.name, now) } }
         }
       }

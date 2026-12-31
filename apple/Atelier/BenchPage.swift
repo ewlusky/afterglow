@@ -4,6 +4,7 @@
 
 import SwiftUI
 import GlowKit
+import GlowCore
 
 struct BenchPage: View {
   @EnvironmentObject private var desk: StageDesk
@@ -373,6 +374,8 @@ private struct BenchShape: View {
 
   var body: some View {
     let t = desk.front, ink = Ink.track(t), k = desk.dials.tracks[t].knobs, of = Of(key: desk.key(t), knobs: k)
+    // (a finger that holds a knob while the player goes to its other sound turns nothing more: that sound's is its own)
+    let up = desk.strip(t)?.second ?? false
     VStack(spacing: 4) {
       SoundTitle()
       if field {
@@ -385,6 +388,7 @@ private struct BenchShape: View {
             }
           }
         }
+        .id(up)
         // (light of a size that its picture has room for)
         .frame(maxWidth: 480, maxHeight: 480)
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -394,13 +398,13 @@ private struct BenchShape: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         HStack(spacing: 10) {
           Text(label(2)).font(.look(15.5)).foregroundColor(Ink.cream.color).lineLimit(1)
-          DotFader(label: label(2), value: k[2], ink: ink, reset: 0.5) { v in desk.turnTrack { $0.knobs[2] = v } }
+          DotFader(label: label(2), value: k[2], ink: ink, reset: 0.5) { v in desk.turnTrack { $0.knobs[2] = v } }.id(up)
         }
         .frame(height: 44)
       } else {
         HStack(spacing: 2) {
           ForEach(0..<3, id: \.self) { i in
-            DotKnob(label: label(i), value: k[i], ink: ink, reset: 0.5) { v in desk.turnTrack { $0.knobs[i] = v } }.frame(maxWidth: .infinity)
+            DotKnob(label: label(i), value: k[i], ink: ink, reset: 0.5) { v in desk.turnTrack { $0.knobs[i] = v } }.id(up).frame(maxWidth: .infinity)
           }
         }
         .frame(maxHeight: .infinity)
@@ -485,7 +489,7 @@ private struct BenchMixer: View {
       Moving(moves: desk.moves) { DotFader(label: "How loud \(desk.names[t]) is", value: Double(s?.level ?? 0.8), ink: ink, reset: Double(GlowStage.start[t]), live: { [weak desk] in
         let live = desk?.model?.live.now.peaks ?? []
         return t < live.count ? min(1, Double(live[t]).squareRoot()) : 0
-      }, rests: !desk.sounds, quiet: muted) { model.setLevel($0, track: t) } }
+      }, rests: !desk.sounds, quiet: muted) { model.setLevel($0, track: t) }.id(s?.second ?? false) }
         .frame(minHeight: 44)
       Button { model.setMuted(!muted, track: t) } label: { Text(muted ? "Muted" : "Mute") }
         .buttonStyle(Chip(on: muted, size: 14.5, wide: false, padding: 8))
@@ -506,7 +510,8 @@ private struct BenchDrums: View {
   private static let groups = ["KICK", "SNARE", "HATS", "PERC"]
 
   var body: some View {
-    let t = desk.front, ink = Ink.track(t), strip = desk.strip(t), kit = strip?.kit ?? false
+    // (the drummer plays the player's first sound, whichever is up)
+    let t = desk.front, ink = Ink.track(t), sound = model.engine.map { Int($0.get(GS_SOUND, t)) } ?? 0, kit = model.engine?.soundIsKit(sound) ?? false
     let p = model.picture, busy = p.recording >= 0
     let bars = GenLength.bars(firstBars: p.firstBars, phrase: HubDrums.phraseBars)
     VStack(spacing: 5) {
@@ -531,7 +536,7 @@ private struct BenchDrums: View {
         } label: { Text(p.grooveOn ? "Stop" : "Try") }
           .buttonStyle(Chip(on: p.grooveOn, fill: ink.button, lit: ink.high, size: 15, wide: false))
           .frame(width: 74)
-          .disabled(!kit || busy)
+          .disabled(busy || !kit && !p.grooveOn)
       }
       // (with room to spare the four stand up, as a mixer's do)
       GeometryReader { geo in
@@ -549,7 +554,7 @@ private struct BenchDrums: View {
         fader("VARY", drums.vary, ink) { v in change { $0.vary = v } }
       }
       .frame(height: 58)
-      lanes(sound: strip?.sound ?? 0, ink: ink, kit: kit, busy: busy)
+      lanes(sound: sound, ink: ink, kit: kit, busy: busy)
       HStack(spacing: 8) {
         Text("Fill")
           .font(.look(15.5))

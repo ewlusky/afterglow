@@ -242,15 +242,18 @@ float g_get(int what, int a);
 int g_sound_is_kit(int s);
 /* ---- every letter has its own of these for each track (GS_JAM_PART): the plain settings are the letter's that the track is at ---- */
 static const uint8_t JAM_GS[GJ_N] = { GS_SOUND, GS_MACRO, GS_MACRO, GS_MACRO, GS_LEVEL, GS_PAN, GS_TR_OCT, GS_CH_ON, GS_CH_TYPE, GS_CH_CPLX, GS_CH_STRUM, GS_CH_BASS,
-                                      GS_CH_INVERT, GS_CH_SLIDE, GS_CH_LEAN, GS_ARP_ON, GS_ARP_PRESET, GS_ARP_PATTERN, GS_ARP_DENSITY, GS_ARP_OCTAVES, GS_ARP_LATCH };
+                                      GS_CH_INVERT, GS_CH_SLIDE, GS_CH_LEAN, GS_ARP_ON, GS_ARP_PRESET, GS_ARP_PATTERN, GS_ARP_DENSITY, GS_ARP_OCTAVES, GS_ARP_LATCH,
+                                      GS_TWO_SOUND, GS_TWO_MACRO, GS_TWO_MACRO, GS_TWO_MACRO, GS_TWO_LEVEL, GS_TWO_PAN };
+/* a macro's place in its setting's number: a = track | macro << 2 */
+static int jam_arg(int k) { return k > GJ_SOUND && k < GJ_LEVEL ? (k - GJ_MACRO) << 2 : k > GJ_TWO && k < GJ_TWO_LEVEL ? (k - GJ_TWO_MACRO) << 2 : 0; }
 static float jam_v[AGL_SLOTS][AG_TRACKS][GJ_N];
 static uint32_t jam_has[AGL_SLOTS][AG_TRACKS];       /* a bit for each that is its own already */
 static int8_t jam_at[AG_TRACKS];
 static float jam_live(int t, int k)
 {
-  return k == GJ_LEVEL ? ag_prm.tr[t].level : k == GJ_PAN ? ag_prm.tr[t].pan : k == GJ_OCT ? (float)agp_set.tr_oct[t] : g_get(JAM_GS[k], k > GJ_SOUND && k < GJ_LEVEL ? t | (k - GJ_MACRO) << 2 : t);
+  return k == GJ_LEVEL ? ag_prm.tr[t].level : k == GJ_PAN ? ag_prm.tr[t].pan : k == GJ_OCT ? (float)agp_set.tr_oct[t] : g_get(JAM_GS[k], t | jam_arg(k));
 }
-static void jam_wear(int t, int k, float v) { set_one(JAM_GS[k], k > GJ_SOUND && k < GJ_LEVEL ? t | (k - GJ_MACRO) << 2 : t, v); }
+static void jam_wear(int t, int k, float v) { set_one(JAM_GS[k], t | jam_arg(k), v); }
 static void jam_in(int t, int s)                     /* track t is at letter s: what it has there; what it has not yet, it takes from here */
 {
   jam_at[t] = (int8_t)s;
@@ -259,7 +262,13 @@ static void jam_in(int t, int s)                     /* track t is at letter s: 
     else { jam_v[s][t][k] = jam_live(t, k); jam_has[s][t] |= 1u << k; }
   }
 }
-static int jam_kit(int t, int s) { return jam_has[s][t] & 1u ? g_sound_is_kit((int)jam_v[s][t][GJ_SOUND]) : -1; }
+static int jam_kit(int t, int s)                     /* (t | 4: its second sound there) */
+{
+  const int k = t & 4 ? GJ_TWO : GJ_SOUND;
+  if (!(jam_has[s][t & 3] >> k & 1u)) return -1;
+  const int n = (int)jam_v[s][t & 3][k];
+  return n >= 0 ? g_sound_is_kit(n) : jam_kit(t & 3, s);   /* (none there: what a loop has of it plays in the first) */
+}
 #endif
 EXPORT("g_set") void g_set(int what, int a, float v)
 {
@@ -284,8 +293,11 @@ EXPORT("g_set") void g_set(int what, int a, float v)
   }
   default: break;
   }
+#ifdef AG_TWO
+  if (what == GS_NOW_MACRO) what = agp_set.two[t] && ag_two(t) ? GS_TWO_MACRO : GS_MACRO;
+#endif
   set_one(what, a, v);
-  if (agp_set.lp_letters) for (int k = 0; k < GJ_N; k++) if (JAM_GS[k] == what && (what != GS_MACRO || k - GJ_MACRO == (a >> 2) % 3)) {
+  if (agp_set.lp_letters) for (int k = 0; k < GJ_N; k++) if (JAM_GS[k] == what && ((what != GS_MACRO && what != GS_TWO_MACRO) || jam_arg(k) >> 2 == (a >> 2) % 3)) {
     jam_v[jam_at[t]][t][k] = jam_live(t, k); jam_has[jam_at[t]][t] |= 1u << k; return;
   }
 #else
@@ -304,6 +316,8 @@ EXPORT("g_get") float g_get(int what, int a)
   case GS_TWO_MACRO: return ag_prm.two[t].m[(a >> 2) % 3];
   case GS_TWO_LEVEL: return ag_prm.two[t].level;
   case GS_TWO_PAN: return ag_prm.two[t].pan;
+  case GS_NOW_SOUND: return g_get(agp_set.two[t] && ag_two(t) ? GS_TWO_SOUND : GS_SOUND, a);
+  case GS_NOW_MACRO: return g_get(agp_set.two[t] && ag_two(t) ? GS_TWO_MACRO : GS_MACRO, a);
 #endif
   case GS_SPACE: return ag_prm.space;
   case GS_VOLUME: return ag_prm.volume;

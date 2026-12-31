@@ -164,18 +164,19 @@ struct Cables: Codable, Equatable {
   /// A module that stands somewhere: which it is, and its seat in the engine (GLOW_LANE_OF).
   typealias Stands = (of: GlowInstrument, seat: Int)
 
-  /// The engine's number of what a cable comes from; nil: what it came from is not there now.
-  static func lane(_ from: From, _ stands: (End) -> Stands?) -> Int? {
+  /// The engine's number of what a cable comes from; nil: what it came from is not there now. `stands`: a module at an end, by
+  /// its id (a player may have two).
+  static func lane(_ from: From, _ stands: (End, String) -> Stands?) -> Int? {
     switch from {
     case .player(let t, let d): return Int(GLOW_LANE_PLAYER_AT) + 4 * t + Does.allCases.firstIndex(of: d)!
     case .wave(let w, let b): return beats.firstIndex(of: b).map { Int(GLOW_LANE_WAVE_AT) + beats.count * Wave.allCases.firstIndex(of: w)! + $0 }
     case .out(let e, let module, let port):
-      guard let s = stands(e), s.of.id == module, let n = s.of.gives.firstIndex(where: { $0.key == port }), n < Int(GLOW_SOCKETS) else { return nil }
+      guard let s = stands(e, module), s.of.id == module, let n = s.of.gives.firstIndex(where: { $0.key == port }), n < Int(GLOW_SOCKETS) else { return nil }
       return Int(GLOW_SOCKETS) * s.seat + n
     }
   }
   /// What the engine is told for a module that stands at these ends (two players with one sound share a copy of it).
-  func wires(into ends: [End], of module: GlowInstrument, _ stands: (End) -> Stands?) -> [GlowWire] {
+  func wires(into ends: [End], of module: GlowInstrument, _ stands: (End, String) -> Stands?) -> [GlowWire] {
     let mine = ends.flatMap { into($0, module.id) }.compactMap { i -> GlowWire? in
       let c = all[i]
       guard let row = module.rows.firstIndex(where: { $0.key == c.row }), !module.rows[row].steps, let lane = Cables.lane(c.from, stands) else { return nil }

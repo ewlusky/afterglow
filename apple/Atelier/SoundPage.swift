@@ -146,6 +146,8 @@ struct SoundPage: View {
         // (let go: now what the hands do is measured with the knob where it stands)
         if !on { measure(Of(key: desk.key(t), knobs: desk.dials.tracks[t].knobs), kit, after: 0.12) }
       })
+      // (a finger that holds it while the player goes to its other sound turns nothing more)
+      .id(desk.strip(t)?.second ?? false)
       .frame(maxWidth: .infinity)
     }
     if across { HStack(spacing: 8) { all } } else {

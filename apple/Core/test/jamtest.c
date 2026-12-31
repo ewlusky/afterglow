@@ -28,6 +28,13 @@ int main(void)
   ask(AGLT_LETTER, 0); run(3200); OK(agp_lt.now == 0 && is(0, 3, 0.5f, 0) && ag_prm.tr[0].m[1] != 0.25f, "changed in B: A is as it was");
   ask(AGLT_LETTER, 1); run(3200); OK(is(0, 7, 1.0f, 1) && ag_prm.tr[0].m[1] == 0.25f, "and B as it was changed");
   ask(AGLT_PART, 0 | 0 << 4); run(3200); OK(is(0, 3, 0.5f, 0) && is(1, 5, 0.75f, 0) && agp_lt.now == -1, "one player to A: it takes its own from there");
+  /* its second sound is the letter's too, and the setting for whichever sound the fingers play finds it */
+  g_set(GS_TWO_SOUND, 0, 8); g_set(GS_TWO_LEVEL, 0, 0.3f); g_set(GS_TWO, 0, 1); g_set(GS_NOW_MACRO, 0 | 2 << 2, 0.9f);
+  OK(ag_prm.two[0].m[2] == 0.9f && ag_prm.tr[0].m[2] != 0.9f && g_get(GS_NOW_SOUND, 0) == 8 && g_get(GS_NOW_MACRO, 0 | 2 << 2) == 0.9f, "a knob of the sound that is up");
+  ask(AGLT_LETTER, 1); run(3200); OK(ag_prm.two[0].sound == -1 && g_get(GS_NOW_SOUND, 0) == ag_prm.tr[0].sound && jam_kit(4, 1) == jam_kit(0, 1), "B has no second sound: the fingers play its first");
+  ask(AGLT_LETTER, 0); run(3200); OK(ag_prm.two[0].sound == 8 && ag_prm.two[0].level == 0.3f && ag_prm.two[0].m[2] == 0.9f && g_get(GS_NOW_SOUND, 0) == 8, "and A has it again, with its knobs and its level");
+  g_set(GS_TWO, 0, 0); OK(g_get(GS_NOW_SOUND, 0) == 3, "down again: the first"); g_set(GS_TWO_SOUND, 0, -1);
+  ask(AGLT_PART, 0 | 0 << 4); run(3200);
   /* written from outside, as when a song opens */
   g_set(GS_JAM_PART, GJ_SOUND | 0 << 5 | 1 << 7, 9); g_set(GS_JAM_PART, GJ_LEVEL | 0 << 5 | 0 << 7, 0.6f);
   OK(is(0, 3, 0.6f, 0), "a part written where the player is, is heard; one elsewhere waits");

@@ -375,6 +375,18 @@ static int played(glow *g, int track)                    /* the note a track's l
   for (int i = 0; i < nhit; i++) if (HIT[i].track == track) { if (note >= 0 && HIT[i].note != note) return -1; note = HIT[i].note; }
   return note;
 }
+/* the key and the loop come before the same block */
+static void written_with_the_key(int early)
+{
+  static const glow_note N[1] = { { USTEP_T, USTEP_T, 40, 100, 0, 0 } };
+  glow *g = open_kit(0, 0.0f, 0.0f); if (!g) { OK(0, "the engine opens"); return; }
+  glow_set(g, GS_LOOPS_FULL, 0, 1.0f); glow_set(g, GS_SOUND, 1, 21.0f); glow_set(g, GS_SOUND, 2, 21.0f); glow_set(g, GS_KEY, 0, 0.0f); blocks(g, 10);
+  if (early) { glow_loop_put(g, 2, 0, 1, N, 1, 0); blocks(g, 10); }
+  glow_set(g, GS_KEY, 0, 2.0f); glow_loop_put(g, 1, 0, 1, N, 1, 0); glow_loop_put(g, 0, 0, 1, N, 1, 0); blocks(g, 10);
+  const int notes = played(g, 1), drums = played(g, 0), before = early ? played(g, 2) : 42;
+  glow_close(g);
+  OK(notes == 40 && drums == 40 && before == 42, "written in the block the key moves in (%s): notes %d, drums %d", early ? "with a loop before it" : "the first loop", notes, drums);
+}
 static void written_in_another_key(int kit, int early)
 {
   static const glow_note N[1] = { { USTEP_T, USTEP_T, 40, 100, 0, 0 } };
@@ -404,6 +416,7 @@ int main(void)
   burst_four();
   arguments();
   for (int i = 0; i < 4; i++) written_in_another_key(i & 1, i >> 1);
+  written_with_the_key(0); written_with_the_key(1);
   printf(fails ? "hub_groove: %d FAILED\n" : "hub_groove: all passed\n", fails);
   return fails ? 1 : 0;
 }

@@ -114,10 +114,14 @@ private struct StageHost: UIViewRepresentable {
       desk?.step(to: t)
       model?.setMuted(!(desk?.strip(t)?.muted ?? false), track: t)
     }
-    v.mixed = { [weak desk, weak model] t, level, pan, _ in
+    // (a finger that mixes goes on with the sound it began with, when the player goes to its other one)
+    var held: Bool?
+    v.mixed = { [weak desk, weak model] t, level, pan, done in
       desk?.step(to: t)
-      model?.setLevel(level, track: t)
-      model?.setPan(pan, track: t)
+      let second = held ?? model?.stage?.isUp(t) ?? false
+      held = done ? nil : second
+      model?.setLevel(level, track: t, second: second)
+      model?.setPan(pan, track: t, second: second)
     }
     desk.shows(v)
     return v

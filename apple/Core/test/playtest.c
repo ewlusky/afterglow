@@ -182,6 +182,19 @@ static void shaping(void)
   glow_set(g, GS_MACRO, 1, 0.3f); glow_play_follow(p, 1, GLOW_MADE_BASS, 0);
   touch(DOWN, 0, 14.9, 14, 0.5); const float was = glow_get(g, GS_MACRO, 1); touch(UP, 0, 0, 0, 0);
   OK(was == 1.0f && glow_get(g, GS_MACRO, 1) == 0.5f, "a strip to lean on goes back to the middle when it is let go");
+  /* the player goes to its second sound while a finger leans on the strip of the first */
+  glow_set(g, GS_TWO_SOUND, 1, (float)sound_of(5, 0));
+  for (int i = 0; i < 3; i++) glow_set(g, GS_TWO_MACRO, 1 | i << 2, 0.5f);
+  glow_play_follow(p, 1, GLOW_MADE_BASS, 0);
+  touch(DOWN, 0, 14.9, 14, 0.5);
+  glow_set(g, GS_TWO, 1, 1.0f); glow_play_follow(p, 1, GLOW_MADE_BASS, 0);
+  touch(MOVE, 0, 0, 14, 0.5);
+  OK(glow_get(g, GS_MACRO, 1) == 0.0f && glow_get(g, GS_TWO_MACRO, 1) == 0.5f, "a flip under a finger on the strip: it goes on with the sound it landed on");
+  glow_play_follow(p, 1, GLOW_MADE_BASS, 0); touch(UP, 0, 0, 0, 0);
+  OK(glow_get(g, GS_MACRO, 1) == 0.5f && glow_get(g, GS_TWO_MACRO, 1) == 0.5f, "and springs back in that one");
+  glow_play_follow(p, 1, GLOW_MADE_BASS, 0); touch(DOWN, 0, 14.9, 14, 0.5);
+  OK(glow_get(g, GS_MACRO, 1) == 0.5f && glow_get(g, GS_TWO_MACRO, 1) == 1.0f, "the next finger moves the second sound's");
+  touch(UP, 0, 0, 0, 0);
   close_();
 }
 static void pedal(void)

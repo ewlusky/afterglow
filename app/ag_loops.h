@@ -51,6 +51,19 @@ static void gv_halt(void);
 #endif
 #define LP_POLY 16                                   /* a track's loop touches that sound at once */
 #define LP_SORT 48                                   /* a track's events in one block, put in time order */
+/* (AG_TWO) a touch in its track's second sound (ag_engine.h ag_params.two): its ON's kind and this. The touch says it, not the
+   layer, so one can flip in the middle of a take. A loop without such a touch is written as it always was; a build that has no
+   second sound refuses one that has it, as any kind it does not know. */
+#ifdef AG_TWO
+#define LE_TWO 16
+#define LE_ONE(k) ((k) & ~LE_TWO)                    /* a kind, whichever sound it is for */
+#define LE_IN_TWO(k) (((k) & LE_TWO) != 0)
+#define LE_ODD(k) (LE_IN_TWO(k) ? !LE_IS_ON(k) : (k) < LE_ON || (k) > LE_LAST)   /* no kind this build knows */
+#else
+#define LE_ONE(k) (k)
+#define LE_IN_TWO(k) 0
+#define LE_ODD(k) ((k) < LE_ON || (k) > LE_LAST)
+#endif
 enum { LE_ON = 1, LE_OFF, LE_BEND, LE_PRESS, LE_SLIDE, LE_ONX };   /* (0.6) LE_ONX + cx - 1: a touch that began as the
                                                         CHORDS screen's (tn_on's cx 1..4: one note, a triad, a seventh, a ninth) */
 
@@ -70,7 +83,7 @@ typedef struct { uint32_t w0, w1; } lev;
 #define LE_DIMS 4                                    /* what of a touch moves: glide, press, slide, and its style */
 #define LE_DIM(k) ((k) == LE_STYLE ? 3 : (k) - LE_BEND)
 #define LE_OF(d) ((d) == 3 ? LE_STYLE : LE_BEND + (d))
-#define LE_IS_ON(k) ((k) == LE_ON || ((k) >= LE_ONX && (k) < LE_STYLE))
+#define LE_IS_ON(k) (LE_ONE(k) == LE_ON || (LE_ONE(k) >= LE_ONX && LE_ONE(k) < LE_STYLE))
 #define LE_IS_MOVE(k) (((k) >= LE_BEND && (k) <= LE_SLIDE) || (k) == LE_STYLE)
 #define LE_ORDER(i) ((i) == 0 ? 3 : (i) - 1)         /* (the style first: it is the note's) */
 #define LE_AS(w1, has) (((w1) & ~(uint32_t)LE_STYLED) | ((has) >> 3 & 1 ? (uint32_t)LE_STYLED : 0u))
@@ -83,6 +96,12 @@ typedef struct { uint32_t w0, w1; } lev;
 #define LE_IS_MOVE(k) ((k) >= LE_BEND && (k) <= LE_SLIDE)
 #define LE_ORDER(i) (i)
 #define LE_AS(w1, has) (w1)
+#endif
+#define LE_CX(k) (LE_ONE(k) >= LE_ONX ? LE_ONE(k) - LE_ONX + 1 : 0)   /* (an ON's) */
+#ifdef AG_TWO                                         /* what a touch begins as: s, the player's; cx, the CHORDS screen's */
+#define LE_KIND(s, cx) (((cx) >= 1 && (cx) <= 4 ? LE_ONX + (cx) - 1 : LE_ON) | (tn_two(s) ? LE_TWO : 0))
+#else
+#define LE_KIND(s, cx) ((cx) >= 1 && (cx) <= 4 ? LE_ONX + (cx) - 1 : LE_ON)
 #endif
 #define LEV_T(e) ((int32_t)((e)->w0 & 0xFFFFFFu))
 #define LEV_K(e) ((int)((e)->w0 >> 24))
@@ -110,9 +129,24 @@ typedef struct {
   uint8_t full;                                      /* the layer being laid ran out of room */
 #ifdef AG_LOOP_SLOTS
   int16_t tr0[AGL_LAYERS];                           /* (native) each layer: lp_tr as it was laid */
+#ifdef AG_TWO
+  int16_t tr2[AGL_LAYERS];                           /* the same for its touches in the second sound: one of the two may be a kit */
+#endif
 #endif
 } ltrack;
 static ltrack LK[AG_TRACKS];
+#ifdef AG_LOOP_SLOTS
+#ifdef AG_TWO
+#define TR_OF(k, l, two) ((two) ? (k)->tr2[l] : (k)->tr0[l])
+#define TR_SET(k, l, v) ((k)->tr0[l] = (k)->tr2[l] = (int16_t)(v))
+#define TR_COPY(a, l, b, m) ((a)->tr0[l] = (b)->tr0[m], (a)->tr2[l] = (b)->tr2[m])
+#else
+#define TR_OF(k, l, two) ((k)->tr0[l])
+#define TR_SET(k, l, v) ((k)->tr0[l] = (int16_t)(v))
+#define TR_COPY(a, l, b, m) ((a)->tr0[l] = (b)->tr0[m])
+#endif
+static int tw_kit(int t, int two) { (void)two; return ag_sound_is_kit(tw_sound(t & 3, two)); }   /* the sound a loop's touch plays is a kit */
+#endif
 
 typedef struct {
   uint8_t on, layer; uint16_t ser;                   /* a loop's touch that sounds: the player's touch of SRC_LOOP on
@@ -387,10 +421,10 @@ static void kr_on(int s, int t, int note, float vel, int src, int cx)
   KS[s].ser = kr_ser[t]++; KS[s].t = t; KS[s].u0 = kc_now; KS[s].last[0] = KS[s].last[1] = KS[s].last[2] = -1000.0f;
 #ifdef AG_QUADS
   const int st = MT[s].style;
-  kr_put(t, cx >= 1 && cx <= 4 ? LE_ONX + cx - 1 : LE_ON, KS[s].ser, (note & 127) | v8 << 7 | (st ? LE_STYLED : 0));
+  kr_put(t, LE_KIND(s, cx), KS[s].ser, (note & 127) | v8 << 7 | (st ? LE_STYLED : 0));
   if (st) kr_put(t, LE_STYLE, KS[s].ser, st);
 #else
-  kr_put(t, cx >= 1 && cx <= 4 ? LE_ONX + cx - 1 : LE_ON, KS[s].ser, (note & 127) | v8 << 7);
+  kr_put(t, LE_KIND(s, cx), KS[s].ser, (note & 127) | v8 << 7);
 #endif
 }
 static void kr_end(int s, float lift)
@@ -431,14 +465,14 @@ static void lr_on(int s, int t, int note, float vel, int src, int cx)   /* touch
   if (v8 < 1) v8 = 1;
   if (v8 > 255) v8 = 255;
 #ifdef AG_LOOP_SLOTS
-  note = tr_note(note, k->tr0[k->nl - 1] - lp_tr);   /* (the key moved since the layer began) */
+  note = tr_note(note, TR_OF(k, k->nl - 1, tn_two(s)) - lp_tr);   /* (the key moved since the layer began) */
 #endif
 #ifdef AG_QUADS
   const int st = MT[s].style;
-  if (!lev_put(t, cx >= 1 && cx <= 4 ? LE_ONX + cx - 1 : LE_ON, k->ser, (note & 127) | v8 << 7 | (st ? LE_STYLED : 0), lay_time(t))) return;
+  if (!lev_put(t, LE_KIND(s, cx), k->ser, (note & 127) | v8 << 7 | (st ? LE_STYLED : 0), lay_time(t))) return;
   if (st) lev_put(t, LE_STYLE, k->ser, st, lay_time(t));
 #else
-  if (!lev_put(t, cx >= 1 && cx <= 4 ? LE_ONX + cx - 1 : LE_ON, k->ser, (note & 127) | v8 << 7, lay_time(t))) return;
+  if (!lev_put(t, LE_KIND(s, cx), k->ser, (note & 127) | v8 << 7, lay_time(t))) return;
 #endif
   lrec *r = &LR[s];
   r->ser = k->ser++; r->t = t; r->last[0] = r->last[1] = r->last[2] = -1000.0f;
@@ -520,7 +554,7 @@ static void lay_begin(int t)
 #ifdef AG_LOOP_SLOTS
   lt_hands(); lt_quiet[t] = lt_hush[t] = 0;          /* (what is laid is laid by hand, and heard) */
   if (!lp_any()) lp_home_here();
-  k->tr0[k->nl] = (int16_t)lp_tr;
+  TR_SET(k, k->nl, lp_tr);
 #endif
   for (int s = 0; s < AG_TOUCH; s++) LR[s].ser = -1;
   k->ly0[k->nl++] = (uint8_t)k->nlap;
@@ -580,9 +614,9 @@ static void lp_notes_off(int t, int layer)           /* a track's loop touches l
 }
 static int32_t lp_clock(void) { return tp_pos; }
 #ifdef AG_LOOP_SLOTS
-static int lp_pitch(int t, int layer, int val) { return tr_note(val & 127, lp_tr - LK[t].tr0[layer]); }
+static int lp_pitch(int t, int layer, int kd, int val) { (void)kd; return tr_note(val & 127, lp_tr - TR_OF(&LK[t], layer, LE_IN_TWO(kd))); }
 #else
-#define lp_pitch(t, layer, val) ((val) & 127)
+#define lp_pitch(t, layer, kd, val) ((val) & 127)
 #endif
 static void lp_begin(int t, int layer, int ser, int kd, int val, int style, int32_t u, int at)   /* a loop's touch begins */
 {
@@ -610,7 +644,13 @@ static void lp_begin(int t, int layer, int ser, int kd, int val, int style, int3
 #ifdef AG_QUADS
   st_in = style;
 #endif
-  ct_on_cx(SRC_LOOP, t, j, lp_pitch(t, layer, val), t, (float)(val >> 7) * (1.0f / 255.0f), kd >= LE_ONX ? kd - LE_ONX + 1 : 0);
+#ifdef AG_TWO
+  tw_in = LE_IN_TWO(kd);
+#endif
+  ct_on_cx(SRC_LOOP, t, j, lp_pitch(t, layer, kd, val), t, (float)(val >> 7) * (1.0f / 255.0f), LE_CX(kd));
+#ifdef AG_TWO
+  tw_in = -1;
+#endif
 #ifdef AG_QUADS
   st_in = 0;
 #endif
@@ -742,11 +782,17 @@ static void ln_wake(int t, int32_t least)            /* least: a note with less 
   for (int j = 0; j < LP_POLY; j++) {
     lnote *n = &LN[t][j];
     if (n->on != 2) continue;
-    if (is_kit(t) || ln_left(t, n) < least) { n->on = 0; continue; }
+    if (tw_kit(t, LE_IN_TWO(n->k)) || ln_left(t, n) < least) { n->on = 0; continue; }
 #ifdef AG_QUADS
     st_in = n->has & 8 ? n->x[3] : 0;
 #endif
-    int s = ct_on_cx(SRC_LOOP, t, j, lp_pitch(t, n->layer, n->v), t, (float)(n->v >> 7) * (1.0f / 255.0f), n->k >= LE_ONX ? n->k - LE_ONX + 1 : 0);
+#ifdef AG_TWO
+    tw_in = LE_IN_TWO(n->k);
+#endif
+    int s = ct_on_cx(SRC_LOOP, t, j, lp_pitch(t, n->layer, n->k, n->v), t, (float)(n->v >> 7) * (1.0f / 255.0f), LE_CX(n->k));
+#ifdef AG_TWO
+    tw_in = -1;
+#endif
     n->on = 1; lp_nn++;
 #ifdef AG_QUADS
     st_in = 0;
@@ -857,7 +903,7 @@ static void lay_round(int t, int32_t on)
 static uint32_t kr_moved(int t, const krev *e)       /* the note and the strike of a touch that was played, in the key there is now */
 {
   const uint32_t v = e->w1 & 0xFFFFu;
-  return is_kit(t) ? v : (v & ~127u) | (uint32_t)tr_note((int)(v & 127u), lp_tr - e->tr);
+  return tw_kit(t, LE_IN_TWO(e->k)) ? v : (v & ~127u) | (uint32_t)tr_note((int)(v & 127u), lp_tr - e->tr);
 }
 static void lay_early(int t)
 {
@@ -991,7 +1037,7 @@ static void take_finalize(int t, int bars)
 #ifdef AG_PUNCH
     /* a punch-in held up to the end: the take closes some frames past its last line, and there its finger is let go. Taken
        round, that would let the pad go right after the loop's first line, as it begins */
-    if (ph >= L && ph < L + U_BEAT / 8 && LEV_K(e) == LE_OFF && ag_prm.tr[t].sound == AG_SOUND_PUNCH) ph = L - 1;
+    if (ph >= L && ph < L + U_BEAT / 8 && LEV_K(e) == LE_OFF && (ag_prm.tr[t].sound == AG_SOUND_PUNCH || tw_sound(t, 1) == AG_SOUND_PUNCH)) ph = L - 1;
 #endif
     if (ph >= L) {
       while (ph >= L) { ph -= L; wraps += L; }
@@ -1293,13 +1339,14 @@ static void lp_hold_tick(void)                       /* REC held a second */
 #ifdef AG_LOOP_SLOTS
 static void lp_renew(int t)                         /* a track's sound changes: what is down in its loop begins again in the
                                                         new one, in this block (lp_block). Not a kit's strokes, before or
-                                                        after. Asked before its touches are cut */
+                                                        after. Asked before its touches are cut. t | 4: its second sound */
 {
+  const int two = t >> 2 & 1;
   t &= 3;
   for (int j = 0; j < LP_POLY; j++) {
-    if (LN[t][j].on != 1) continue;
+    if (LN[t][j].on != 1 || LE_IN_TWO(LN[t][j].k) != two) continue;
     const int s = ct_find(SRC_LOOP, t, j);
-    if (s < 0 || CT[s].kit || is_kit(t) || !agp_set.lp_full) continue;
+    if (s < 0 || CT[s].kit || tw_kit(t, two) || !agp_set.lp_full) continue;
     LN[t][j].on = 2; lp_recut[t] = 1;
   }
 }
@@ -1309,7 +1356,7 @@ static void lp_track_cut(int t)
 {
   for (int j = 0; j < LP_POLY; j++) {
 #ifdef AG_LOOP_SLOTS
-    if (LN[t & 3][j].on == 2) continue;              /* (down but unheard: nothing was cut) */
+    if (LN[t & 3][j].on == 2 || LE_IN_TWO(LN[t & 3][j].k) != (t >> 2 & 1)) continue;   /* (down but unheard, or in its other sound: nothing was cut) */
 #endif
     LN[t & 3][j].on = 0;
   }
@@ -1453,7 +1500,7 @@ static int hi_out(hist *e)                           /* what e tells of leaves t
         if (!(i & (LP_CH - 1))) x->ch[x->nch++] = lfree[--nfree];
         *lev_at(x, i) = *lev_at(k, from + i);
       }
-      x->nev = n; x->nl = 1; x->bars = k->bars; x->tr0[0] = k->tr0[k->nl - 1]; x->nlap = k->nlap - first;
+      x->nev = n; x->nl = 1; x->bars = k->bars; TR_COPY(x, 0, k, k->nl - 1); x->nlap = k->nlap - first;
       for (int i = 0; i < x->nlap; i++) { x->lp[i] = k->lp[first + i]; x->lp[i].ev0 -= from; x->lp[i].layer = 0; }
     }
     k->nev = from; k->nlap = first; k->nl--;
@@ -1475,7 +1522,7 @@ static int hi_in(hist *e)                            /* and comes back; 0: it ca
   if (e->whole) { *k = *x; k->st = AGL_PLAY; k->ph = 0; k->rel = 0; k->target = 0; k->full = 0; }
   else {
     const int at = k->nev;
-    k->ly0[k->nl] = (uint8_t)k->nlap; k->tr0[k->nl] = x->tr0[0];
+    k->ly0[k->nl] = (uint8_t)k->nlap; TR_COPY(k, k->nl, x, 0);
     for (int i = 0; i < x->nlap; i++) { llap *a = &k->lp[k->nlap++]; *a = x->lp[i]; a->ev0 += at; a->layer = (uint8_t)k->nl; }
     k->nl++;
     if (!(at & (LP_CH - 1))) for (int i = 0; i < x->nch; i++) k->ch[k->nch++] = x->ch[i];   /* (its pieces as they are) */
@@ -1859,7 +1906,7 @@ static int kp_keep(int t, int ask)
 #undef KP_T
   if (!kept) { nk.nev = 0; trk_trim(&nk); say(SAY_NOTHING_LAID, t); return -1; }
   if (!lp_any()) lp_home_here();
-  nk.bars = bars; nk.nl = 1; nk.nlap = 1; nk.ly0[0] = 0; nk.tr0[0] = (int16_t)lp_tr;
+  nk.bars = bars; nk.nl = 1; nk.nlap = 1; nk.ly0[0] = 0; TR_SET(&nk, 0, lp_tr);
   nk.lp[0].ev0 = 0; nk.lp[0].n = n; nk.lp[0].cur = 0; nk.lp[0].layer = 0; nk.lp[0].open = 0;
   nk.st = AGL_PLAY;
   kp_prev[t] = kr_from[t]; kr_from[t] = kr_id[t]; kp_last[t] = (int8_t)slot;
@@ -1926,6 +1973,7 @@ static void lp_stay(void)                            /* PE_STAY */
    1 written; 0 refused (SAY_SLOTS_FULL / SAY_FULL). Nothing of memory or history is touched before every note and the
    memory need are checked. */
 static lev LWT[2 * GLOW_LOOP_MAX_NOTES];
+static void lp_rekey(void);
 static int lp_write_notes(int t, int s, int flags, int bars, const glow_note *notes, int n)
 {
   if (t < 0 || t >= AG_TRACKS || s < 0 || s >= AGL_SLOTS || bars < 1 || n < 1 || n > GLOW_LOOP_MAX_NOTES) return 0;
@@ -1967,8 +2015,9 @@ static int lp_write_notes(int t, int s, int flags, int bars, const glow_note *no
   if (nfree < need) { say(SAY_FULL, t); return 0; }
   static ltrack nk; memset(&nk, 0, sizeof nk);
   for (int i = 0; i < need; i++) nk.ch[nk.nch++] = lfree[--nfree];
+  lp_rekey();                                         /* (a key that came in this same block has not moved the loops yet) */
   if (!lp_any()) lp_home_here();
-  nk.bars = bars; nk.nl = 1; nk.nlap = 1; nk.ly0[0] = 0; nk.tr0[0] = (int16_t)lp_tr;   /* (as written, in the key there is now) */
+  nk.bars = bars; nk.nl = 1; nk.nlap = 1; nk.ly0[0] = 0; TR_SET(&nk, 0, lp_tr);   /* (as written, in the key there is now) */
   nk.lp[0].ev0 = 0; nk.lp[0].n = ne; nk.lp[0].cur = 0; nk.lp[0].layer = 0; nk.lp[0].open = 0;
   nk.st = AGL_PLAY; nk.nev = ne;
   for (int i = 0; i < ne; i++) *lev_at(&nk, i) = LWT[i];
@@ -2129,15 +2178,22 @@ static void lp_rekey(void)                           /* the key moved: the loops
   if (!by) return;
   lp_tr = to;
   for (int t = 0; t < AG_TRACKS; t++) {
-    const int kit = is_kit(t);
+    const int kit = is_kit(t), kit2 = tw_kit(t, 1);
     for (int s = 0; s < AGL_SLOTS; s++) {
       ltrack *k = sl_at(t, s);
       const int own = s != lk_slot[t] && LETTERS && agp_part_kit ? agp_part_kit(t, s) : -1;   /* (each letter has sounds of its own) */
       if (own < 0 ? kit : own) for (int i = 0; i < k->nl; i++) k->tr0[i] = (int16_t)(k->tr0[i] + by);   /* (drums stay as they are) */
+#ifdef AG_TWO
+      const int own2 = s != lk_slot[t] && LETTERS && agp_part_kit ? agp_part_kit(t | 4, s) : -1;
+      if (own2 < 0 ? kit2 : own2) for (int i = 0; i < k->nl; i++) k->tr2[i] = (int16_t)(k->tr2[i] + by);
+#endif
     }
-    if (kit) { for (int i = 0; i < hi_n; i++) if (HI[ho[i]].t == t) for (int l = 0; l < AGL_LAYERS; l++) HI[ho[i]].k.tr0[l] = (int16_t)(HI[ho[i]].k.tr0[l] + by); continue; }
+    if (kit) for (int i = 0; i < hi_n; i++) if (HI[ho[i]].t == t) for (int l = 0; l < AGL_LAYERS; l++) HI[ho[i]].k.tr0[l] = (int16_t)(HI[ho[i]].k.tr0[l] + by);
+#ifdef AG_TWO
+    if (kit2) for (int i = 0; i < hi_n; i++) if (HI[ho[i]].t == t) for (int l = 0; l < AGL_LAYERS; l++) HI[ho[i]].k.tr2[l] = (int16_t)(HI[ho[i]].k.tr2[l] + by);
+#endif
     for (int j = 0; j < LP_POLY; j++) {              /* (what sounds in them goes on in the new key; what is nearly over ends) */
-      if (LN[t][j].on != 1 || ln_left(t, &LN[t][j]) < U_BEAT / 2) continue;
+      if (LN[t][j].on != 1 || (LE_IN_TWO(LN[t][j].k) ? kit2 : kit) || ln_left(t, &LN[t][j]) < U_BEAT / 2) continue;
       const int s = ct_find(SRC_LOOP, t, j);
       if (s < 0) continue;
       ct_off(s, 0.5f); LN[t][j].on = 2; lp_recut[t] = 1;
@@ -2150,7 +2206,7 @@ static void lp_rekey(void)                           /* the key moved: the loops
 #ifdef AG_LOOP_SLOTS
 /* ================================================================ the letters (ag_letters.h) ======================= */
 void (*agp_part_in)(int track, int letter);          /* (the host's: a track is at another letter now, before anything of it is heard) */
-int (*agp_part_kit)(int track, int letter);          /* its sound there is a kit; -1: it has none of its own there */
+int (*agp_part_kit)(int track, int letter);          /* its sound there is a kit (| 4: its second); -1: it has none of its own there */
 #define LT_MOD(a, L) (((a) % (L) + (L)) % (L))
 static int32_t lt_len(void)                          /* how long what goes round is, in units: the block, or the letter's longest loop; 0: nothing does */
 {
@@ -2807,7 +2863,7 @@ static int kp_track(int t, int m, agp_keep_get get, void *ctx, uint32_t n, uint3
     for (int j = 0; j < k->lp[i].n; j++) {
       const lev *e = lev_at(k, k->lp[i].ev0 + j);
       int kd = LEV_K(e);
-      if (LEV_T(e) >= L || LEV_T(e) < last || kd < LE_ON || kd > LE_LAST) return 0;
+      if (LEV_T(e) >= L || LEV_T(e) < last || LE_ODD(kd)) return 0;
       last = LEV_T(e);
     }
   }
@@ -2815,7 +2871,7 @@ static int kp_track(int t, int m, agp_keep_get get, void *ctx, uint32_t n, uint3
   k->bars = bars; k->nl = nl; k->nlap = nlap; k->st = AGL_PLAY; k->ph = 0; k->rel = 0; k->ph0 = 0; k->target = 0;
   k->ser = 0; k->full = 0;
 #ifdef AG_LOOP_SLOTS
-  for (int i = 0; i < AGL_LAYERS; i++) k->tr0[i] = (int16_t)lp_tr;   /* (as it was kept, in the key it was kept in) */
+  for (int i = 0; i < AGL_LAYERS; i++) TR_SET(k, i, lp_tr);   /* (as it was kept, in the key it was kept in) */
 #endif
   return 1;
 }
@@ -2890,14 +2946,14 @@ static const lev *ks_keyed(const ltrack *k, int p, int n)   /* piece p of a loop
 {
   static lev x[LP_CH];
   int lap = 0, same = 1;
-  for (int l = 0; l < k->nl; l++) if (k->tr0[l] != lp_tr) same = 0;
+  for (int l = 0; l < k->nl; l++) if (TR_OF(k, l, 0) != lp_tr || TR_OF(k, l, 1) != lp_tr) same = 0;
   if (same) return LEV[k->ch[p]];
   for (int i = 0; i < n; i++) {
     const int at = p * LP_CH + i;
     x[i] = LEV[k->ch[p]][i];
     while (lap + 1 < k->nlap && k->lp[lap + 1].ev0 <= at) lap++;
     const int kd = LEV_K(&x[i]);
-    if (LE_IS_ON(kd)) x[i].w1 = (x[i].w1 & ~127u) | (uint32_t)tr_note((int)(x[i].w1 & 127u), lp_tr - k->tr0[k->lp[lap].layer]);
+    if (LE_IS_ON(kd)) x[i].w1 = (x[i].w1 & ~127u) | (uint32_t)tr_note((int)(x[i].w1 & 127u), lp_tr - TR_OF(k, k->lp[lap].layer, LE_IN_TWO(kd)));
   }
   return x;
 }
