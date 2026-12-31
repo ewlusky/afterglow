@@ -261,6 +261,29 @@ final class LettersTests: XCTestCase {
     XCTAssertEqual(now[0][keys]?.second?.pack, "p:late")
   }
 
+  /// A sound picked after a song's letters came and before the first picture of them is the one that plays and is kept.
+  func testASoundPickedAsASongOpensStays() {
+    guard let (engine, stage) = made() else { return XCTFail("no engine of three views opened") }
+    play(engine, stage, 0.1)
+    lay(engine, stage, .keys, bars: 1)
+    stage.setSound(3, track: keys)
+    stage.setLevel(0.4, track: keys)
+    play(engine, stage, 0.1)
+    let kept = stage.jams.kept(stage)
+    XCTAssertEqual(kept[0][keys]?.sound, 3)
+    for two in [false, true] {
+      stage.jams.wear(kept, stage)
+      stage.setSound(two ? 7 : 6, track: keys, second: two)
+      let p = play(engine, stage, 0.1), now = stage.jams.kept(stage)[0][keys]
+      XCTAssertEqual(two ? now?.second?.sound : now?.sound, two ? 7 : 6)
+      XCTAssertEqual(engine.get(two ? GS_TWO_SOUND : GS_SOUND, keys), two ? 7 : 6)
+      XCTAssertEqual(p.strips[keys].level, 0.4, accuracy: 0.001, "the rest is the song's")
+    }
+    stage.takeOutSecond(track: keys)
+    stage.jams.wear(kept, stage)
+    XCTAssertEqual(play(engine, stage, 0.1).strips[keys].sound, 3, "nothing was picked: the song's")
+  }
+
   func testWithoutLettersNothingIsOneByItself() {
     guard let engine = made()?.0 else { return XCTFail("no engine of three views opened") }
     engine.set(GS_LOOPS_LETTERS, 0, 0)
