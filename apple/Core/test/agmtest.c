@@ -202,7 +202,7 @@ static void places(void)
   glow_set(stage, GS_FX_OFF, 1, 0); listen(stage, 48000); float on = jump(); listen(stage, 24064);
   OK(on < 2 * calm + 1e-4f && loud < 0.75 * all, "back in without a click (%.5f, by itself %.5f)", on, calm);
   glow_set(stage, GS_FX_OFF, 1, 1); listen(stage, 48000); OK(jump() < 2 * calm + 1e-4f, "and out (%.5f)", jump());
-  OK(into(1, 0, 3), "one is exchanged while it is passed by"); listen(stage, 1280); glow_set(stage, GS_FX_OFF, 1, 0); listen(stage, 9600); listen(stage, 24064);
+  OK(into(1, 0, 3), "one is exchanged while it is passed by"); listen(stage, 1280); glow_set(stage, GS_FX_OFF, 1, 0); for (int i = 0; i < 12; i++) listen(stage, 48000);   /* (the echo and the room end) */
   OK(loud < 1e-4, "and the new one is heard (%.6f)", loud);
   OK(glow_fx_clear(stage, 1), "taken out"); listen(stage, 24064); OK(loud > 0.3 * all && glow_fx_place(stage, 1) == GLOW_SLOT_EMPTY, "the player is heard again");
   glow_config cfg = { 48000, 0, 0 }; into(0, 0, 3); listen(stage, 1280); OK(glow_reopen(stage, &cfg) && glow_fx_place(stage, 0) == GLOW_SLOT_PLAYS, "opened again it is where it was");

@@ -367,12 +367,13 @@ struct SynthFacePage: View {
   @EnvironmentObject private var desk: StageDesk
 
   var body: some View {
-    if let s = desk.synth(desk.front), let face = s.of.face {
+    let place = desk.placeOpen
+    if let s = place.map({ desk.effect(at: $0) }) ?? desk.synth(desk.front), let face = s.of.face {
       let own = s.of.look, ink = own.map { Ink($0) } ?? Ink.track(desk.front), words = own.map { RGB($0.ink) } ?? Ink.cream
       VStack(spacing: 8) {
         HStack(spacing: 10) {
           Text(s.of.name).font(.look(20, .title)).lineLimit(1).accessibilityAddTraits(.isHeader)
-          if s.of.isEffect { EffectAim(track: desk.front, ink: ink, words: words) }
+          if let p = place { stands(p, ink, words) } else if s.of.isEffect { EffectAim(track: desk.front, ink: ink, words: words) }
           Spacer(minLength: 0)
           way("chevron.left", "The sound before") { desk.next(s, -1) }
           Text(s.of.sounds[s.sound].name).font(.look(17)).lineLimit(1).minimumScaleFactor(0.7).frame(width: 190)
@@ -390,6 +391,25 @@ struct SynthFacePage: View {
       // (the player in front plays another sound now)
       Ink.board.color.ignoresSafeArea().onAppear { desk.synthFace = false }
     }
+  }
+
+  /// Where the effect stands in its chain, and what can be done about it.
+  @ViewBuilder private func stands(_ p: Int, _ ink: Ink, _ words: RGB) -> some View {
+    let off = desk.chains[p]?.off ?? false, c = EffectChains.chain(of: p)
+    Menu {
+      Button { desk.moveOpen(by: -1) } label: { Label("Earlier in the chain", systemImage: "arrow.left") }.disabled(!desk.chains.canMove(p, by: -1))
+      Button { desk.moveOpen(by: 1) } label: { Label("Later in the chain", systemImage: "arrow.right") }.disabled(!desk.chains.canMove(p, by: 1))
+      Button(role: .destructive) {
+        desk.synthFace = false
+        desk.takeOut(p)
+      } label: { Label("Take it out", systemImage: "minus.circle") }
+    } label: {
+      Text("\(Seats.whole(c)), \(p % EffectChains.long + 1) of \(EffectChains.long)").font(.look(15)).foregroundColor(words.color).lineLimit(1)
+        .padding(.horizontal, 14).frame(height: 44).background(Capsule().fill(ink.button.color)).contentShape(Rectangle())
+    }
+    .fixedSize()
+    .accessibilityLabel("Where it stands")
+    way("power", off ? "Off: switch it on" : "On: switch it off") { desk.change { $0.pass(p, !off) } }.opacity(off ? 0.35 : 1)
   }
 
   private func way(_ icon: String, _ says: String, _ act: @escaping () -> Void) -> some View {

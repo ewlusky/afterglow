@@ -43,6 +43,8 @@ enum Seats {
   static func name(_ t: Int) -> String { ["Left pad", "Keys", "Right pad", "Fourth"][min(3, max(0, t))] }
   /// Inside a sentence: "the left pad".
   static func the(_ t: Int) -> String { ["the left pad", "the keys", "the right pad", "the fourth player"][min(3, max(0, t))] }
+  /// Whose a chain of effects is: a player's, or everything's.
+  static func whole(_ chain: Int) -> String { chain >= GlowStage.tracks ? "Everything" : name(chain) }
   static func short(_ t: Int) -> String { ["left pad", "keys", "right pad", "extra"][min(3, max(0, t))] }
 }
 

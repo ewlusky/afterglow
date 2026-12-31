@@ -1511,6 +1511,57 @@ final class DeskTests: XCTestCase {
     XCTAssertTrue(l.shown(loved: []).isEmpty)
   }
 
+  func testEffectsStandInChainsOfTheirOwn() throws {
+    var c = EffectChains()
+    XCTAssertTrue(c.isEmpty)
+    for i in 0..<EffectChains.long {
+      XCTAssertEqual(c.room(in: 1), 4 + i)
+      c.put("fx\(i)", at: 4 + i)
+    }
+    XCTAssertNil(c.room(in: 1), "it has four")
+    XCTAssertEqual(c.room(in: EffectChains.everything), 16)
+    XCTAssertNil(c.room(in: 9))
+    c.put("nowhere", at: EffectChains.places)
+    XCTAssertEqual(c.of.count, 4)
+    let first = try XCTUnwrap(c[4]?.key)
+    c.move(4, by: 1)
+    XCTAssertEqual(c.inChain(1).map { $0?.sound }, ["fx1", "fx0", "fx2", "fx3"])
+    XCTAssertEqual(c[5]?.key, first, "what it was turned to goes with it")
+    c.move(7, by: 1)
+    c.move(4, by: -1)
+    XCTAssertEqual(c.of.count, 4)
+    XCTAssertNil(c[8], "none leaves its chain")
+    c.pass(5, true)
+    c.exchange(5, for: "other")
+    XCTAssertEqual(c[5]?.off, true)
+    c.clear(4)
+    XCTAssertEqual(c.room(in: 1), 4, "the others stay where they are")
+    c.put("other", at: 4)
+    XCTAssertEqual(Set(c.of.values.map { $0.key }).count, 4, "the same effect twice has knobs of its own each time")
+    XCTAssertEqual(try JSONDecoder().decode(EffectChains.self, from: JSONEncoder().encode(c)), c)
+    let odd = #"{"2":{"sound":"a","tag":1,"off":false},"3":{"sound":"b","tag":1,"off":false},"99":{"sound":"c","tag":2,"off":false}}"#
+    XCTAssertEqual(try JSONDecoder().decode(EffectChains.self, from: Data(odd.utf8)).of.keys.sorted(), [2])
+  }
+
+  func testThePageKnowsWhoseChainsHaveAnEffect() throws {
+    let l = modules()
+    var c = EffectChains()
+    c.put("slap", at: 5)
+    c.put("slap", at: 17)
+    XCTAssertEqual(l.chains(with: try XCTUnwrap(l.item("e")), c), [1, EffectChains.everything])
+    XCTAssertTrue(l.chains(with: try XCTUnwrap(l.item("s")), c).isEmpty)
+  }
+
+  func testTheEngineHasAPlaceForEach() throws {
+    let engine = try XCTUnwrap(GlowEngine())
+    XCTAssertEqual(EffectChains.places, Int(GLOW_FX_PLACES))
+    XCTAssertEqual(EffectChains.long, Int(GLOW_CHAIN))
+    engine.set(GS_FX_OFF, EffectChains.places - 1, 1)
+    _ = render(engine)
+    XCTAssertEqual(engine.get(GS_FX_OFF, EffectChains.places - 1), 1)
+    XCTAssertEqual(engine.get(GS_FX_OFF, 0), 0)
+  }
+
   func testAModuleIsFoundByItsNameItsKindAndItsSounds() {
     let l = modules()
     XCTAssertEqual(l.shown(typed: "kno").first?.id, "s")

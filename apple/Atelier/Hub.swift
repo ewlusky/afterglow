@@ -75,6 +75,10 @@ struct HubList {
   func item(with sound: String) -> HubItem? { homes[sound].map { items[$0] } }
   /// Which of the four players have a sound of it. (`now`: each player's sound by its name on the shelf)
   func players(with item: HubItem, _ now: [String]) -> [Int] { now.indices.filter { self.item(with: now[$0])?.id == item.id } }
+  /// And whose chains of effects have one: a player's, or everything's (the last).
+  func chains(with item: HubItem, _ all: EffectChains) -> [Int] {
+    (0...EffectChains.everything).filter { c in all.inChain(c).contains { $0.map { self.item(with: SoundShelf.mine($0.sound))?.id == item.id } ?? false } }
+  }
 
   /// Those on a shelf (nil: on all), with a loved sound if that was asked for, that fit what was typed: first the ones whose
   /// own name or description fits, then the ones with a sound that does.

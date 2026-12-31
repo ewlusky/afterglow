@@ -132,7 +132,9 @@ An instrument's own modulation (envelopes, LFOs, what press does) is made of ord
   and one notes input.
 - Every knob is a control input by itself: don't list any.
 
-**An effect** stands on a place like an instrument and works on another player or on everything, as the player chooses. Its `render` is called
+**An effect** stands in one of the places for effects: each player has a chain of four and everything together has one, and no player is given up for
+it. There it gets no notes and none of the track's knobs, and `AGM_QUIET` when it is switched off. One with a notes input can also be put on a player
+like an instrument, whose pads and loops then play it, and works on another player or on everything, as the player chooses. Either way its `render` is called
 all the time, with that sound in `in[0]` and `in[1]`, whether or not a note is held, so:
 
 - What it is not asked to change it passes on **to the last bit** (copy it, don't filter it with a filter that is open). The app then keeps the

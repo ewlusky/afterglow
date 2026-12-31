@@ -55,6 +55,15 @@ goes onto the player in front only when that is asked for, so that looking round
 is one tap away. The list, its search and who has what are in `Hub.swift`, which is tested on Linux. A new kind of module needs a shelf there
 (`HubShelf`) and entries in `HubPage.fill`; a new module of a kind that is there needs nothing.
 
+## Effects in a chain
+
+An effect module does not take a player's place. Each player has four places for effects, one after the other, and everything together has four more;
+they stand under the players on **Modules**. A tap on an empty one shows the effects, a tap on one that is there opens its face, where it is switched
+off, moved along its chain or taken out. An effect that answers to notes (the punch-ins) can still be played as a player, from the menu beside
+"Add it". Which effect stands where is `Chains.swift` and goes with the song; the same effect in two places has knobs of its own in each.
+`Kit/GlowPlaces.swift` puts them on the engine: the effect that was there is passed by first (`GS_FX_OFF`, 5 ms), then exchanged, so nothing clicks.
+In the engine they are `ag_fx_place` (`app/ag_engine.h`), and they work before an effect that stands on a player and is aimed there.
+
 ## Not there yet
 
 - A module's light on a Lightpad, and its sockets.
