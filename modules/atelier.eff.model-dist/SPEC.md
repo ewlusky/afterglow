@@ -119,3 +119,7 @@ OK: 0 problems, 0 warnings
 Earlier runs on the same branch: pre-parity one copy 33.1 KB, load 1.80-1.91 % (loadQ8 5
 here); pre-open-table one copy 18.2 KB, load 2.65-3.00 % (loadQ8 7-8 here). `check_files.py`:
 5 sounds, 0 problems. Module-factory checker: 16 modules, 0 problems.
+
+## Moved by something else
+
+A cable can swing a knob over its whole travel many times a second. While Input or Drive moves, the ear that keeps the loudness level is quick.

@@ -103,3 +103,7 @@ Warm charcoal/amber console: `look.colors` dark brown-black back, burnt orange a
 - Threshold, make-up and pump glide from sample to sample, so turning a knob or switching Auto makes no edge.
 - `view[65]` is now the reduction in dB, whole at 24 dB, the pump included.
 - The song's beat is only used by Pump. Without a playing song it does nothing.
+
+## Moved by something else
+
+A cable can swing a knob over its whole travel many times a second. Ratio walks frame by frame.

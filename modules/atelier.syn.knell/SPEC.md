@@ -97,3 +97,7 @@ font Michroma (SIL Open Font License), as pixels. Level, attack, release, vibrat
   change. Re-run the kit check after kit updates.
 - No `save`/`restore` (0): sound and knobs are stored by the platform; no non-knob state in v1. No
   control outputs or pack (16 procedural sounds only); Lightpad lights are zero in v1.
+
+## Moved by something else
+
+A cable can swing a knob over its whole travel many times a second. Tone turned while a note rings keeps the loudness the note would have had if struck so.
