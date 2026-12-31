@@ -116,7 +116,9 @@ final class AtelierTaps: Taps {
     XCTAssertTrue(until(5) { find("Block 2, jam A", in: look())?.value.contains("Muffle") ?? false }, "no effect")
     picture("build")
     let third = try see("Block 3, jam B"), first = try see("Block 1, jam A")
-    spot(third.middle).press(forDuration: 1, thenDragTo: spot(first.middle))
+    // (as a hand does it: lifted, carried over and held there. iOS asks the place under a drag whether it takes it, and a drag let go
+    // the moment it arrives was sometimes over before a busy simulator had asked)
+    spot(third.middle).press(forDuration: 1.2, thenDragTo: spot(first.middle), withVelocity: 220, thenHoldForDuration: 1)
     XCTAssertTrue(sees("Block 1, jam B", within: 10), "the block was not moved")
     try tap("Undo in the song")
     try see("Block 1, jam A")

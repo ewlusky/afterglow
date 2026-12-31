@@ -276,7 +276,6 @@ private struct Joint: View {
 
 private struct JamLookIn: View {
   @EnvironmentObject private var jam: JamDesk
-  @EnvironmentObject private var desk: StageDesk
 
   var body: some View {
     ScrollView(.vertical, showsIndicators: false) {
