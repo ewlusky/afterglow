@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 560" width="1000" height="560">
+  <rect width="1000" height="560" fill="#0b0f14"/>
+  <rect x="25" y="15" width="590" height="190" rx="18" fill="#142029"/>
+  <rect x="730" y="10" width="230" height="190" rx="18" fill="#142029"/>
+  <g fill="none" stroke="#ff8fb3" stroke-width="4" opacity="0.5">
+    <path d="M55 170 C130 50 220 170 310 85 S490 140 575 50"/>
+    <path d="M55 145 C130 25 220 145 310 60 S490 115 575 25" opacity="0.35"/>
+  </g>
+  <g fill="none" stroke="#ffd1de" stroke-width="2" opacity="0.35">
+    <path d="M55 110 H575"/>
+    <path d="M55 185 H575"/>
+  </g>
+  <g fill="#ff8fb3" opacity="0.55">
+    <rect x="765" y="120" width="9" height="42" rx="3"/>
+    <rect x="782" y="90" width="9" height="72" rx="3"/>
+    <rect x="799" y="60" width="9" height="102" rx="3"/>
+    <rect x="816" y="102" width="9" height="60" rx="3"/>
+    <rect x="833" y="78" width="9" height="84" rx="3"/>
+    <rect x="850" y="50" width="9" height="112" rx="3"/>
+    <rect x="867" y="95" width="9" height="67" rx="3"/>
+    <rect x="884" y="70" width="9" height="92" rx="3"/>
+    <rect x="901" y="112" width="9" height="50" rx="3"/>
+    <rect x="918" y="82" width="9" height="80" rx="3"/>
+  </g>
+  <g fill="#ffd1de" opacity="0.6">
+    <circle cx="790" cy="48" r="4"/>
+    <circle cx="840" cy="38" r="3"/>
+    <circle cx="895" cy="52" r="4"/>
+    <circle cx="935" cy="42" r="3"/>
+  </g>
+  <g fill="#0d1820" stroke="#ff8fb3" stroke-width="1.5" opacity="0.55">
+    <rect x="30" y="210" width="150" height="310" rx="18"/>
+    <rect x="190" y="210" width="150" height="310" rx="18"/>
+    <rect x="350" y="210" width="150" height="310" rx="18"/>
+    <rect x="510" y="210" width="150" height="310" rx="18"/>
+    <rect x="670" y="210" width="150" height="310" rx="18"/>
+    <rect x="830" y="210" width="150" height="310" rx="18"/>
+  </g>
+  <g stroke="#ff8fb3" stroke-width="1.5" opacity="0.2" fill="none">
+    <path d="M30 368 H180"/><path d="M190 368 H340"/><path d="M350 368 H500"/>
+    <path d="M510 368 H660"/><path d="M670 368 H820"/><path d="M830 368 H980"/>
+  </g>
+  <g fill="none" stroke="#ffd1de" stroke-width="2" opacity="0.25">
+    <path d="M30 535 H970"/>
+    <path d="M30 548 H970"/>
+  </g>
+</svg>

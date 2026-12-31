@@ -485,3 +485,32 @@ static void knell_render(void *mem, float *out_l, float *out_r, int frames)
         done += n;
     }
 }
+
+/* For the face: to[0] is how fresh the last strike is, to[1] to to[12] how much rings from low to high. A real plate
+ * answers a low tone with a simple figure and a high one with an intricate one, so each mode of each note lights the
+ * two figures nearest to its frequency: 65 Hz is the first, and each is 0.62 of an octave above the one before. */
+static void knell_show(void *mem, float *to)
+{
+    const struct knell_state *st = (const struct knell_state *)mem;
+    float hit = 0.0f, sum[KL_MODES] = { 0 };
+    int vi, m;
+    for (vi = 0; vi < KL_VOICES; ++vi) {
+        const knell_voice *v = &st->voices[vi];
+        if (!v->active) continue;
+        if (v->burst > hit) hit = v->burst;
+        for (m = 0; m < KL_MODES; ++m) {
+            float ratio = knell_bar_ratios[m] * (1.0f - st->material) + knell_bell_ratios[m] * st->material;
+            float at = log2f(v->base_freq * ratio * (1.0f / 65.4f)) * (1.0f / 0.62f) + v->bend_cur * (1.0f / 7.44f);
+            float e = v->env * sqrtf(v->re[m] * v->re[m] + v->im[m] * v->im[m]), part;
+            int i;
+            at = kl_clamp(at, 0.0f, (float)(KL_MODES - 1));
+            i = (int)at;
+            if (i > KL_MODES - 2) i = KL_MODES - 2;
+            part = at - (float)i;
+            sum[i] += e * (1.0f - part);
+            sum[i + 1] += e * part;
+        }
+    }
+    to[0] = kl_clamp(1.4f * hit, 0.0f, 1.0f);
+    for (m = 0; m < KL_MODES; ++m) to[1 + m] = kl_clamp(1.5f * powf(sum[m], 0.55f), 0.0f, 1.0f);
+}
