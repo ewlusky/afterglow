@@ -1387,7 +1387,7 @@ final class StageDesk: ObservableObject {
       case "cables":
         // (the back of a module that a player has, with two cables in it)
         after(3.6) {
-          guard let s = GlowLibrary.instruments.first(where: { !$0.isEffect && $0.face != nil })?.sounds.first else { return }
+          guard let s = GlowLibrary.instruments.lazy.compactMap({ $0.sounds.first }).first(where: { !$0.isEffect && $0.instrument?.of.face != nil }) else { return }
           self.choose(s)
           after(1.4) {
             guard let s = self.synth(self.front) else { return }

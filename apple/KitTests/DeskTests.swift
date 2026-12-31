@@ -1628,6 +1628,28 @@ final class DeskTests: XCTestCase {
     XCTAssertEqual(c.into(.player(1), synth.id).count, Cables.most)
   }
 
+  /// A song from before there were cables opens as it was, with none; and one whose cables make no sense still opens.
+  func testAnOlderSongHasNoCables() throws {
+    let engine = try XCTUnwrap(GlowEngine()), stage = GlowStage(engine: engine, keep: nil)
+    var chains = EffectChains()
+    chains.put("a", at: 5)
+    var dials = Dials(reading: engine)
+    dials.tracks[1].lean = true
+    var cables = Cables()
+    XCTAssertTrue(cables.put(Cables.One(from: .wave(.sine, 4), to: .player(1), module: "m", row: "r", depth: 0.5)))
+    let song = SongBody(stage: stage.kept, dials: dials, book: ChordBook(), chains: chains, cables: cables)
+    XCTAssertEqual(try JSONDecoder().decode(SongBody.self, from: JSONEncoder().encode(song)), song)
+    var o = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(song)) as? [String: Any])
+    XCTAssertNotNil(o.removeValue(forKey: "cables"))
+    var want = song
+    want.cables = Cables()
+    XCTAssertEqual(try JSONDecoder().decode(SongBody.self, from: JSONSerialization.data(withJSONObject: o)), want, "all else is as it was")
+    for odd in ["x", 7, ["a": 1], [1, "y"]] as [Any] {
+      o["cables"] = odd
+      XCTAssertEqual(try JSONDecoder().decode(SongBody.self, from: JSONSerialization.data(withJSONObject: o)), want)
+    }
+  }
+
   func testTheEngineHasAPlaceForEach() throws {
     let engine = try XCTUnwrap(GlowEngine())
     XCTAssertEqual(EffectChains.places, Int(GLOW_FX_PLACES))

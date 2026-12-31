@@ -256,3 +256,10 @@ public struct GlowInstrument {
     }
   }
 }
+
+/// A cable's end at a copy of a module: from which of the engine's lanes (glowcore.h, GLOW_LANE_*), to which row, and how far
+/// it moves it (-1 ... 1 of its travel).
+public struct GlowWire: Equatable {
+  public let lane: Int, row: Int, depth: Double
+  public init(lane: Int, row: Int, depth: Double) { (self.lane, self.row, self.depth) = (lane, row, depth) }
+}
