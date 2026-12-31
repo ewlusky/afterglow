@@ -140,7 +140,7 @@ final class StageDesk: ObservableObject {
     }.store(in: &watching)
     model.$returning.receive(on: DispatchQueue.main).sink { [weak self] _ in self?.look() }.store(in: &watching)
     model.$packs.receive(on: DispatchQueue.main).sink { [weak self] _ in self?.wantFaces() }.store(in: &watching)
-    model.steered = { [weak self] in self?.wake() }
+    model.steered = { [weak self] s in self?.wake(s) }
     $cables.receive(on: DispatchQueue.main).sink { [weak self] _ in self?.lightSteers() }.store(in: &watching)
     model.$turned.removeDuplicates().sink { [weak self] now in self?.turned(from: model.turned, to: now) }.store(in: &watching)
     pictures.objectWillChange.receive(on: DispatchQueue.main).sink { [weak self] in self?.wake() }.store(in: &watching)
@@ -149,8 +149,8 @@ final class StageDesk: ObservableObject {
 
   /// The stage stands for the first time: what was kept is put back.
   private func begin(_ p: GlowStage.Picture) {
-    lightSteers()
     guard !ready, !p.strips.isEmpty, let engine = model?.engine else { return }
+    lightSteers()
     (new, dials) = Dials.begin(engine, .standard)
     model?.loopsFollowKey()
     model?.stage?.useLetters()
@@ -1037,6 +1037,8 @@ final class StageDesk: ObservableObject {
   /// One that was under another is the seat's own again.
   func seatAgain(_ t: Int, _ v: FingerSurface) { if seats[t]?.it !== v { seats[t] = Weak(it: v) } }
   private func wake() { for s in surfaces { s.it?.wake() } }
+  /// Only the pictures of a pad that steers: what else is on the page shows nothing of it.
+  private func wake(_ steer: GlowSteer) { for s in surfaces { if let v = s.it as? SteerSurface, v.steer === steer { v.wake() } } }
 
   /// The keys on the glass go to where the notes are that somebody plays elsewhere.
   private func followKeys() {
