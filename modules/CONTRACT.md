@@ -38,6 +38,16 @@ names may still change.
 
 A copy is one use of the module. The same module in two slots is two copies, which know nothing of each other.
 
+A player can have two sounds and go from one to the other in the middle of a phrase. Which one is up makes no difference to your copy:
+
+- It may still get notes while the other sound is up: a note ends in the copy it began in, and a loop goes on in the place it was played in. So
+  don't take a pause in the notes for the end of the song.
+- Any instrument's copy rests after about 6 s of silence with no note held: no `render`, and nothing tells it so. The next note wakes it.
+- Both sounds may be yours. Two different ones are two copies, each with its own knobs and its own load. The same sound in both places is one copy.
+- A cable stays with its module when the player flips. If both sounds are of that module, it moves the knob in both. What a player does (loud,
+  press, slide, pitch) is one lane for both sounds.
+- The app puts an effect only into a player's first place, or into the places for effects.
+
 | Call | When | Rule |
 |---|---|---|
 | `size` | first | Bytes one copy needs, up to 32 MB. 0: it can't run. Files of a pack don't count |

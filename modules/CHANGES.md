@@ -1,5 +1,10 @@
 # Changes in the module kit
 
+## 31 December 2026, later
+
+- A player can have two sounds and flip between them. No module needs a change for it. CONTRACT.md, "One copy, from start to end", says what a copy
+  notices.
+
 ## 31 December 2026
 
 - The check turns every knob again in a copy that already runs, and warns when only a new copy hears it.
