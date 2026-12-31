@@ -72,6 +72,11 @@ struct EffectChains: Codable, Equatable {
     guard canMove(place, by: n) else { return }
     (of[place], of[to]) = (of[to], of[place])
   }
+  /// What stands in two places changes sides, also from one chain to another: each keeps its knobs.
+  mutating func trade(_ a: Int, _ b: Int) {
+    guard (0..<EffectChains.places).contains(a), (0..<EffectChains.places).contains(b) else { return }
+    (of[a], of[b]) = (of[b], of[a])
+  }
   func canMove(_ place: Int, by n: Int) -> Bool {
     let to = place + n
     return of[place] != nil && to >= 0 && to / EffectChains.long == place / EffectChains.long

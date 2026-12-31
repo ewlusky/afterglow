@@ -1682,6 +1682,68 @@ final class DeskTests: XCTestCase {
     XCTAssertEqual(SoundShelf.id(SoundShelf.mine("a/b")), "a/b")
   }
 
+  // MARK: the rack
+
+  func testTheRackFitsAndEveryPlaceIsAFingersSize() {
+    for (w, h) in DeskTests.windows {
+      let l = StageLayout(width: w, height: h, touched: false), wide = l.wide ? w - 2 * l.margin - max(300, w * 0.29) : w - 2 * l.margin
+      for tall in [RackPlan.least, 312, 420] {
+        let p = RackPlan(width: wide, height: tall), all = p.players + p.places + [p.all], at = "\(Int(w))x\(Int(h)) \(tall)"
+        XCTAssertEqual(p.places.count, EffectChains.places)
+        for (i, a) in all.enumerated() {
+          XCTAssertGreaterThanOrEqual(min(a.w, a.h), 44, at)
+          XCTAssertTrue(a.x >= 0 && a.y >= 0 && a.right <= wide + 0.01 && a.foot <= tall + 0.01, at)
+          for b in all[(i + 1)...] { XCTAssertFalse(a.x < b.right - 0.01 && b.x < a.right - 0.01 && a.y < b.foot - 0.01 && b.y < a.foot - 0.01, "two lie on each other \(at)") }
+        }
+        XCTAssertGreaterThan(p.all.x, p.turn + 9 + 5 * 3, "the strands climb beside the whole \(at)")
+      }
+    }
+  }
+
+  func testWhatAFingerCarries() {
+    for l in [RackLoad.module("/module/x:y"), .place(0), .place(19)] { XCTAssertEqual(RackLoad(words: l.words), l) }
+    for s in ["", "hello", "atelier-rack:", "atelier-rack:p:20", "atelier-rack:p:-1", "atelier-rack:p:x"] { XCTAssertNil(RackLoad(words: s), s) }
+    var c = EffectChains()
+    c.put("a", at: 1)
+    c.put("b", at: 17)
+    let a = c[1]?.key
+    c.trade(1, 17)
+    XCTAssertEqual([c[1]?.sound, c[17]?.sound], ["b", "a"])
+    XCTAssertEqual(c[17]?.key, a, "its knobs go with it")
+    c.trade(17, 6)
+    XCTAssertNil(c[17])
+    c.trade(6, 99)
+    XCTAssertEqual(c[6]?.sound, "a")
+  }
+
+  func testTheBoardsOfTheShelves() {
+    let items = modules().shown(), all = HubBoard.boards(items, across: 2)
+    XCTAssertEqual(all.flatMap { $0.items }, items)
+    XCTAssertEqual(all.first?.parts, [HubBoard.Part(shelf: .synths, at: 0, long: 1), HubBoard.Part(shelf: .effects, at: 1, long: 1)])
+    XCTAssertTrue(all.allSatisfy { $0.parts.first?.at == 0 }, "each board says what begins it")
+    XCTAssertTrue(HubBoard.boards([], across: 0).isEmpty)
+    XCTAssertEqual(HubBoard.boards(items, across: 0).count, items.count)
+  }
+
+  func testEveryEffectDoesSomethingToAStrand() throws {
+    for (name, turn) in [("Big Reverb", Strand.Turn.hall), ("Room Reverb", .room), ("Bitcrusher", .crush), ("Chorus", .weave), ("Compressor", .squeeze), ("EQ", .hills), ("Flanger", .flange), ("Grain Delay", .grain),
+                         ("Noise Gate", .gate), ("Phaser", .phase), ("Punch-ins", .cut), ("Simple Delay", .echo), ("Simple Dist", .bite), ("Utility Gain", .gain), ("Zog", .bend)] {
+      XCTAssertEqual(Strand.Turn(name: name, about: ""), turn, name)
+    }
+    XCTAssertEqual(Strand.Turn(name: "Zog", about: "Repeats, like an echo in a valley."), .echo)
+    func line(_ s: Strand) -> [Double] { s.threads.flatMap { one in (0..<200).map { one.y(Double($0) / 180, 3.1) } } }
+    let plain = Strand.sound(1, loud: 1)
+    for t in Strand.Turn.allCases {
+      let s = plain.through(t), y = line(s)
+      XCTAssertTrue(s.threads.count != 1 || zip(y, line(plain)).contains { abs($0 - $1) > 0.05 }, "\(t) is seen")
+      XCTAssertTrue(y.allSatisfy { $0.isNaN || abs($0) < 4 }, "\(t)")
+      XCTAssertGreaterThan(y.filter { $0.isFinite }.count, 100, "\(t)")
+    }
+    let most = plain.through([.echo, .hall, .grain, .weave])
+    XCTAssertEqual(most.threads.count, Strand.most)
+    XCTAssertLessThan(line(Strand.sound(1, loud: 0)).map { abs($0) }.max() ?? 1, 0.1, "a silent one is nearly still")
+  }
+
   // MARK: the keys
 
   func testTheKeysFollowTheHand() {

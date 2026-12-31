@@ -2,7 +2,9 @@
 // through, and every module there is to put in their places.
 // SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
 //
-// What is listed and found: Hub.swift.
+// It is a rack: a player's sound runs along its row as a strand of light, through the effects that stand in it. Modules are
+// cartridges on shelves; the one that is picked lies in the hand. A tap does everything; a module that is held can also be carried
+// to its place. What is listed and found: Hub.swift. Where the rack's parts stand: Rack.swift. The parts and the light: RackView.swift.
 
 import SwiftUI
 import GlowKit
@@ -20,43 +22,36 @@ struct HubPage: View {
   @State private var picked: String?
   /// Whose chain an effect goes into: a player's, or everything's.
   @State private var into = 0
+  /// The empty place that was tapped: the next effect goes there.
+  @State private var aim: Int?
   /// What the players had when the page was opened.
   @State private var came: [String] = []
 
   var body: some View {
     let now = (0..<GlowStage.tracks).map { desk.shelfName($0) }, one = list.item(picked)
-    VStack(spacing: 10) {
-      HStack(spacing: 10) {
-        ForEach(0..<GlowStage.tracks, id: \.self) { t in
-          VStack(spacing: 5) {
-            HubPlace(track: t, module: list.item(with: now[t])?.name ?? "") {
-              desk.step(to: t)
-              into = t
-              picked = list.item(with: now[t])?.id
-            }
-            chain(t)
-          }
-        }
-        VStack(spacing: 5) {
-          HubAll(chosen: into == EffectChains.everything) { fillChain(EffectChains.everything) }
-          chain(EffectChains.everything)
-        }
-      }
-      .frame(height: 158)
+    Group {
       if layout.wide {
-        HStack(spacing: 12) {
-          catalogue(now)
-          detail(one, now).frame(width: min(400, layout.width * 0.35))
+        HStack(spacing: 10) {
+          GeometryReader { geo in
+            VStack(spacing: 8) {
+              rack(now).frame(height: min(420, max(RackPlan.least, geo.size.height * 0.53)))
+              shelves(now)
+            }
+          }
+          detail(one, now).frame(width: min(400, max(300, layout.width * 0.29)))
         }
       } else {
-        VStack(spacing: 10) {
-          catalogue(now)
-          detail(one, now).frame(height: layout.height * 0.36)
+        GeometryReader { geo in
+          VStack(spacing: 8) {
+            rack(now).frame(height: min(380, max(RackPlan.least, geo.size.height * 0.34)))
+            shelves(now)
+            detail(one, now).frame(height: geo.size.height * 0.35)
+          }
         }
       }
     }
     .padding(.top, 8)
-    .padding(.horizontal, layout.margin)
+    .padding(.horizontal, max(8, layout.margin - 6))
     .ignoresSafeArea(.keyboard, edges: .bottom)
     .onAppear {
       came = now
@@ -65,6 +60,7 @@ struct HubPage: View {
       if picked == nil { picked = list.item(with: now[desk.front])?.id ?? list.items.first?.id }
     }
     .onChange(of: desk.front) { _, t in into = t }
+    .onChange(of: into) { _, c in if let a = aim, EffectChains.chain(of: a) != c { aim = nil } }
     .onChange(of: model.packs.map { $0.id }) { _, _ in fill() }
     .onDisappear {
       desk.stopTrying()
@@ -74,68 +70,143 @@ struct HubPage: View {
     .fullScreenCover(isPresented: $desk.synthFace) { SynthFacePage().environmentObject(desk) }
   }
 
-  private func chain(_ c: Int) -> some View {
-    HubChain(chain: c, chosen: into == c && showsEffects) { p in
-      if desk.chains[p] == nil { fillChain(c) } else { desk.open(place: p) }
+  // MARK: the rack
+
+  private func rack(_ now: [String]) -> some View {
+    GeometryReader { geo in
+      let plan = RackPlan(width: Double(geo.size.width), height: Double(geo.size.height))
+      ZStack(alignment: .topLeading) {
+        RackPart(name: "plate", corner: 30)
+        ForEach(0..<GlowStage.tracks, id: \.self) { t in
+          RackPlayer(track: t, module: list.item(with: now[t])?.name ?? "", chosen: desk.front == t, tap: { tapped(player: t, now) }, drop: { drop($0, player: t) }).standing(plan.players[t])
+        }
+        RackWhole(chosen: into == EffectChains.everything) { fillChain(EffectChains.everything) }.standing(plan.all)
+        ForEach(0..<EffectChains.places, id: \.self) { p in
+          RackPlace(place: p, waits: aim == p, chosen: into == EffectChains.chain(of: p) && showsEffects, tap: { tapped(place: p) }, drop: { drop($0, place: p) }).standing(plan.places[p])
+        }
+        RackLight(plan: plan, turns: turns)
+        RackNames(plan: plan)
+      }
     }
-    .frame(height: 44)
   }
-  /// An empty place was tapped: the effects, to put one in.
+
+  /// What each effect that is on does to its strand.
+  private var turns: [Int: Strand.Turn] {
+    desk.chains.of.reduce(into: [:]) { all, o in
+      if !o.value.off, let of = desk.effect(at: o.key)?.of { all[o.key] = Strand.Turn(name: of.name, about: of.about) }
+    }
+  }
+
+  private func tapped(player t: Int, _ now: [String]) {
+    desk.step(to: t)
+    into = t
+    aim = nil
+    picked = list.item(with: now[t])?.id
+  }
+  private func tapped(place p: Int) {
+    if desk.chains[p] != nil { return desk.open(place: p) }
+    fillChain(EffectChains.chain(of: p))
+    aim = p
+  }
+  /// The effects, to put one in; or the ready-made chains, when those are what is being looked at.
   private func fillChain(_ c: Int) {
     if c < GlowStage.tracks { desk.step(to: c) }
     into = c
+    aim = nil
     search = ""
-    if kind != .shelf(.chains) { kind = .shelf(.effects) }
-    if !showsEffects { picked = list.shown(on: .effects).first?.id }
+    let shelf = kind == .shelf(.chains) ? HubShelf.chains : .effects
+    kind = .shelf(shelf)
+    if list.item(picked)?.shelf != shelf { picked = list.shown(on: shelf).first?.id }
   }
-  private var showsEffects: Bool { list.item(picked).map { $0.shelf == .effects || $0.shelf == .chains } ?? false }
+  private var showsEffects: Bool { list.item(picked)?.fitsPlace ?? false }
+
+  /// An effect into the place that was tapped, else into the first empty one.
+  private func add(_ sound: String, to c: Int) {
+    into = c
+    if let a = aim, EffectChains.chain(of: a) == c, desk.chains[a] == nil { desk.change { $0.put(sound, at: a) } } else { desk.add(effect: sound, to: c) }
+    aim = nil
+  }
+
+  // MARK: what a finger carries
+
+  private func drop(_ load: RackLoad, place p: Int) -> Bool {
+    let c = EffectChains.chain(of: p)
+    switch load {
+    case .place(let from):
+      guard from != p, desk.chains[from] != nil else { return false }
+      desk.change { $0.trade(from, p) }
+    case .module(let id):
+      guard let i = list.item(id), i.fitsPlace else { return false }
+      if let chain = i.chain { desk.wear(chain, on: c) } else if let s = i.first(loved: desk.finds.loved) {
+        if desk.chains[p] != nil { desk.takeOut(p) }
+        desk.change { $0.put(SoundShelf.id(s.id), at: p) }
+      }
+      picked = id
+    }
+    if c < GlowStage.tracks { desk.step(to: c) }
+    into = c
+    aim = nil
+    return true
+  }
+  private func drop(_ load: RackLoad, player t: Int) -> Bool {
+    guard case .module(let id) = load, let i = list.item(id), i.fitsPlayer, let s = i.first(loved: desk.finds.loved) else { return false }
+    desk.step(to: t)
+    into = t
+    aim = nil
+    picked = id
+    desk.put(s)
+    return true
+  }
 
   @ViewBuilder private func detail(_ one: HubItem?, _ now: [String]) -> some View {
     if let i = one {
-      HubDetail(item: i, here: list.players(with: i, now).contains(desk.front), now: now, search: search, into: $into).id(i.id)
+      HubDetail(item: i, turns: i.turns(named), here: list.players(with: i, now).contains(desk.front), now: now, search: search, tall: layout.wide, into: $into, add: add).id(i.id)
     } else {
       Text("Tap a module to see what it is and what sounds it has.").font(.look(16, .medium)).foregroundColor(Ink.quiet.color).multilineTextAlignment(.center)
-        .padding(24).frame(maxWidth: .infinity, maxHeight: .infinity).background(CutPanel().fill(Ink.board.color))
+        .padding(24).frame(maxWidth: .infinity, maxHeight: .infinity).background(RackPart(name: "tray", corner: 26))
     }
   }
 
   // MARK: every module
 
-  private func catalogue(_ now: [String]) -> some View {
+  private func shelves(_ now: [String]) -> some View {
     let shown = self.shown
-    return VStack(spacing: 8) {
-      HStack(spacing: 10) {
-        SearchField(text: $search, words: "Find a module or a sound").frame(maxWidth: 280)
+    return VStack(spacing: 2) {
+      ScrollViewReader { reader in
         ScrollView(.horizontal) {
-          HStack(spacing: 6) {
+          HStack(spacing: 7) {
+            SearchField(text: $search, words: "Find a module or a sound").frame(width: 236)
             chip("All", .all)
             chip("Loved", .loved)
             ForEach(list.shelves, id: \.self) { s in chip(s.title, .shelf(s)) }
           }
+          .padding(.horizontal, 4)
         }
         .scrollIndicators(.hidden)
+        .onChange(of: kind) { _, k in withAnimation { reader.scrollTo(k, anchor: .center) } }
       }
-      ScrollView {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 172), spacing: 10, alignment: .top)], alignment: .leading, spacing: 10) {
-          if searching || kind != .all {
-            ForEach(shown) { card($0, now) }
-          } else {
-            ForEach(list.shelves, id: \.self) { s in
-              Section {
-                ForEach(shown.filter { $0.shelf == s }) { card($0, now) }
-              } header: { Text(s.title).font(.look(17)).foregroundColor(Ink.cream.color).padding(.top, 4).accessibilityAddTraits(.isHeader) }
+      .frame(height: 46)
+      GeometryReader { geo in
+        let boards = HubBoard.boards(shown, across: Int((Double(geo.size.width) - 6) / hubBoardStep))
+        ScrollViewReader { reader in
+          ScrollView {
+            LazyVStack(spacing: 3) {
+              ForEach(boards) { b in HubBoardView(board: b) { card($0, now) } }
+            }
+            .padding(.bottom, 8)
+            if shown.isEmpty {
+              Text(searching ? "Nothing of that name. A kind, like bass or echo, finds modules too." : "Tap the heart beside a sound, and its module stands here.")
+                .font(.look(16, .medium)).foregroundColor(Ink.quiet.color).frame(maxWidth: .infinity, alignment: .leading).padding(10)
             }
           }
-        }
-        .padding(.bottom, 10)
-        if shown.isEmpty {
-          Text(searching ? "Nothing of that name. A kind, like bass or echo, finds modules too." : "Tap the heart beside a sound, and its module stands here.")
-            .font(.look(16, .medium)).foregroundColor(Ink.quiet.color).frame(maxWidth: .infinity, alignment: .leading).padding(.top, 10)
+          .scrollIndicators(.hidden)
+          .scrollDismissesKeyboard(.immediately)
+          .onChange(of: kind) { _, _ in if let first = boards.first { reader.scrollTo(first.id, anchor: .top) } }
         }
       }
-      .scrollIndicators(.hidden)
-      .scrollDismissesKeyboard(.immediately)
     }
+    .padding(10)
+    .background(RackPart(name: "tray", corner: 26))
   }
 
   private var searching: Bool { !search.trimmingCharacters(in: .whitespaces).isEmpty }
@@ -153,16 +224,20 @@ struct HubPage: View {
       kind = k
       search = ""
     } label: { Text(s) }
-      .buttonStyle(Chip(on: kind == k && !searching, size: 15, wide: false, round: 22, padding: 16))
+      .buttonStyle(RackButton(lit: kind == k && !searching, height: 44, size: 15, wide: false))
       .fixedSize()
+      .id(k)
       .accessibilityAddTraits(kind == k && !searching ? .isSelected : [])
   }
 
   private func card(_ i: HubItem, _ now: [String]) -> some View {
-    Button { picked = i.id } label: { HubCard(item: i, players: list.players(with: i, now), chains: list.chains(with: i, desk.chains), chosen: i.id == picked) }
+    Button { picked = i.id } label: { HubCard(item: i, turns: i.turns(named), players: list.players(with: i, now), chains: list.chains(with: i, desk.chains), chosen: i.id == picked) }
       .buttonStyle(Dims())
+      .draggable(RackLoad.module(i.id).words) { HubCard(item: i, turns: i.turns(named), players: [], chains: [], chosen: true).frame(width: 90, height: 84) }
       .accessibilityAddTraits(i.id == picked ? .isSelected : [])
   }
+  /// An effect of a ready-made chain, by its module's name.
+  private func named(_ module: String) -> HubItem? { list.item("/module/" + module) }
 
   private static let ready: [ReadyChain] = Bundle.main.resourceURL.flatMap { try? Data(contentsOf: $0.appendingPathComponent("modules/chains.json")) }.map(ReadyChain.read) ?? []
   /// What there is, as entries. (The sounds of all packs are thousands: read when the page opens and when a pack comes, not
@@ -210,19 +285,6 @@ private extension ReadyChain.Effect {
   var of: GlowInstrument? { GlowLibrary.instruments.lazy.compactMap { $0.sounds.first?.instrument?.of }.first { $0.id == module } }
 }
 
-/// A ready-made chain's effects side by side, each by its own drawing.
-private struct ChainArt: View {
-  let chain: ReadyChain
-  var body: some View {
-    HStack(spacing: 2) {
-      ForEach(chain.effects.indices, id: \.self) { n in
-        let of = chain.effects[n].of
-        HubArt(of: of, sign: "wand.and.rays", ink: of?.look.map { Ink($0) } ?? Ink.bone).frame(maxWidth: .infinity)
-      }
-    }
-  }
-}
-
 /// A module's drawing, as much of it as the room shows; else its colours and a sign.
 private struct HubArt: View {
   let of: GlowInstrument?
@@ -230,53 +292,87 @@ private struct HubArt: View {
   let ink: Ink
   var body: some View {
     if let i = of, let f = i.face, let art = f.art {
-      Color.clear.overlay { SynthArt(module: i.id, file: art).aspectRatio(CGFloat(1000 / f.height), contentMode: .fill) }.clipped()
+      GeometryReader { geo in
+        let k = max(Double(geo.size.width) / 1000, Double(geo.size.height) / f.height), still = HubArt.still(i, f)
+        ZStack(alignment: .topLeading) {
+          SynthArt(module: i.id, file: art).frame(width: 1000 * k, height: f.height * k)
+          ForEach(still.indices, id: \.self) { n in
+            let p = still[n].item
+            SynthArt(module: i.id, file: p.file).frame(width: p.w * k, height: p.h * k).offset(x: p.x * k, y: p.y * k).opacity(still[n].seen).blendMode(p.adds ? .plusLighter : .normal)
+          }
+        }
+        .compositingGroup()
+        .frame(width: 1000 * k, height: f.height * k, alignment: .topLeading)
+        .position(x: geo.size.width / 2, y: geo.size.height / 2)
+      }
+      .clipped()
     } else {
       LinearGradient(colors: [ink.rest.color, ink.deep.color], startPoint: .topLeading, endPoint: .bottomTrailing)
         .overlay { Image(systemName: sign).font(.system(size: 30, weight: .light)).foregroundColor(ink.high.color.opacity(0.8)) }
     }
   }
+
+  /// The pictures that lie on the drawing before anything sounds, as its first sound has its knobs: some faces are mostly those.
+  private static func still(_ i: GlowInstrument, _ f: GlowInstrument.Face) -> [(item: GlowInstrument.Item, seen: Double)] {
+    guard let knobs = i.sounds.first?.knobs else { return [] }
+    return f.items.compactMap { p in
+      guard p.what == .picture, p.by == nil, ["", "show", "fade"].contains(p.move) else { return nil }
+      let seen = p.rows.first.map { r in p.seen(p.moved(i.rows[r], knobs[r])) } ?? 1
+      return seen > 0.02 ? (item: p, seen: seen) : nil
+    }
+  }
+}
+
+private extension View {
+  /// In its box of the rack.
+  func standing(_ b: RackPlan.Box) -> some View { frame(width: b.w, height: b.h).position(x: b.midX, y: b.midY) }
 }
 
 /// One of the four players: what it has, under its name. A tap brings it to the front.
-private struct HubPlace: View {
+private struct RackPlayer: View {
   @EnvironmentObject private var desk: StageDesk
   @EnvironmentObject private var pictures: SoundPictures
   let track: Int
   let module: String
+  let chosen: Bool
   let tap: () -> Void
+  let drop: (RackLoad) -> Bool
+  @State private var over = false
 
   var body: some View {
-    let on = desk.front == track, ink = Ink.track(track), of = desk.synth(track)?.of
+    let ink = Ink.track(track), of = desk.synth(track)?.of
     Button(action: tap) {
-      ZStack(alignment: .bottomLeading) {
-        if of?.face?.art != nil {
-          HubArt(of: of, sign: "", ink: ink)
-          LinearGradient(colors: [.clear, Ink.board.color.opacity(0.92)], startPoint: .top, endPoint: .bottom)
-        } else {
-          ink.panel.color
-          SoundFace(picture: pictures.all[desk.key(track)], ink: ink, lit: on).frame(width: 74, height: 74).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing).padding(6)
+      Cartridge(colour: over ? .white : chosen ? ink.main : of?.look.map { Ink($0).main } ?? ink.rest.mix(Ink.edge, 0.5)) {
+        ZStack(alignment: .bottomLeading) {
+          if of?.face?.art != nil {
+            HubArt(of: of, sign: "", ink: ink)
+          } else {
+            ink.panel.color
+            SoundFace(picture: pictures.all[desk.key(track)], ink: ink, lit: chosen).frame(width: 58, height: 58).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing).padding(.trailing, 4)
+          }
+          LinearGradient(colors: [.clear, Ink.ground.color.opacity(0.9)], startPoint: .center, endPoint: .bottom)
         }
-        VStack(alignment: .leading, spacing: 1) {
-          Text(desk.names[track]).font(.look(17)).foregroundColor(Ink.cream.color)
-          Text(under(of)).font(.look(13.5, .medium)).foregroundColor(ink.say.color)
-        }
-        .lineLimit(1).minimumScaleFactor(0.75)
-        .padding(10)
-        Text(Seats.name(track)).font(.look(13)).foregroundColor(ink.main.light ? RGB.black.color : Color.white).lineLimit(1)
-          .padding(.horizontal, 9).frame(height: 22).background(Capsule().fill(ink.main.color))
-          .padding(8).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        if desk.isAway(track) { ProgressView().tint(Ink.cream.color).frame(maxWidth: .infinity, maxHeight: .infinity) }
       }
-      .frame(maxWidth: .infinity, maxHeight: .infinity)
-      .clipShape(CutPanel())
-      .overlay(CutPanel().stroke((on ? ink.main : Ink.edge).color, lineWidth: on ? 3 : 1.2))
+      .overlay(alignment: .topLeading) {
+        Text(Seats.name(track)).font(.look(12)).foregroundColor(ink.main.light ? RGB.black.color : Color.white).lineLimit(1).minimumScaleFactor(0.7)
+          .padding(.horizontal, 8).frame(height: 18).background(Capsule().fill(ink.main.color)).padding(.horizontal, 12).padding(.vertical, 9)
+      }
+      .overlay(alignment: .bottomLeading) {
+        VStack(alignment: .leading, spacing: 0) {
+          Text(desk.names[track]).font(.look(15)).foregroundColor(Ink.cream.color)
+          if of?.isEffect ?? false { Text(under(of)).font(.look(11.5, .medium)).foregroundColor(ink.say.color) }
+        }
+        .lineLimit(1).minimumScaleFactor(0.7).shadow(color: .black, radius: 3).padding(.horizontal, 13).padding(.bottom, 10)
+      }
+      .overlay { if desk.isAway(track) { ProgressView().tint(Ink.cream.color) } }
+      .shadow(color: ink.main.color.opacity(chosen ? 0.55 : 0), radius: 9)
       .contentShape(Rectangle())
     }
     .buttonStyle(Dims())
+    .dropDestination(for: String.self) { words, _ in words.first.flatMap(RackLoad.init(words:)).map(drop) ?? false } isTargeted: { over = $0 }
     .accessibilityElement(children: .ignore)
     .accessibilityLabel("\(Seats.name(track)): \(desk.names[track]), \(under(of))")
-    .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
+    .accessibilityAddTraits(desk.front == track ? [.isButton, .isSelected] : .isButton)
   }
 
   /// Its module; for an effect also what it works on.
@@ -287,107 +383,158 @@ private struct HubPlace: View {
   }
 }
 
-/// Everything together, beside the players: it has no sound, only effects.
-private struct HubAll: View {
+/// Everything together, where the players' strands meet: it has no sound, only effects.
+private struct RackWhole: View {
   let chosen: Bool
   let tap: () -> Void
   var body: some View {
     Button(action: tap) {
-      VStack(alignment: .leading, spacing: 1) {
-        Text("Everything").font(.look(17)).foregroundColor(Ink.cream.color)
-        Text("Effects on the whole").font(.look(13.5, .medium)).foregroundColor(Ink.quiet.color)
-      }
-      .lineLimit(1).minimumScaleFactor(0.7)
-      .padding(10)
-      .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
-      .background(CutPanel().fill(Ink.board.color))
-      .overlay(CutPanel().stroke((chosen ? Ink.cream : Ink.edge).color, lineWidth: chosen ? 3 : 1.2))
-      .contentShape(Rectangle())
+      Cartridge(colour: chosen ? .white : RGB(0xB4C2CB)) { Color.clear }
+        .overlay { Text("Everything").font(.look(15.5)).foregroundColor(Ink.cream.color).lineLimit(1).minimumScaleFactor(0.6).padding(.horizontal, 12) }
+        .shadow(color: .white.opacity(chosen ? 0.4 : 0), radius: 8)
+        .contentShape(Rectangle())
     }
     .buttonStyle(Dims())
     .accessibilityElement(children: .ignore)
     .accessibilityLabel("Everything: effects on the whole")
+    .accessibilityAddTraits(chosen ? [.isButton, .isSelected] : .isButton)
+  }
+}
+
+/// One of the places for an effect: a hole in the rack, or the effect that stands in it.
+private struct RackPlace: View {
+  @EnvironmentObject private var desk: StageDesk
+  let place: Int
+  /// It was tapped, and waits for an effect.
+  let waits: Bool
+  /// An effect that is put on goes into this chain.
+  let chosen: Bool
+  let tap: () -> Void
+  let drop: (RackLoad) -> Bool
+  @State private var over = false
+
+  var body: some View {
+    let o = desk.chains[place], of = desk.effect(at: place)?.of, c = EffectChains.chain(of: place), line = c < GlowStage.tracks ? Ink.track(c).high : Ink.cream
+    if let o = o {
+      button(o, of, line).draggable(RackLoad.place(place).words) {
+        Cartridge(colour: of?.look.map { Ink($0).main } ?? Ink.bone.main, name: of?.name ?? "Effect") { Color.clear }.frame(width: 96, height: 70)
+      }
+    } else { button(nil, nil, line) }
+  }
+
+  private func button(_ o: EffectChains.One?, _ of: GlowInstrument?, _ line: RGB) -> some View {
+    let c = EffectChains.chain(of: place)
+    return Button(action: tap) {
+      ZStack {
+        RackPart(name: "well", corner: 22).brightness(over ? 0.25 : waits ? 0.16 : 0)
+        if let o = o {
+          let ink = of?.look.map { Ink($0) } ?? Ink.bone
+          Cartridge(colour: over ? .white : ink.main, off: o.off) { LinearGradient(colors: [ink.panel.color, Ink.ground.color], startPoint: .top, endPoint: .bottom) }.padding(1)
+        } else {
+          RoundedRectangle(cornerRadius: 9, style: .continuous).stroke(line.color, lineWidth: 2).padding(10).opacity(waits || over ? 1 : 0)
+          Image(systemName: "plus").font(.system(size: 14, weight: .semibold)).foregroundColor((waits || over ? Ink.cream : chosen ? line : Ink.dim).color)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: c < GlowStage.tracks ? .bottom : .trailing).padding(c < GlowStage.tracks ? 13 : 17)
+        }
+      }
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(Dims())
+    .contextMenu {
+      if let o = o {
+        Button { desk.change { $0.pass(place, !o.off) } } label: { Label(o.off ? "Switch it on" : "Switch it off", systemImage: "power") }
+        Button(role: .destructive) { desk.takeOut(place) } label: { Label("Take it out", systemImage: "minus.circle") }
+      }
+    }
+    .dropDestination(for: String.self) { words, _ in words.first.flatMap(RackLoad.init(words:)).map(drop) ?? false } isTargeted: { over = $0 }
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel("\(Seats.whole(c)), effect \(place % EffectChains.long + 1)")
+    .accessibilityValue(o.map { (of?.name ?? "not in this version") + ($0.off ? ", off" : "") } ?? "empty")
     .accessibilityAddTraits(.isButton)
   }
 }
 
-/// The four places for effects of a player, or of everything, in the order the sound goes through them.
-private struct HubChain: View {
+/// The effects' names, over the light, and the brass ends it goes through.
+private struct RackNames: View {
   @EnvironmentObject private var desk: StageDesk
-  let chain: Int
-  /// An effect that is put on goes here.
-  let chosen: Bool
-  let tap: (Int) -> Void
-
+  let plan: RackPlan
   var body: some View {
-    let all = desk.chains.inChain(chain), line = chain < GlowStage.tracks ? Ink.track(chain).main : Ink.cream
-    HStack(spacing: 4) {
-      ForEach(all.indices, id: \.self) { n in
-        let place = chain * EffectChains.long + n
-        Button { tap(place) } label: { one(all[n], desk.effect(at: place)?.of, line) }
-          .buttonStyle(Dims())
-          .contextMenu {
-            if let o = all[n] {
-              Button { desk.change { $0.pass(place, !o.off) } } label: { Label(o.off ? "Switch it on" : "Switch it off", systemImage: "power") }
-              Button(role: .destructive) { desk.takeOut(place) } label: { Label("Take it out", systemImage: "minus.circle") }
-            }
-          }
-          .accessibilityLabel("\(Seats.whole(chain)), effect \(n + 1)")
-          .accessibilityValue(says(all[n], desk.effect(at: place)?.of))
+    ZStack(alignment: .topLeading) {
+      ForEach(0..<EffectChains.places, id: \.self) { p in
+        let b = plan.places[p], row = EffectChains.chain(of: p)
+        if row < GlowStage.tracks {
+          Image("rack-pin").resizable().frame(width: 9, height: 17).position(x: b.x - 3.5, y: plan.line(row))
+        } else {
+          Image("rack-pin").resizable().frame(width: 8, height: 21).rotationEffect(.degrees(90)).position(x: b.midX, y: b.y - 1)
+        }
+        if let o = desk.chains[p] {
+          Text((desk.effect(at: p)?.of.name ?? "Not here") + (o.off ? " off" : "")).font(.look(12)).foregroundColor(Ink.cream.color).lineLimit(1).minimumScaleFactor(0.65)
+            .shadow(color: .black, radius: 2.5).opacity(o.off ? 0.65 : 1)
+            .frame(width: max(20, b.w - 22), alignment: .leading).position(x: b.midX, y: b.foot - 18)
+        }
       }
     }
-  }
-
-  private func one(_ o: EffectChains.One?, _ of: GlowInstrument?, _ line: RGB) -> some View {
-    let shape = RoundedRectangle(cornerRadius: 9, style: .continuous)
-    return ZStack {
-      if let o = o {
-        HubArt(of: of, sign: "wand.and.rays", ink: of?.look.map { Ink($0) } ?? Ink.bone).opacity(o.off ? 0.25 : 1)
-        if o.off { Image(systemName: "power").font(.system(size: 15, weight: .bold)).foregroundColor(Ink.cream.color) }
-      } else {
-        Ink.board.color
-        Image(systemName: "plus").font(.system(size: 13, weight: .semibold)).foregroundColor((chosen ? line : Ink.quiet).color)
-      }
-    }
-    .frame(maxWidth: .infinity, maxHeight: .infinity)
-    .clipShape(shape)
-    .overlay(shape.stroke((chosen || o != nil ? line : Ink.edge).color.opacity(o?.off ?? false ? 0.4 : 1), lineWidth: chosen ? 2 : 1.2))
-    .contentShape(Rectangle())
-  }
-
-  private func says(_ o: EffectChains.One?, _ of: GlowInstrument?) -> String {
-    guard let o = o else { return "empty" }
-    return (of?.name ?? "not in this version") + (o.off ? ", off" : "")
+    .allowsHitTesting(false)
+    .accessibilityHidden(true)
   }
 }
 
+/// A board of the shelves with cartridges on it, and on its edge what they are.
+private struct HubBoardView<Card: View>: View {
+  let board: HubBoard
+  @ViewBuilder let card: (HubItem) -> Card
+  var body: some View {
+    ZStack(alignment: .bottomLeading) {
+      RackPart(name: "ledge", corner: 7).frame(height: 20).brightness(0.09)
+      HStack(spacing: 6) { ForEach(board.items) { card($0).frame(width: 90, height: 84) } }.padding(.leading, 8).padding(.bottom, 15)
+      ForEach(board.parts, id: \.at) { p in
+        Text(p.shelf.title).font(.look(12, .medium)).foregroundColor(Ink.quiet.color).lineLimit(1).minimumScaleFactor(0.75)
+          .frame(width: Double(p.long) * hubBoardStep - 8, height: 16, alignment: .leading).padding(.leading, 12 + Double(p.at) * hubBoardStep)
+          .accessibilityAddTraits(.isHeader)
+      }
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .padding(.top, 7)
+  }
+}
+private let hubBoardStep = 96.0
+
 private struct HubCard: View {
   let item: HubItem
+  let turns: [Strand.Turn]
   let players: [Int]
   let chains: [Int]
   let chosen: Bool
 
   var body: some View {
-    let of = item.instrument, look = of?.look, ink = look.map { Ink($0) } ?? Ink.bone, words = look.map { RGB($0.ink) } ?? Ink.cream
-    VStack(alignment: .leading, spacing: 0) {
-      Group { if let c = item.chain { ChainArt(chain: c) } else { HubArt(of: of, sign: item.sign, ink: ink) } }.frame(height: 78)
-        .overlay(alignment: .topTrailing) {
-          HStack(spacing: 4) { ForEach(Array(Set(players + chains)).sorted(), id: \.self) { t in Circle().fill((t < GlowStage.tracks ? Ink.track(t).main : Ink.cream).color).frame(width: 14, height: 14).overlay(Circle().stroke(Ink.table.color, lineWidth: 2)) } }.padding(7)
-        }
-      VStack(alignment: .leading, spacing: 2) {
-        Text(item.name).font(SynthFace.font(17, of?.letters ?? "")).foregroundColor(words.color).lineLimit(1).minimumScaleFactor(0.7)
-        Text(item.about).font(.look(13, .medium)).foregroundColor(words.mix(ink.panel, 0.25).color).lineLimit(2, reservesSpace: true).multilineTextAlignment(.leading)
+    let of = item.instrument, ink = of?.look.map { Ink($0) } ?? Ink.bone, who = Array(Set(players + chains)).sorted()
+    Cartridge(colour: of == nil ? RGB(item.shelf == .packs ? 0xC79A5B : 0x8496A2) : ink.main, name: item.name) { HubWindow(item: item, of: of, turns: turns, ink: ink) }
+      .overlay(alignment: .topTrailing) {
+        HStack(spacing: 3) { ForEach(who, id: \.self) { t in lamp(t < GlowStage.tracks ? Ink.track(t).main : Ink.cream) } }.padding(12)
       }
-      .padding(10)
+      .shadow(color: .white.opacity(chosen ? 0.45 : 0), radius: 8)
+      .offset(y: chosen ? -6 : 0)
+      .contentShape(Rectangle())
+      .accessibilityElement(children: .ignore)
+      .accessibilityLabel("\(item.name). \(item.about)")
+      .accessibilityValue(who.isEmpty ? "" : "on " + who.map { $0 < GlowStage.tracks ? Seats.the($0) : "everything" }.joined(separator: " and "))
+  }
+  private func lamp(_ c: RGB) -> some View { Circle().fill(c.color).frame(width: 10, height: 10).overlay(Circle().stroke(Ink.ground.color, lineWidth: 1.5)).shadow(color: c.color, radius: 4) }
+}
+
+/// What one sees of a module: what it does to a strand of light, or its own drawing.
+private struct HubWindow: View {
+  let item: HubItem
+  let of: GlowInstrument?
+  let turns: [Strand.Turn]
+  let ink: Ink
+  var now: Double?
+  var body: some View {
+    if turns.isEmpty { HubArt(of: of, sign: item.sign, ink: ink) } else {
+      ZStack {
+        LinearGradient(colors: [ink.panel.color, Ink.ground.color], startPoint: .top, endPoint: .bottom)
+        TurnSign(turns: turns, main: ink.main, high: ink.high, now: now)
+      }
     }
-    .frame(maxWidth: .infinity, alignment: .leading)
-    .background(ink.panel.color)
-    .clipShape(CutPanel(cut: 12, round: 8))
-    .overlay(CutPanel(cut: 12, round: 8).stroke((chosen ? Ink.cream : ink.rest).color, lineWidth: chosen ? 2.5 : 1))
-    .contentShape(Rectangle())
-    .accessibilityElement(children: .ignore)
-    .accessibilityLabel("\(item.name). \(item.about)")
-    .accessibilityValue(players.isEmpty && chains.isEmpty ? "" : "on " + Set(players + chains).sorted().map { $0 < GlowStage.tracks ? Seats.the($0) : "everything" }.joined(separator: " and "))
   }
 }
 
@@ -396,15 +543,22 @@ private struct HubDetail: View {
   @EnvironmentObject private var model: AtelierModel
   @EnvironmentObject private var desk: StageDesk
   let item: HubItem
+  let turns: [Strand.Turn]
   /// The player in front has it.
   let here: Bool
   let now: [String]
   let search: String
+  /// There is room for its picture.
+  let tall: Bool
   @Binding var into: Int
+  /// An effect's sound onto a chain.
+  let add: (String, Int) -> Void
+  @Environment(\.accessibilityReduceMotion) private var calm
 
   var body: some View {
     let of = item.instrument, look = of?.look, ink = look.map { Ink($0) } ?? Ink.track(desk.front), words = look.map { RGB($0.ink) } ?? Ink.cream
     VStack(alignment: .leading, spacing: 10) {
+      if tall { picture(of).frame(height: 124) }
       HStack(alignment: .top, spacing: 10) {
         VStack(alignment: .leading, spacing: 3) {
           Text(item.name).font(SynthFace.font(24, of?.letters ?? "")).foregroundColor(words.color).lineLimit(1).minimumScaleFactor(0.6).accessibilityAddTraits(.isHeader)
@@ -417,8 +571,20 @@ private struct HubDetail: View {
     }
     .padding(14)
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-    .background(CutPanel().fill(ink.panel.color))
-    .overlay(CutPanel().stroke(ink.rest.color, lineWidth: 1.2).allowsHitTesting(false))
+    .background(RackPart(name: "tray", corner: 26))
+  }
+
+  /// It moves while it lies in the hand.
+  private func picture(_ of: GlowInstrument?) -> some View {
+    let ink = of?.look.map { Ink($0) } ?? Ink.bone
+    return Cartridge(colour: of == nil ? RGB(item.shelf == .packs ? 0xC79A5B : 0x8496A2) : ink.main) {
+      if turns.isEmpty { HubWindow(item: item, of: of, turns: turns, ink: ink) } else {
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: calm)) { time in
+          HubWindow(item: item, of: of, turns: turns, ink: ink, now: calm ? nil : time.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 3600))
+        }
+      }
+    }
+    .accessibilityHidden(true)
   }
 
   @ViewBuilder private func tool(_ m: BenchModule, _ ink: Ink) -> some View {
@@ -429,7 +595,7 @@ private struct HubDetail: View {
       desk.fold(false)
       desk.benchSeek = m
     } label: { Label(there ? "Show it on the bench" : "Put it on the bench", systemImage: there ? "arrow.right" : "plus") }
-      .buttonStyle(Chip(on: !there, fill: ink.button, height: 52, size: 16.5))
+      .buttonStyle(RackButton(lit: !there, height: 52))
   }
 
   /// A ready-made chain: what is in it, and the way onto the chosen chain.
@@ -437,10 +603,10 @@ private struct HubDetail: View {
     let had = desk.chains.inChain(into).contains { $0 != nil }, back = desk.chainBefore.map { $0.chain == into && $0.id == c.id } ?? false
     HStack(spacing: 8) {
       if back {
-        Button { desk.unwear() } label: { Label("Put back what was there", systemImage: "arrow.uturn.backward") }.buttonStyle(Chip(on: true, height: 48, size: 16))
+        Button { desk.unwear() } label: { Label("Put back what was there", systemImage: "arrow.uturn.backward") }.buttonStyle(RackButton(lit: true))
       } else {
         Button { desk.wear(c, on: into) } label: { Label(had ? "Replace the chain of \(chainName(into))" : "Put it on \(chainName(into))", systemImage: "link") }
-          .buttonStyle(Chip(on: true, height: 48, size: 16))
+          .buttonStyle(RackButton(lit: true))
       }
       Menu {
         ForEach(0...EffectChains.everything, id: \.self) { t in
@@ -450,7 +616,7 @@ private struct HubDetail: View {
           }
         }
       } label: {
-        Image(systemName: "ellipsis").font(.system(size: 17, weight: .bold)).foregroundColor(words.color).frame(width: 48, height: 48).background(Capsule().fill(ink.button.color)).contentShape(Rectangle())
+        Image(systemName: "ellipsis").font(.system(size: 17, weight: .bold)).foregroundColor(words.color).frame(width: 56, height: 48).background(RackPart(name: "knob", corner: 20).colorMultiply(Ink.raised.mix(.white, 0.16).color).padding(-4)).contentShape(Rectangle())
       }
       .accessibilityLabel("Other places for it")
     }
@@ -459,7 +625,7 @@ private struct HubDetail: View {
         ForEach(c.effects.indices, id: \.self) { n in
           let e = c.effects[n], of = e.of
           HStack(spacing: 10) {
-            HubArt(of: of, sign: "wand.and.rays", ink: of?.look.map { Ink($0) } ?? Ink.bone).frame(width: 74, height: 44).clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+            chainPart(of).frame(width: 74, height: 44).clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
             VStack(alignment: .leading, spacing: 1) {
               Text(of?.name ?? e.module).font(.look(16)).foregroundColor(words.color)
               Text(e.sound).font(.look(13.5, .medium)).foregroundColor(ink.say.color)
@@ -474,6 +640,11 @@ private struct HubDetail: View {
     .scrollIndicators(.hidden)
   }
 
+  private func chainPart(_ of: GlowInstrument?) -> some View {
+    let ink = of?.look.map { Ink($0) } ?? Ink.bone
+    return TurnSign(turns: [Strand.Turn(name: of?.name ?? "", about: of?.about ?? "")], main: ink.main, high: ink.high).background(Ink.ground.color)
+  }
+
   /// The place in the chosen chain that has a sound of this module.
   private var there: Int? {
     let mine = Set(item.sounds.map { SoundShelf.id($0.id) })
@@ -484,25 +655,24 @@ private struct HubDetail: View {
     let place = there
     HStack(spacing: 8) {
       if let p = place {
-        Button { desk.open(place: p) } label: { Label("Open it", systemImage: "arrow.up.left.and.arrow.down.right") }.buttonStyle(Chip(on: true, height: 48, size: 16))
+        Button { desk.open(place: p) } label: { Label("Open it", systemImage: "arrow.up.left.and.arrow.down.right") }.buttonStyle(RackButton(lit: true))
       } else if here {
-        Button { desk.synthFace = true } label: { Label("Open it", systemImage: "arrow.up.left.and.arrow.down.right") }.buttonStyle(Chip(on: true, height: 48, size: 16))
+        Button { desk.synthFace = true } label: { Label("Open it", systemImage: "arrow.up.left.and.arrow.down.right") }.buttonStyle(RackButton(lit: true))
       } else {
-        Button { if let s = item.first(loved: desk.finds.loved) { desk.add(effect: SoundShelf.id(s.id), to: into) } } label: { Label("Add it to \(chainName(into))", systemImage: "plus") }
-          .buttonStyle(Chip(on: true, height: 48, size: 16))
+        Button { if let s = item.first(loved: desk.finds.loved) { add(SoundShelf.id(s.id), into) } } label: { Label("Add it to \(chainName(into))", systemImage: "plus") }
+          .buttonStyle(RackButton(lit: true))
       }
       Menu {
         ForEach(0...EffectChains.everything, id: \.self) { c in
           Button("Add it to \(chainName(c))") {
-            into = c
-            if let s = item.first(loved: desk.finds.loved) { desk.add(effect: SoundShelf.id(s.id), to: c) }
+            if let s = item.first(loved: desk.finds.loved) { add(SoundShelf.id(s.id), c) }
           }
         }
         Divider()
         // (one that answers to notes is played by a player of its own: its pads, its loops)
-        Button("Play it as \(Seats.the(desk.front))") { if let s = item.first(loved: desk.finds.loved) { put(s) } }
+        Button("Play it as \(Seats.the(desk.front))") { if let s = item.first(loved: desk.finds.loved) { desk.put(s) } }
       } label: {
-        Image(systemName: "ellipsis").font(.system(size: 17, weight: .bold)).foregroundColor(words.color).frame(width: 48, height: 48).background(Capsule().fill(ink.button.color)).contentShape(Rectangle())
+        Image(systemName: "ellipsis").font(.system(size: 17, weight: .bold)).foregroundColor(words.color).frame(width: 56, height: 48).background(RackPart(name: "knob", corner: 20).colorMultiply(Ink.raised.mix(.white, 0.16).color).padding(-4)).contentShape(Rectangle())
       }
       .accessibilityLabel("Other places for it")
     }
@@ -511,7 +681,7 @@ private struct HubDetail: View {
         ForEach(item.sounds(for: search)) { s in
           let id = SoundShelf.id(s.id)
           line(s, on: place.map { desk.chains[$0]?.sound == id } ?? (now[desk.front] == s.id), comes: false, ink, words) {
-            if let p = place { desk.exchange(p, for: id) } else if here { put(s) } else { desk.add(effect: id, to: into) }
+            if let p = place { desk.exchange(p, for: id) } else if here { desk.put(s) } else { add(id, into) }
           }
         }
       }
@@ -523,15 +693,15 @@ private struct HubDetail: View {
   @ViewBuilder private func player(_ here: Bool, _ of: GlowInstrument?, _ ink: Ink, _ words: RGB) -> some View {
     HStack(spacing: 8) {
       if !here {
-        Button { if let s = item.first(loved: desk.finds.loved) { put(s) } } label: { Label("Put it on \(Seats.the(desk.front))", systemImage: "plus") }
-          .buttonStyle(Chip(on: true, height: 48, size: 16))
+        Button { if let s = item.first(loved: desk.finds.loved) { desk.put(s) } } label: { Label("Put it on \(Seats.the(desk.front))", systemImage: "plus") }
+          .buttonStyle(RackButton(lit: true))
       } else if of?.face != nil {
-        Button { desk.synthFace = true } label: { Label("Open it", systemImage: "arrow.up.left.and.arrow.down.right") }.buttonStyle(Chip(on: true, height: 48, size: 16))
+        Button { desk.synthFace = true } label: { Label("Open it", systemImage: "arrow.up.left.and.arrow.down.right") }.buttonStyle(RackButton(lit: true))
       } else {
-        Button { desk.page = .sound } label: { Label("Shape it", systemImage: "dial.medium") }.buttonStyle(Chip(on: true, height: 48, size: 16))
+        Button { desk.page = .sound } label: { Label("Shape it", systemImage: "dial.medium") }.buttonStyle(RackButton(lit: true))
       }
       if let b = desk.beforeName {
-        Button { desk.putBack() } label: { Label(b, systemImage: "arrow.uturn.backward") }.buttonStyle(Chip(fill: ink.button, height: 48, size: 15, wide: false))
+        Button { desk.putBack() } label: { Label(b, systemImage: "arrow.uturn.backward") }.buttonStyle(RackButton(size: 15, wide: false))
           .accessibilityLabel("Back to \(b) on \(Seats.the(desk.front))")
       }
     }
@@ -547,7 +717,7 @@ private struct HubDetail: View {
 
   private func sound(_ s: HubItem.Sound, _ ink: Ink, _ words: RGB) -> some View {
     let on = now[desk.front] == s.id, comes = model.loading.map { SoundShelf.mine(GlowPackSound.base(of: $0)) == s.id } ?? false
-    return line(s, on: on, comes: comes, ink, words) { put(s) }
+    return line(s, on: on, comes: comes, ink, words) { desk.put(s) }
   }
 
   private func line(_ s: HubItem.Sound, on: Bool, comes: Bool, _ ink: Ink, _ words: RGB, _ act: @escaping () -> Void) -> some View {
@@ -569,8 +739,11 @@ private struct HubDetail: View {
     .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(on ? ink.button.color : Color.clear))
     .id(s.id)
   }
+}
 
-  private func put(_ s: HubItem.Sound) {
-    if let n = s.number { desk.choose(n) } else if let m = desk.mine(SoundShelf.id(s.id)) { desk.choose(m) }
+private extension StageDesk {
+  /// A sound onto the player in front.
+  func put(_ s: HubItem.Sound) {
+    if let n = s.number { choose(n) } else if let m = mine(SoundShelf.id(s.id)) { choose(m) }
   }
 }
