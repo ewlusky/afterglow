@@ -91,6 +91,16 @@ static void alone(void)
   }
   for (int i = 0; i < 4; i++) touch(i, GLOW_STEER_UP, 0, 0, 0);
   glow_steer_set(s, GLOW_STEER_HOLD, 0); run_ms(400);
+  uint32_t w[25]; int on = 0;
+  glow_steer_lights(s, 0x8160FF, w); for (int i = 0; i < 25; i++) on += (w[i] & 0xFFFFFF) != 0;
+  OK(on == 1 && w[12] >> 24 == 3, "at rest with no knobs only its middle breathes (%d lit)", on);
+  glow_steer_set(s, GLOW_STEER_SIDES, GLOW_STEER_RIGHT | GLOW_STEER_LEFT | GLOW_STEER_TOP); glow_steer_lights(s, 0x8160FF, w);
+  OK(w[14] == w[10] && (w[14] & 255) > 100 && (w[2] >> 16 & 255) > 2 * (w[22] >> 16 & 255) && (w[22] & 0xFFFFFF), "and a light on each side that has knobs, bright where they turn up");
+  touch(1, GLOW_STEER_DOWN, 200, 1000, 0); touch(1, GLOW_STEER_MOVED, 1800, 1000, 0); glow_steer_lights(s, 0x8160FF, w);
+  OK((w[4] & 255) > 200 && !(w[0] & 0xFFFFFF) && (w[14] & 255) == 255, "it fills towards the side it leans to");
+  glow_steer_set(s, GLOW_STEER_HOLD, 1); touch(1, GLOW_STEER_UP, 0, 0, 0); run_ms(300); glow_steer_lights(s, 0x8160FF, w);
+  OK(w[0] >> 24 == 3 && w[24] >> 24 == 3 && (w[0] >> 16 & 255) > 150 && w[14] >> 24 == 1 && (w[14] & 255) == 255, "held: amber corners that breathe, and the spot where it was left");
+  glow_steer_set(s, GLOW_STEER_HOLD, 0); glow_steer_set(s, GLOW_STEER_SIDES, 0); run_ms(400);
   OK(!bad && all(0, 0, 0), "20,000 fingers at random: never out of its range, and nothing is left");
   for (int i = 0; i < GLOW_LANES; i++) if (glow_lane_at(g, i) != 0 && (i < GLOW_LANE_PLAYER || i >= GLOW_LANE_HAND)) bad++;
   OK(!bad, "no other hand's lane moved, nor a module's");

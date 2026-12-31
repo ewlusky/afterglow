@@ -81,6 +81,22 @@ public final class GlowSteer {
     }
   }
 
+  /// Where it has knobs, for a Lightpad's lights: the ways that turn one up.
+  public struct Sides: OptionSet, Hashable {
+    public let rawValue: Int32
+    public init(rawValue: Int32) { self.rawValue = rawValue }
+    public static let right = Sides(rawValue: Int32(GLOW_STEER_RIGHT)), left = Sides(rawValue: Int32(GLOW_STEER_LEFT)), top = Sides(rawValue: Int32(GLOW_STEER_TOP))
+    public static let foot = Sides(rawValue: Int32(GLOW_STEER_FOOT)), deep = Sides(rawValue: Int32(GLOW_STEER_DEEP))
+  }
+  public var sides: Sides {
+    get { Sides(rawValue: glow_steer_get(raw, Int32(GLOW_STEER_SIDES))) }
+    set {
+      guard newValue != sides else { return }
+      glow_steer_set(raw, Int32(GLOW_STEER_SIDES), newValue.rawValue)
+      look()
+    }
+  }
+
   /// Everything goes back to where it stands, also what `hold` kept.
   public func letGo() {
     glow_steer_let_go(raw)

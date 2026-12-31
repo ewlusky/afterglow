@@ -41,11 +41,15 @@ enum {
   GLOW_STEER_ON,                   /* get: a finger leads */
   GLOW_STEER_X, GLOW_STEER_Y,      /* get: where it is, or where it was last, 0..2000 */
   GLOW_STEER_X0, GLOW_STEER_Y0,    /* get: and where it landed */
-  GLOW_STEER_REV                   /* get: goes up when anything above changed */
+  GLOW_STEER_REV,                  /* get: goes up when anything above changed */
+  GLOW_STEER_SIDES                 /* set, get: where it has knobs, for the lights: a bit for each way that turns one up (below) */
 };
+enum { GLOW_STEER_RIGHT = 1, GLOW_STEER_LEFT = 2, GLOW_STEER_TOP = 4, GLOW_STEER_FOOT = 8, GLOW_STEER_DEEP = 16 };
 void glow_steer_set(glow_steer *s, int what, int v);
 int glow_steer_get(const glow_steer *s, int what);
-/* the pad's 25 lights in this colour, the top left first: 0xRRGGBB | how it is lit << 24 (ag_grid.h AGRID_LOOK) */
+/* The pad's 25 lights, the top left first: 0xRRGGBB | how it is lit << 24 (ag_grid.h AGRID_LOOK). rgb: the player's colour.
+   At rest dark but for a middle that breathes and a light on each side that has knobs, bright where they turn up; under a
+   finger, or where HOLD left it, a bright spot, and the pad fills towards the side it leans to; with HOLD on, amber corners. */
 void glow_steer_lights(const glow_steer *s, uint32_t rgb, uint32_t lights[GLOW_NONNULL 25]);
 
 #if defined(__clang__)
