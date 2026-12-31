@@ -340,10 +340,24 @@ final class StageDesk: ObservableObject {
     change { $0 = now }
     chainBefore = (chain: c, id: ready.id, all: all, knobs: knobs.of.filter { k, _ in old.contains { $0.key == k } }, cables: strung)
   }
+  /// An effect in place of the one that is there, which can come back with its knobs and cables for as long.
+  func replace(_ place: Int, with sound: String) {
+    guard let old = chains[place], old.sound != sound else { return }
+    let knobs = synthKnobs, all = chains, strung = cables
+    synthKnobs.reset(old.key)
+    synthKnobs.keep(in: .standard)
+    change {
+      $0.clear(place)
+      $0.put(sound, at: place)
+    }
+    chainBefore = (chain: EffectChains.chain(of: place), id: sound, all: all, knobs: knobs.of.filter { k, _ in k == old.key }, cables: strung)
+  }
   func unwear() {
     guard let b = chainBefore else { return }
-    for o in chains.inChain(b.chain) { if let o = o { synthKnobs.reset(o.key) } }
-    for (key, of) in b.knobs { for (k, v) in of { synthKnobs.set(key, k, v) } }
+    // (an effect that stayed keeps what was turned on it since)
+    let now = Set(chains.of.values.map { $0.key }), then = Set(b.all.of.values.map { $0.key })
+    for key in now.subtracting(then) { synthKnobs.reset(key) }
+    for (key, of) in b.knobs where !now.contains(key) { for (k, v) in of { synthKnobs.set(key, k, v) } }
     synthKnobs.keep(in: .standard)
     change { $0 = b.all }
     cable { $0 = b.cables }
@@ -639,6 +653,13 @@ final class StageDesk: ObservableObject {
     }
   }
 
+  /// How loud a player is at this moment, 0 to 1, for a fader to read as it draws.
+  func meter(_ t: Int) -> () -> Double {
+    { [weak self] in
+      let live = self?.model?.live.now.peaks ?? []
+      return t < live.count ? min(1, Double(live[t]).squareRoot()) : 0
+    }
+  }
   func strip(_ t: Int) -> GlowStage.Strip? { model.flatMap { t < $0.picture.strips.count ? $0.picture.strips[t] : nil } }
 
   /// The players' sounds as a screen says them.
@@ -674,6 +695,16 @@ final class StageDesk: ObservableObject {
   func shelfName(_ t: Int) -> String {
     if let id = model?.packSound(track: t) { return SoundShelf.mine(GlowPackSound.base(of: id)) }
     return SoundShelf.own(model?.engine?.soundName(strip(t)?.sound ?? 0) ?? "")
+  }
+
+  /// The same for the place it is at: "" while nothing in that place can be heard.
+  func placeName(_ t: Int) -> String { isSilent(t) ? "" : shelfName(t) }
+  /// And for the place it is not at. Nil: that one is empty.
+  func otherName(_ t: Int) -> String? {
+    guard let stage = model?.stage, let engine = model?.engine, atSecond(t) || stage.hasSecond(t) else { return nil }
+    let second = !atSecond(t), n = Int(engine.get(second ? GS_TWO_SOUND : GS_SOUND, t)), id = stage.pack(t, second: second)
+    if n < 0 { return nil }
+    return engine.isOwn(sound: n) || id.isEmpty ? SoundShelf.own(engine.soundName(n)) : SoundShelf.mine(GlowPackSound.base(of: id))
   }
 
   /// What each player had before the sound it has now, in its first place and then in its second.
@@ -721,7 +752,7 @@ final class StageDesk: ObservableObject {
   /// one that came to a letter where it has only one sound).
   private func leaveEmpties() {
     guard let model = model else { return }
-    let picks = panel == .sounds || page == .bench && !folded && bench.now.has(.sounds)
+    let picks = panel == .sounds || page == .hub || page == .bench && !folded && bench.now.has(.sounds)
     for t in 0..<GlowStage.tracks where isEmpty(t) && !(t == front && picks) && !model.isComingSecond(t) { model.flip(track: t, toSecond: false) }
   }
 

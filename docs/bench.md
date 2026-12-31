@@ -58,11 +58,27 @@ is one tap away. The list, its search and who has what are in `Hub.swift`, which
 ## Effects in a chain
 
 An effect module does not take a player's place. Each player has four places for effects, one after the other, and everything together has four more;
-they stand under the players on **Modules**. A tap on an empty one shows the effects, a tap on one that is there opens its face, where it is switched
+they stand behind the players on **Modules**. A tap on an empty one shows the effects, a tap on one that is there opens its face, where it is switched
 off, moved along its chain or taken out. An effect that answers to notes (the punch-ins) can still be played as a player, from the menu beside
 "Add it". Which effect stands where is `Chains.swift` and goes with the song; the same effect in two places has knobs of its own in each.
 `Kit/GlowPlaces.swift` puts them on the engine: the effect that was there is passed by first (`GS_FX_OFF`, 5 ms), then exchanged, so nothing clicks.
 In the engine they are `ag_fx_place` (`app/ag_engine.h`), and they work before an effect that stands on a player and is aimed there.
+
+## The rack on Modules
+
+The page is a rack. A player's sound runs along its row as a strand of light, as high as the player is loud, through the effects that stand there, and
+each does to the strand what it does to the sound: an echo leaves threads behind it, a crusher cuts it into steps. At the right the four climb to the
+top and go down through the places of everything, wound into one. What an effect does is a drawing (`Look/Strand.swift`), found by the words a module
+uses for itself, so one that comes later has a shape too; one with no such word only bends it.
+
+Modules are cartridges on shelves. The one that is picked lies in the hand, beside the rack (under it on a narrow screen). A tap does everything: an
+empty place that is tapped waits, and the next effect goes there. A module that is held can also be carried to a place or a player, and an effect in
+the rack to another place: the two change sides. `Atelier/Rack.swift` says where everything stands, `RackView.swift` draws it. The parts in
+`Assets.xcassets/Rack` were modelled and rendered for the page; their corners stay as they are at any size.
+
+A player with two sounds has a **1 2** on its cartridge, which shows the one that is up; a tap goes to the other, and the hand then holds that one's
+module. Over the sounds of a module stand the two places of the player in front: what is picked, or carried to a player, goes to the place that is lit.
+A module on a shelf has the lamp of every player that has it in either place. Both sounds run through the player's one chain.
 
 ## Ready-made chains
 

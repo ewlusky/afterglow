@@ -259,7 +259,7 @@ final class LifecycleTests: XCTestCase {
   /// A person leaves the app while the sound is still being tried: nothing is tried until they are back, then at once.
   /// And one that starts after they left goes to sleep like any other.
   func testNothingIsTriedInTheBackground() throws {
-    try autoreleasepool {
+    autoreleasepool {
       let host = GlowHost()
       host.manualFrames = 512
       host.triesEvery = 0.05
