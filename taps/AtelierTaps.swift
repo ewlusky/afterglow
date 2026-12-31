@@ -158,12 +158,14 @@ final class AtelierTaps: Taps {
     try lay(0)
     let tile = "\(parts(0).name), \(AtelierTaps.seats[0])"
     try tap("Loops")
+    wait(2)
     let menu = { self.look().contains { $0.label == tile } }
     let rounds = 12
     var lost = 0
     for i in 0..<rounds {
       XCTAssertTrue(until(10, menu), "round \(i): there is no loop")
       try tap(tile)
+      XCTAssertTrue(sees("Clear this loop", within: 10), "round \(i): a tap on the loop opens no menu")
       try tap("Clear this loop")
       if !until(4, { !menu() && !sees("Clear this loop") }) {
         lost += 1

@@ -172,13 +172,15 @@ private struct CountOver: View {
   let track: Int
   let ink: Ink
   var body: some View {
-    if desk.count > 0, model.picture.recording == track {
-      GeometryReader { geo in
-        Text("\(desk.count)").font(.look(min(geo.size.width, geo.size.height) * 0.62, .title).monospacedDigit()).foregroundColor(ink.hot.color).opacity(0.85)
-          .frame(maxWidth: .infinity, maxHeight: .infinity)
+    Moving(moves: desk.moves) {
+      if desk.count > 0, model.picture.recording == track {
+        GeometryReader { geo in
+          Text("\(desk.count)").font(.look(min(geo.size.width, geo.size.height) * 0.62, .title).monospacedDigit()).foregroundColor(ink.hot.color).opacity(0.85)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
       }
-      .allowsHitTesting(false)
-      .accessibilityHidden(true)
     }
   }
 }

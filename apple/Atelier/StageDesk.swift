@@ -15,9 +15,9 @@ final class StageDesk: ObservableObject {
   /// The player in front: the one tapped last, or on the stage the one somebody plays. Its sound, chords and Record are
   /// what the screens are about.
   @Published private(set) var front = 1
-  @Published private(set) var line = Line(small: "")
+  var line: Line { moves.line }
   /// The way back, while the line tells of a change to the loops.
-  @Published private(set) var offer: LineOffer?
+  var offer: LineOffer? { moves.offer }
   /// What each player does, under its name.
   var states: [String] { moves.states }
   let moves = StageMoves()
@@ -65,7 +65,7 @@ final class StageDesk: ObservableObject {
   /// The engine is there and the stage stands.
   @Published private(set) var ready = false
   /// Beats of count-in still to go before the loop of `recordTrack`.
-  @Published private(set) var count = 0
+  var count: Int { moves.count }
   /// Something is heard.
   var sounds: Bool { moves.sounds }
 
@@ -176,7 +176,7 @@ final class StageDesk: ObservableObject {
     followKeys()
     jam.follow()
     let live = model.live.now, some = live.peaks.contains { $0 > 0.0004 }
-    if live.countIn != count { count = live.countIn }
+    if live.countIn != count { moves.count = live.countIn }
     if some != sounds { moves.sounds = some }
     read()
     speak()
@@ -1123,9 +1123,9 @@ final class StageDesk: ObservableObject {
   func speak() {
     guard ready else { return }
     let m = moment(), l = showLine ?? StageGuide.line(m)
-    if l != line { line = l }
+    if l != line { moves.line = l }
     let back = showLine == nil ? StageGuide.offer(m) : nil
-    if back != offer { offer = back }
+    if back != offer { moves.offer = back }
     let s = (0..<GlowStage.tracks).map { StageGuide.state($0, m, chords: dials.tracks[$0].chords, arp: dials.tracks[$0].arp) }
     if s != states { moves.states = s }
   }

@@ -183,9 +183,11 @@ struct ClickMenu: View {
 struct LineWords: View {
   @EnvironmentObject private var desk: StageDesk
   var body: some View {
-    HStack(spacing: 14) {
-      words
-      if let o = desk.offer { OfferButton(offer: o) { desk.take(o) } }
+    Moving(moves: desk.moves) {
+      HStack(spacing: 14) {
+        words
+        if let o = desk.offer { OfferButton(offer: o) { desk.take(o) } }
+      }
     }
   }
 
