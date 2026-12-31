@@ -1,4 +1,4 @@
-# atelier.eff.filter - Filter (module spec, version 2)
+# atelier.eff.filter - Filter (module spec, version 3)
 
 Effect, family `tone`. MIT, Copyright (c) 2026 Evan (ewlusky). C11 with the standard library only; no samples, no
 presets of anyone's. It grew out of the effect rack of TROPIC, part of Solstice (MIT, Copyright (c) 2026 Ahmed Sabbour).

@@ -3,7 +3,7 @@
   "kind": "effect",
   "family": "echo",
   "name": "Echo Machine",
-  "version": 2,
+  "version": 3,
   "about": "Echoes from three machines, clean, digital or tape, that darken, wobble, swoop and step back for you.",
   "tags": ["delay", "echo", "digital", "tape", "stereo"],
   "caps": { "abi": 1, "loadQ8": 16, "loadFrom": "guess" },

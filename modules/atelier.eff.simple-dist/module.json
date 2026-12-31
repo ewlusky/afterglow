@@ -3,7 +3,7 @@
   "kind": "effect",
   "family": "dirt",
   "name": "Simple Dist",
-  "version": 4,
+  "version": 5,
   "about": "An aggressive stereo distortion with drive, bass cut, tone, fuzz, bite and dry/wet mix.",
   "tags": ["distortion", "drive", "fuzz", "saturation", "dirt"],
   "caps": { "abi": 1, "loadQ8": 24, "loadFrom": "guess" },

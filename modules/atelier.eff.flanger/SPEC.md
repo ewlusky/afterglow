@@ -1,4 +1,4 @@
-# atelier.eff.flanger - Flanger (module spec, version 3)
+# atelier.eff.flanger - Flanger (module spec, version 4)
 
 Effect, family `motion`. MIT, Copyright (c) 2026 Evan (ewlusky). C11 with the standard library only; no samples, no
 presets of anyone's. It grew out of the effect rack of TROPIC, part of Solstice (MIT, Copyright (c) 2026 Ahmed Sabbour).

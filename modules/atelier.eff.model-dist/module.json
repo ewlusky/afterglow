@@ -3,7 +3,7 @@
   "kind": "effect",
   "family": "dirt",
   "name": "Drive Lab",
-  "version": 3,
+  "version": 4,
   "about": "A stereo model distortion with 25 shaping models, low/high cut ladders and mix.",
   "tags": ["distortion", "model", "drive", "dirt", "saturation"],
   "caps": { "abi": 1, "loadQ8": 32, "loadFrom": "guess" },

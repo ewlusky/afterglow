@@ -3,7 +3,7 @@
   "kind": "effect",
   "family": "dirt",
   "name": "Bitcrusher",
-  "version": 3,
+  "version": 4,
   "about": "A crunchy stereo bit and sample-rate crusher with drive, tone and dry/wet mix.",
   "tags": ["bitcrusher", "lofi", "crush", "dirt", "sample-hold", "dither", "aliasing"],
   "caps": { "abi": 1, "loadQ8": 12, "loadFrom": "guess" },

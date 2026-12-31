@@ -1,4 +1,4 @@
-# atelier.eff.bitcrusher — Bitcrusher (module spec, version 3)
+# atelier.eff.bitcrusher — Bitcrusher (module spec, version 4)
 
 - **Kind:** effect (sound input -> sound output), family `dirt`.
 - **Folder:** `modules/atelier.eff.bitcrusher/` (`module.json`, `sounds.json`, `SPEC.md`,

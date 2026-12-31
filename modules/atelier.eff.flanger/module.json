@@ -3,7 +3,7 @@
   "kind": "effect",
   "family": "motion",
   "name": "Flanger",
-  "version": 3,
+  "version": 4,
   "about": "A stereo flanger with a sweeping comb, feedback, stereo width, phase and tap invert.",
   "tags": ["flanger", "motion", "modulation", "stereo", "feedback"],
   "caps": { "abi": 1, "loadQ8": 8, "loadFrom": "guess" },

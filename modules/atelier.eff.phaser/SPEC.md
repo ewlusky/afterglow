@@ -1,4 +1,4 @@
-# atelier.eff.phaser - Phaser (module spec, version 3)
+# atelier.eff.phaser - Phaser (module spec, version 4)
 
 - **Kind:** effect (sound input -> sound output), family `motion`.
 - **Folder:** `modules/atelier.eff.phaser/` (`module.json`, `sounds.json`, `SPEC.md`,

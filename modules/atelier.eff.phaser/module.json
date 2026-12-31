@@ -3,7 +3,7 @@
   "kind": "effect",
   "family": "motion",
   "name": "Phaser",
-  "version": 3,
+  "version": 4,
   "about": "A stereo phaser that sweeps free or with the song, keeps the bass steady and can drift.",
   "tags": ["phaser", "motion", "modulation", "allpass", "stereo"],
   "caps": { "abi": 1, "loadQ8": 16, "loadFrom": "guess" },

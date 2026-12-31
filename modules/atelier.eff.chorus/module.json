@@ -3,7 +3,7 @@
   "kind": "effect",
   "family": "motion",
   "name": "Chorus",
-  "version": 3,
+  "version": 4,
   "about": "A warm stereo chorus with sweep depth, speed, width and dry/wet mix.",
   "tags": ["chorus", "modulation", "stereo", "width"],
   "caps": { "abi": 1, "loadQ8": 16, "loadFrom": "guess" },
