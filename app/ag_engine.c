@@ -276,6 +276,9 @@ const char *ag_kit_pad(int s, int pad)
 /* ================================================================ the voices ===================================== */
 typedef struct {
   uint8_t on, gate, track, kit, mono, choke, st1, st2;
+#ifdef AG_TWO
+  uint8_t two;                                            /* it plays its track's second sound */
+#endif
   int8_t note, drum;
   uint32_t id, age;
   const ag_sound *s;
@@ -608,15 +611,33 @@ static int smp_fill(voice *v, float st0, float st1, float *L, float *R, int n)
 /* a mono sound's held notes: the newest sounds, letting go of it goes back to the one before (legato) */
 typedef struct { uint32_t id; int8_t note; float press, slide, bend; } held_t;
 #define AG_HELD 8
-static held_t HELD[AG_TRACKS][AG_HELD];
-static int held_n[AG_TRACKS];
+/* (AG_TWO) a track's second sound has held notes and glided knobs of its own: at the track's number and AG_TRACKS */
+#ifdef AG_TWO
+#define KNOBS (AG_TRACKS * 2)
+#define KN(v) ((v)->track + ((v)->two ? AG_TRACKS : 0))
+#define TWO_IS(v, w) ((v)->two == (w))
+static int nt_two;                                        /* the notes started now are for the second sound (ag_note_two) */
+#else
+#define KNOBS AG_TRACKS
+#define KN(v) ((v)->track)
+#define TWO_IS(v, w) 1
+#define nt_two 0
+#endif
+static held_t HELD[KNOBS][AG_HELD];
+static int held_n[KNOBS];
 
 typedef struct { float mb[3], lvl, pan, gain; } trk_t;   /* a track's knobs as the block sees them (glided) */
-static trk_t TR[AG_TRACKS];
+static trk_t TR[KNOBS];
 static float beat_len = 26460.0f;                         /* frames a beat (the tempo) */
 static float space_g = 1.0f;                              /* SPACE: the sends' scale */
 
+#ifdef AG_TWO
+int ag_two(int track) { return ag_prm.two[track & 3].sound >= 0; }
+void ag_note_two(int on) { nt_two = on != 0; }
+static const ag_sound *track_sound(int t) { return SND((nt_two ? ag_prm.two : ag_prm.tr)[t & 3].sound); }
+#else
 static const ag_sound *track_sound(int t) { return SND(ag_prm.tr[t & 3].sound); }
+#endif
 static int is_bi(int src) { return src == S_SLIDE || (src >= S_M1 && src <= S_KEY) || src == S_RAND || src == S_LFO; }
 #ifdef AG_SYNTH_SLOTS
 /* (a slot's synth voice) more ways for a route to take its source. In sq's low four bits, 2 to 9: a source that
@@ -647,7 +668,7 @@ static float route_sum(const ag_sound *s, int dst, const float *src)   /* one de
 }
 static void note_sources(const voice *v, float *src)       /* what is known when a note starts */
 {
-  const trk_t *t = &TR[v->track];
+  const trk_t *t = &TR[KN(v)];
   for (int i = 0; i < S_N; i++) src[i] = 0;
   src[S_STRIKE] = v->strike; src[S_M1] = t->mb[0]; src[S_M2] = t->mb[1]; src[S_M3] = t->mb[2];
   src[S_KEY] = ((float)v->note - 60.0f) * (1.0f / 24.0f); src[S_RAND] = v->rnd; src[S_LIFT] = v->gate ? 0.0f : v->lift;
@@ -854,6 +875,9 @@ static void voice_start(voice *v, const ag_sound *s, int track, int note, float 
   memset(v, 0, sizeof *v);
   v->wait = nd_wait;
   v->on = 1; v->gate = 1; v->landed = 1; v->track = (uint8_t)track; v->note = (int8_t)note; v->id = id; v->age = ++v_age; v->s = s;
+#ifdef AG_TWO
+  v->two = (uint8_t)nt_two;
+#endif
   v->strike = f_clamp(strike, 0.0f, 1.0f); v->nz = nz; v->rnd = noise(&v->nz);
   v->kit = s->kit != 0; v->mono = s->mono;
   if (s->wa == W_SMP) {                                    /* a bank's sound: the zone for the note, kit or not */
@@ -888,10 +912,10 @@ static voice *mono_voice(int track, const ag_sound *s)
                                                               Or the next key finds the wrong voice: no legato but a
                                                               second note, and one of the two is never let go) */
   for (int i = 0; i < AG_VOICES; i++)
-    if (V[i].on && V[i].mono && V[i].track == track && SAME_SOUND(V[i].s, s)) { if (!V[i].leave) return &V[i]; if (!out) out = &V[i]; }
+    if (V[i].on && V[i].mono && V[i].track == track && TWO_IS(&V[i], nt_two) && SAME_SOUND(V[i].s, s)) { if (!V[i].leave) return &V[i]; if (!out) out = &V[i]; }
   return out;
 #else
-  for (int i = 0; i < AG_VOICES; i++) if (V[i].on && V[i].mono && V[i].track == track && SAME_SOUND(V[i].s, s)) return &V[i];
+  for (int i = 0; i < AG_VOICES; i++) if (V[i].on && V[i].mono && V[i].track == track && TWO_IS(&V[i], nt_two) && SAME_SOUND(V[i].s, s)) return &V[i];
   return 0;
 #endif
 }
@@ -903,7 +927,7 @@ static void held_drop(int t, uint32_t id)
 }
 static held_t *held_find(uint32_t id, int *track)
 {
-  for (int t = 0; t < AG_TRACKS; t++) for (int i = 0; i < held_n[t]; i++) if (HELD[t][i].id == id) { if (track) *track = t; return &HELD[t][i]; }
+  for (int t = 0; t < KNOBS; t++) for (int i = 0; i < held_n[t]; i++) if (HELD[t][i].id == id) { if (track) *track = t; return &HELD[t][i]; }
   return 0;
 }
 static void glide_time(voice *v)                           /* a mono sound's legato glide, with the matrix's GLIDE */
@@ -923,13 +947,16 @@ void AG_NOTE_HOOK(int on, uint32_t id, int track, int note, float v);   /* (a be
 #define HOST_QUIET 2e-5f                                   /* (-94 dB: silence) */
 typedef struct {
   ag_host h; int on;                                       /* there is one */
+#ifdef AG_TWO
+  int two;                                                 /* of its track's second sound: its knobs, level and pan */
+#endif
   int track, live, held;                                   /* where it is heard; frames it is still asked for; its notes */
   float gl, gr, mac[3], tempo, pk;                         /* the last step's gains; what it was told; how loud it is */
   uint32_t left[17];                                       /* when each channel was last let go, by count */
   int at;                                                  /* the frame of the block that the last thing said to it was for */
   int run, key, scale, root, chord;                        /* the song, as it was told */
 } hslot;
-typedef struct { uint32_t id, age; int slot, ch, note, track; float bend, press, slide; } hnote;   /* (id 0: none) */
+typedef struct { uint32_t id, age; int slot, ch, note, track, two; float bend, press, slide; } hnote;   /* (id 0: none) */
 #define HOSTS (AGB_SOUNDS + AG_FX_PLACES)                  /* the slots, and after them the effects' own places */
 static hslot HS[HOSTS];
 static struct { int run; float beat; int key, scale, root, chord; } song_now;   /* where the song is as this block begins */
@@ -975,17 +1002,20 @@ static void host_on(int k, uint32_t id, int track, int note, float strike)
   if (q->held >= 15 && own) { used &= ~(1 << own->ch); host_off(own, 0.5f); if (!n) n = own; }   /* (fifteen channels: the oldest gives way) */
   if (!n) { if (old->slot == k) used &= ~(1 << old->ch); host_off(old, 0.5f); n = old; }
   for (int c = 2; c <= 16; c++) if (!(used >> c & 1) && (!ch || (int32_t)(q->left[c] - q->left[ch]) < 0)) ch = c;
-  n->id = id; n->age = ++hs_count; n->slot = k; n->ch = ch; n->note = note; n->track = track;
+  n->id = id; n->age = ++hs_count; n->slot = k; n->ch = ch; n->note = note; n->track = track; n->two = nt_two;
   n->bend = n->press = n->slide = 0;
+#ifdef AG_TWO
+  if (q->two != nt_two) { q->two = nt_two; q->gl = q->gr = -1.0f; }
+#endif
   if (q->track != track) { q->track = track; q->gl = q->gr = -1.0f; }
   q->held++; q->live = (int)(HOST_TAIL * SR);
   int at = host_when(q);                                   /* (what the finger of the note before left on the channel goes first) */
   q->h.say(q->h.ctx, AGH_BEND, at, ch, 0, 0); q->h.say(q->h.ctx, AGH_PRESS, at, ch, 0, 0); q->h.say(q->h.ctx, AGH_SLIDE, at, ch, 0, 0);
   q->h.say(q->h.ctx, AGH_ON, at, ch, note, f_clamp(strike, 0.0f, 1.0f));
 }
-static void host_all_off(int track, int hard)              /* a track's notes (-1: every one) */
+static void host_all_off(int track, int two, int hard)     /* a track's notes, those of its second sound or of its first (track -1: every one) */
 {
-  for (int i = 0; i < AG_VOICES; i++) if (HN[i].id && (track < 0 || HN[i].track == track)) host_off(&HN[i], 0.5f);
+  for (int i = 0; i < AG_VOICES; i++) if (HN[i].id && (track < 0 || (HN[i].track == track && HN[i].two == two))) host_off(&HN[i], 0.5f);
   if (hard) for (int k = 0; k < HOSTS; k++) if (HS[k].on && HS[k].live > 0) HS[k].h.say(HS[k].h.ctx, AGH_QUIET, HS[k].at, 0, 0, 0);   /* (its own echoes ring out: asked no more, it would keep them for the next note) */
 }
 static void host_cut(int slot)                             /* the slot's instrument goes: nothing asks for it again */
@@ -998,6 +1028,9 @@ static void host_cut(int slot)                             /* the slot's instrum
 void ag_note_on(uint32_t id, int track, int note, float strike)
 {
   track &= 3;
+#ifdef AG_TWO
+  if (nt_two && !ag_two(track)) { nt_two = 0; ag_note_on(id, track, note, strike); nt_two = 1; return; }   /* (there is none) */
+#endif
   if (note < 0) note = 0;
   if (note > 127) note = 127;
 #ifdef AG_NOTE_HOOK
@@ -1006,13 +1039,13 @@ void ag_note_on(uint32_t id, int track, int note, float strike)
   const ag_sound *s = track_sound(track);
   voice *v;
 #ifdef AG_PUNCH
-  if (s->kit == KIT_PUNCH) { pn_on(id, track, drum_of(note)); return; }
+  if (s->kit == KIT_PUNCH) { pn_on(id, track | nt_two << 2, drum_of(note)); return; }
 #endif
 #ifdef AG_HOST_SLOTS
   { int k = host_at(s); if (k >= 0) { host_on(k, id, track, note, strike); return; } }
 #endif
 #ifdef AG_PARTS
-  if (s->kit && PT_ON[track]) {                            /* a pad as its part: any kit's pad, with its own knobs */
+  if (s->kit && PT_ON[track] && !nt_two) {                            /* a pad as its part: any kit's pad, with its own knobs */
     int p = drum_of(note);
     const part_t *pp = &PT[track][p];
     const ag_sound *ps = pp->sound >= 0 ? SND(pp->sound) : s;
@@ -1033,15 +1066,16 @@ void ag_note_on(uint32_t id, int track, int note, float strike)
   if (s->kit) {
     int d = drum_of(note);
     if (s->wa != W_SMP && (d == 6 || d == 8))              /* a closed hat chokes the open one */
-      for (int i = 0; i < AG_VOICES; i++) if (V[i].on && V[i].kit && V[i].track == track && V[i].drum == 10) V[i].choke = 1;
+      for (int i = 0; i < AG_VOICES; i++) if (V[i].on && V[i].kit && V[i].track == track && TWO_IS(&V[i], nt_two) && V[i].drum == 10) V[i].choke = 1;
     v = &V[voice_alloc(track)];
     voice_start(v, s, track, note, strike, id);
     return;
   }
   if (s->mono) {
-    held_drop(track, id);
-    if (held_n[track] >= AG_HELD) { for (int i = 1; i < AG_HELD; i++) HELD[track][i - 1] = HELD[track][i]; held_n[track]--; }
-    held_t *h = &HELD[track][held_n[track]++];
+    const int hk = track + nt_two * AG_TRACKS;
+    held_drop(hk, id);
+    if (held_n[hk] >= AG_HELD) { for (int i = 1; i < AG_HELD; i++) HELD[hk][i - 1] = HELD[hk][i]; held_n[hk]--; }
+    held_t *h = &HELD[hk][held_n[hk]++];
     h->id = id; h->note = (int8_t)note; h->press = 0; h->slide = 0; h->bend = 0;
     v = mono_voice(track, s);
     if (v && v->gate) {                                    /* legato: the voice glides to the new note */
@@ -1084,6 +1118,9 @@ uint32_t ag_note_age(void) { return v_age; }
 void ag_note_on_from(uint32_t id, int track, int note, float strike, int from, float secs, uint32_t before)
 {
   track &= 3;
+#ifdef AG_TWO
+  if (nt_two && !ag_two(track)) { nt_two = 0; ag_note_on_from(id, track, note, strike, from, secs, before); nt_two = 1; return; }
+#endif
   const ag_sound *s = track_sound(track);
   if (s->kit || s->mono || secs < 0.01f) { ag_note_on(id, track, note, strike); return; }
 #ifdef AG_HOST_SLOTS
@@ -1094,7 +1131,7 @@ void ag_note_on_from(uint32_t id, int track, int note, float strike, int from, f
   voice *o = 0, *v;
   for (int i = 0; i < AG_VOICES; i++) {                    /* the youngest that plays it */
     voice *w = &V[i];
-    if (!w->on || w->kit || w->track != track || !SAME_SOUND(w->s, s) || w->note != from || (int32_t)(before - w->age) < 0) continue;
+    if (!w->on || w->kit || w->track != track || !TWO_IS(w, nt_two) || !SAME_SOUND(w->s, s) || w->note != from || (int32_t)(before - w->age) < 0) continue;
 #ifdef AG_SPARE
     if (w->leave) continue;                                /* (one on its way out is no note to go on from) */
 #endif
@@ -1183,8 +1220,15 @@ void ag_note_off(uint32_t id, float lift)
   if (held_find(id, &t)) held_drop(t, id);
   voice *v = voice_of(id);
   if (!v) return;
-  if (v->mono && held_n[v->track] > 0) {                   /* back to the note held before, legato */
-    held_t *h = &HELD[v->track][held_n[v->track] - 1];
+  /* back to the note held before, legato: unless that one has a voice of its own still, begun in the sound the track had then
+     (a letter's sound comes under held fingers). Two voices of one name, and its finger would let only one of them go */
+#ifdef AG_LOOP_SLOTS
+  const int apart = held_n[KN(v)] > 0 && voice_of(HELD[KN(v)][held_n[KN(v)] - 1].id) != 0;
+#else
+  enum { apart = 0 };                                      /* (no letters) */
+#endif
+  if (v->mono && held_n[KN(v)] > 0 && !apart) {
+    held_t *h = &HELD[KN(v)][held_n[KN(v)] - 1];
     v->id = h->id; v->note = h->note; v->target = (float)(h->note + v->s->oct);
     v->press_t = h->press; touch_at(v, h->bend, h->slide);
 #ifdef AG_PRESS
@@ -1197,12 +1241,12 @@ void ag_note_off(uint32_t id, float lift)
 }
 void ag_all_off(int hard)
 {
-  for (int t = 0; t < AG_TRACKS; t++) held_n[t] = 0;
+  for (int t = 0; t < KNOBS; t++) held_n[t] = 0;
 #ifdef AG_PUNCH
   pn_all_off(-1);
 #endif
 #ifdef AG_HOST_SLOTS
-  host_all_off(-1, hard);
+  host_all_off(-1, 0, hard);
 #endif
   for (int i = 0; i < AG_VOICES; i++) {
     voice *v = &V[i];
@@ -1214,14 +1258,19 @@ void ag_all_off(int hard)
 }
 void ag_track_off(int track)
 {
-  held_n[track & 3] = 0;
+#ifdef AG_TWO
+  const int two = track >> 2 & 1;
+#else
+  enum { two = 0 };
+#endif
+  held_n[(track & 3) + two * AG_TRACKS] = 0;
 #ifdef AG_PUNCH
-  pn_all_off(track & 3);
+  pn_all_off((track & 3) | two << 2);
 #endif
 #ifdef AG_HOST_SLOTS
-  host_all_off(track & 3, 0);
+  host_all_off(track & 3, two, 0);
 #endif
-  for (int i = 0; i < AG_VOICES; i++) if (V[i].on && V[i].track == (track & 3)) voice_release(&V[i], 0.5f);
+  for (int i = 0; i < AG_VOICES; i++) if (V[i].on && V[i].track == (track & 3) && TWO_IS(&V[i], two)) voice_release(&V[i], 0.5f);
 }
 
 /* ================================================================ rendering ====================================== */
@@ -1345,7 +1394,7 @@ static inline float bow(float q, float lb, float iv)
 static void voice_synth(voice *v, bus_t *b, int o, int n)
 {
   const ag_sound *s = v->s;
-  const trk_t *t = &TR[v->track];
+  const trk_t *t = &TR[KN(v)];
   const float dts = (float)n * ISR;
   float src[S_N], D[D_N], lvl = 1.0f;
   int i;
@@ -1681,7 +1730,7 @@ static inline float drum_tail(float t, float a) { (void)a; return t < 6.0f ? 1.0
 /* a drum voice, one step (FINGERPAINT's drums, with the kit's macros: TUNE, DECAY, GRIT) */
 static void voice_drum(voice *v, bus_t *b, int o, int n)
 {
-  const ag_sound *s = v->s; const trk_t *t = &TR[v->track];
+  const ag_sound *s = v->s; const trk_t *t = &TR[KN(v)];
   const drumdef *d = &DRUMS[v->drum & 15]; const kitdef *kt = &KITS[(s->kit - 1) % 3];
   float dts = (float)n * ISR;
   touch_step(v);
@@ -1752,7 +1801,7 @@ static void voice_drum(voice *v, bus_t *b, int o, int n)
 /* what an instrument of the host's is told before each block */
 static void host_tell(hslot *q)
 {
-  const trk_t *t = &TR[q->track];
+  const trk_t *t = &TR[KN(q)];
   if (q < HS + AGB_SOUNDS) for (int m = 0; m < 3; m++) if (q->mac[m] != t->mb[m]) { q->mac[m] = t->mb[m]; q->h.say(q->h.ctx, AGH_MACRO, 0, 0, m, t->mb[m]); }
   float tempo = f_clamp(ag_prm.tempo, 40.0f, 240.0f);
   if (q->tempo != tempo) { q->tempo = tempo; q->h.say(q->h.ctx, AGH_TEMPO, 0, 0, 0, tempo); }
@@ -1770,7 +1819,7 @@ static void host_render(bus_t *b, int nf)
     hslot *q = &HS[k];
     if (q->h.fx) continue;                                 /* (an effect: ins_run) */
     if (!q->on || q->live <= 0) { q->at = 0; continue; }
-    const trk_t *t = &TR[q->track];
+    const trk_t *t = &TR[KN(q)];
     float pan = f_clamp(t->pan, -1.0f, 1.0f), pk = 0;
     host_tell(q);
     float g = BANK_SND[k].gain * t->gain;                  /* (as a voice: its middle is unity on both sides) */
@@ -2035,6 +2084,10 @@ void ag_engine_init(float sr)
     p->sound = DEF[i]; p->m[0] = p->m[1] = p->m[2] = 0.5f; p->level = 0.8f; p->pan = 0; p->mute = 0;
     TR[i].mb[0] = TR[i].mb[1] = TR[i].mb[2] = 0; TR[i].lvl = 0.8f; TR[i].pan = 0; TR[i].gain = 0.8f;
   }
+#ifdef AG_TWO
+  nt_two = 0;
+  for (int i = 0; i < AG_TRACKS; i++) { ag_prm.two[i] = ag_prm.tr[i]; ag_prm.two[i].sound = -1; TR[AG_TRACKS + i] = TR[i]; }
+#endif
   ag_prm.space = 0.5f; ag_prm.volume = 0.8f; ag_prm.feel = 0; ag_prm.tempo = 100.0f; ag_prm.room = 1.0f;
   beat_len = sr * 60.0f / 100.0f;
   ec_time = beat_len * 0.375f; while (ec_time > AG_ECHO_N - 8) ec_time *= 0.5f;
@@ -2287,19 +2340,25 @@ void ag_block_begin(int frames)
   beat_len = SR * 60.0f / tempo;
   float sp = f_clamp(ag_prm.space, 0.0f, 1.0f);
   space_g = sp < 0.5f ? 2.0f * sp : 1.0f + 2.0f * (sp - 0.5f);
-  for (int t = 0; t < AG_TRACKS; t++) {                    /* the knobs glide: no step where a block begins */
+  for (int k = 0; k < KNOBS; k++) {                        /* the knobs glide: no step where a block begins */
+#ifdef AG_TWO
+    const int t = k & 3;                                   /* (a second sound's are its own; what moves or mutes the track is for both) */
+    const ag_track_prm *p = k < AG_TRACKS ? &ag_prm.tr[t] : &ag_prm.two[t];
+#else
+    const int t = k;
     const ag_track_prm *p = &ag_prm.tr[t];
-    trk_t *q = &TR[t];
+#endif
+    trk_t *q = &TR[k];
 #ifdef AG_HUB
     for (int m = 0; m < 3; m++) {
       float want = f_clamp(p->m[m] + ag_mod[AGM_MACRO + (t | (m << 2))], 0.0f, 1.0f);
       want = (want - 0.5f) * 2.0f;
       q->mb[m] += (want - q->mb[m]) * BLK_GLIDE; q->mb[m] = snap0(q->mb[m]);
     }
-    float lv = p->mute ? 0.0f : f_clamp(p->level + ag_mod[AGM_LEVEL + t], 0.0f, 1.0f);
+    float lv = ag_prm.tr[t].mute ? 0.0f : f_clamp(p->level + ag_mod[AGM_LEVEL + t], 0.0f, 1.0f);
 #else
     for (int m = 0; m < 3; m++) { float want = (f_clamp(p->m[m], 0.0f, 1.0f) - 0.5f) * 2.0f; q->mb[m] += (want - q->mb[m]) * BLK_GLIDE; q->mb[m] = snap0(q->mb[m]); }
-    float lv = p->mute ? 0.0f : f_clamp(p->level, 0.0f, 1.0f);
+    float lv = ag_prm.tr[t].mute ? 0.0f : f_clamp(p->level, 0.0f, 1.0f);
 #endif
 #ifdef AG_LOOP_SLOTS
     lv *= ag_prm.ride.part[t];                             /* (how loud its block of the arrangement has it) */

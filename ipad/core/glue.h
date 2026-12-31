@@ -68,6 +68,12 @@ enum {
   GS_PART_LEVEL = 76, GS_PART_ROLE = 77,
   /* (AG_GROOVE) the groove: its track, its style, a group's fader (a = the group), SWING, VARY, its lanes (a bit a pad) */
   GS_GV_TRACK = 80, GS_GV_STYLE = 81, GS_GV_DENS = 82, GS_GV_SWING = 83, GS_GV_VARY = 84, GS_GV_LANES = 85,
+  /* (AG_TWO: the native apps) a track's second sound, beside its first */
+  GS_TWO_PAN = 78,             /* GS_TWO_*: as GS_SOUND, GS_MACRO, GS_LEVEL and GS_PAN are for the first */
+  GS_TWO = 86,                 /* a = the track, 1: the fingers play its second sound (with none there, its first). What is held and
+                                  what the loop plays goes on as it began */
+  GS_TWO_SOUND = 87,           /* -1: none, as it comes. PE_TRACK_OFF with track | 4 when it changes */
+  GS_TWO_MACRO = 88, GS_TWO_LEVEL = 89,
   /* g_get only: what this build has */
   GS_N_VOICES = 90, GS_N_FX_SLOTS = 91, GS_N_GROOVE_STYLES = 92, GS_PE_LAST = 93
 };
