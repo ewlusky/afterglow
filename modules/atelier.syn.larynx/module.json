@@ -1,57 +1,79 @@
 {
   "id": "atelier.syn.larynx",
   "kind": "sound",
-  "family": "keys",
+  "family": "voice",
   "name": "Larynx",
   "version": 1,
-  "about": "Not described yet.",
-  "tags": ["example", "fm", "bell"],
-  "caps": { "abi": 1, "loadQ8": 8, "loadFrom": "guess" },
+  "about": "A wordless voice: every note is a throat that sings from vowel to vowel, hums, whispers, growls.",
+  "tags": ["voice", "vowel", "formant", "choir", "creature", "breath", "talkbox"],
+  "caps": { "abi": 1, "loadQ8": 16, "loadFrom": "guess" },
   "rows": [
-    { "key": "bright",  "index": 0, "name": "Bright",  "def": 1.5,  "min": 0,     "max": 6,  "unit": "ratio", "main": true },
-    { "key": "ratio",   "index": 1, "name": "Colour",  "def": 2,    "min": 0.5,   "max": 8,  "unit": "ratio", "curve": "log", "main": true },
-    { "key": "attack",  "index": 2, "name": "Attack",  "def": 0.01, "min": 0.004, "max": 4,  "unit": "s", "curve": "log", "main": true },
-    { "key": "release", "index": 3, "name": "Release", "def": 0.6,  "min": 0.02,  "max": 8,  "unit": "s", "curve": "log", "main": true },
-    { "key": "width",   "index": 4, "name": "Width",   "def": 0.5,  "min": 0,     "max": 1,  "unit": "norm" },
-    { "key": "level",   "index": 5, "name": "Level",   "def": 0.7,  "min": 0,     "max": 1,  "unit": "norm" }
+    { "key": "vowel",   "index": 0,  "name": "Vowel",   "def": 0,    "min": 0,     "max": 1,  "unit": "norm", "main": true },
+    { "key": "throat",  "index": 1,  "name": "Throat",  "def": 1,    "min": 0.5,   "max": 2,  "unit": "ratio", "curve": "log", "main": true },
+    { "key": "breath",  "index": 2,  "name": "Breath",  "def": 0.28, "min": 0,     "max": 1,  "unit": "norm", "main": true },
+    { "key": "rough",   "index": 3,  "name": "Rough",   "def": 0.12, "min": 0,     "max": 1,  "unit": "norm", "main": true },
+    { "key": "vib",     "index": 4,  "name": "Vibrato","def": 0.22, "min": 0,     "max": 1,  "unit": "norm", "main": true },
+    { "key": "focus",   "index": 5,  "name": "Focus",   "def": 0.35, "min": 0,     "max": 1,  "unit": "norm", "main": true },
+    { "key": "choir",   "index": 6,  "name": "Choir",   "def": 0,    "min": 0,     "max": 1,  "unit": "norm", "main": true },
+    { "key": "metal",   "index": 7,  "name": "Metal",   "def": 0,    "min": 0,     "max": 1,  "unit": "norm", "main": true },
+    { "key": "attack",  "index": 8,  "name": "Attack",  "def": 0.02, "min": 0.004, "max": 2,  "unit": "s", "curve": "log" },
+    { "key": "release", "index": 9,  "name": "Release", "def": 0.6,  "min": 0.05,  "max": 4,  "unit": "s", "curve": "log" },
+    { "key": "width",   "index": 10, "name": "Width",   "def": 0.5,  "min": 0,     "max": 1,  "unit": "norm" },
+    { "key": "level",   "index": 11, "name": "Level",   "def": 0.8,  "min": 0,     "max": 1,  "unit": "norm" }
   ],
   "ports": [
     { "key": "notes", "name": "Notes", "kind": "notes", "dir": "in" },
-    { "key": "out", "name": "Out", "kind": "sound", "dir": "out" },
-    { "key": "loud", "name": "Loudness", "kind": "control", "dir": "out", "min": 0 }
+    { "key": "out",   "name": "Out",   "kind": "sound", "dir": "out" },
+    { "key": "loud",  "name": "Loudness", "kind": "control", "dir": "out", "min": 0 },
+    { "key": "mouth", "name": "Mouth place", "kind": "control", "dir": "out", "min": 0 }
   ],
   "faces": {
     "panel": [
-      { "name": "Tone", "sections": [
-        { "name": "Colour", "items": [ { "as": "knob", "row": "bright" }, { "as": "knob", "row": "ratio" } ] },
-        { "name": "Shape", "items": [ { "as": "knob", "row": "attack" }, { "as": "knob", "row": "release" } ] },
+      { "name": "Mouth", "sections": [
+        { "name": "Vowels", "items": [
+          { "as": "knob", "row": "vowel" }, { "as": "knob", "row": "throat" },
+          { "as": "knob", "row": "focus" }, { "as": "knob", "row": "metal" } ] },
+        { "name": "Voice", "items": [
+          { "as": "knob", "row": "breath" }, { "as": "knob", "row": "rough" },
+          { "as": "knob", "row": "vib" }, { "as": "knob", "row": "choir" } ] } ] },
+      { "name": "Singer", "sections": [
+        { "name": "Times", "items": [ { "as": "knob", "row": "attack" }, { "as": "knob", "row": "release" } ] },
         { "name": "Out", "items": [ { "as": "knob", "row": "width" }, { "as": "knob", "row": "level" } ] } ] }
     ],
-    "lightpad": { "as": "field", "x": "ratio", "y": "bright" }
+    "lightpad": { "as": "field", "x": "vowel", "y": "throat", "press": "breath" },
+    "pencil": {
+      "press":   { "row": "breath",  "amount": 0.5 },
+      "tilt":    { "row": "vowel",   "amount": 0.6 },
+      "roll":    { "row": "throat",  "amount": 0.5 },
+      "assign":  true
+    }
   },
   "look": {
-    "colors": { "back": "#141021", "panel": "#201a33", "ink": "#f3ecff", "accent": "#ff8a5c", "glow": "#ffd27a" },
-    "knob": "cap", "letters": "round",
-    "face": { "height": 420, "art": "art/face.svg", "items": [
-      { "as": "curve", "view": [0, 64], "x": 60, "y": 60, "w": 520, "h": 180, "color": "#ffd27a" },
-      { "as": "picture", "file": "art/sun.svg", "x": 700, "y": 30, "w": 220, "h": 220, "by": 64, "move": "grow", "to": 1.25 },
-      { "as": "knob", "row": "bright",  "x": 60,  "y": 270, "w": 130, "h": 130 },
-      { "as": "knob", "row": "ratio",   "x": 230, "y": 270, "w": 130, "h": 130 },
-      { "as": "knob", "row": "attack",  "x": 400, "y": 270, "w": 130, "h": 130 },
-      { "as": "knob", "row": "release", "x": 570, "y": 270, "w": 130, "h": 130 },
-      { "as": "picture", "file": "art/dial.svg", "x": 740, "y": 270, "w": 90, "h": 90, "row": "width", "move": "turn", "to": 270 },
-      { "as": "knob", "row": "width", "x": 740, "y": 270, "w": 90, "h": 90, "style": "none" },
-      { "as": "value", "row": "width", "x": 740, "y": 362, "w": 90, "h": 22, "size": 18, "align": "center" },
-      { "as": "text", "text": "Width", "x": 740, "y": 386, "w": 90, "h": 22, "size": 18, "align": "center" },
-      { "as": "picture", "file": "art/dial.svg", "x": 860, "y": 270, "w": 90, "h": 90, "row": "level", "move": "turn", "to": 270 },
-      { "as": "knob", "row": "level", "x": 860, "y": 270, "w": 90, "h": 90, "style": "none" },
-      { "as": "value", "row": "level", "x": 860, "y": 362, "w": 90, "h": 22, "size": 18, "align": "center" },
-      { "as": "text", "text": "Level", "x": 860, "y": 386, "w": 90, "h": 22, "size": 18, "align": "center" } ] }
+    "colors": { "back": "#1c0f14", "panel": "#2b1521", "ink": "#ffe7cf", "accent": "#ff7059", "glow": "#ffc45e" },
+    "knob": "dot", "letters": "serif",
+    "face": { "height": 660, "art": "art/face.svg", "items": [
+      { "as": "curve", "view": [0, 64], "x": 140, "y": 250, "w": 380, "h": 140, "color": "#ffc45e", "draw": "mirror", "glow": true },
+      { "as": "curve", "view": [64, 32], "x": 140, "y": 465, "w": 380, "h": 70, "color": "#ff7059", "draw": "bars", "glow": true },
+      { "as": "knob", "row": "vowel", "x": 690, "y": 105, "w": 200, "h": 200, "style": "arc" },
+      { "as": "value", "row": "vowel", "x": 590, "y": 310, "w": 170, "h": 24, "size": 18, "align": "right" },
+      { "as": "text", "text": "Vowel", "x": 590, "y": 336, "w": 170, "h": 22, "size": 18, "align": "right" },
+      { "as": "knob", "row": "throat", "x": 730, "y": 370, "w": 120, "h": 120 },
+      { "as": "value", "row": "throat", "x": 730, "y": 494, "w": 120, "h": 24, "size": 18, "align": "center" },
+      { "as": "text", "text": "Throat", "x": 730, "y": 520, "w": 120, "h": 22, "size": 18, "align": "center" },
+      { "as": "knob", "row": "breath", "x": 60,  "y": 550, "w": 90, "h": 90 },
+      { "as": "knob", "row": "rough",  "x": 170, "y": 550, "w": 90, "h": 90 },
+      { "as": "knob", "row": "vib",    "x": 280, "y": 550, "w": 90, "h": 90 },
+      { "as": "knob", "row": "choir",  "x": 390, "y": 550, "w": 90, "h": 90 },
+      { "as": "knob", "row": "focus",  "x": 525, "y": 550, "w": 90, "h": 90 },
+      { "as": "knob", "row": "metal",  "x": 655, "y": 550, "w": 90, "h": 90 },
+      { "as": "knob", "row": "level",  "x": 795, "y": 550, "w": 90, "h": 90 }
+    ] }
   },
   "phrase": [
-    { "at": 0, "len": 1.8, "note": 48, "strike": 0.7 },
-    { "at": 0.5, "len": 1.3, "note": 60, "strike": 0.5, "press": 0.4 },
-    { "at": 1, "len": 0.8, "note": 64, "strike": 0.8, "press": 0.8, "slide": 0.3 },
-    { "at": 2, "len": 2, "note": 67, "strike": 0.9 }
+    { "at": 0,   "len": 1.5, "note": 45, "strike": 0.85, "press": 0.5 },
+    { "at": 1,   "len": 1.5, "note": 57, "strike": 0.55, "press": 0.45, "slide": 0.35 },
+    { "at": 2.5, "len": 1.5, "note": 64, "strike": 0.9,  "press": 0.8,  "slide": -0.4 },
+    { "at": 4,   "len": 0.8, "note": 52, "strike": 0.3,  "press": 0.3 },
+    { "at": 5,   "len": 2.5, "note": 41, "strike": 1.0,  "press": 0.7,  "slide": 0.6 }
   ]
 }

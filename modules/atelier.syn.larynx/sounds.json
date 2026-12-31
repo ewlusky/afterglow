@@ -1,6 +1,18 @@
 { "sounds": [
-  { "name": "Glass Organ" },
-  { "name": "Small Bell", "family": "pluck", "knobs": { "ratio": 3.5, "bright": 3, "attack": 0.004, "release": 2.5 } },
-  { "name": "Slow Breath", "family": "pad", "knobs": { "ratio": 1, "bright": 0.8, "attack": 1.2, "release": 3, "width": 1 } },
-  { "name": "Rubber Bass", "family": "bass", "knobs": { "ratio": 0.5, "bright": 2.2, "attack": 0.004, "release": 0.15, "width": 0 } }
+  { "name": "One Throat" },
+  { "name": "Talker", "knobs": { "vowel": 0.34, "breath": 0.45, "rough": 0.35, "vib": 0, "attack": 0.012, "release": 0.4 } },
+  { "name": "Whisper", "family": "texture", "knobs": { "vowel": 0.55, "breath": 0.95, "rough": 0.25, "vib": 0.05, "attack": 0.3, "release": 1.4, "width": 0.9 } },
+  { "name": "Choir", "family": "pad", "tags": ["choir"], "knobs": { "choir": 1, "vib": 0.42, "breath": 0.2, "attack": 0.4, "release": 2.4, "width": 1, "vowel": 0.31 } },
+  { "name": "Giant", "tags": ["creature"], "knobs": { "throat": 1.9, "rough": 0.45, "vowel": 0.68, "vib": 0.12, "attack": 0.15, "release": 1.8 } },
+  { "name": "Little One", "tags": ["creature"], "knobs": { "throat": 0.55, "vowel": 0.44, "vib": 0.3, "attack": 0.03, "breath": 0.2 } },
+  { "name": "Cave Beast", "tags": ["creature", "growl"], "knobs": { "throat": 1.35, "rough": 0.9, "vowel": 0.55, "breath": 0.32, "attack": 0.09, "release": 1.3, "vib": 0 } },
+  { "name": "Metal Mouth", "tags": ["metal"], "knobs": { "metal": 1, "focus": 0.7, "vowel": 0.44, "breath": 0.08, "vib": 0.06 } },
+  { "name": "Silver Throat", "tags": ["metal"], "knobs": { "metal": 0.55, "focus": 0.5, "vowel": 0.5, "breath": 0.1, "vib": 0.18, "attack": 0.05 } },
+  { "name": "Organ of Throats", "family": "pad", "knobs": { "choir": 1, "attack": 0.5, "release": 1.8, "vib": 0, "breath": 0.08, "metal": 0.25, "vowel": 0.25, "width": 1 } },
+  { "name": "Deep Throat", "family": "bass", "knobs": { "throat": 1.25, "vowel": 0.81, "rough": 0.3, "attack": 0.07, "release": 0.9, "vib": 0.08 } },
+  { "name": "Monk Chant", "family": "pad", "knobs": { "rough": 0.6, "breath": 0.42, "vowel": 0.5, "vib": 0.12, "attack": 0.3, "release": 3, "choir": 0.55 } },
+  { "name": "Wail", "family": "lead", "knobs": { "vib": 0.7, "vowel": 0.19, "breath": 0.35, "focus": 0.55, "attack": 0.06, "release": 1.3 } },
+  { "name": "Babble", "family": "keys", "knobs": { "throat": 0.62, "vowel": 0.9, "rough": 0.28, "attack": 0.008, "release": 0.3, "vib": 0.15, "breath": 0.35 } },
+  { "name": "Air Spirit", "family": "texture", "knobs": { "breath": 1, "vowel": 0.62, "attack": 0.7, "release": 3.5, "width": 1, "vib": 0.18, "rough": 0.05 } },
+  { "name": "Talkbox", "tags": ["robot"], "knobs": { "metal": 0.4, "focus": 0.65, "vib": 0, "rough": 0.02, "breath": 0.15, "attack": 0.01, "release": 0.35, "vowel": 0.25 } }
 ] }
