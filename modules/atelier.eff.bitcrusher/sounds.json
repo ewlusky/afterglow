@@ -1,9 +1,18 @@
 {
   "sounds": [
-    { "name": "Clean Crush" },
-    { "name": "8-Bit Arcade", "knobs": { "crush": 0.55, "reduce": 0.45, "tone": 8000, "level": 0.9 } },
-    { "name": "Dirty Drive", "knobs": { "drive": 18, "crush": 0.35, "reduce": 0.25, "tone": 9000, "level": 0.85 } },
-    { "name": "Radio Static", "knobs": { "drive": 10, "crush": 0.75, "reduce": 0.85, "tone": 2000, "mix": 0.8, "level": 0.85 } },
-    { "name": "Subtle Bits", "knobs": { "crush": 0.25, "reduce": 0.15, "tone": 12000, "mix": 0.35 } }
+    {"name": "Clean Crush", "tags": ["drums", "keys", "mix"], "knobs": {"crush": 0.3, "reduce": 0.1, "level": 1}},
+    {"name": "8-Bit Arcade", "tags": ["chip", "lead", "drums"], "knobs": {"crush": 0.23, "reduce": 0.4, "tone": 9000, "level": 1}},
+    {"name": "Dirty Drive", "tags": ["bass", "drums", "fuzz"], "knobs": {"drive": 18, "crush": 0.17, "reduce": 0.15, "tone": 7000, "level": 0.92}},
+    {"name": "Radio Static", "tags": ["breakdown", "voice", "noise"], "knobs": {"drive": 10, "crush": 0.53, "reduce": 0.6, "tone": 2500, "mix": 0.85, "dither": 0.7, "jitter": 0.5, "level": 0.91}},
+    {"name": "Subtle Bits", "tags": ["mix", "pads", "gentle"], "knobs": {"crush": 0.2, "reduce": 0.08, "mix": 0.45, "smooth": 0.5, "level": 0.84}},
+    {"name": "Dusty Sampler", "tags": ["drums", "keys", "warm"], "knobs": {"drive": 6, "crush": 0.14, "reduce": 0.12, "tone": 6500, "dither": 0.4, "smooth": 1, "level": 1}},
+    {"name": "Dust Haze", "tags": ["pads", "voice", "hiss"], "knobs": {"crush": 0.77, "tone": 9000, "mix": 0.7, "dither": 1, "level": 0.77}},
+    {"name": "Loose Clock", "tags": ["drums", "glitch", "wide"], "knobs": {"crush": 0.14, "reduce": 0.5, "jitter": 1, "spread": 0.5}},
+    {"name": "Wide Grain", "tags": ["pads", "keys", "wide"], "knobs": {"crush": 0.19, "reduce": 0.25, "mix": 0.75, "smooth": 0.6, "spread": 1, "level": 0.9}},
+    {"name": "Square Fuzz Gate", "tags": ["bass", "lead", "fuzz"], "knobs": {"drive": 12, "crush": 1, "tone": 5000, "level": 0.93}},
+    {"name": "Next Room", "tags": ["breakdown", "mix", "dark"], "knobs": {"crush": 0.19, "reduce": 0.2, "tone": 400, "smooth": 1}},
+    {"name": "Tin Mirror", "tags": ["drums", "metal", "ring"], "knobs": {"reduce": 0.75, "mix": 0.5, "level": 0.89}},
+    {"name": "Melted Circuit", "tags": ["pads", "glitch", "build"], "knobs": {"crush": 0.24, "reduce": 0.7, "mix": 0.8, "smooth": 1, "jitter": 0.3, "spread": 0.5, "level": 1}},
+    {"name": "Burnt Speaker", "tags": ["bass", "drums", "heavy"], "knobs": {"drive": 32, "crush": 0.1, "reduce": 0.05, "tone": 1500, "level": 0.79}}
   ]
 }

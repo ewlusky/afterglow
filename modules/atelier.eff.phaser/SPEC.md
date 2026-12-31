@@ -1,4 +1,4 @@
-# atelier.eff.phaser - Phaser (module spec, version 1)
+# atelier.eff.phaser - Phaser (module spec, version 2)
 
 - **Kind:** effect (sound input -> sound output), family `motion`.
 - **Folder:** `modules/atelier.eff.phaser/` (`module.json`, `sounds.json`, `SPEC.md`,
@@ -13,93 +13,157 @@
 Phaser is a stereo phaser: a triangle LFO sweeps the frequency of a cascade of 4, 6, 8 or 12
 first-order allpass stages through a fast 2^x multiplier, with resonance feedback, a cubic soft
 clip, a DC blocker, polarity feedback switch, right-channel phase offset and a free-running or
-tempo-synced LFO. A deterministic low-level LCG noise feeds the allpass history as in the
-source. It has five presets, its own deep blue/cyan face and a scope view.
+tempo-synced LFO that follows the song's place. A slow seeded drift can be added to the sweep,
+and the sound below a chosen frequency can be kept dry. A deterministic low-level LCG noise
+feeds the allpass history as in the source. It has 13 sounds, its own deep blue/cyan face and a
+scope view.
 
 ## Parameters (real units)
 
-Rows are in source config order: pitch, resonance, depth, rate, phase, mix, sync, feedback, stages.
+Rows 0 to 8 are in source config order; 9 to 11 were added in version 2.
 
 | key | index | name | unit | range | curve | default | source mapping / meaning |
 |---|---|---|---|---|---|---|---|
 | `pitch` | 0 | Pitch | `hz` | 20..20000 | log | 1000 | Center of the allpass sweep. Source normalized `norm = log(hz/20)/log(1000)`; source `pitchHz = 20*1000^norm` (default 1000 Hz = norm 0.56632334). |
-| `resonance` | 1 | Resonance | `percent` | 0..100 | lin | 30 | Feedback amount: `resonance = min(0.98, percent/100)`. Source default 0.3. The 0.98 loop cap was added on review (source 100% never fades); only values above 98% change, no preset changes. |
-| `depth` | 2 | Depth | `semis` | -60..60 | lin | 12 | Sweep span. Source `octave = triangle*(48*depth_norm - 24)`; `depth_norm = (semis+288)/576`, so the multiplier span is `semis/12` octaves (default 12 semis = 1 octave; 0 = no sweep; negative reverses). Range narrowed to -60..60 semis (5 octaves each way) on review; source allows -288..288, too wide to set by hand. Presets use 6..36 semis. |
-| `rate` | 3 | Rate | `hz` | 0.03..64 | log | 0.416806 | LFO rate. Free mode uses this Hz directly (`phaseAdvanceHz = clamps the row to 0.03..64`). The source's approximate norm-to-Hz curve gives 0.416806 Hz at its default norm 0.4099999964; the real row replaces that approximation with the exact frequency. |
-| `phase` | 4 | Phase | `deg` | 0..359 | lin | 0 | Right channel LFO offset: source `phaseOffset = 2*pi*(deg/360)`. Max 359 deg because 360 deg equals 0 (source normalized 1 is equivalent to 0). |
-| `mix` | 5 | Mix | `norm` | 0..1 | lin | 0.5 | Dry/wet mix (`dryWet` in source). |
-| `sync` | 6 | Sync | `bool` | 0..1 | lin | 1 | 1: tempo-synced beat grid (source default true). 0: free rate in Hz. |
-| `feedback` | 7 | Invert | `bool` | 0..1 | lin | 0 | Source `feedback` toggle: `feedbackSign = feedback ? -1 : +1` (sign of input and resonance feedback). Row key stays `feedback`; display name is Invert (review suggestion, like Flanger). Smoothed linearly as `1 - 2*v` so settled values are +/-1. |
-| `stages` | 8 | Stages | `enum` | 0..3 | lin | 2 | Choices `["4","6","8","12"]` -> 4, 6, 8 or 12 allpass stages per channel (source default 2 = 8). |
+| `resonance` | 1 | Resonance | `percent` | 0..100 | lin | 30 | Feedback amount: `resonance = min(0.98, percent/100)`. Source default 0.3. The 0.98 loop cap was added on review (source 100% never fades). |
+| `depth` | 2 | Depth | `semis` | -60..60 | lin | 12 | Sweep span: `octave = triangle * semis/12` (default 12 semis = 1 octave; 0 = no sweep; negative reverses). Source allows -288..288, too wide to set by hand. |
+| `rate` | 3 | Rate | `hz` | 0.03..64 | log | 0.416806 | LFO rate. Free mode uses this Hz directly. With Sync its place on the scale picks a note length, see below. |
+| `phase` | 4 | Phase | `deg` | 0..359 | lin | 0 | Right channel LFO offset, `deg/360` of a cycle. At 0 both sides sweep together. |
+| `mix` | 5 | Mix | `norm` | 0..1 | lin | 0.5 | Dry/wet mix, with the loudness held (see Mix law). At 0 the input passes bit for bit. |
+| `sync` | 6 | Sync | `bool` | 0..1 | lin | 1 | 1: the sweep is a note length long and follows the song. 0: free rate in Hz. |
+| `feedback` | 7 | Invert | `bool` | 0..1 | lin | 0 | Source `feedback` toggle: `feedbackSign = feedback ? -1 : +1` (sign of input and resonance feedback). Row key stays `feedback`. A change takes 20 ms. |
+| `stages` | 8 | Stages | `enum` | 0..3 | lin | 2 | Choices `["4","6","8","12"]` -> 4, 6, 8 or 12 allpass stages per channel. A change fades over 20 ms. |
+| `low` | 9 | Dry Below | `hz` | 20..800 | log | 20 | The phaser hears only what is above this, 12 dB per octave. Below it the sound stays as it came. |
+| `drift` | 10 | Drift | `norm` | 0..1 | lin | 0 | Slow random movement added to the sweep, up to one octave either way at 1, different left and right. |
+| `level` | 11 | Level | `db` | -24..12 | lin | 0 | The last gain on the whole output. Exactly 1 at 0 dB. |
 
 ### Synced rate grid
 
-When `sync = 1`, the rate row's position on its 0.03..64 Hz log scale selects the source's 29-step
-beat grid: `norm = clamp(log(rate/0.03)/log(64/0.03), 0, 1)`;
-`index = nearbyint(28*norm)`; if `index == 0` the rate is 0.03 Hz; otherwise
-`selection = 28 - clamp(index, 1, 28)`,
-`fraction = 2^(floor(selection/3) - 7) * divisions[selection % 3]` with
-`divisions = {1, 4/3, 3/2}`, `seconds = (60 / bpm) * 4 * fraction`,
-`phaseAdvanceHz = clamp(1 / seconds, 0.03, 64)`. Tempo is valid positive finite, else 120 bpm
-(no lower floor in the source's phaser prepareTempo). At default rate 0.416806 (norm 0.3433)
-index is 10, selection 18, fraction 1/2: `seconds = 120/bpm`, so 1 Hz at 120 bpm (same selection
-as the source default norm 0.36). `AGM_TEMPO` updates the synced rate immediately.
+When `sync = 1`, the rate row's position on its 0.03..64 Hz log scale selects a note length, the
+same one at every tempo: `norm = clamp(log(rate/0.03)/log(64/0.03), 0, 1)`;
+`index = nearbyint(28*norm)`; `selection = 28 - index`,
+`beats = 4 * 2^(floor(selection/3) - 7) * divisions[selection % 3]` with
+`divisions = {1, 4/3, 3/2}`; index 0 is 32 beats (eight bars). The sweep's rate is
+`bpm / (60 * beats)`. Tempo is valid positive finite, else 120 bpm. At default rate 0.416806
+(norm 0.3433) index is 10: 2 beats, so 1 Hz at 120 bpm. Rate values for common lengths: 0.04 =
+16 beats, 0.09 = 8, 0.2 = 4, 0.46 = 2, 1.05 = 1, 2.4 = half a beat. `AGM_TEMPO` updates it at once.
+
+**Following the song.** While `AGM_BEAT` arrives, the sweep aims at `beat / beats` (fraction of
+a cycle; the sweep is lowest on the cycle's first beat) and closes the gap with a time constant
+of 0.1 s, so a jump of the song, a new length or switching Sync never makes the sweep jump. A
+copy that starts while the song plays starts at the song's place. After `AGM_STOP` it runs on at
+the same rate. A rate outside 0.005..64 Hz (extreme tempo) is held at that edge and runs free.
+
+### Dry Below (`low`)
+
+Two equal one-pole high-passes in a row (`k = 1 - exp(-2*pi*low/sr)`; the 12 dB per octave half
+of a Linkwitz-Riley pair, whose two bands are in phase) give the band the phaser works on. The
+whole phaser, its feedback and its soft clip included, hears only that band, and what it changes
+there is added to the untouched input: `out = in + dryGain*band + wetGain*phaser(band)`. So the
+bass is not filtered at all, it passes as it came. The notches get shallower in the two octaves
+above `low`. At 20 Hz the split does next to nothing.
+
+### Mix law
+
+`power = (1-mix)^2 + mix^2 / (1 - min(resonance^2, 0.75))`, `gain = 1/sqrt(power)`,
+`wetGain = gain*mix`, `dryGain = gain*(1-mix) - 1` (it weighs the band, the input itself is
+always there once). Dry and phased sound add like two different sounds, so the plain mix was
+about 3 dB short at 0.5; this gives it back to the band above `low` only. `gain` is 1 at mix 0;
+at mix 1 it is 1 without resonance and less with it.
+
+### Drift
+
+Each side has its own curve: random points between -1 and 1, 0.6 to 2.4 s apart, joined by an
+eased step (`u*u*(3-2u)`), from an LCG with a fixed seed. It starts at +0.6 left and -0.6 right.
+`octave = triangle * semis/12 + drift * curve`. With Depth 0 it is the only movement.
 
 ## Allpass, feedback and output path
 
 - Stage counts `{4, 6, 8, 12}`; each stage history has `input` and `delta`.
-- LFO `phase` advances every 64 samples: `phase += phaseAdvanceHz * 64 / sr; phase -= floor(phase)`;
-  then allpass coefficients ramp over `rampFrames` (source:
-  `max(1, floor((64.0f/sr)*sr))`; 64 frames at 48 kHz):
-  `coefficientTarget = 1 - exp(-2*pi*pitchHz*fastPow2(octave)/sr)` where
-  `phasePosition = phase + (right ? phaseOffset : 0)`, `wrapped = phasePosition - floor(...)`,
-  `triangle = wrapped < 0.5 ? 4*wrapped - 1 : 3 - 4*wrapped`, `octave = triangle * (semis/12)`.
+- Every 32 frames: `phase += rate * 32 / sr` (and the pull to the song's place), the drift moves
+  on, and each side's coefficient is aimed at
+  `1 - exp(-2*pi*pitchHz*fastPow2(octave)/sr)` with
+  `triangle = wrapped < 0.5 ? 4*wrapped - 1 : 3 - 4*wrapped` of `phase` (right: plus the offset).
+  It gets there in a straight line over those 32 frames (version 1: every 64).
   `fastPow2(x)` is the source's bit-level approximation:
   `fraction = x - trunc(x) + (x < 0 ? 1 : 0)`;
   `value = 27.728023529052734/(4.842525482177734 - fraction) + (x + 121.27405548095703) - fraction*1.4901291131973267`;
-  bits = `uint32(value * 8388608.0f)` reinterpreted as float. Per-channel coefficient moves
-  linearly from its current value to the target over `rampFrames` frames.
-- Per sample, after coefficient ramp and one shared LCG draw
-  (`random = (random * 0x5DEECE66D + 11) & 0xFFFFFFFFFFFF`, uniform from `(random >> 16) *
-  2.3283064365386963e-10` capped at 0.99999988079071045, `noise = (2*uniform - 1)*1e-10`):
-  - `signal = feedbackSign*input + feedbackSign*resonance*feedbackState[ch]`;
+  bits = `uint32(value * 8388608.0f)` reinterpreted as float.
+- Per sample, after one shared LCG draw
+  (`random = (random * 0x5DEECE66D + 11) & 0xFFFFFFFFFFFF`, `noise = (2*uniform - 1)*1e-10`):
+  - `band` = the input, held to +/-15.999, through the two high-passes;
+  - `signal = feedbackSign*band + feedbackSign*resonance*feedbackState[ch]`;
   - soft clip: if `signal < -3` -> -1; if `> 3` -> 1; else
     `((signal^2 + 27)*signal) / (9*signal^2 + 27)`;
   - for each stage: `delta = (((noise - signal) - input_hist) - delta) * coeff[ch] + delta`;
     `input_hist = signal`; `signal += delta`;
-  - Stages change fade (review fix): both the old and new stage counts run through the cascade;
-    `from` is the signal after `stage_from` stages and `to` after `stage_count` stages; output
-    `signal = from + stage_fade*(to - from)` with `stage_fade` rising by `1/(0.020*sr)` per
-    sample over 20 ms. One change at a time; a Stages move made during a fade is picked up when
-    the fade finishes (dirty flag). Settled stage_count uses the cascade unchanged.
+  - Stages change fade: both the old and new stage counts run through the cascade;
+    `signal = from + stage_fade*(to - from)`, `stage_fade` rising over 20 ms. One change at a
+    time; a move made during a fade is picked up when the fade finishes.
   - `feedbackState[ch] = signal - low[ch]`; `low[ch] += 0.1 * coeff[ch] * feedbackState[ch]`;
-  - wet = finiteSample(signal); output = `limit(finiteSample((1-mix)*dry + mix*wet))`.
-- Fix: wet right channel processes `dryRight` (`raw_r`); source line passes `dryLeft` to both
-  channels. Left impulse with right silence and mix 1 gives right peak 0.
-- Startup fix: `open`, first render and `AGM_QUIET` initialize `coefficient` directly to the
-  target at phase 0 (right with phase offset), remaining 0, instead of the source's 64 samples of
-  coefficient 0 followed by a ramp. No zero-coefficient startup. They also set `stage_count` to
-  the Stages row, `stage_from = stage_count`, `stage_fade = 1`.
-- Resonance cap (review fix): effective `resonance = min(0.98, percent/100)`; source 100% loop
-  never fades (Claude measured -5 dB after 30 s at 8 stages). Only values above 98% change; no
-  preset changes.
-- `AGM_QUIET` clears phase, chunk counter, coefficients/targets/steps/remaining, low, feedback,
-  histories, stage fade state, random = 1 and scope.
-- Module additions: 20 ms row smoothing per 32-frame block for continuous rows (snap on open,
-  first render and `AGM_QUIET`); `stages` takes effect through the 20 ms two-cascade fade above.
-  Inputs are sanitized with `finiteValue` (NaN/Inf -> 0); output guarded to +/-15.999. With
-  `mix = 0`, finite inputs within +/-15.999 are copied bit for bit (including signed zero) while
-  the allpass state still runs.
+  - `out = limit(level * (in + amount*(dryGain*band + wetGain*signal)))`; `amount` is 1 except
+    round `AGM_QUIET`.
+- **Invert** moves `u` from 0 to 1 (or back) in a straight line over 20 ms;
+  `feedbackSign = 1 - 2*u*u*(3 - 2u)`, exactly +1 or -1 at rest. The phased sound dips to
+  nothing and comes back turned over.
+- Fix: wet right channel processes the right input; the source passes the left one to both.
+- Start: `open` and the first render set every knob where it is, the coefficients straight to
+  their aim (no zero-coefficient start), and the phase to 0 or to the song's place.
+- `AGM_QUIET`: the effect's share of the output fades to nothing in 8 ms (at most 900 frames),
+  then phase, coefficients, DC blocker, feedback, histories, the split's filters, stage fade,
+  drift, both random rows and the scope are cleared, and the effect comes back over 20 ms. The
+  dry input is not touched by any of this. Knobs keep gliding.
+- Knobs: 20 ms smoothing per 32-frame block; resonance, the two mix gains, level and the
+  split's coefficient then run in a straight line inside each block, so nothing moves in steps.
+  Sync, Invert and Stages are not smoothed as numbers; each has its own fade.
+- Inputs are cleaned (NaN/Inf -> 0); output held to +/-15.999 after Level. With `mix = 0` and
+  Level at 0 dB, finite inputs within +/-15.999 are copied bit for bit (including signed zero)
+  while the allpass state still runs.
 - **View:** scope: 256-entry x 4-frame history from the latest rising zero crossing (64 curve
   points) plus peak meter at 64.
 - **Look:** deep blue/cyan with pale ice accents, cap knobs, mono letters; own `art/face.svg`
-  and `art/emblem.svg`. Face is 1000x620 with a 3x3 grid of controls; panel has one page with
-  Colour, Motion and Output sections. Lightpad field drives `pitch` across and `resonance` up.
+  and `art/emblem.svg`. Face is 1000x620 with a 3x3 grid of controls; the panel's one page has
+  Colour, Motion and Output with four controls each, where Dry Below, Drift and Level are (they
+  are not on the drawn face). Lightpad field drives `pitch` across and `resonance` up.
   `main` marks pitch, resonance, depth, rate, phase, mix and stages.
 - Declared `loadQ8 = 16` is a provisional guess; measure on iPad mini 7 at 48 kHz, 128-frame host
-  buffer before default-on. No listening test yet.
+  buffer before default-on.
 
-## Local probe (30 Dec 2026)
+## Sounds
+
+Every sound keeps the bass dry from 100 Hz up, and all but Wandering Notch (which has no sweep;
+its drift differs left and right) turn Phase. For bass: Bass Keeper (320 Hz). For a whole mix:
+Whole Mix Tide, Deep Swirl. For drums: Drum Shimmer, Classic Phaser. Synced: Classic Phaser
+(2 beats), Deep Swirl and Bass Keeper (4), Whole Mix Tide (16), Glass Ladder (8), Drum Shimmer
+(1), Vowel Wobble (half a beat). Level is left at 0 in all of them.
+
+## Changes, 31 Dec 2026
+
+Worked out on paper; nothing here was built or run. The check runs after this.
+
+1. **Bass.** New row Dry Below (`low`): the phaser hears only what is above it, the rest
+   passes untouched. A held bass note no longer goes through the notches. All sounds use it;
+   160 Hz in the first one.
+2. **Loudness.** Two causes of the lost bass on drums. Thin Phase is inverted, which cancels
+   everything down to 0 Hz at mix 0.5; the first sound's lowest notch sweeps through 100 to
+   400 Hz. Both now keep their lows dry (220 and 160 Hz). And the mix itself was about 3 dB
+   short at 0.5 for any sound; the new mix law gives that back, to the phased band only.
+3. **Invert** no longer clicks: 20 ms eased ramp of the sign.
+4. **Stereo.** 12 of 13 sounds turn Phase. New row Drift: slow seeded random movement on top
+   of the sweep, its own for each side.
+5. **Sync.** Rate already snapped to a note length, picked by the knob's place and the same at
+   every tempo; that is kept, so a sound keeps its length when the tempo changes (it is not the
+   length nearest to the knob's Hz). New: the sweep follows `AGM_BEAT` while the song plays,
+   and the lowest place of the knob is eight bars instead of a free 0.03 Hz.
+6. **Level** row, the last gain. **`AGM_QUIET`** now fades the effect out in 8 ms and clears
+   it then, instead of cutting it off. Sync and Invert act at once instead of after the knob
+   smoothing. The sweep is updated every 32 frames instead of 64.
+7. 13 sounds instead of 5. The five old names are kept; their knobs moved a little (Jet Phase
+   is slower and deeper, 0.3 Hz and 30 semis).
+
+## Local probe (30 Dec 2026, version 1)
+
+These numbers are from version 1, before the changes above, and were not measured again.
 
 Built with MSVC (`cl /O2`) against `module.c`:
 
@@ -126,7 +190,7 @@ Built with MSVC (`cl /O2`) against `module.c`:
   (stage_from 4, stage_count 12, fade 1 after 20 ms); 12 -> 4 stages bends 0.00021 (stage_from
   12, stage_count 4). Claude measured 0.030 and 0.071 without the fade, 0.0001 with it.
 
-## Common test result (module kit on main `5ddd7b1`, 30 Dec 2026)
+## Common test result (module kit on main `5ddd7b1`, 30 Dec 2026, version 1)
 
 Run `python modules/kit/check.py modules/atelier.eff.phaser` with Python 3.13 + `ziglang`
 0.17.1 on main `5ddd7b1` (includes PR #249 sine checks and PR #252 never-fades test):

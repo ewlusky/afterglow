@@ -1,17 +1,17 @@
 {
   "sounds": [
-    { "name": "Classic Phaser" },
-    { "name": "Slow Sweep", "knobs": {
-      "pitch": 800, "resonance": 40, "depth": 24, "rate": 0.25, "sync": 0, "mix": 0.5
-    } },
-    { "name": "Jet Phase", "knobs": {
-      "pitch": 1200, "resonance": 55, "depth": 18, "rate": 1.8, "sync": 0, "stages": 3, "mix": 0.55
-    } },
-    { "name": "Deep Swirl", "knobs": {
-      "pitch": 600, "resonance": 65, "depth": 36, "rate": 0.2, "sync": 1, "mix": 0.5
-    } },
-    { "name": "Thin Phase", "knobs": {
-      "pitch": 2500, "resonance": 20, "depth": 6, "rate": 0.6, "sync": 0, "feedback": 1, "stages": 0, "mix": 0.5
-    } }
+    {"name": "Classic Phaser", "tags": ["keys", "guitar", "drums"], "knobs": {"phase": 90, "low": 160}},
+    {"name": "Slow Sweep", "tags": ["pads", "keys", "slow"], "knobs": {"pitch": 800, "resonance": 40, "depth": 24, "rate": 0.12, "sync": 0, "phase": 120, "low": 110, "drift": 0.25}},
+    {"name": "Jet Phase", "tags": ["guitar", "synth", "deep"], "knobs": {"pitch": 1200, "resonance": 55, "depth": 30, "rate": 0.3, "sync": 0, "stages": 3, "mix": 0.55, "phase": 45, "low": 140}},
+    {"name": "Deep Swirl", "tags": ["mix", "wide", "synced"], "knobs": {"pitch": 600, "resonance": 60, "depth": 36, "rate": 0.2, "phase": 180, "low": 180, "drift": 0.15, "level": 0.3}},
+    {"name": "Thin Phase", "tags": ["guitar", "voice", "light"], "knobs": {"pitch": 2500, "resonance": 20, "depth": 9, "rate": 0.6, "sync": 0, "feedback": 1, "stages": 0, "phase": 70, "low": 220, "level": 1.0}},
+    {"name": "Bass Keeper", "tags": ["bass", "tight", "synced"], "knobs": {"pitch": 900, "resonance": 35, "depth": 14, "rate": 0.2, "stages": 1, "phase": 30, "low": 320}},
+    {"name": "Whole Mix Tide", "tags": ["mix", "subtle", "wide", "synced"], "knobs": {"pitch": 1400, "resonance": 15, "depth": 10, "rate": 0.04, "stages": 0, "mix": 0.35, "phase": 180, "low": 200, "drift": 0.2}},
+    {"name": "Drum Shimmer", "tags": ["drums", "hats", "synced"], "knobs": {"pitch": 4000, "resonance": 45, "depth": 16, "rate": 1.05, "stages": 1, "mix": 0.45, "phase": 120, "low": 400}},
+    {"name": "Wide Pad Drift", "tags": ["pads", "wide", "slow"], "knobs": {"pitch": 700, "depth": 20, "rate": 0.07, "sync": 0, "phase": 180, "low": 100, "drift": 0.7}},
+    {"name": "Vowel Wobble", "tags": ["synth", "lead", "rhythm", "synced"], "knobs": {"pitch": 900, "resonance": 58, "depth": 20, "rate": 2.4, "stages": 0, "mix": 0.6, "phase": 20, "low": 150}},
+    {"name": "Wandering Notch", "tags": ["keys", "guitar", "random"], "knobs": {"pitch": 1100, "resonance": 50, "depth": 0, "sync": 0, "stages": 1, "low": 120, "drift": 1, "level": 0.5}},
+    {"name": "Spinning Cabinet", "tags": ["organ", "keys", "fast"], "knobs": {"pitch": 1500, "resonance": 10, "depth": 5, "rate": 5.5, "sync": 0, "stages": 0, "phase": 180, "low": 100, "drift": 0.1}},
+    {"name": "Glass Ladder", "tags": ["guitar", "keys", "bright", "synced"], "knobs": {"pitch": 3000, "resonance": 40, "depth": 12, "rate": 0.09, "feedback": 1, "stages": 3, "mix": 0.4, "phase": 90, "low": 250, "level": 0.5}}
   ]
 }
