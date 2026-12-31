@@ -110,7 +110,6 @@ final class AtelierModel: ObservableObject {
   /// The id of the pack sound that is being decoded, its name, and the place it is for (`place(_:)`; -1: none).
   @Published var loading: String?
   private(set) var loadingName = ""
-  private var loadingPlace = -1
   /// The sounds that wait until the one being decoded is done, one a place at most.
   private var asked: [Asked] = []
   /// The one being decoded.
@@ -340,7 +339,6 @@ final class AtelierModel: ObservableObject {
       let next = next()
       for (k, n) in self.picks { self.picks[k] = n + 1 }        // (a sound still on its way was the other song's)
       self.asked = []
-      self.loadingPlace = -1
       self.loading = nil
       self.returning = []
       self.taken = [:]
@@ -491,7 +489,9 @@ final class AtelierModel: ObservableObject {
   /// A sound is on its way to its second place, in the letter it is at.
   func isComingSecond(_ track: Int) -> Bool { comingHere.contains { $0.place == track | 4 } }
   /// A sound is on its way to where the track is.
-  func isLoading(_ track: Int) -> Bool { loading != nil && loadingPlace == place(track) && comingHere.contains { $0.place == loadingPlace && $0.sound.id == loading } }
+  func isLoading(_ track: Int) -> Bool { soonOn(track) != nil }
+  /// The id of that sound.
+  func soonOn(_ track: Int) -> String? { comingHere.last { $0.place == place(track) }?.sound.id }
   func isReturning(_ track: Int) -> Bool { returning.contains(place(track)) }
   /// The knobs of its first sound, and all of its second, whichever is up.
   func firstKnobs(_ track: Int) -> [Double]? { engine.map { e in (0..<3).map { Double(e.get(GS_MACRO, track | $0 << 2)) } } }
@@ -699,7 +699,6 @@ final class AtelierModel: ObservableObject {
     var spot: Int { AtelierModel.spot(place, letter) }
   }
   private func show(_ a: Asked) {
-    loadingPlace = a.place
     loadingName = a.sound.name
     loading = a.sound.id
     note = ""
@@ -714,10 +713,7 @@ final class AtelierModel: ObservableObject {
       // (one whose track was given something else meanwhile is not read at all)
       self.asked.removeAll { self.picks[$0.spot] != $0.pick }
       let next = self.asked.isEmpty ? nil : self.asked.removeFirst()
-      if let next = next { self.show(next) } else {
-        self.loadingPlace = -1
-        self.loading = nil
-      }
+      if let next = next { self.show(next) } else { self.loading = nil }
       defer { if let next = next { self.load(next) } }
       switch result {
       case .failure(let error):

@@ -111,7 +111,7 @@ struct SoundsPanel: View {
   }
   /// The same, or a pack's that is still on its way to that player.
   private func given(_ t: Int) -> String {
-    model.isLoading(t) ? model.loading.map { SoundShelf.mine(GlowPackSound.base(of: $0)) } ?? ref(t) : ref(t)
+    model.soonOn(t).map { SoundShelf.mine(GlowPackSound.base(of: $0)) } ?? ref(t)
   }
   /// Every sound there is, the app's own first.
   private var every: [FoundSound] {
