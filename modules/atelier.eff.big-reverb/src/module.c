@@ -29,6 +29,9 @@ enum {
 };
 
 #define BR_WALKS 9
+#define BR_BAYS 7
+#define BR_FACE_KEPT 256
+typedef struct { float way[BR_FACE_KEPT][2][2], peak[2][2], low[2], mid[2], lit[2][2][BR_BAYS + 1]; double time; int at; } br_face;      /* what the picture keeps: face.h */
 
 typedef struct {
     double b0, b1, b2, a1, a2;
@@ -71,6 +74,10 @@ typedef struct {
     double shim_age;
     size_t shim_off, shim_cap, shim_n, shim_w;
     int kill_n, kill_t;
+    int looked;                     /* somebody looks at the face: face.h */
+    double seen_l, seen_r;          /* what this frame got of the reverb */
+    float face_low, face_high;
+    br_face face;
 } br_state;
 
 static const float br_defaults[BR_ROWS] = {
@@ -678,6 +685,8 @@ static void br_process_frame(br_state *st, float *ring, float raw_l, float raw_r
         wl *= wet_scale;
         wr *= wet_scale;
     }
+    st->seen_l = st->mix_s * st->level_gain * wl;
+    st->seen_r = st->mix_s * st->level_gain * wr;
 
     yl = br_limit(br_finite_sample((st->dry_gain * dry_l + st->mix_s * wl)
                                    * st->level_gain));
@@ -726,6 +735,8 @@ static double *br_walked(br_state *st, int k)
     return all[k];
 }
 
+#include "face.h"
+
 static void br_render(void *me, const agm_io *io)
 {
     br_state *st = (br_state *)me;
@@ -736,6 +747,8 @@ static void br_render(void *me, const agm_io *io)
 
     if (!st || !io) return;
     frames = io->frames;
+    st->looked = io->view != 0;
+    if (st->looked && st->face_low == 0.0f) { st->face_low = (float)(1.0 - exp(-2.0 * 3.14159265358979 * 350.0 / st->sr)); st->face_high = (float)(1.0 - exp(-2.0 * 3.14159265358979 * 1800.0 / st->sr)); }
     ring = br_ring(st);
     in_l = io->in[0];
     in_r = io->in[1];
@@ -786,13 +799,14 @@ static void br_render(void *me, const agm_io *io)
             int i = done + sy;
             for (int k = 0; k < BR_WALKS; ++k) if (st->walk_step[k] != 0.0) *br_walked(st, k) += st->walk_step[k];
             br_process_frame(st, ring, in_l[i], in_r[i], &out_l[i], &out_r[i]);
+            if (st->looked) br_hear(st);
         }
         for (int k = 0; k < BR_WALKS; ++k) *br_walked(st, k) = st->walk_was[k] = st->walk_to[k];
         done += n;
     }
 
     if (io->light) for (int i = 0; i < AGM_SQUARES; ++i) io->light[i] = 0.0f;
-    if (io->view) br_scope(st, out_l, out_r, frames, io->view);
+    if (io->view) { br_scope(st, out_l, out_r, frames, io->view); br_look(st, io); }
 }
 
 AGM_EXPORT(atelier_eff_big_reverb) = {
