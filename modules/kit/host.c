@@ -507,7 +507,7 @@ static void numbers(void) {
     printf("\n|---|"); for (int k = 0; k < 10; k++) printf("---:|"); printf("\n");
     for (int s = 0; s < N_SOUNDS && s < 24; s++) { printf("| %s |", SOUND_NAME[s]); for (int k = 0; k < 10; k++) printf(" %.1f |", at_hz(s, -1, 0, HZ[k])); printf("\n"); }
   } else {
-    printf("## Sounds\n\nOne note, held for two seconds. Attack: until it is within 1 dB of its loudest. dB of full scale.\n\n| Sound | soft (0.3), dB | 0.7, dB | hard (1), dB | peak | brightness soft, Hz | hard, Hz | attack, s | falls 60 dB in, s |\n|---|---:|---:|---:|---:|---:|---:|---:|---:|\n");
+    printf("## Sounds\n\nOne note, held for two seconds and then let go. Attack: until it is within 1 dB of its loudest. Gone: from the moment it is let go until it is 60 dB under its loudest, so a pluck that ended before that says 0.02. dB of full scale.\n\n| Sound | soft (0.3), dB | 0.7, dB | hard (1), dB | peak | brightness soft, Hz | hard, Hz | attack, s | gone after, s |\n|---|---:|---:|---:|---:|---:|---:|---:|---:|\n");
     for (int s = 0; s < N_SOUNDS; s++) {
       static const float ST[3] = { 0.3f, 0.7f, 1 }; Heard h[3]; double att = 0, rel = 0; where = SOUND_NAME[s];
       for (int k = 0; k < 3; k++) {

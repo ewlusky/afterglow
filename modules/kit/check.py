@@ -525,6 +525,21 @@ on {platform.platform()}, with {cc_says(compiler()[0])}.
     print(f'wrote {path}')
 
 
+def left_over(folder, m):
+    """What is still as new.py put it there. No warning, for a new copy passes clean; but an OK then says nothing about the module."""
+    def read(*at):
+        try:
+            with open(os.path.join(*at), 'rb') as f: return f.read().replace(b'\r\n', b'\n')
+        except OSError: return None
+    starts = [os.path.join(MODULES, 'atelier.syn.example'), os.path.join(HERE, 'start', 'atelier.eff.start')]
+    if any(os.path.abspath(folder) == os.path.abspath(s) for s in starts): return []
+    left = [w for w, yes in (('about', m.get('about') == 'Not described yet.'), ('the tag "example"', 'example' in m.get('tags', []))) if yes]
+    for at, w in ((('sounds.json',), 'its sounds'), (('art', 'face.svg'), 'its face')):
+        mine = read(folder, *at)
+        if mine and any(mine == read(s, *at) for s in starts): left.append(w)
+    return left
+
+
 def check_module(folder, a):
     print(f'== {os.path.basename(os.path.normpath(folder))}'); p = Problems()
     if not os.path.isdir(folder): p.fail('no such folder'); return False, p, None, []
@@ -535,6 +550,8 @@ def check_module(folder, a):
         with open(a.header, 'w', encoding='utf-8') as f: f.write(gen_h(d, sounds))
         return not p.fails, p, d, sounds
     if main and d and sounds: build_and_play(folder, main, d, sounds, a, p)
+    left = left_over(folder, d['m']) if d else []
+    if left: print('      still the example\'s: ' + ', '.join(left))
     ok = not p.fails
     print(f'{"OK" if ok else "NOT OK"}: {len(p.fails)} problems, {len(p.warns)} warnings\n')
     return ok, p, d, sounds
