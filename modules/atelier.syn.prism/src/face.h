@@ -48,7 +48,7 @@ static void face_draw(face *f, const struct prism_state *st, int frames, float *
     view[FACE_MOUTH + at] = 1.0f;
     view[FACE_MOUTH + at + 1] = pr_clamp(f->mouth - (float)at, 0.0f, 1.0f);
     breath *= 8.0f;
-    light = 5.0f * sqrtf(light);
+    light = 11.0f * sqrtf(light);
     f->breath = face_walk(f->breath, breath / (1.0f + breath), up, down);
     f->light = face_walk(f->light, light / sqrtf(1.0f + light * light), up, down);
     view[FACE_BREATH] = f->breath;

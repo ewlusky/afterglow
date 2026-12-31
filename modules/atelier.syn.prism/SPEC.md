@@ -1,9 +1,8 @@
-# atelier.syn.prism - Prism (module spec, version 2)
+# atelier.syn.prism - Prism (module spec, version 3)
 
 - **Kind:** sound (polyphonic MPE additive/formant spectral instrument), family `pad`.
 - **Folder:** `modules/atelier.syn.prism/` (`module.json`, `sounds.json`, `SPEC.md`, `src/module.c`
-  plus `src/prism.h`, `src/prism.c`, `src/prism_sounds.c` included by `module.c`, `art/face.svg`,
-  `art/emblem.svg`, `test/check_files.py`).
+  plus `src/prism.h`, `src/prism.c`, `src/prism_sounds.c`, `src/face.h` included by `module.c`, `art/`, `test/check_files.py`).
 - **Provenance:** Paladin's own clean-room design, 29 Dec 2026. No third-party code, samples or
   presets. All 16 factory sounds are procedural knob settings in `sounds.json`; no recordings, no pack.
   C11, standard library only; `module.c` includes `agm.h` from the module kit on main.
@@ -63,12 +62,28 @@ names, resetting voices and rows.
 
 `python modules/kit/check.py modules/atelier.syn.prism`: 16 sounds, 0 problems, 0 warnings; one copy 42 KB; about 3.7 % of one core of the owner's PC with eight notes (not the iPad's number). No two sounds are nearer than 4 dB.
 
-## Look
+## Look (version 3)
 
-Prism has its own look in `module.json` (`look.colors`: deep blue-black, cyan accent, pale glow;
-`knob: dot`, `letters: round`) and its own face: `art/face.svg` (dark prism field with a cyan beam),
-`art/emblem.svg` (prism triangle), a live waveform curve, and six main knobs. `io->view` drives the
-waveform and the emblem's turn from the actual output; the panel still carries every row.
+Forty-eight crystals stand round a mouth of dark metal. Each crystal is a sixth of an octave, from 55 Hz at the lower left to 14 kHz at the
+lower right, and lights as loud as the partials sound there. So the picture is the sound: Stretch moves the lit crystals apart, Hollow puts
+out every second one, Tilt lights the high side, Shimmer makes them come and go.
+
+- **The mouth** is Formant. Thirteen shapes lead from oo to ee, and it follows slide and press as the sound does. The light in it is the loudness.
+- **The seven glass stops** below are Stretch, Tilt, Air, Shimmer, Hollow, Drive and Level: the higher a stop stands, the more. The crown is
+  a second, larger handle for Stretch.
+- **Everything else** is on the panel's pages, as before.
+
+What `src/face.h` writes into `io->view`, after the wave (0 to 63) and the loudness (64) of `scope.h`:
+
+| view | what |
+|---|---|
+| 65 to 112 | the crystals |
+| 113 to 125 | the mouth's shapes: the one it has is 1, the next as far as it has gone there |
+| 126 | the breath |
+| 127 | the light in the mouth |
+
+The pictures were modelled and rendered for this module (Blender). The light of each crystal is a render of its own, with only that crystal lit,
+so it falls on its neighbours as it would. Nothing in `face.h` is read by the sound: the output is the same to the last bit as in version 2.
 
 ## Open items
 
