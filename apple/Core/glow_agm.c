@@ -117,9 +117,13 @@ static void pull(glow_agm *a, int n)
     uint64_t c = atomic_load_explicit(&a->cable[i], memory_order_relaxed);
     uint32_t lane = (uint32_t)c & 0xffffu, row = (uint32_t)(c >> 16) & 0xffffu, bits = (uint32_t)(c >> 32);
     if (lane != NO_LANE && row != w->row) {             /* (another knob: the one it had is let go at once) */
-      uint32_t had = w->row; int moved = w->is != 0;
+      uint32_t had = w->row; int moved = w->is != 0 || w->told != 0;
       w->is = w->told = 0; w->row = row;
-      if (moved) tell(a, AGM_KNOB, 0, (int32_t)had, stands(a, (int)had));
+      if (moved) {
+        float left = pulled(a, (int)had); int one = 0;     /* (another cable into it remembers what it was told) */
+        for (int j = 0; j < GLOW_AGM_CABLES; j++) if (a->wire[j].row == had) { a->wire[j].told = one ? 0 : left; one = 1; }
+        tell(a, AGM_KNOB, 0, (int32_t)had, stands(a, (int)had));
+      }
     }
     w->lane = lane; memcpy(&w->depth, &bits, sizeof bits);
     float to = lane == NO_LANE ? 0 : comes(a, lane) * w->depth;
@@ -132,7 +136,8 @@ static void pull(glow_agm *a, int n)
   for (int i = 0; i < GLOW_AGM_CABLES; i++) {           /* (told once for a knob, by the first of its cables) */
     wire *w = &a->wire[i]; int first = 1;
     for (int j = 0; j < i; j++) first &= a->wire[j].row != w->row;
-    if (!first) { w->told = 0; continue; }
+    if (!first) continue;
+    for (int j = i + 1; j < GLOW_AGM_CABLES; j++) if (a->wire[j].row == w->row) { w->told += a->wire[j].told; a->wire[j].told = 0; }   /* (one of them has it) */
     float s = pulled(a, (int)w->row);
     if (s == w->told || (s != 0 && fabsf(s - w->told) < 1e-4f)) continue;
     w->told = s; tell(a, AGM_KNOB, 0, (int32_t)w->row, stands(a, (int)w->row));

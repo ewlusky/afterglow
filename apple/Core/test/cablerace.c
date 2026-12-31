@@ -118,8 +118,33 @@ static void rest(void)                                 /* every cable out: all a
     for (int k = 0; k < 2; k++) if (v[k] != glow_agm_knob_at(hand[i], k)) { if (lost++ < 10) printf("place %d: knob %d is at %.9g, the hand left it at %.9g\n", i - PLAYERS, k, v[k], glow_agm_knob_at(hand[i], k)); } else back++;
   }
 }
+/* before the second thread: two cables into one knob, the second in a lower socket and for one block only, with every depth, so that
+   some time the two add up to nothing in that block; both pulled, the knob has to be back */
+static int cancel(void)
+{
+  static float l[32], r[32]; char why[200]; float v[AGM_VIEW]; int off = 0; glow_agm *h[2];
+  glow_config cfg = { 48000, 0, 0 }; stage = glow_open(&cfg); if (!stage) return 1;
+  for (int i = 0; i < 2; i++) {                        /* (the first says 1 all the time) */
+    const float K[R_N] = { i ? 0.5f : 0, 110, 0 }; glow_agm_sound s = { "Link", K, { -1, -1, -1 }, { 0, 0, 0 }, 1, { 0, 0 } };
+    glow_sound *a = glow_agm_prepare_effect(&FXK, &s, 0, 48000, &h[i], 0, why, sizeof why);
+    if (!a) { printf("not made: %s\n", why); return 1; }
+    glow_agm_sit(h[i], glow_lanes_of(stage), GLOW_SEAT_PLACE + i); glow_agm_watch(h[i], 0, 1); glow_fx_put(stage, i, a);
+  }
+#define GO(n) for (int b = 0; b < (n); b++) glow_render(stage, l, r, 32, 0)
+  const int lane = GLOW_LANE_OF(GLOW_SEAT_PLACE, 0); GO(300);
+  for (int i = 0; i <= 400; i++) {
+    glow_agm_cable(h[1], 5, lane, R_B, 0.1f); GO(200);
+    glow_agm_cable(h[1], 0, lane, R_B, -0.79f - 0.02f * (float)i / 400); GO(1);
+    glow_agm_uncable(h[1], 0); glow_agm_uncable(h[1], 5); GO(300);
+    glow_agm_view(h[1], v); if (v[R_B] != 110) { if (!off++) printf("both cables out, and the knob is at %.3f: the hand left it at 110\n", v[R_B]); }
+    glow_agm_cable(h[1], 0, lane, R_A, 0.1f); GO(1); glow_agm_uncable(h[1], 0); glow_agm_knob(h[1], R_B, 110); GO(300);   /* (the lower socket is another knob's again) */
+  }
+#undef GO
+  glow_close(stage); glow_agm_drop(h[0]); glow_agm_drop(h[1]); return off;
+}
 int main(int argc, char **argv)
 {
+  if (cancel()) { printf("FAIL a knob that two cables moved is not back\n"); return 1; }
   double secs = argc > 1 ? atof(argv[1]) : 20, next = 1, now = 0; long puts_ = 0, no = 0, clears = 0, steps = 0;
   glow_config cfg = { 48000, 0, 0 }; stage = glow_open(&cfg); if (!stage) return 1;
   for (int t = 0; t < PLAYERS; t++) { glow_set(stage, GS_LEVEL, t, 0.25f); put_in(t); glow_set(stage, GS_SOUND, t, (float)(glow_names_of(stage)->g_builtin_count() + t)); }
