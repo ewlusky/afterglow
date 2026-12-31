@@ -56,7 +56,7 @@ static void empty(void)
   }
   OK(a[0].e > 1e-4 && a[0].h == a[1].h, "a flip to an empty place plays the first sound, to the last bit");
 }
-static void alike(int sound, int note, const char *name)
+static void alike(int sound, int note, int arp, const char *name)
 {
   heard a[2];
   for (int k = 0; k < 2; k++) {
@@ -64,9 +64,12 @@ static void alike(int sound, int note, const char *name)
     const int w[5] = { k ? GS_TWO_SOUND : GS_SOUND, k ? GS_TWO_MACRO : GS_MACRO, k ? GS_TWO_LEVEL : GS_LEVEL, k ? GS_TWO_PAN : GS_PAN, 0 };
     if (k) { glow_set(g, GS_SOUND, 0, sound == PAD ? BASS : PAD); glow_set(g, GS_TWO, 0, 1.0f); }
     glow_set(g, w[0], 0, (float)sound); glow_set(g, w[1], 1 << 2, 0.8f); glow_set(g, w[2], 0, 0.6f); glow_set(g, w[3], 0, -0.4f);
+    if (arp >= 0) { glow_set(g, GS_CH_ON, 0, 1.0f); glow_set(g, GS_ARP_ON, 0, (float)arp); }
     sel(g, 0); hear(g, 800);
-    on(g, 1, note); hear(g, 60); on(g, 2, note + 3); hear(g, 60); off(g, 2, note + 3);   /* (one note at a time: back to the first) */
-    a[k] = hear(g, 200); glow_close(g);
+    on(g, 1, note); hear(g, 60);
+    if (arp <= 0) { on(g, 2, note + 3); hear(g, 60); off(g, 2, note + 3); }   /* (one note at a time: back to the first) */
+    if (arp >= 0) { glow_post(g, GLOW_PORT_SCREEN, 0, PE_STYLE, 0, 1); hear(g, 100); glow_post(g, GLOW_PORT_SCREEN, 0, PE_STYLE, 0, 2); }   /* (the chord changes its colour as it sounds) */
+    a[k] = hear(g, arp > 0 ? 1500 : 200); glow_close(g);
   }
   OK(a[0].e > 1e-4 && a[0].h == a[1].h, "%s sounds the same in the second place as in the first (%08x)", name, a[1].h);
 }
@@ -146,7 +149,8 @@ static void loops(void)
 int main(void)
 {
   empty();
-  alike(PAD, 60, "a pad"); alike(BASS, 40, "a bass"); alike(KIT, 38, "a kit");
+  alike(PAD, 60, -1, "a pad"); alike(BASS, 40, -1, "a bass"); alike(KIT, 38, -1, "a kit");
+  alike(PAD, 60, 0, "a chord that changes colour"); alike(PAD, 60, 1, "an arp of one");
   held(PAD); held(BASS);
   changes(); flips(); loops();
   printf(fails ? "two_test: %d FAILED\n" : "two_test: all passed\n", fails);

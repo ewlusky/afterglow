@@ -140,6 +140,9 @@ static void st_arp(int s, const int *notes, int n)   /* the arp's notes of touch
   for (int j = 0; j < n && k < AH_N; j++) {
     aheld *h = &a->h[k++];
     h->note = (int8_t)notes[j]; h->s = (uint8_t)s; h->up = 0; h->ord = ++ah_ord; h->vel = m->vel;
+#ifdef AG_TWO
+    h->two = m->two;
+#endif
   }
   a->n = k; agp_st.arp_held[m->track] = k;
 }
