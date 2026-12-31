@@ -1578,6 +1578,49 @@ final class DeskTests: XCTestCase {
     XCTAssertTrue(l.chains(with: try XCTUnwrap(l.item("s")), c).isEmpty)
   }
 
+  /// A cable is of the seat: it waits while another module is there, and goes with an effect that is taken out.
+  func testCablesAreKeptAndFindTheirEnds() throws {
+    let modules = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("modules")
+    func read(_ id: String) throws -> GlowInstrument {
+      let at = modules.appendingPathComponent(id)
+      return try XCTUnwrap(GlowInstrument(module: Data(contentsOf: at.appendingPathComponent("module.json")), sounds: Data(contentsOf: at.appendingPathComponent("sounds.json"))))
+    }
+    let synth = try read("atelier.syn.example"), punch = try read("atelier.eff.punch")
+    XCTAssertEqual(synth.gives.map { $0.key }, ["loud"])
+    XCTAssertEqual(punch.gives.map { $0.name }, ["Each cut", "Lean"])
+    let row = try XCTUnwrap(synth.rows.firstIndex { !$0.steps }), key = synth.rows[row].key
+    var chains = EffectChains()
+    chains.put("a", at: 5)
+    let tag = try XCTUnwrap(chains[5]).tag
+    func stands(_ e: Cables.End) -> Cables.Stands? { e == .player(1) ? (of: synth, seat: 3) : e == .effect(tag) ? (of: punch, seat: Int(GLOW_SEAT_PLACE) + 5) : nil }
+    var c = Cables()
+    func put(_ f: Cables.From, _ r: String, _ d: Double) { XCTAssertTrue(c.put(Cables.One(from: f, to: .player(1), module: synth.id, row: r, depth: d))) }
+    put(.player(2, .press), key, 0.5)
+    put(.wave(.ramp, 8), key, -4)
+    put(.out(.effect(tag), module: punch.id, port: "lean"), key, 0.25)
+    put(.out(.player(0), module: synth.id, port: "loud"), key, 1)
+    put(.wave(.sine, 1), "gone", 1)
+    let lean = Int(GLOW_SOCKETS) * (Int(GLOW_SEAT_PLACE) + 5) + 1, player = Int(GLOW_SOCKETS) * (Int(GLOW_SEAT_PLACE) + Int(GLOW_FX_PLACES)), wave = player + 16
+    let want = [GlowWire(lane: player + 9, row: row, depth: 0.5), GlowWire(lane: wave + 6 + 3, row: row, depth: -1), GlowWire(lane: lean, row: row, depth: 0.25)]
+    XCTAssertEqual(c.wires(into: [.player(1)], of: synth, stands), want, "what is not there now, and a knob there is not, are left out")
+    XCTAssertEqual(c.wires(into: [.player(1)], of: punch, stands), [], "they wait while another module is there")
+    XCTAssertEqual(try JSONDecoder().decode(Cables.self, from: JSONEncoder().encode(c)), c)
+
+    let odd = #"[{"from":"wave/sine/3","to":"p1","module":"m","row":"r","depth":1},{"from":"moon","to":"p1","module":"m","row":"r","depth":1},{"from":"player/0/loud","to":"p1","module":"m","row":"r","depth":0.5,"new":true},7]"#
+    XCTAssertEqual(try JSONDecoder().decode(Cables.self, from: Data(odd.utf8)).all.map { $0.from }, [.player(0, .loud)], "one that makes no sense does not cost the others")
+
+    c.put(Cables.One(from: .wave(.chance, 2), to: .effect(tag), module: punch.id, row: "x", depth: 1))
+    chains.move(5, by: 1)
+    var same = c
+    same.stay(with: chains)
+    XCTAssertEqual(same, c, "an effect that moves keeps its cables")
+    chains.clear(6)
+    c.stay(with: chains)
+    XCTAssertEqual(c.all.count, 4, "to it and from it: both are gone with it")
+    while c.put(Cables.One(from: .wave(.sine, 1), to: .player(1), module: synth.id, row: key, depth: 0)) {}
+    XCTAssertEqual(c.into(.player(1), synth.id).count, Cables.most)
+  }
+
   func testTheEngineHasAPlaceForEach() throws {
     let engine = try XCTUnwrap(GlowEngine())
     XCTAssertEqual(EffectChains.places, Int(GLOW_FX_PLACES))

@@ -238,6 +238,7 @@ int glow_fx_place(glow *g, int place);   /* GLOW_SLOT_EMPTY and on */
 #define GLOW_LANE_WAVE GLOW_LANES
 #define GLOW_WAVES 6
 #define GLOW_LANE_END (GLOW_LANE_WAVE + 3 * GLOW_WAVES)
+enum { GLOW_LANE_PLAYER_AT = GLOW_LANE_PLAYER, GLOW_LANE_WAVE_AT = GLOW_LANE_WAVE };   /* (for Swift, which cannot read a macro made of others) */
 typedef struct glow_lanes glow_lanes;
 glow_lanes *glow_lanes_of(glow *g);      /* the engine's own, as long as it is open, also when it is opened again */
 float glow_lane_at(glow *g, int lane);   /* any thread: where it was just now, for a picture of it */

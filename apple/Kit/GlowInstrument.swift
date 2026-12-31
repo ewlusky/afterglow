@@ -133,7 +133,9 @@ public struct GlowInstrument {
     /// A value for every row, in their order.
     public let knobs: [Double]
   }
-  private struct Port: Decodable { let kind: String, dir: String }
+  /// Something it gives that can move a knob elsewhere, in the order the engine has them.
+  public struct Gives: Equatable { public let key: String, name: String }
+  private struct Port: Decodable { let key: String?, name: String?, kind: String, dir: String }
   private struct Look: Decodable { let colors: [String: String]?, knob: String?, letters: String?, face: Drawn? }
   private struct Drawn: Decodable {
     struct One: Decodable {
@@ -180,7 +182,9 @@ public struct GlowInstrument {
   public let face: Face?
   /// Every knob is on one of them.
   public let pages: [Page]
-  let soundIn: Int, soundOut: Int, controlOut: Int
+  public let gives: [Gives]
+  let soundIn: Int, soundOut: Int
+  var controlOut: Int { gives.count }
   /// It makes no sound of its own: it changes what another player, or everything, plays (GS_FX_AIM).
   public let isEffect: Bool
 
@@ -192,7 +196,8 @@ public struct GlowInstrument {
     guard ports("notes", "in") > 0 || m.kind == "effect", ports("sound", "in") > 0 || m.kind == "sound", ports("sound", "out") > 0 else { return nil }
     isEffect = m.kind == "effect"
     (id, name, about, rows) = (m.id, m.name, m.about, m.rows)
-    (soundIn, soundOut, controlOut) = (ports("sound", "in"), ports("sound", "out"), ports("control", "out"))
+    (soundIn, soundOut) = (ports("sound", "in"), ports("sound", "out"))
+    gives = m.ports.filter { $0.kind == "control" && $0.dir == "out" }.map { Gives(key: $0.key ?? "", name: $0.name ?? $0.key ?? "") }
     sounds = l.sounds.map { s in
       Sound(name: s.name, family: s.family ?? m.family, tags: s.tags ?? [], knobs: m.rows.map { s.knobs?[$0.key] ?? $0.def })
     }

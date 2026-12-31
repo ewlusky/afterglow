@@ -130,6 +130,13 @@ public struct GlowPack: Identifiable {
   public let skipped: [Skipped]
 }
 
+/// A cable's end at a copy of a module: from which of the engine's lanes (glowcore.h, GLOW_LANE_*), to which row, and how far
+/// it moves it (-1 ... 1 of its travel).
+public struct GlowWire: Equatable {
+  public let lane: Int, row: Int, depth: Double
+  public init(lane: Int, row: Int, depth: Double) { (self.lane, self.row, self.depth) = (lane, row, depth) }
+}
+
 /// A hand on the knobs of a module's copy, wherever that is: made ready, or in a slot. The screens' thread's alone.
 public final class GlowHand {
   public let of: GlowInstrument
@@ -150,6 +157,20 @@ public final class GlowHand {
       n = Int(AGM_VIEW)
     }
   }
+  /// The cables that go into it, in place of those that did. (One that stays as it was is not touched.)
+  public func wire(_ all: [GlowWire]) {
+    for i in 0..<Int(GLOW_AGM_CABLES) {
+      let new = i < all.count ? all[i] : nil
+      guard new != wires[i] else { continue }
+      wires[i] = new
+      if let w = new, glow_agm_cable(raw, Int32(i), Int32(w.lane), Int32(w.row), Float(w.depth)) != 0 { continue }
+      glow_agm_uncable(raw, Int32(i))
+    }
+  }
+  private var wires = [GlowWire?](repeating: nil, count: Int(GLOW_AGM_CABLES))
+  /// Where it goes, before it goes there.
+  func sit(on engine: GlowEngine, seat: Int) { glow_agm_sit(raw, glow_lanes_of(engine.raw), Int32(seat)) }
+
   /// Every knob as the sound has it, but for those a person turned (by the rows' keys).
   public func wear(_ turned: [String: Double]) {
     for (i, r) in of.rows.enumerated() {
@@ -238,6 +259,7 @@ extension GlowEngine {
   public func put(_ sound: GlowReady, slot: Int) -> Bool {
     guard let s = sound.raw else { return false }
     sound.raw = nil
+    sound.hand?.sit(on: self, seat: slot)
     return glow_put(raw, Int32(slot), s) != 0
   }
 
@@ -246,6 +268,7 @@ extension GlowEngine {
   public func put(_ sound: GlowReady, place: Int) -> Bool {
     guard let s = sound.raw else { return false }
     sound.raw = nil
+    sound.hand?.sit(on: self, seat: Int(GLOW_SEAT_PLACE) + place)
     return glow_fx_put(raw, Int32(place), s) != 0
   }
 }

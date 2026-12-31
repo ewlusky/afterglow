@@ -292,6 +292,30 @@ final class LibraryTests: XCTestCase {
     hand.wear([:])
     XCTAssertEqual(hand.value(1), 3.5)
     XCTAssertEqual(hand.value(0), Double(Float(hand.of.sounds[1].knobs[0])))
+    // it sits where it says: what it gives is on its slot's own lane while it plays, and a cable from there turns its Level down
+    func play(_ status: Int32) -> Float {
+      glow_midi(engine.raw, Int32(GLOW_PORT_SCREEN), 0, 1, status, 60, 100)
+      var loud: Float = 0
+      for i in 0..<300 {
+        glow_render(engine.raw, &left, &right, 64, 0)
+        if i > 100 { loud = max(loud, left.map { abs($0) }.max() ?? 0) }
+      }
+      return loud
+    }
+    let slot = number - engine.builtinCount
+    engine.set(GS_SOUND, 0, Float(number))
+    engine.set(GS_CH_ON, 0, 0)
+    _ = play(0x80)
+    let plain = play(0x94)
+    XCTAssertGreaterThan(plain, 0.001)
+    XCTAssertGreaterThan(glow_lane_at(engine.raw, GLOW_SOCKETS * Int32(slot)), 0.001)
+    _ = play(0x84)
+    _ = play(0x80)
+    hand.wire([GlowWire(lane: Int(GLOW_LANE_PLAYER_AT) + 3, row: 5, depth: -1)])
+    let less = play(0x94)
+    XCTAssertLessThan(less, plain * 0.8, "how high it plays turns it down")
+    hand.wire([])
+    _ = play(0x84)
   }
 
   /// An Equator2 preset on its own engine in a slot, its samples in another zip of the folder.

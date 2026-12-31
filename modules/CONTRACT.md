@@ -4,7 +4,8 @@ Every rule of a module. [README.md](README.md) shows the way through them, [agm.
 [kit/check.py](kit/check.py) tests nearly all of this. "The app" is Atelier, "Evan" its owner.
 
 **State on 30 December 2026: a draft.** The kit works, and instruments play in the app, with the song's place, key and chord, their knobs kept with
-the song, and their own faces. Effects are chosen like a sound, under "Effect modules", and work on one player or on everything. Not there yet: cables,
+the song, and their own faces. Effects are chosen like a sound, under "Effect modules", and work on one player or on everything. Cables move knobs:
+"A cable" below. Not there yet:
 a module's light on a Lightpad, `faces.pencil`. Until the first module is in the app,
 names may still change.
 
@@ -156,6 +157,11 @@ all the time, with that sound in `in[0]` and `in[1]`, whether or not a note is h
 - **Notes out:** call `emit` during `render`, with `at` as the frame in this block. Give each note an id of your own, and end every
   note you start, also at `AGM_STOP` and `AGM_QUIET`.
 - Control outputs: write one value per `render`.
+- **A cable** goes from a lane to a knob, with a depth from -1 to 1 of the knob's travel. Lanes are every control output of every module, what
+  each player does (how loud it is, press, slide, how high it plays) and waves in time with the song (a swing, a rise, chance; 1 to 32 beats). One
+  module takes 16. The app follows a lane over about 5 ms, so your output may jump, as an envelope's start does; its knob's place stays yours.
+  Only knobs that turn smoothly take one, not `bool`, `enum` or `count`. Players see a control output by its `name`, so say what it follows:
+  "Loudness", "Each cut". `"min": 0` or `-1` tells them which way it goes. Cables between sound sockets are not there yet.
 
 ### Faces: `faces`
 
