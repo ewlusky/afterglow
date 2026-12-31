@@ -258,10 +258,7 @@ private struct LoopRowsPage: View {
         .accessibilityLabel("More for \(desk.names[t])")
       }
       if wide {
-        Moving(moves: desk.moves) { DotFader(label: "How loud \(desk.names[t]) is", value: Double(s?.level ?? 0.8), ink: ink, reset: Double(GlowStage.start[t]), live: { [weak desk] in
-          let live = desk?.model?.live.now.peaks ?? []
-          return t < live.count ? min(1, Double(live[t]).squareRoot()) : 0
-        }, rests: !desk.sounds, quiet: muted) { model.setLevel($0, track: t) }.id(s?.second ?? false) }
+        Moving(moves: desk.moves) { DotFader(label: "How loud \(desk.names[t]) is", value: Double(s?.level ?? 0.8), ink: ink, reset: Double(GlowStage.start[t]), live: desk.meter(t), rests: !desk.sounds, quiet: muted) { model.setLevel($0, track: t) }.id(s?.second ?? false) }
           .frame(height: 44)
       }
       Spacer(minLength: 0)

@@ -639,6 +639,13 @@ final class StageDesk: ObservableObject {
     }
   }
 
+  /// How loud a player is at this moment, 0 to 1, for a fader to read as it draws.
+  func meter(_ t: Int) -> () -> Double {
+    { [weak self] in
+      let live = self?.model?.live.now.peaks ?? []
+      return t < live.count ? min(1, Double(live[t]).squareRoot()) : 0
+    }
+  }
   func strip(_ t: Int) -> GlowStage.Strip? { model.flatMap { t < $0.picture.strips.count ? $0.picture.strips[t] : nil } }
 
   /// The players' sounds as a screen says them.
