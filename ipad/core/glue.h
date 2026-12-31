@@ -46,6 +46,7 @@ enum {
   GS_FX_MASK = 55,             /* (AG_HUB) the FX pad's whole-pad mask: a bit a track, 1 through the effects, 0 dry after them */
   GS_FX_AIM = 56,              /* (AG_HOST_SLOTS: the native apps) what the effect module on track a works on: 0 everything,
                                   1 .. 4 that player */
+  GS_FX_OFF = 57,              /* (AG_HOST_SLOTS) 1: the effect in place a of the effects' own is passed by (ag_engine.h ag_fx_place) */
   GS_VOICE_LIMIT = 60,
   GS_VOICE_SPARE = 61,         /* (AG_SPARE: the native apps) voices kept back, so that a note which gives way to another
                                   fades out in its own voice instead of being cut off: 0 none, as ever; at most 8 */

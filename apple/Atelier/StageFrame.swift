@@ -52,6 +52,7 @@ struct StageFrame: View {
     } else {
       switch desk.page {
       case .stage: StagePageView(layout: l)
+      case .hub: HubPage(layout: l).modifier(Arrives())
       case .bench: BenchPage(margin: l.margin).modifier(Arrives())
       case .sound: PanelFrame(layout: l, players: true) { SoundPage().modifier(Arrives()) }
       case .chords: PanelFrame(layout: l, players: true) { ChordsPage().modifier(Arrives()) }
@@ -103,13 +104,18 @@ struct HeaderBar: View {
       desk.panel = nil
       desk.page = p
     } label: {
-      Text(p.title).font(.look(17, on ? .strong : .medium)).foregroundColor((on ? Ink.cream : Ink.dim).color)
+      // (the longest name is a sign where the tabs have little room)
+      Group {
+        if p == .hub, layout.width < 1100 { Image(systemName: "square.grid.2x2.fill").font(.system(size: 17, weight: .semibold)) } else { Text(p.title).font(.look(17, on ? .strong : .medium)) }
+      }
+        .foregroundColor((on ? Ink.cream : Ink.dim).color)
         .lineLimit(1).fixedSize()
         .overlay(alignment: .bottom) { Capsule().fill(on ? Ink.cream.color : Color.clear).frame(height: 3).offset(y: 9) }
         .frame(height: 44)
-        .padding(.trailing, layout.width < 640 ? 9 : layout.width < 760 ? 14 : layout.width < 1160 ? 20 : 26)
+        .padding(.trailing, layout.width < 640 ? 5 : layout.width < 760 ? 14 : layout.width < 1160 ? 20 : 26)
     }
     .buttonStyle(Dims())
+    .accessibilityLabel(p.title)
     .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
   }
 

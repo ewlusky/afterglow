@@ -29,6 +29,7 @@ typedef struct glow_engine {
   int (*pcm_synth)(int slot, const agb_sound *b, const agb_synth *o);
   /* and an instrument of the host's (ag_engine.h ag_pcm_slot_host) */
   int (*pcm_host)(int slot, const agb_sound *b, const ag_host *GLOW_NULLABLE h);
+  int (*fx_place)(int place, const ag_host *GLOW_NULLABLE h);   /* (ag_engine.h ag_fx_place) */
   void (*click_to)(float *GLOW_NULLABLE to);          /* the click apart from the mix (ag_engine.h ag_click_to) */
   /* everything the copy may change: what starts at zero [bss, bss_end) and what starts with a value [data, data_end).
      glowcore.c puts a copy back as the program found it before it is opened again. */

@@ -31,9 +31,10 @@ struct SongBody: Codable, Equatable {
   var book: ChordBook
   /// (nothing, in a song from before there was this)
   var turned = SynthKnobs()
+  var chains = EffectChains()
 
-  init(stage: GlowStage.Kept, dials: Dials, book: ChordBook, turned: SynthKnobs = SynthKnobs()) {
-    (self.stage, self.dials, self.book, self.turned) = (stage, dials, book, turned)
+  init(stage: GlowStage.Kept, dials: Dials, book: ChordBook, turned: SynthKnobs = SynthKnobs(), chains: EffectChains = EffectChains()) {
+    (self.stage, self.dials, self.book, self.turned, self.chains) = (stage, dials, book, turned, chains)
   }
 
   init(from decoder: Decoder) throws {
@@ -44,7 +45,8 @@ struct SongBody: Codable, Equatable {
     dials = d.flatMap { $0.sane ? $0 : nil } ?? .plain
     book = b.flatMap { $0.tracks.count == ChordBook.count ? $0 : nil } ?? ChordBook()
     turned = (try? c.decode(SynthKnobs.self, forKey: .turned)) ?? SynthKnobs()
+    chains = (try? c.decode(EffectChains.self, forKey: .chains)) ?? EffectChains()
   }
 
-  private enum CodingKeys: String, CodingKey { case stage, dials, book, turned }
+  private enum CodingKeys: String, CodingKey { case stage, dials, book, turned, chains }
 }

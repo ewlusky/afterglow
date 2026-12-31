@@ -23,8 +23,12 @@ final class StageDesk: ObservableObject {
   @Published private(set) var dials = Dials()
   /// The knobs of modules' sounds that a person turned.
   @Published private(set) var synthKnobs = SynthKnobs.kept(in: .standard) ?? SynthKnobs()
+  /// The effects that stand in places of their own.
+  @Published private(set) var chains = EffectChains.kept(in: .standard) ?? EffectChains()
   /// The synth's own face lies over all.
-  @Published var synthFace = false
+  @Published var synthFace = false { didSet { if !synthFace, placeOpen != nil { placeOpen = nil } } }
+  /// The face that is open is that of the effect in this place; nil: of the sound of the player in front.
+  @Published private(set) var placeOpen: Int?
   /// What a new song has of them.
   private var new = Dials()
   /// The shapes a person gave the chords, and the place of the one that was touched last.
@@ -127,6 +131,7 @@ final class StageDesk: ObservableObject {
     (new, dials) = Dials.begin(engine, .standard)
     model?.loopsFollowKey()
     model?.wearSynthKnobs()
+    model?.wear(chains)
     front = 1
     model?.choose(track: front)
     ready = true
@@ -211,6 +216,9 @@ final class StageDesk: ObservableObject {
     synthKnobs = song.turned
     synthKnobs.keep(in: .standard)
     model?.wearSynthKnobs()
+    chains = song.chains
+    chains.keep(in: .standard)
+    model?.wear(chains)
     book = song.book
     book.keep(in: .standard)
     chosen = nil
@@ -249,8 +257,59 @@ final class StageDesk: ObservableObject {
   /// The sound of the same synth so many places further on, for the player in front.
   func next(_ s: (id: String, of: GlowInstrument, sound: Int), _ by: Int) {
     let n = s.of.sounds.count, to = ((s.sound + by) % n + n) % n
-    if let p = GlowLibrary.instruments.lazy.flatMap({ $0.sounds }).first(where: { $0.instrument?.of.id == s.of.id && $0.instrument?.sound == to }) { choose(p) }
+    if let p = GlowLibrary.instruments.lazy.flatMap({ $0.sounds }).first(where: { $0.instrument?.of.id == s.of.id && $0.instrument?.sound == to }) {
+      if let at = placeOpen { exchange(at, for: p.id) } else { choose(p) }
+    }
   }
+
+  // MARK: the effects in places of their own (Chains.swift)
+
+  func effect(at place: Int) -> (id: String, of: GlowInstrument, sound: Int)? {
+    guard let o = chains[place], let i = mine(o.sound)?.instrument else { return nil }
+    return (id: o.key, of: i.of, sound: i.sound)
+  }
+  func open(place: Int) {
+    guard effect(at: place) != nil else {
+      if chains[place] != nil { model?.note = "This effect is not in this version of Atelier. Hold it to take it out." }
+      return
+    }
+    placeOpen = place
+    synthFace = true
+  }
+  /// Onto the end of a chain. False: it has four already.
+  @discardableResult
+  func add(effect sound: String, to chain: Int) -> Bool {
+    guard let p = chains.room(in: chain) else {
+      model?.note = "\(Seats.whole(chain)) has four effects already. Take one out first."
+      return false
+    }
+    change { $0.put(sound, at: p) }
+    return true
+  }
+  func exchange(_ place: Int, for sound: String) {
+    if let o = chains[place], o.sound != sound { synthKnobs.reset(o.key) }
+    change { $0.exchange(place, for: sound) }
+  }
+  func takeOut(_ place: Int) {
+    if let o = chains[place] { synthKnobs.reset(o.key) }
+    change { $0.clear(place) }
+  }
+  func change(_ how: (inout EffectChains) -> Void) {
+    var c = chains
+    how(&c)
+    guard c != chains else { return }
+    chains = c
+    chains.keep(in: .standard)
+    model?.wear(chains)
+    keepSoon()
+  }
+  /// The effect in the open place goes one further along its chain, and the page with it.
+  func moveOpen(by n: Int) {
+    guard let p = placeOpen, chains.canMove(p, by: n) else { return }
+    change { $0.move(p, by: n) }
+    placeOpen = p + n
+  }
+
   /// Every knob as the sound came.
   func reset(_ s: (id: String, of: GlowInstrument, sound: Int)) {
     synthKnobs.reset(s.id)
@@ -467,16 +526,48 @@ final class StageDesk: ObservableObject {
     return Said.key(engine.keyName(dials.key)) + " " + scale.prefix(1).lowercased() + scale.dropFirst()
   }
 
+  /// A player's sound by its name on the shelf of loved ones.
+  func shelfName(_ t: Int) -> String {
+    if let id = model?.packSound(track: t) { return SoundShelf.mine(GlowPackSound.base(of: id)) }
+    return SoundShelf.own(model?.engine?.soundName(strip(t)?.sound ?? 0) ?? "")
+  }
+
+  /// What each player had before the sound it has now.
+  @Published private var before = [SoundKey?](repeating: nil, count: GlowStage.tracks)
+  private func remember(_ new: SoundKey) {
+    let old = key(front)
+    if old != new { before[front] = old }
+  }
+  /// That sound's name, for the player in front. Nil: there is no way back.
+  var beforeName: String? {
+    if before[front] == key(front) { return nil }        // (a song that was opened brought it)
+    switch before[front] {
+    case .builtIn(let n): return model?.engine.map { Said.name($0.soundName(n)) }
+    case .mine(let id): return mine(id)?.name
+    case nil: return nil
+    }
+  }
+  /// The sound it had before, and with another tap the one it has now.
+  func putBack() {
+    switch before[front] {
+    case .builtIn(let n): choose(n)
+    case .mine(let id): if let s = mine(id) { choose(s) }
+    case nil: break
+    }
+  }
+
   /// A sound for the player in front, its knobs where it was made. (The one it has already stays as it is.)
   func choose(_ sound: Int) {
     guard let model = model, key(front) != .builtIn(sound) || model.returning.contains(front) || model.loadingTrack == front else { return }
     letGo()
+    remember(.builtIn(sound))
     model.setSound(sound, track: front)
     fresh(front)
   }
   func choose(_ sound: GlowPackSound) {
     guard let model = model, key(front) != .mine(sound.id) || model.loadingTrack == front else { return }
     letGo()
+    remember(.mine(sound.id))
     model.choose(track: front)
     model.play(sound) { [weak self] t in self?.fresh(t) }
   }
@@ -573,7 +664,7 @@ final class StageDesk: ObservableObject {
     }
     if page == .effects, punching, punchTrack == t { return }
     // (the extra one has no seat of its own: while a keyboard lies at the keys its sound's page has pads to play it)
-    if t == 3 && !glassKeys { if page != .sound && page != .chords { page = .sound } } else if page == .effects || page == .loops { page = .stage }
+    if t == 3 && !glassKeys { if page != .sound && page != .chords { page = .sound } } else if page == .effects || page == .loops || page == .hub { page = .stage }
   }
 
   /// Undo takes back the last change to the loops, whoever's it was, or calls off what is being laid.
@@ -1149,6 +1240,23 @@ final class StageDesk: ObservableObject {
           after(2.4) { round(1 - row) }
         }
         after(10) { round(1) }
+      case "hub":
+        // (a module on two of the players, and the page that lists them all)
+        after(3.6) {
+          if let s = GlowLibrary.instruments.last?.sounds.first { self.choose(s) }
+          self.page = .hub
+        }
+      case "chains", "chained":
+        // (effects in the chains of the player in front and of everything, one of them off)
+        after(3.6) {
+          let all = GlowLibrary.instruments.compactMap { $0.sounds.first }.filter { $0.isEffect }
+          self.chains = EffectChains()
+          for s in all.prefix(3) { self.add(effect: s.id, to: self.front) }
+          if let s = all.last { self.add(effect: s.id, to: EffectChains.everything) }
+          self.change { $0.pass(self.front * EffectChains.long + 1, true) }
+          self.page = .hub
+          if w == "chained" { self.open(place: self.front * EffectChains.long) }
+        }
       case "sounds", "found": after(3.6) { self.panel = .sounds }
       case "module":
         // (a sound of a module that is built in: a debug build has the example)
@@ -1183,7 +1291,7 @@ extension StageDesk: SongHome {
     guard ready, let stage = model?.stageNow else { return nil }
     var d = dials
     for t in model?.freshSoon ?? [] { d.tracks[t].knobs = [0.5, 0.5, 0.5] }
-    return SongBody(stage: stage, dials: d, book: book, turned: synthKnobs)
+    return SongBody(stage: stage, dials: d, book: book, turned: synthKnobs, chains: chains)
   }
   func songNew() -> SongBody? {
     guard ready, let stage = model?.stageNew else { return nil }

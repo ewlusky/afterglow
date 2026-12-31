@@ -6,15 +6,16 @@ import SwiftUI
 
 struct SearchField: View {
   @Binding var text: String
+  var words = "Find a sound"
   @FocusState private var typing: Bool
 
   var body: some View {
     HStack(spacing: 8) {
       Image(systemName: "magnifyingglass").font(.system(size: 16, weight: .semibold)).foregroundColor(Ink.quiet.color)
-      TextField("", text: $text, prompt: Text("Find a sound").foregroundColor(Ink.quiet.color))
+      TextField("", text: $text, prompt: Text(words).foregroundColor(Ink.quiet.color))
         .font(.look(16, .medium)).foregroundColor(Ink.cream.color).tint(Ink.cream.color)
         .focused($typing).submitLabel(.done).autocorrectionDisabled().textInputAutocapitalization(.never)
-        .accessibilityLabel("Find a sound")
+        .accessibilityLabel(words)
       if !text.isEmpty {
         Button {
           text = ""
