@@ -365,6 +365,36 @@ static void burst_four(void)
   glow_close(g);
 }
 
+/* A loop is written after the key moved: it plays the notes it was given. Loops from before the move, and this one after the
+   next move, follow the key as ever: notes go with it, drums stay. `early`: there was a loop before the first move. */
+static int played(glow *g, int track)                    /* the note a track's loop plays in a bar; -1: none, or more than one */
+{
+  nhit = 0; glow_post(g, GLOW_PORT_SCREEN, 0, PE_TRANSPORT, 1, 0); blocks(g, BLOCKS_PER_BAR - 100);
+  glow_post(g, GLOW_PORT_SCREEN, 0, PE_TRANSPORT, 0, 0); blocks(g, 50);
+  int note = -1;
+  for (int i = 0; i < nhit; i++) if (HIT[i].track == track) { if (note >= 0 && HIT[i].note != note) return -1; note = HIT[i].note; }
+  return note;
+}
+static void written_in_another_key(int kit, int early)
+{
+  static const glow_note N[1] = { { USTEP_T, USTEP_T, 40, 100, 0, 0 } };
+  glow *g = open_kit(0, 0.0f, 0.0f);                     /* (track 0 is a kit; track 1 plays notes) */
+  if (!g) { OK(0, "the engine opens"); return; }
+  const int t = kit ? 0 : 1, other = 1 - t;
+  int first[3] = { 0, 0, 0 }, late[2];
+  glow_set(g, GS_LOOPS_FULL, 0, 1.0f); glow_set(g, GS_SOUND, 1, 21.0f); glow_set(g, GS_KEY, 0, 0.0f); blocks(g, 10);
+  if (early) { glow_loop_put(g, other, 0, 1, N, 1, 0); blocks(g, 10); first[0] = played(g, other); }
+  glow_set(g, GS_KEY, 0, 2.0f); blocks(g, 10);
+  if (early) first[1] = played(g, other);
+  glow_loop_put(g, t, 0, 1, N, 1, 0); blocks(g, 10); late[0] = played(g, t);
+  glow_set(g, GS_KEY, 0, 5.0f); blocks(g, 10);
+  late[1] = played(g, t); if (early) first[2] = played(g, other);
+  glow_close(g);
+  OK(late[0] == 40, "%s written after a change of key (%s): note 40 plays %d", kit ? "drums" : "a loop of notes", early ? "with a loop before it" : "the first loop", late[0]);
+  OK(late[1] == (kit ? 40 : 43), "and three up from there %d", late[1]);
+  if (early) OK(first[0] == 40 && first[1] == (kit ? 42 : 40) && first[2] == (kit ? 45 : 40), "%s from before goes %d, %d, %d as the key goes 0, 2, 5", kit ? "a loop of notes" : "a loop of drums", first[0], first[1], first[2]);
+}
+
 int main(void)
 {
   twin_vs_groove();
@@ -373,6 +403,7 @@ int main(void)
   full_and_undo();
   burst_four();
   arguments();
+  for (int i = 0; i < 4; i++) written_in_another_key(i & 1, i >> 1);
   printf(fails ? "hub_groove: %d FAILED\n" : "hub_groove: all passed\n", fails);
   return fails ? 1 : 0;
 }
