@@ -1967,7 +1967,8 @@ static int lp_write_notes(int t, int s, int flags, int bars, const glow_note *no
   if (nfree < need) { say(SAY_FULL, t); return 0; }
   static ltrack nk; memset(&nk, 0, sizeof nk);
   for (int i = 0; i < need; i++) nk.ch[nk.nch++] = lfree[--nfree];
-  nk.bars = bars; nk.nl = 1; nk.nlap = 1; nk.ly0[0] = 0;
+  if (!lp_any()) lp_home_here();
+  nk.bars = bars; nk.nl = 1; nk.nlap = 1; nk.ly0[0] = 0; nk.tr0[0] = (int16_t)lp_tr;   /* (as written, in the key there is now) */
   nk.lp[0].ev0 = 0; nk.lp[0].n = ne; nk.lp[0].cur = 0; nk.lp[0].layer = 0; nk.lp[0].open = 0;
   nk.st = AGL_PLAY; nk.nev = ne;
   for (int i = 0; i < ne; i++) *lev_at(&nk, i) = LWT[i];
