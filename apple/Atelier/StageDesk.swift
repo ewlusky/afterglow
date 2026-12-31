@@ -1,6 +1,6 @@
 // ATELIER for the iPad – what the screens need beyond the model: which page is up and which player stands in front, the line
-// that says what to do, the settings the stage itself does not keep, the sounds' pictures, and "Show me", the app's own
-// finger.
+// that says what to do, the settings the stage itself does not keep, the sounds' pictures. ("Show me" is in
+// DeskShow.swift, the setup for the app's pictures in DeskPose.swift.)
 // SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
 
 import SwiftUI
