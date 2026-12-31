@@ -88,14 +88,31 @@ private struct LoopPlace: View {
   let row: Int
   let place: Parts.Place
 
+  /// All that the place shows and says.
+  private struct Now: Equatable {
+    let t: Int, row: Int, place: Parts.Place
+    let name: String
+    /// The loop its instrument is at, and the bars of the one in this place.
+    let loop: Snap.Loop, bars: Int
+    /// A layer is being recorded over it; the beats to go before that.
+    let records: Bool, count: Int
+  }
+
   var body: some View {
-    let loop = app.transport.loops[t], layers = loop.layers == 1 ? "1 layer" : "\(loop.layers) layers"
+    let loop = app.transport.loops[t]
+    let now = Now(t: t, row: row, place: place, name: Said.name(app.looks[t].name), loop: loop, bars: app.live.snap.slotBars[t][row],
+                  records: app.transport.recording == t, count: loop.state == .armed ? app.transport.count : 0)
+    Steady(key: now) { hand(now) }
+  }
+
+  @ViewBuilder private func hand(_ now: Now) -> some View {
+    let loop = now.loop
     Group {
       switch place {
       case .at:
-        if loop.bars > 0 && app.transport.recording != t {
+        if loop.bars > 0 && !now.records {
           Menu {
-            Section("\(LoopTalk.bars(loop.bars)), \(layers)") {
+            Section("\(LoopTalk.bars(loop.bars)), \(layers(loop))") {
               Button { app.rec(track: t) } label: { Label("Add a layer", systemImage: "plus") }
               Button { app.takeOff(t) } label: { Label("Take the last layer off", systemImage: "minus.circle") }
               Button(role: .destructive) { app.clear(t) } label: { Label("Clear this loop", systemImage: "trash") }
@@ -106,8 +123,8 @@ private struct LoopPlace: View {
           Button { app.rec(track: t) } label: { Color.clear }
             .buttonStyle(Pressed())
             .overlay {
-              if loop.state == .armed && app.transport.count > 0 {
-                Text("\(app.transport.count)").font(.look(32, .title)).foregroundColor(Ink.track(t).high.color).allowsHitTesting(false)
+              if now.count > 0 {
+                Text("\(now.count)").font(.look(32, .title)).foregroundColor(Ink.track(t).high.color).allowsHitTesting(false)
               }
             }
         }
@@ -117,15 +134,16 @@ private struct LoopPlace: View {
         Button { desk.bring(t, row) } label: { Color.clear }.buttonStyle(Pressed())
       }
     }
-    .accessibilityLabel("\(Said.name(app.looks[t].name)), loop \(row + 1)")
-    .accessibilityValue(says(loop))
+    .accessibilityLabel("\(now.name), loop \(row + 1)")
+    .accessibilityValue(says(now))
     .accessibilityHint(hint(loop))
   }
 
-  private func says(_ loop: Snap.Loop) -> String {
-    let bars = app.live.snap.slotBars[t][row]
-    let now = loop.state == .rec ? "Recording" : loop.bars > 0 ? "Plays, \(LoopTalk.bars(loop.bars)), \(loop.layers == 1 ? "1 layer" : "\(loop.layers) layers")" : "No loop"
-    return LoopTalk.place(place, bars: bars, now: now)
+  private func layers(_ loop: Snap.Loop) -> String { loop.layers == 1 ? "1 layer" : "\(loop.layers) layers" }
+
+  private func says(_ now: Now) -> String {
+    let loop = now.loop
+    return LoopTalk.place(place, bars: now.bars, now: loop.state == .rec ? "Recording" : loop.bars > 0 ? "Plays, \(LoopTalk.bars(loop.bars)), \(layers(loop))" : "No loop")
   }
 
   private func hint(_ loop: Snap.Loop) -> String {
