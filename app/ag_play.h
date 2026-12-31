@@ -143,6 +143,9 @@ typedef struct {
                                          in a loop goes on when its sound changes, and the loops go with the key (not a
                                          kit's). 2: the same, but a key that comes now moves nothing: it is that of the
                                          song whose loops were just put in. 0: as the pages' loops do */
+#ifdef AG_TWO
+  volatile int32_t two[4];            /* (native) 1: the fingers play the track's second sound (ag_engine.h ag_params two) */
+#endif
   volatile int32_t lp_letters;        /* (native) 1: the columns of loops are letters, each loop has its own length, and there is
                                          an arrangement (ag_letters.h) */
 #endif
@@ -159,7 +162,7 @@ enum { PE_KEY = 1,                    /* a = key 0..26 (0 = F3), b = velocity 1.
        PE_LINK_LOST,                  /* the pad or the keyboard went away: let its notes go */
        PE_SIDE,                       /* the pad's side button: the next track (NOISE's next instrument) */
        PE_SUSTAIN,                    /* a = 1: notes ring on after the finger or the key lets go; 0: they all let go now */
-       PE_TRACK_OFF,                  /* a = track: its notes let go (its sound changed) */
+       PE_TRACK_OFF,                  /* a = track: its notes let go (its sound changed; a | 4: its second one) */
        PE_DEMO,                       /* a = 1: the selected track plays a phrase of its own, round and round (PLAY: what a
                                          sound is, heard without a pad); 0: it stops */
        PE_FX,                         /* a = an FX slot 0..6 (ag_fx.h), b = 1 touched, 0 let go */

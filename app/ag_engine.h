@@ -190,6 +190,10 @@ typedef struct {
                                          come); a player whose sound is PUNCH-INS has its own three knobs for them */
 #endif
 #ifdef AG_LOOP_SLOTS
+#ifdef AG_TWO
+  ag_track_prm two[AG_TRACKS];        /* each track's second sound with its own three knobs, level and pan (sound -1: none, as
+                                         it comes; mute: not read, the track's own is for both) */
+#endif
   ag_ride ride;                       /* what the arrangement and the bend under a finger do to the mix (ag_ride.h) */
 #endif
 } ag_params;
@@ -203,6 +207,11 @@ extern volatile int32_t ag_voice_limit;      /* voices that may sound at once (t
 /* ---- notes (the audio interrupt only, before ag_block_begin) ---------------------------------------------------- */
 /* id: who plays the note (a finger, a key: the player's touch slot and a count), unique while it is held */
 void ag_note_on(uint32_t id, int track, int note, float strike);   /* strike 0..1; a kit: note 36 + pad */
+#ifdef AG_TWO
+void ag_note_two(int on);                     /* the notes started from now on play their track's second sound (1; where there is
+                                                 one) or its first (0, as it is at rest: who sets it puts it back) */
+int ag_two(int track);                        /* the track has a second sound */
+#endif
 void ag_note_bend(uint32_t id, float semis);  /* glide: semitones from the note */
 /* a note that slides in from another one (a chord moving into the next): it starts where the note `from` sounds on the
    track and eases to its own in secs. That note's voice, held or ringing out, goes with it: a synth's plays on as the new
@@ -225,7 +234,8 @@ void ag_click(int at, int accent);            /* (0.4) the loops' click, this ma
 void ag_click_to(float *to);                  /* the click goes here, a block of it, and not into the mix (0: into the mix);
                                                  only where it sounds is written */
 #endif
-void ag_track_off(int track);                 /* the notes of a track let go (its sound changed under them: they keep it) */
+void ag_track_off(int track);                 /* the notes of a track let go (its sound changed under them: they keep it). (AG_TWO)
+                                                 Those of its first sound; track | 4: of its second */
 
 #ifdef AG_PUNCH
 /* ---- the punch-ins (ag_punch.h): sixteen pads that do something to all that plays while they are held -------------

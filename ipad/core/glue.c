@@ -138,6 +138,13 @@ static void set_one(int what, int a, float v)
   case GS_LEVEL: ag_prm.tr[t].level = v; break;
   case GS_PAN: ag_prm.tr[t].pan = v; break;
   case GS_MUTE: ag_prm.tr[t].mute = iv; break;
+#ifdef AG_TWO
+  case GS_TWO: agp_set.two[t] = iv != 0; break;
+  case GS_TWO_SOUND: ag_prm.two[t].sound = iv < 0 ? -1 : iv; break;
+  case GS_TWO_MACRO: ag_prm.two[t].m[(a >> 2) % 3] = v; break;
+  case GS_TWO_LEVEL: ag_prm.two[t].level = v; break;
+  case GS_TWO_PAN: ag_prm.two[t].pan = v; break;
+#endif
   case GS_SPACE: ag_prm.space = v; break;
   case GS_VOLUME: ag_prm.volume = v; break;
   case GS_FEEL: ag_prm.feel = iv; break;
@@ -291,6 +298,13 @@ EXPORT("g_get") float g_get(int what, int a)
   switch (what) {
   case GS_SOUND: return (float)ag_prm.tr[t].sound;
   case GS_MACRO: return ag_prm.tr[t].m[(a >> 2) % 3];
+#ifdef AG_TWO
+  case GS_TWO: return (float)agp_set.two[t];
+  case GS_TWO_SOUND: return (float)ag_prm.two[t].sound;
+  case GS_TWO_MACRO: return ag_prm.two[t].m[(a >> 2) % 3];
+  case GS_TWO_LEVEL: return ag_prm.two[t].level;
+  case GS_TWO_PAN: return ag_prm.two[t].pan;
+#endif
   case GS_SPACE: return ag_prm.space;
   case GS_VOLUME: return ag_prm.volume;
   case GS_TEMPO: return ag_prm.tempo;

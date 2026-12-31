@@ -473,6 +473,10 @@ static void bellows_render(void *mem, float *out_l, float *out_r, int frames)
             else st->ease[i] += st->ease_coeff * gap;
             moved = 1;
         }
+        /* the wave's own loudness changes with these: the follower is quick while they move */
+        if (st->ease[BELLOWS_ROW_BORE] != st->rows[BELLOWS_ROW_BORE] || st->ease[BELLOWS_ROW_BRIGHT] != st->rows[BELLOWS_ROW_BRIGHT]
+            || st->ease[BELLOWS_ROW_REED] != st->rows[BELLOWS_ROW_REED])
+            for (i = 0; i < BL_MAX_VOICES; ++i) if (st->voices[i].young < (int)(0.02f * st->rate)) st->voices[i].young = (int)(0.02f * st->rate);
         if (moved) bellows_recompute(st);
         for (vi = 0; vi < BL_MAX_VOICES; ++vi) {
             bellows_voice *v = &st->voices[vi];

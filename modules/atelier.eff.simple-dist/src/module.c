@@ -30,6 +30,7 @@ typedef struct {
 typedef struct {
     sd_bq_hist input, bass, bite, shelf, peak;
     double envelope, low, band, lean, air[2];
+    double power[6], follow;    /* the wave, its bass and its bite, each with each; and how fast Fuzz's lean follows a turn of the two */
     double samples[5];
     double clipped[33];
 } sd_hist;
@@ -43,7 +44,7 @@ typedef struct {
     double attack, release, level_out;
     double dry_gain, wet_gain;
     double tone, damping;
-    double drive_step, dry_step, wet_step, air_step;
+    double drive_step, dry_step, wet_step, air_step, bass_step, bite_step, hear;
     double air, air_split, sag, threshold;      /* threshold 0: no gate */
     double quick, slow, quick_up, quick_down, slow_rate, open, open_up, open_down;
     sd_biquad input_filter, bass_filter, bite_filter, shelf_filter, peak_filter;
@@ -219,6 +220,13 @@ static double sd_biquad_run(const sd_biquad *f, double input, sd_bq_hist *h)
     return output;
 }
 
+/* The power of the wave with this much of its bass and its bite taken out */
+static double sd_strength(const sd_hist *h, double bass, double bite)
+{
+    const double *p = h->power;
+    return p[0] + bass * bass * p[1] + bite * bite * p[2] - 2.0 * bass * p[3] - 2.0 * bite * p[4] + 2.0 * bass * bite * p[5];
+}
+
 static void sd_recompute(sd_state *st, int at_once)
 {
     const float half_pi = (float)(SD_PI / 2.0);
@@ -237,14 +245,25 @@ static void sd_recompute(sd_state *st, int at_once)
     const double drive = pow(10.0, 46.0 / 80.0 * (double)drive_db / 20.0);
     const double air = (double)sd_unit(st->rows_s[SD_AIR], 0.0f) * fmin(1.0, 8.0 * (double)mix);
     const double gate = (double)sd_unit(st->rows_s[SD_GATE], 0.0f);
-    st->bass_gain = 1.0 + 4.0 * (double)bass;
-    st->bite_gain = pow(10.0, 1.2) * (double)bite;
+    const double low = 1.0 + 4.0 * (double)bass, mid = pow(10.0, 1.2) * (double)bite;
     st->fuzz = 2.5 * (double)fuzz;
     /* Mix 0 is the sound as it came; Level is the level of the dirt */
     const double dry = mix == 0.0f ? 1.0 : mix == 1.0f ? 0.0 : (double)sd_pan_gain(half_pi * mix);
     const double wet = (mix == 0.0f) ? 0.0 : SD_SIGN * (double)leak * (double)sd_pan_gain(half_pi * (1.0f - mix))
                      * pow(10.0, -0.9) * (1.0 + 0.8 * pow(fmax(0.0, 1.0 - (double)drive_db / 25.0), 2.0));   /* a clean push stays as loud */
-    if (at_once) { st->drive = drive; st->dry_gain = dry; st->wet_gain = wet; st->air = air; }
+    if (at_once) { st->drive = drive; st->dry_gain = dry; st->wet_gain = wet; st->air = air; st->bass_gain = low; st->bite_gain = mid; }
+    st->bass_step = (low - st->bass_gain) / AGM_STEP;
+    st->bite_step = (mid - st->bite_gain) / AGM_STEP;
+    for (int ch = 0; ch < 2; ++ch) {
+        /* Bass and Bite change how strong the wave is that Fuzz leans on. The lean goes along at once: left behind, it would be too
+         * small for a wave that grew (a burst), and too large for one that shrank (silence) */
+        sd_hist *h = &st->hist[ch];
+        h->follow = 1.0;
+        if (st->bass_step != 0.0 || st->bite_step != 0.0) {
+            const double was = sd_strength(h, st->bass_gain, st->bite_gain), is = sd_strength(h, low, mid);
+            if (was > 1e-12 && is > 1e-12) h->follow = pow(is / was, 0.5 / AGM_STEP);
+        }
+    }
     st->drive_step = (drive - st->drive) / AGM_STEP;
     st->dry_step = (dry - st->dry_gain) / AGM_STEP;
     st->wet_step = (wet - st->wet_gain) / AGM_STEP;
@@ -283,6 +302,7 @@ static int sd_open(void *me, float rate, const agm_files *files)
         st->rows[i] = sd_defaults[i];
         st->rows_s[i] = sd_defaults[i];
     }
+    st->hear = 1.0 - exp(-1.0 / (0.030 * st->sr));
     st->air_split = 1.0 - exp(-2.0 * SD_PI * 5000.0 / st->sr);
     st->quick_up = 1.0 - exp(-1.0 / (0.002 * st->sr));
     st->quick_down = 1.0 - exp(-1.0 / (0.050 * st->sr));
@@ -311,6 +331,7 @@ static void sd_say(void *me, const agm_event *e)
         st->quick = st->slow = 0.0;
         st->open = 1.0;
         memset(st->hist, 0, sizeof(st->hist));
+        st->hist[0].follow = st->hist[1].follow = 1.0;
         break;
     default:
         break;
@@ -343,8 +364,13 @@ static float sd_process_sample(sd_state *st, float raw, int ch, double drive, do
     sd_hist *h = &st->hist[ch];
     double wet = sd_biquad_run(&st->input_filter, dry, &h->input);
     double delta, top, y;
-    wet -= st->bass_gain * sd_biquad_run(&st->bass_filter, wet, &h->bass);
-    wet -= st->bite_gain * sd_biquad_run(&st->bite_filter, wet, &h->bite);
+    const double whole = wet, low = sd_biquad_run(&st->bass_filter, wet, &h->bass);
+    wet -= st->bass_gain * low;
+    const double mid = sd_biquad_run(&st->bite_filter, wet, &h->bite);
+    const double pair[6] = { whole * whole, low * low, mid * mid, whole * low, whole * mid, low * mid };
+    for (int k = 0; k < 6; ++k) h->power[k] = sd_clean(h->power[k] + st->hear * (pair[k] - h->power[k]));
+    wet -= st->bite_gain * mid;
+    h->envelope *= h->follow;
     delta = fabs(wet) - h->envelope;
     h->envelope += delta * (delta > 0.0 ? st->attack : st->release);
     wet = sd_clip(drive * (wet + st->fuzz * h->envelope), h);
@@ -421,6 +447,8 @@ static void sd_render(void *me, const agm_io *io)
             const double a = fmax(fabs(sd_finite_value((double)in_l[i])), fabs(sd_finite_value((double)in_r[i])));
             double start, open = 1.0, drive, loud;
             st->drive += st->drive_step;
+            st->bass_gain += st->bass_step;
+            st->bite_gain += st->bite_step;
             st->dry_gain += st->dry_step;
             st->wet_gain += st->wet_step;
             st->air += st->air_step;

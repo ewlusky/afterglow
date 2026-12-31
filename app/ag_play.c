@@ -72,6 +72,18 @@ void agp_post(int ev, int a, int b)
 
 /* ================================================================ tracks ========================================== */
 static int is_kit(int t) { return ag_sound_is_kit(ag_prm.tr[t & 3].sound); }
+/* (AG_TWO) a track's two sounds: the fingers play the one that is up (agp_set.two), and a touch stays with the one it began in,
+   its chord's later notes and its arp's too. is_kit asks of the first sound, as the loops do; up_kit of the one that is up */
+#ifdef AG_TWO
+static int tw_in = -1;                               /* a touch that begins now: in this one (-1: as it is up; a loop's: the first) */
+static int tw_up(int t) { return tw_in >= 0 ? tw_in : agp_set.two[t & 3] != 0 && ag_two(t); }
+static int tw_sound(int t, int two) { return two && ag_two(t) ? ag_prm.two[t & 3].sound : ag_prm.tr[t & 3].sound; }
+#else
+#define tw_up(t) 0
+#define tw_sound(t, two) ag_prm.tr[t].sound
+#define ag_note_two(on) ((void)0)
+#endif
+static int up_kit(int t) { return ag_sound_is_kit(tw_sound(t & 3, tw_up(t))); }
 static void select_track(int t) { sel = t < 0 ? 0 : t >= AG_TRACKS ? AG_TRACKS - 1 : t; agp_st.sel = sel; }
 static int oct_of(int t) { int o = agp_set.tr_oct[t & 3]; return o < -2 ? -2 : o > 2 ? 2 : o; }
 static int clamp_note(int n) { return n < 0 ? 0 : n > 127 ? 127 : n; }
@@ -148,6 +160,10 @@ static void sustain_set(int on)
 }
 static int ct_on_cx(int src, int ch, int key, int note, int track, float vel, int cx)   /* key: who it is; note: what it plays */
 {
+#ifdef AG_TWO
+  const int tw_was = tw_in;
+  if (src == SRC_LOOP && tw_in < 0) tw_in = 0;
+#endif
 #ifdef AG_QUADS
   st_struck(track & 3, src, cx);
 #endif
@@ -159,8 +175,11 @@ static int ct_on_cx(int src, int ch, int key, int note, int track, float vel, in
   if (CT[s].on) { lr_end(s, 0.5f); tn_off(s, 0.5f); }   /* (the same finger again, or the oldest touch given up) */
   ctouch *t = &CT[s];
   t->on = 1; t->sus = 0; t->src = (uint8_t)src; t->ch = (uint8_t)ch; t->key = (uint8_t)key; t->track = (uint8_t)track;
-  t->kit = (uint8_t)is_kit(track); t->age = ++ct_age;
+  t->kit = (uint8_t)up_kit(track); t->age = ++ct_age;
   tn_on(s, track, clamp_note(note), f_clamp(vel, 0.01f, 1.0f), src, cx);
+#ifdef AG_TWO
+  tw_in = tw_was;
+#endif
   lr_on(s, track, clamp_note(note), f_clamp(vel, 0.01f, 1.0f), src, cx);
   agp_st.notes_n = agp_st.notes_n + 1u;
   return s;
@@ -170,7 +189,7 @@ static int ct_on(int src, int ch, int key, int note, int track, float vel) { ret
 /* ---- the FM-1's keys: chromatic from F3, a kit from its first drum ------------------------------------------------ */
 int agp_key_note(int k)
 {
-  int n = is_kit(sel) ? 36 + k : 53 + k + 12 * agp_set.octave + 12 * oct_of(sel);
+  int n = up_kit(sel) ? 36 + k : 53 + k + 12 * agp_set.octave + 12 * oct_of(sel);
   return clamp_note(n);
 }
 static void key_event(int k, int vel)
@@ -195,7 +214,7 @@ static float kb_bend, kb_press, kb_slide;
 static void keyb_note(int ch, int note, int down, float vel)
 {
   if (!down) { ct_let_go(ct_find(SRC_KEYB, ch, note), 0.5f); return; }
-  int s = ct_on(SRC_KEYB, ch, note, is_kit(sel) ? note : note + 12 * oct_of(sel), sel, vel);
+  int s = ct_on(SRC_KEYB, ch, note, up_kit(sel) ? note : note + 12 * oct_of(sel), sel, vel);
   if (kb_bend != 0) tn_bend(s, kb_bend);
   if (kb_press > 0) tn_press(s, kb_press);
   if (kb_slide != 0) tn_slide(s, kb_slide);
@@ -239,7 +258,7 @@ static void surf_note(int ch, int note, int down, float vel)
     if (ct_find(SRC_MPE, ch, note) < 0) { m->nheld++; fingers++; }
     m->origin = m->fs ? m->cc74 : -1;
     tm[TM_STRIKE] = vel; tm[TM_PRESS] = m->fp ? m->press : 0; tm[TM_GLIDE] = m->fb ? m->bend : 0; tm[TM_SLIDE] = slide_of(m);
-    int play = is_kit(sel) ? 36 + surf_pad(note) : note + 12 * oct_of(sel);   /* a kit: the pad's corner is its first drum */
+    int play = up_kit(sel) ? 36 + surf_pad(note) : note + 12 * oct_of(sel);   /* a kit: the pad's corner is its first drum */
     int s = ct_on(SRC_MPE, ch, note, play, sel, vel);
     if (m->fb) tn_bend(s, m->bend);
     if (m->fp) tn_press(s, m->press);
@@ -278,6 +297,7 @@ static void surface_reset(void)
 static void demo_stop(void);
 static void mods_reset(void);
 static void mods_track_off(int t);
+static int tn_two(int s);                             /* (AG_TWO) touch s plays its track's second sound */
 static void release_all(int hard)
 {
   demo_stop();
@@ -299,10 +319,18 @@ static void link_lost(void)                          /* (the pad's and the keybo
 }
 static void track_off(int t)                          /* its sound changed: what it holds lets go, and the slots are free */
 {
+#ifdef AG_TWO
+  if (t & 4) {                                       /* (t | 4: its second sound changed; the first one's notes and the loops play on) */
+    for (int i = 0; i < AG_TOUCH; i++) if (CT[i].on && CT[i].track == (t & 3) && tn_two(i)) { lr_end(i, 0.5f); CT[i].on = CT[i].sus = 0; }
+    mods_track_off(t);
+    ag_track_off(t);
+    return;
+  }
+#endif
 #ifdef AG_LOOP_SLOTS
   lp_renew(t);
 #endif
-  for (int i = 0; i < AG_TOUCH; i++) if (CT[i].on && CT[i].track == (t & 3)) { lr_end(i, 0.5f); CT[i].on = CT[i].sus = 0; }
+  for (int i = 0; i < AG_TOUCH; i++) if (CT[i].on && CT[i].track == (t & 3) && !tn_two(i)) { lr_end(i, 0.5f); CT[i].on = CT[i].sus = 0; }
   lp_track_cut(t);
   mods_track_off(t);
   ag_track_off(t);
@@ -463,7 +491,7 @@ static void scr_reset(void) { sw_n = 0; for (int i = 0; i < 16; i++) { sw_last[i
    semitone (rows a fourth apart, NOISE's way), or with "scale only" the next note of the scale. A kit on the 4 x 4:
    sixteen drums from C1 (36), the first in the bottom left corner. */
 enum { LY_KEY, LY_ALL, LY_4 };
-static int layout(void) { return is_kit(sel) ? LY_4 : agp_set.pad_notes ? LY_KEY : LY_ALL; }
+static int layout(void) { return up_kit(sel) ? LY_4 : agp_set.pad_notes ? LY_KEY : LY_ALL; }
 void agp_pad_wants(int32_t *grid, int32_t *hide, int32_t *key, int32_t *oct)
 {
   int ly = layout();
@@ -513,13 +541,13 @@ int agp_is_root(int note) { return mod12(note - agp_set.key) == 0; }
 int agp_grid_note(int track, int col, int row)
 {
   int g = agp_grid_n();
-  int n = is_kit(track) ? 36 + col + row * g : (int)(deg_to_pitch((float)(col + row * g)) + 0.5f);
+  int n = up_kit(track) ? 36 + col + row * g : (int)(deg_to_pitch((float)(col + row * g)) + 0.5f);
   return clamp_note(n);
 }
 void agp_note_pos(int track, int note, float pitch, float *u, float *v)   /* where a sounding note sits on the grid, and where its glide took it */
 {
   int g = agp_grid_n();
-  if (is_kit(track)) {
+  if (up_kit(track)) {
     int rel = (note - 36) & 15;
     if (rel >= g * g) rel &= g * g - 1;
     int ry = rel >> 2, rx = rel & 3;

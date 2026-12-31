@@ -140,6 +140,9 @@ static void st_arp(int s, const int *notes, int n)   /* the arp's notes of touch
   for (int j = 0; j < n && k < AH_N; j++) {
     aheld *h = &a->h[k++];
     h->note = (int8_t)notes[j]; h->s = (uint8_t)s; h->up = 0; h->ord = ++ah_ord; h->vel = m->vel;
+#ifdef AG_TWO
+    h->two = m->two;
+#endif
   }
   a->n = k; agp_st.arp_held[m->track] = k;
 }
@@ -237,7 +240,7 @@ static int st_string(int t, int i)
 {
   const st_tuned *u = &st_str[t];
   int pcs = 0, root = u->root, p;
-  if (is_kit(t)) return -1;
+  if (up_kit(t)) return -1;
   if (u->n >= 2) for (int k = 0; k < u->n; k++) pcs |= 1 << mod12(u->tone[k]);
   else {
     int32_t r; uint32_t ivs; int m = agp_scr_chord(t, 0, 2, &r, &ivs);

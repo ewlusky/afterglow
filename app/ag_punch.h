@@ -72,7 +72,11 @@ static pn_touch *pn_find(uint32_t id)
 }
 static float pn_knob(int track, int k)                     /* DICE, TOUCH, TIGHT, 0..1: the player's, or the page's own */
 {
+#ifdef AG_TWO
+  float v = track >= AG_TRACKS ? ag_prm.two[track & 3].m[k] : track >= 0 ? ag_prm.tr[track].m[k] : ag_prm.punch[k];   /* (| 4: its second sound's) */
+#else
   float v = track >= 0 ? ag_prm.tr[track & 3].m[k] : ag_prm.punch[k];
+#endif
   return f_clamp(v, 0.0f, 1.0f);
 }
 /* how far a finger leans in, 0..1: its pressure, or how far it slid up from where it landed (glass has no pressure worth
