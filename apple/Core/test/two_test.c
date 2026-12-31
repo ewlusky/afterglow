@@ -9,11 +9,13 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include <math.h>
 #include "glow_build.h"
 #include "glowcore.h"
 #include "ag_play.h"
 
+#define OLD_SONG 0xc51dfa55u                              /* (as the engine before the second sound wrote it) */
 static int fails;
 #define OK(c, ...) do { const int ok_ = (c); printf(ok_ ? "ok   " : "FAIL "); printf(__VA_ARGS__); printf("\n"); if (!ok_) fails++; } while (0)
 
@@ -146,6 +148,103 @@ static void loops(void)
   }
   OK(a[0].e > 1e-4 && a[0].h == a[1].h, "the loop plays the first sound while the second is up (%.3g)", a[0].e);
 }
+/* ---- the loops: a touch in one keeps the sound it was played with */
+enum { REST = 1500 };                                     /* a bar and what rings after it (240 a minute, blocks of 32) */
+static void set_up(glow *g, int first, int second) { glow_set(g, GS_LOOPS_FULL, 0, 1.0f); glow_set(g, GS_SOUND, 0, (float)first); glow_set(g, GS_TWO_SOUND, 0, (float)second); sel(g, 0); }
+static void rec(glow *g) { glow_post(g, GLOW_PORT_SCREEN, 0, PE_REC, 0, 0); }
+static void stop(glow *g) { glow_post(g, GLOW_PORT_SCREEN, 0, PE_TRANSPORT, 0, 0); hear(g, 12000); }
+static heard play(glow *g) { glow_post(g, GLOW_PORT_SCREEN, 0, PE_TRANSPORT, 1, 0); return hear(g, REST); }
+/* a take of a bar: a note in the first sound, a flip in the middle, a note in the second; it is closed and stopped */
+static void take(glow *g, int flip_at, int note, int then)
+{
+  glow_set(g, GS_TWO, 0, 0.0f); rec(g); hear(g, 60);
+  if (note) { on(g, 1, note); hear(g, 200); if (flip_at == 1) glow_set(g, GS_TWO, 0, 1.0f); hear(g, 50); off(g, 1, note); }
+  glow_set(g, GS_TWO, 0, 1.0f); hear(g, 200);
+  if (then) { on(g, 2, then); hear(g, 200); off(g, 2, then); }
+  hear(g, 60); rec(g); hear(g, REST); stop(g);
+}
+static uint8_t *song_of(glow *g, int *n)
+{
+  uint8_t *p = 0; uint32_t of = 0; *n = 0;
+  if (!glow_song_ask(g)) return 0;
+  for (int i = 0; i < 400 && !(p = glow_song_take(g, n, &of)) && !*n; i++) hear(g, 1);
+  return p;
+}
+static int twos(const uint8_t *p, int n, int *ons)        /* its touches in the second sound, and all of them */
+{
+  int m = 0; *ons = 0;
+  for (int i = 24 + 16 + 8; p && i + 8 <= n; i += 8) { const int k = p[i + 3]; if (k == 1 || k == 17) { ++*ons; m += k == 17; } }
+  return m;
+}
+/* how loud each sound is in the loop: the other one's level is taken away */
+static void parts(glow *g, double *one, double *two)
+{
+  glow_set(g, GS_TWO_LEVEL, 0, 0.0f); hear(g, 200); *one = play(g).e; stop(g); glow_set(g, GS_TWO_LEVEL, 0, 0.8f);
+  glow_set(g, GS_LEVEL, 0, 0.0f); hear(g, 200); *two = play(g).e; stop(g); glow_set(g, GS_LEVEL, 0, 0.8f);
+}
+static void taken(void)
+{
+  glow *g = open_g(), *o = open_g(); if (!g || !o) return;
+  set_up(g, PAD, BASS); set_up(o, PAD, BASS);
+  take(g, 1, 60, 40);
+  double a, b, c, d; int n, m, ons, all;   /* (a pad is not as loud each time: its waves run free) */
+  glow_set(g, GS_TWO, 0, 0.0f); parts(g, &a, &b); glow_set(g, GS_TWO, 0, 1.0f); parts(g, &c, &d);
+  glow_set(g, GS_LEVEL, 0, 0.0f); glow_set(g, GS_TWO_LEVEL, 0, 0.0f); hear(g, 200); const double none = play(g).e; stop(g);
+  glow_set(g, GS_LEVEL, 0, 0.8f); glow_set(g, GS_TWO_LEVEL, 0, 0.8f);
+  OK(a > 1e-4 && b > 1e-4 && c > 1e-4 && d > 1e-4 && none < 1e-6, "a flip in the middle of a take: each note plays its own sound, whichever is up (%.3g and %.3g)", a, b);
+  uint8_t *p = song_of(g, &n); m = twos(p, n, &ons);
+  OK(p && ons == 2 && m == 1, "one of the song's two touches is the second sound's (%d of %d)", m, ons);
+  OK(p && glow_song_put(o, p, n) == 1, "the song opens in another engine"); hear(o, 200);
+  uint8_t *q = song_of(o, &all); OK(p && q && all == n && !memcmp(p, q, (size_t)n), "and is kept the same again");
+  parts(o, &c, &d); OK(c > 1e-4 && d > 1e-4, "there too each note plays its own sound (%.3g and %.3g)", c, d);
+  int bad = 0;                                            /* (the mark on anything but a touch's beginning is no song of ours) */
+  for (int i = 48; p && i + 8 <= n; i += 8) if (p[i + 3] >= 2 && p[i + 3] <= 5) { p[i + 3] |= 16; hear(o, 20); bad += glow_song_put(o, p, n) == 1; p[i + 3] &= 15; }
+  OK(!bad, "a mark that makes no sense is refused");
+  /* the second sound changes under its loop, and goes: the loop stays whole */
+  glow_set(g, GS_LEVEL, 0, 0.0f); glow_set(g, GS_TWO_SOUND, 0, PAD); glow_post(g, GLOW_PORT_SCREEN, 0, PE_TRACK_OFF, 4, 0); hear(g, 200);
+  const double e = play(g).e; stop(g); OK(e > 1e-4, "another second sound plays its notes (%.3g)", e);
+  free(p); free(q); glow_close(g); glow_close(o);
+}
+/* a song that never had a second sound is the same bytes as before there was one */
+static void old_song(void)
+{
+  heard a[2]; int len[2]; uint8_t *p[2];
+  for (int k = 0; k < 2; k++) {
+    glow *g = open_g(); if (!g) return;
+    set_up(g, PAD, k ? BASS : -1); take(g, 0, 60, 0); rec(g); hear(g, 100);
+    glow_set(g, GS_TWO, 0, 0.0f); on(g, 1, 64); hear(g, 100); off(g, 1, 64); hear(g, 50); rec(g); hear(g, REST); stop(g);
+    p[k] = song_of(g, &len[k]); a[k] = play(g); glow_close(g);
+  }
+  uint32_t h = 2166136261u; for (int i = 0; i < len[0]; i++) h = (h ^ p[0][i]) * 16777619u;
+  OK(p[0] && p[1] && len[0] == len[1] && !memcmp(p[0], p[1], (size_t)len[0]) && a[0].h == a[1].h, "loops of the first sound are kept and played as if there were no second");
+  OK(h == OLD_SONG, "and the bytes are those from before the second sound (%d of them, %08x)", len[0], h);
+  free(p[0]); free(p[1]);
+}
+/* the key moves: a loop's notes go with it, drums stay, each by the sound it is in */
+static void keyed(int first, int second, int n1, int n2, const char *name)
+{
+  int was[2] = { 0, 0 }, is[2] = { 0, 0 };
+  glow *g = open_g(); if (!g) return;
+  set_up(g, first, second); glow_set(g, GS_KEY, 0, 0.0f); hear(g, 20); take(g, 0, n1, n2);
+  for (int k = 0; k < 2; k++) {
+    int n; uint8_t *p = song_of(g, &n);
+    for (int i = 48; p && i + 8 <= n; i += 8) if (p[i + 3] == 1 || p[i + 3] == 17) (k ? is : was)[p[i + 3] == 17] = p[i + 4] & 127;
+    free(p); glow_set(g, GS_KEY, 0, 2.0f); hear(g, 200);
+  }
+  glow_close(g);
+  OK(was[0] == n1 && was[1] == n2 && is[0] == n1 + (first == KIT ? 0 : 2) && is[1] == n2 + (second == KIT ? 0 : 2), "%s: %d and %d become %d and %d in a key two higher", name, was[0], was[1], is[0], is[1]);
+}
+/* "Keep that" has them too */
+static void kept(void)
+{
+  glow *g = open_g(); if (!g) return;
+  set_up(g, PAD, BASS); glow_post(g, GLOW_PORT_SCREEN, 0, PE_TRANSPORT, 1, 0); hear(g, 100);
+  on(g, 1, 60); hear(g, 200); off(g, 1, 60); glow_set(g, GS_TWO, 0, 1.0f); hear(g, 50); on(g, 2, 40); hear(g, 200); off(g, 2, 40); hear(g, 20);
+  glow_post(g, GLOW_PORT_SCREEN, 0, PE_KEEP, 0, 0); hear(g, 200);
+  int n, ons; uint8_t *p = song_of(g, &n); const int m = twos(p, n, &ons);
+  OK(p && ons == 2 && m == 1, "a phrase that is kept has each note in its sound (%d of %d in the second)", m, ons);
+  free(p); glow_close(g);
+}
 int main(void)
 {
   empty();
@@ -153,6 +252,8 @@ int main(void)
   alike(PAD, 60, 0, "a chord that changes colour"); alike(PAD, 60, 1, "an arp of one");
   held(PAD); held(BASS);
   changes(); flips(); loops();
+  taken(); old_song(); kept();
+  keyed(KIT, PAD, 36, 60, "drums and a pad"); keyed(PAD, KIT, 60, 36, "a pad and drums"); keyed(PAD, BASS, 60, 40, "a pad and a bass");
   printf(fails ? "two_test: %d FAILED\n" : "two_test: all passed\n", fails);
   return fails != 0;
 }
