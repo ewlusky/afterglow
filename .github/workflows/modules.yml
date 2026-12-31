@@ -13,19 +13,34 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  # Every module, once plain and once with memory tests. When the slowest part takes over half an hour, add a part: only `part` and `of` change.
   check:
+    name: check (${{ matrix.how }}, ${{ matrix.part }} of ${{ matrix.of }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        how: [plain, memory]
+        part: [1, 2, 3]
+        of: [3]
     env:
       CC: clang
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Every module
-        run: python3 modules/kit/check.py --all
-      - name: Every module, with memory tests
-        run: python3 modules/kit/check.py --all --asan --timeout 1200
+      - name: Every module of this part
+        run: python3 modules/kit/check.py --all --part "${{ matrix.part }}/${{ matrix.of }}" --timeout 2400 ${{ matrix.how == 'memory' && '--asan' || '' }}
+  kit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      CC: clang
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Broken modules are refused
         run: python3 modules/kit/test_kit.py
       - name: The faces can be drawn
