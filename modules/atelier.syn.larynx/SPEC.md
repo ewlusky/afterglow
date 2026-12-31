@@ -25,9 +25,6 @@ vowels. One singer or a small choir, from a hum to a growl.
 | Metal | Lifts the two highest resonances and makes them ring long. |
 | Attack, Release, Width, Level | As everywhere. |
 
-Vowel is not heard when it is turned from one end to the other, because both ends are "ah". The check turns it just so and warns; every
-place between is heard.
-
 ## How the sound is made
 
 Once per 32 frames each voice works out where it is going; inside the 32 frames everything walks there evenly.
@@ -65,7 +62,7 @@ A hard strike lifts them, up to 8 dB for the third.
 
 ## The face
 
-A singing mask. The module draws the opening of the mouth: wide for "ee", round for "oo", further open for "ah" and with press. Under it,
+A singing mask. Every knob says its value; the vowels stand round theirs. The module draws the opening of the mouth: wide for "ee", round for "oo", further open for "ah" and with press. Under it,
 the five resonances from 160 Hz to 6.4 kHz. The vowels stand round the big knob where the knob finds them.
 
 ## Not tried

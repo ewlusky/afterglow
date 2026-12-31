@@ -275,7 +275,7 @@ static void step(Me *m, float *l, float *r) {     /* AGM_STEP frames: all the sl
         v->rat = v->rat * rf + hop * 0.5f;
         v->rlp += ((nz * v->rat + 0.4f * hop) - v->rlp) * rt;
         s += buzz * 1.1f * v->rlp;
-      }
+      } else { v->rat = v->rlp = 0; v->last = 1.5f; }    /* at rest, or the strike would wait there until someone turns Rings up */
       if (v->body[0] > 1e-5f || v->body[1] > 1e-5f) {    /* the thump of the body */
         s += tsin(m, v->bph[0]) * v->body[0] + tsin(m, v->bph[1]) * v->body[1];
         v->bph[0] = w1(v->bph[0] + binc0);
