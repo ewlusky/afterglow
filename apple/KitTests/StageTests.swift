@@ -441,7 +441,8 @@ final class StageTests: XCTestCase {
     stage.keepSeconds()
     let song = stage.kept, saved = try JSONEncoder().encode(song)
 
-    let again = GlowStage(engine: try XCTUnwrap(stageEngine()), keep: keep)
+    stage.wear(song)      // (that keeps every player, also what was never changed)
+    let again = GlowStage(engine: engine, keep: keep)
     XCTAssertEqual(again.kept, song, "after a launch")
     XCTAssertFalse(again.isUp(1), "at the first")
     XCTAssertTrue(again.hasSecond(2))
