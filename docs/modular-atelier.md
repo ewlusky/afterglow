@@ -106,6 +106,71 @@ goes on as it was. What is laid now over the loop belongs to slot 2, and stays t
 **It is right when** every golden sound is the same to the last bit with slot 2 empty; flips on all four players at once with notes held leave nothing stuck; a loop
 of slot 1 sounds the same while the fingers play slot 2; a song saved with both opens with both; and an old song opens unchanged.
 
+## Slice 7: scenes, on paper
+
+*Written on 31 December 2026. No code yet. What is marked "read" stands in the code; the rest is a plan.*
+
+**A scene is a song.** There is no second kind of file: whatever Atelier keeps as a song is what a scene holds, and a **set** is a list of songs in the order of the evening. A tap on
+the next one says "from the next bar on".
+
+| It holds | It does not hold |
+|---|---|
+| Four players: two sounds each, their knobs, level, pan, mute | Which Lightpad or keyboard sits in which seat: that is the stage |
+| The chains of effects, the cables, which pads steer | The volume of the iPad and its output |
+| Loops, letters, the arrangement | What is held at this moment: Hold, a punch-in, a turned-over pad |
+| Speed, key, chords, arps | The packs' recordings: only their names |
+
+**Why a song can't do this today (read).** Opening one stops the loops, lets every note go, puts the new settings in one by one from the screen's thread and only then decodes the
+sounds (`SongKeeper`, `StageDesk.wear`, `GlowStage.wear`). One hears a stop, silence, and the new sounds as they come in.
+
+**Two ways to do it**
+
+| | One engine, made ready ahead | Two engines, mixed for a while |
+|---|---|---|
+| How | The next song's sounds go into free slots while this one plays. On the bar the audio thread changes everything in one block, as a letter does now for the sounds of a jam (`JAM_GS`) | The next song is opened in an engine of its own. On the bar the fingers go to it, and the old one rings out |
+| Memory | The new sounds only | The new sounds, and about 56 MB for the engine |
+| Load | One set of effects, and held notes | Both setups for as long as the old one rings |
+| Rings as it was | Notes. Echo and room only if the old chains keep running for a while | Everything |
+| Work | Middle: places for a second set of chains, and one command that takes a whole song | Large: the build has six copies of the engine and the stage uses four of them. Pads, cables, pictures and settings all hold on to one engine |
+
+**Proposal: the first way,** with a second set of places for the chains, so that echoes fade by themselves. The second way is for later, if ears say that the first is not enough.
+
+**The switch, step by step**
+
+1. **Ready.** A tap on the next scene reads its file and decodes its sounds into free slots, on a thread of its own. The present scene's sounds and the next one's are both safe from being
+   thrown out. The button fills while this goes on. Another tap calls it off.
+2. **Waiting.** When all is there it waits for the bar's end, or for the letter's end if one holds the button, as with letters. Sounds that are not ready in time never hold up the music: it
+   takes the next bar. A take that is running is finished first.
+3. **The bar.** In one block between two steps of the engine: loops, letters, settings, sounds, speed and key. The first letter starts at its top. The scene that was left is on the shelf
+   already; what was changed since is put away after the switch, so that writing a file delays nothing.
+4. **After.** The old chains run until they are silent, at most 8 seconds, and then their places and slots are free.
+
+**What rings**
+
+| At the bar | What it does |
+|---|---|
+| A note under a finger or a pedal | Goes on in its old sound until it is let go. The next touch plays the new scene |
+| A loop's note | Is let go at the bar and rings out as it would by itself |
+| The old scene's loops | End at the bar. None goes on under the new scene |
+| A chord held by HOLD, and an arp | End at the bar |
+| A punch-in held down | Lets go at the bar: it works on everything, so it would bend the new scene |
+| Steer and cables | Steer lets go. The old module's knobs stay where they are while it rings |
+| Echo and room | Fade by themselves in the old chains. The one room that all players share stays, and takes its new size over half a second |
+
+**When it can't be done.** Two setups may not fit: the sounds may take 256 MB to 2 GB, by the iPad's free memory. Then the button says so before one relies on it, and offers the ordinary way with its short
+silence. An effect or a sound that is missing is named while it gets ready, not on the bar.
+
+**To find out first, each in a small trial without a screen**
+
+1. Does a held note keep its old sound, level and knobs when its player gets a new one? Letters rely on it for the sound; level and the three knobs belong to the player.
+2. How long does the block of the switch take with full loops? Loading a whole song into the engine (up to 545 KB) must not happen there: read it into a second store first, then swap.
+3. How much do two full setups take on the iPad mini? The Sounds page says it from the next build on: open the largest song, then the second largest.
+
+**It is right when** fifty switches in a recording show no gap, no click and no late block, with notes held, loops full, and echoes ringing; a switch called off changes nothing; an app ended at any moment
+of it opens with one whole song; and an old song opens as it was.
+
+**Who does what:** the engine's command, the second places and the trials belong to the Hub; loops, letters and the set's screen touch files that somebody else looks after, so they are agreed on first.
+
 ## The slices after it
 
 Each is something to play, with a check that is not an opinion.
@@ -117,7 +182,7 @@ Each is something to play, with a check that is not an opinion.
 | 4. Arrangement | Build a song of jams, blend them, and play the parts by hand over it | The same notes at the same times as letters launched by hand |
 | 5. One instrument alone | Effects and punch-ins on one instrument, wheels that bend another's notes, one sound used twice | An effect on one instrument leaves the others the same to the last bit |
 | 6. Lighter sounds | Loops printed to audio, sound spread over the iPad's cores | A full scene plays 45 minutes with no late block |
-| 7. Scenes | Switch the whole setup in time | Fifty switches in a recording show no gap or click |
+| 7. Scenes | Switch the whole setup in time ([the plan](#slice-7-scenes-on-paper)) | Fifty switches in a recording show no gap or click |
 | 8. Drums that follow | A drummer that reads the loops | It fits them better than shuffled ones; a loop that does not change never changes its mind |
 | 9. Bass, pad and chords | The rest of the band | The chord test below, in all twelve keys |
 | 10. A new synth (parked) | A wavetable sound module, maybe from ATELIER Synth | Waves and filters measured against theory |
@@ -133,7 +198,7 @@ Each is something to play, with a check that is not an opinion.
 - **5:** the engine adds the players' voices up before the effects they share. The four steps to a bus for each player are [below](#punch-ins-on-one-instrument). An imported sound exists once, so the
   same one cannot be on two instruments. RACK's 29 effects can be made many times and are the way to effects of one instrument.
 - **6:** all sound is made on one core. Four heavy Equator-like test sounds took up to two thirds of one 2.1 GHz server core.
-- **7:** the scene that comes next needs a sound engine of its own; the two spare copies are used for pictures and levelling. Whether two scenes fit in memory has to be measured on the iPad.
+- **7:** [the plan](#slice-7-scenes-on-paper). The engine's two spare copies are used for pictures and levelling. Whether two scenes fit in memory has to be measured on the iPad.
 
 ## Punch-ins on one instrument
 
@@ -154,7 +219,6 @@ Today they work on the whole mix (`app/ag_punch.h`). `pn_sub(l, r, n)` takes any
 - A take goes into the letter that is playing, which does not change until the take is closed. A longer take makes the letter longer. With Steer in the slot, Record takes the instrument that is steered.
 - In a song, starting a part by hand takes over from it, and "Back to the song" picks it up again on the bar.
 - A block's effect and its blend work on everything that sounds. On one instrument they wait for the choice of a target on the punch-ins' page.
-- The next scene loads while this one plays and starts at the end of the bar at its own tempo. Notes that are held ring in the old one until they are let go.
 - A cable that comes out ends its notes and moves the module to the screen; plugged in again, it gets its slot back.
 
 ## Backing
