@@ -18,7 +18,9 @@
 #define POSTS 120                       /* the player's events the engine takes before a block (ag_play.c holds 128 and
                                            drops the rest without a word): more wait for the next 32 frames */
 
+_Static_assert(GLOW_FX_PLACES == AG_FX_PLACES && GLOW_CHAIN == AG_CHAIN, "the effects' places are the engine's");
 #define SLOTS AGB_SOUNDS                /* a person's own sounds in the engine (glow_build.h) */
+#define HOLDS (SLOTS + AG_FX_PLACES)    /* the slots, and after them the effects' own places (ag_engine.h ag_fx_place) */
 #define SLOT_ZONES (AGB_ZONES / AGB_SOUNDS)
 #define SLOT_SAMPLES (AGB_SAMPLES / AGB_SOUNDS)
 #define SYNTH_WAVES 11                  /* the waves a synth voice may name: none, four shapes, six wavetables
@@ -93,9 +95,9 @@ struct glow {
   uint8_t pad_set[GLOW_VIEWS], pad_rel[GLOW_VIEWS];   /* what each view's Lightpad says of itself (glow_pad_told_), */
   int told_set, told_rel;               /* and what the engine was told of them all */
   glow_sound *sounds;                   /* every sound this engine has and has not freed yet */
-  glow_sound *ui_slot[SLOTS];           /* the sound last put in each slot */
+  glow_sound *ui_slot[HOLDS];           /* the sound last put in each slot */
   uint8_t out_slot[ACKS]; uint32_t out_head, out_n;   /* the slots of what is on its way, in the order sent */
-  uint16_t coming[SLOTS];               /* and how many of them are each slot's */
+  uint16_t coming[HOLDS];               /* and how many of them are each slot's */
 
 #ifdef AG_HUB
   /* (AG_HUB, ADR-001) a written loop on its way to the audio thread: four fixed slots, screens write tail, the audio
@@ -117,7 +119,7 @@ struct glow {
   int snap_since, snap_w;
   int rt_n;
   struct { int32_t offset; uint8_t pad, status, d1, d2; } rt_ev[RT_EVENTS];   /* the host's list, for the next block */
-  glow_sound *rt_slot[SLOTS];           /* the sound the copy that plays has in each slot */
+  glow_sound *rt_slot[HOLDS];           /* the sound the copy that plays has in each slot */
   finger_t finger[GLOW_SOURCES][16];    /* every named source's channels ([0]: the unnamed one's notes, counted only) */
   uint8_t gone[GLOW_SOURCES];           /* the source went: what still comes from it is passed over */
   uint8_t busy[16];                     /* how many sources' channels are on each of the engine's channels */
@@ -291,6 +293,7 @@ static void unlist(glow *g, glow_sound *s);
 /* a sound into a copy's slot: with its samples (the copy that plays) or without (the screens' copy) */
 static int slot_in(const glow_engine *e, int slot, const glow_sound *s, int audio)
 {
+  if (slot >= SLOTS) return !audio || e->fx_place(slot - SLOTS, &s->h);   /* (the screens' copies have nothing to say of it) */
   if (s->h.render) return e->pcm_host(slot, &s->b, audio ? &s->h : 0);
   if (s->synth) return e->pcm_synth(slot, &s->b, &s->o);
   return e->pcm_slot(slot, &s->b, s->z, s->nz, audio ? s->sm : 0, s->ns);
@@ -302,16 +305,17 @@ static int slot_views(glow *g, int slot, const glow_sound *s)
   for (int v = 0; v < g->views; v++) ok &= slot_in(g->vw[v], slot, s, 0) != 0;
   return ok;
 }
-static void slot_views_clear(glow *g, int slot) { for (int v = 0; v < g->views; v++) g->vw[v]->g_pcm_clear(slot); }
+static void slot_out(const glow_engine *e, int slot) { if (slot >= SLOTS) e->fx_place(slot - SLOTS, 0); else e->g_pcm_clear(slot); }
+static void slot_views_clear(glow *g, int slot) { if (slot < SLOTS) for (int v = 0; v < g->views; v++) g->vw[v]->g_pcm_clear(slot); }
 int glow_reopen(glow *g, const glow_config *cfg)
 {
   if (!g || !sane(cfg)) return 0;
-  glow_sound *keep[SLOTS];
+  glow_sound *keep[HOLDS];
   memcpy(keep, g->ui_slot, sizeof keep);
   for (glow_sound *s = g->sounds, *next; s; s = next) {
     int held = 0;
     next = s->next;
-    for (int k = 0; k < SLOTS; k++) held |= keep[k] == s;
+    for (int k = 0; k < HOLDS; k++) held |= keep[k] == s;
     if (!held) { unlist(g, s); sound_free(s); }
   }
   const int views = g->views;
@@ -326,11 +330,11 @@ int glow_reopen(glow *g, const glow_config *cfg)
   g->sounds = sounds; g->wait = wait; g->wait_cap = wait_cap; g->heard = heard;
   for (int i = 0; i <= views; i++) copy_fresh(copy[i]);   /* (all were opened before: nothing is asked of memory) */
   start(g, cfg, cfg->quantum ? cfg->quantum : Q_DEFAULT);
-  for (int k = 0; k < SLOTS; k++) {
+  for (int k = 0; k < HOLDS; k++) {
     glow_sound *s = keep[k];
     if (!s) continue;
     if ((!s->rate || s->rate(s->h.ctx, g->sr)) && slot_views(g, k, s) && slot_in(g->rt, k, s, 1)) g->ui_slot[k] = g->rt_slot[k] = s;
-    else { slot_views_clear(g, k); g->rt->g_pcm_clear(k); unlist(g, s); sound_free(s); }   /* (it was sane: an instrument of its own that found no memory) */
+    else { slot_views_clear(g, k); slot_out(g->rt, k); unlist(g, s); sound_free(s); }   /* (it was sane: an instrument of its own that found no memory) */
   }
   return 1;
 }
@@ -654,11 +658,12 @@ static int slot_send(glow *g, int slot, glow_sound *s)
 {
   cmd_t c = { 0, slot, 0, 0, 0.0f, CMD_SLOT, 0, s };
   slots_collect(g);
-  if (slot < 0 || slot >= SLOTS || g->out_n >= ACKS || !screen_put(g, &c)) return 0;
+  if (slot < 0 || slot >= HOLDS || g->out_n >= ACKS || !screen_put(g, &c)) return 0;
   g->out_slot[(g->out_head + g->out_n) & (ACKS - 1)] = (uint8_t)slot; g->out_n++; g->coming[slot]++;
   return 1;
 }
-int glow_put(glow *g, int slot, glow_sound *s)
+static int let_go(glow *g, int slot);
+static int hold(glow *g, int slot, glow_sound *s)
 {
   if (!s || s->put) return 0;                         /* (none, or one an engine has already) */
   /* (its rate first: once it is sent the audio thread may play it) */
@@ -666,22 +671,29 @@ int glow_put(glow *g, int slot, glow_sound *s)
   s->put = 1;
   s->next = g->sounds; if (g->sounds) g->sounds->prev = s; g->sounds = s;
   g->ui_slot[slot] = s;
-  if (!slot_views(g, slot, s)) { glow_clear(g, slot); return 0; }   /* (cannot be: sound_sane) */
+  if (!slot_views(g, slot, s)) { let_go(g, slot); return 0; }   /* (cannot be: sound_sane) */
   return 1;
 }
-int glow_clear(glow *g, int slot)
+static int let_go(glow *g, int slot)
 {
   if (!slot_send(g, slot, 0)) return 0;
   g->ui_slot[slot] = 0;
   slot_views_clear(g, slot);
   return 1;
 }
-int glow_slot(glow *g, int slot)
+static int holds(glow *g, int slot)
 {
   slots_collect(g);
-  if (slot < 0 || slot >= SLOTS || !g->ui_slot[slot]) return GLOW_SLOT_EMPTY;
+  if (!g->ui_slot[slot]) return GLOW_SLOT_EMPTY;
   return g->coming[slot] ? GLOW_SLOT_COMING : GLOW_SLOT_PLAYS;
 }
+/* (a slot or a place that is none: the sound is refused as any other that cannot be put) */
+int glow_put(glow *g, int slot, glow_sound *s) { return hold(g, slot < SLOTS ? slot : -1, s); }
+int glow_clear(glow *g, int slot) { return slot < SLOTS && let_go(g, slot); }
+int glow_slot(glow *g, int slot) { return slot < 0 || slot >= SLOTS ? GLOW_SLOT_EMPTY : holds(g, slot); }
+int glow_fx_put(glow *g, int place, glow_sound *s) { return hold(g, place < 0 || (s && !s->h.fx) ? -1 : SLOTS + place, s); }
+int glow_fx_clear(glow *g, int place) { return place >= 0 && let_go(g, SLOTS + place); }
+int glow_fx_place(glow *g, int place) { return place < 0 || place >= AG_FX_PLACES ? GLOW_SLOT_EMPTY : holds(g, SLOTS + place); }
 size_t glow_slot_bytes(glow *g, int slot)
 {
   slots_collect(g);
@@ -1000,7 +1012,7 @@ static void play(glow *g, const cmd_t *c)
                                                          sound the engine refuses, go back to the screens' thread */
     glow_sound *s = c->snd, *old = g->rt_slot[c->x], *bad = 0;
     if (s && slot_in(e, c->x, s, 1)) g->rt_slot[c->x] = s;
-    else { e->g_pcm_clear(c->x); g->rt_slot[c->x] = 0; bad = s; }
+    else { slot_out(e, c->x); g->rt_slot[c->x] = 0; bad = s; }
     uint32_t t = atomic_load_explicit(&g->ack_tail, memory_order_relaxed);
     g->ack[t & (ACKS - 1)].old = old; g->ack[t & (ACKS - 1)].bad = bad;   /* (room: glow_put sends no more than ACKS) */
     atomic_store_explicit(&g->ack_tail, t + 1u, memory_order_release);

@@ -240,6 +240,14 @@ extension GlowEngine {
     sound.raw = nil
     return glow_put(raw, Int32(slot), s) != 0
   }
+
+  /// The same for an effect, into a place of the effects' own (GlowPlaces). An instrument is refused, and freed.
+  @discardableResult
+  public func put(_ sound: GlowReady, place: Int) -> Bool {
+    guard let s = sound.raw else { return false }
+    sound.raw = nil
+    return glow_fx_put(raw, Int32(place), s) != 0
+  }
 }
 
 /// A zip of the folder, open, with what GlowCore found in it. It is never changed once made, so any thread may read it;
