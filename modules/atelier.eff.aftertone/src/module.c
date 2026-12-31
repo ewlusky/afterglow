@@ -31,12 +31,12 @@ enum { K_MIX, K_RING, K_BRIGHT, K_HEAR, K_LOW, K_OCT, K_WIDTH, K_BUZZ, K_LEVEL, 
 
 typedef struct {          /* one copy. Nothing that changes lives outside it */
   float rate, pole_hz, levstep, glide, sagv;
-  pt_walk mix, hear, ring, pole, width, low, buzz, level;
-  int oct, awake, quiet, quiet_len, deaf, plan_wanted;
+  pt_walk mix, hear, ring, pole, width, buzz, level;
+  int low, oct, awake, quiet, quiet_len, deaf, plan_wanted;
   int chord_root, chord_bits, key_root, key_bits;
   float hz[STRINGS], keep[STRINGS], place[STRINGS], gain[STRINGS], kick[STRINGS], gaint[STRINGS], kickt[STRINGS];
   float gl[STRINGS], gr[STRINGS], glt[STRINGS], grt[STRINGS];
-  float lowst[STRINGS], lowst2[STRINGS], was[STRINGS], was2[STRINGS], sag[STRINGS], lev[STRINGS];
+  float lowst[STRINGS], lowst2[STRINGS], was[STRINGS], was2[STRINGS], sag[STRINGS], sway[STRINGS], lev[STRINGS];
   pt_line line[STRINGS]; pt_spot spot[STRINGS];
   float drive_dc;
   pt_wave wave;
@@ -50,10 +50,7 @@ static void rebuild(Me *m) {
   int bits = m->chord_bits ? m->chord_bits : m->key_bits;
   root = ((root % 12) + 12) % 12;
   if (!bits) bits = 0xAB5;                                        /* nothing has been said: C major */
-  float base = m->low.now;
-  if (base < 24.0f) base = 24.0f;
-  if (base > 60.0f) base = 60.0f;
-  int lo = (int)(base + 0.5f), hi = lo + 12 * m->oct;
+  int lo = m->low, hi = lo + 12 * m->oct;
 
   int ks[64], n = 0;                                             /* every note of the harmony in range */
   for (int k = lo; k <= hi && n < 64; k++) {
@@ -102,7 +99,7 @@ static void regain(Me *m) {
     float th = (pos + 1.0f) * 0.78539816f;                      /* equal power; the deepest string on the left */
     m->glt[s] = cosf(th) * TRIM * 0.2887f;
     m->grt[s] = sinf(th) * TRIM * 0.2887f;       /* (twelve strings: 1 / sqrt 12) */
-    if (!m->awake) { m->gl[s] = m->glt[s]; m->gr[s] = m->grt[s]; m->gain[s] = m->gaint[s]; m->kick[s] = m->kickt[s]; }
+    if (!m->awake) { m->sway[s] = m->place[s]; m->gl[s] = m->glt[s]; m->gr[s] = m->grt[s]; m->gain[s] = m->gaint[s]; m->kick[s] = m->kickt[s]; }
   }
   m->awake = 1;
 }
@@ -110,25 +107,27 @@ static void regain(Me *m) {
 static void say(void *me, const agm_event *e) {
   Me *m = me;
   if (e->what == AGM_KNOB) switch (e->index) {
-    case K_MIX:    pt_to(&m->mix, e->v, m->rate); break;
-    case K_RING:   pt_to(&m->ring, e->v, m->rate); break;
+    case K_MIX:    pt_to(&m->mix, pt_clamp(e->v, 0, 1), m->rate); break;
+    case K_RING:   pt_to(&m->ring, pt_clamp(e->v, 1, 20), m->rate); break;
     case K_BRIGHT: m->pole_hz = pt_clamp(e->v, 300.0f, 12000.0f);           /* the strings' pitch sits inside the */
                    pt_to(&m->pole, pt_pole(DAMP * m->pole_hz, m->rate), m->rate);  /* damping, so it retunes too */
                    m->plan_wanted = 1; break;
-    case K_HEAR:   pt_to(&m->hear, e->v, m->rate); break;
-    case K_LOW:    pt_to(&m->low, e->v, m->rate); m->plan_wanted = 1; break;
+    case K_HEAR:   pt_to(&m->hear, pt_clamp(e->v, 0, 1), m->rate); break;
+    case K_LOW:    { int v = (int)(pt_clamp(e->v, 24, 60) + 0.5f);          /* (the strings themselves fade over to their new notes) */
+                     if (v != m->low) m->plan_wanted = 1;
+                     m->low = v; } break;
     case K_OCT:    { int v = (int)(e->v + 0.5f);
                      if (v < 1) v = 1;
                      if (v > 4) v = 4;
                      if (v != m->oct) m->plan_wanted = 1;
                      m->oct = v; } break;
-    case K_WIDTH:  pt_to(&m->width, e->v, m->rate); break;
+    case K_WIDTH:  pt_to(&m->width, pt_clamp(e->v, 0, 1), m->rate); break;
     case K_BUZZ:   pt_to(&m->buzz, pt_clamp(e->v, 0, 1), m->rate); break;
     case K_LEVEL:  pt_to(&m->level, pt_gain(pt_clamp(e->v, -24, 12)), m->rate); break;
   }
   else if (e->what == AGM_KEY)   { m->key_root = e->index;   m->key_bits = e->id & 0xFFF;   m->plan_wanted = 1; }
   else if (e->what == AGM_CHORD) { m->chord_root = e->index; m->chord_bits = e->id & 0xFFF; m->plan_wanted = 1; }
-  else if (e->what == AGM_QUIET) { m->quiet_len = (int)(0.002f * m->rate) + 2; m->quiet = m->quiet_len;   /* a 2 ms duck */
+  else if (e->what == AGM_QUIET) { m->quiet_len = (int)(0.002f * m->rate) + 2; if (!m->quiet) m->quiet = m->quiet_len;   /* a 2 ms duck */
                                  m->deaf = (int)(0.3f * m->rate) + 2; m->drive_dc = 0.0f; }                 /* then deaf a while */
 }
 
@@ -137,13 +136,13 @@ static void render(void *me, const agm_io *io) {
   for (int at = 0; at < io->frames; at += AGM_STEP) {             /* the slow work once per 32 frames */
     int n = io->frames - at;
     if (n > AGM_STEP) n = AGM_STEP;
-    if (m->plan_wanted || m->low.left) { rebuild(m); m->plan_wanted = 0; }   /* Low Note walks: follow it to the end */
+    if (m->plan_wanted) { rebuild(m); m->plan_wanted = 0; }
     regain(m);
     for (int i = 0; i < n; i++) {
       float mixv = pt_next(&m->mix), hearv = pt_next(&m->hear), polev = pt_next(&m->pole);
       float buzzv = pt_next(&m->buzz), levelv = pt_next(&m->level), fuller = 1.0f + 0.7f * buzzv;   /* (a buzzing string swings less far: made up for) */
       buzzv *= LEAN;
-      pt_next(&m->ring); pt_next(&m->width); pt_next(&m->low);    /* read once a step, but they must walk too */
+      pt_next(&m->ring); pt_next(&m->width);    /* read once a step, but they must walk too */
       for (int s = 0; s < STRINGS; s++) {                         /* the pans glide, so a turn of Width or Ring never steps */
         m->gl[s] += (m->glt[s] - m->gl[s]) * m->glide;
         m->gr[s] += (m->grt[s] - m->gr[s]) * m->glide;
@@ -162,7 +161,8 @@ static void render(void *me, const agm_io *io) {
       for (int s = 0; s < STRINGS; s++) {
         /* Buzz: the string leans on a rounded bridge as it swings, so its length moves with its own swing. The wave
          * leans over and grows overtones, the more the harder it rings, and sheds them as it dies away */
-        float lean = buzzv * m->place[s] * pt_clamp(2.0f * m->was[s] - m->was2[s], -1.0f, 1.0f);   /* (where it is now, from its last two places: any later and the wave would lean to one side) */
+        m->sway[s] += (m->place[s] - m->sway[s]) * m->glide;
+        float lean = buzzv * m->sway[s] * pt_clamp(2.0f * m->was[s] - m->was2[s], -1.0f, 1.0f);   /* (where it is now, from its last two places: any later and the wave would lean to one side) */
         float rd = pt_place(&m->line[s], &m->spot[s], m->place[s], lean, m->rate);
         m->was2[s] = m->was[s]; m->was[s] = rd;
         float d = pt_low(&m->lowst[s], rd, polev);
@@ -218,7 +218,7 @@ static int open(void *me, float rate, const agm_files *f) {
   m->rate = rate;
   m->pole_hz = 2600.0f;                                           /* the app's AGM_KNOB for every row replaces this */
   m->key_root = 0; m->key_bits = 0xAB5;
-  m->oct = 2; m->plan_wanted = 1;
+  m->low = 48; m->oct = 2; m->plan_wanted = 1;
   m->levstep = powf(2.0f, -1.0f / rate);                          /* a string's glow falls by half in a second */
   m->glide = 1.0f - expf(-1.0f / (0.02f * rate));
   m->sagv = 6.2831853f * SAG / rate;

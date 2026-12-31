@@ -11,7 +11,7 @@ There are no notes; every knob answers while the music runs.
 - **Mix** — how much of the strings is heard. At 0 the sound passes through untouched, to the last bit (with Level at 0). Up to
   the middle the strings join the song, which stays as loud as it was; from there the song steps back, and at 1 the strings are alone.
 - **Ring** — how long a string sings, 1 to 20 seconds to fall by 60 dB. That is the string itself: the dampers of Bright take their
-  share on top, so dark and high strings are shorter. Nothing rings forever.
+  share on top, so dark and high strings are shorter, and the highest never sing longer than about 14000 of their own swings. Nothing rings forever.
 - **Bright** — the strings' material, 300 Hz to 12 kHz: felt-muted to steel. A dull string's voice is also
   shorter, as on a real one.
 - **Buzz** — the rounded bridge of a sitar or a tanpura. The string leans on it as it swings, so its overtones bloom the harder it
