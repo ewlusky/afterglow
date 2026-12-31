@@ -61,9 +61,15 @@ jobs:
           # such a run whenever apple ends badly on main). A pull request's runs stand in a line of their own; the
           # runs of every other event on a branch share one.
           if [ "$EVENT" = pull_request ]; then line='.event == "pull_request"'; else line='.event != "pull_request"'; fi
-          newest=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/$WORKFLOW/runs" \
-            -f branch="$BRANCH" -F per_page=40 \
-            --jq "[.workflow_runs[] | select(($line) and .conclusion != \"skipped\")][0].id // empty" || true)
+          # (nor is it known at once that a run does nothing: on 31 Dec 2026 a build for TestFlight was left to one that was
+          # two seconds old and skipped a moment later. So a newer run is looked at again before it counts.)
+          for look in 1 2 3 4; do
+            newest=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/$WORKFLOW/runs" \
+              -f branch="$BRANCH" -F per_page=40 \
+              --jq "[.workflow_runs[] | select(($line) and .conclusion != \"skipped\")][0].id // empty" || true)
+            if [ "$newest" = "$RUN" ] || [ "$look" = 4 ]; then break; fi
+            sleep 20
+          done
           if [ -z "$newest" ]; then
             echo "Try $TRY of run $RUN: $never job(s) never got a machine, but which run is the newest on its branch could not be found out. Left alone."
             exit 0

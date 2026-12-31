@@ -56,13 +56,31 @@ bowl, dark low Zen River), three chimes and bells (wind chime, tubular, hand bel
 dive), three plates (steel drum, brake drum, prayer plates), and two toy pianos (plain, broken).
 Each metal is normalized to about the same peak, so they are all about as loud as each other.
 
-## The face and the pad
+## The face and the pad (version 3)
 
-Dark patina and engraved brass, serif letters, cap knobs. The gong swells with how loud the
-instrument sounds (`view` 64) and the hammer swings with the last strike (`view` 65); the etched
-window is the newest note's wave, ghost and all (`view` 0 to 63). On the Lightpad, 25 squares are
-a C-major kalimba from C3 at the bottom left to F6 at the top right, and a square glows while its
-note rings.
+A dark pool with fifteen tempered tines before it. Over the pool stands the thing that is struck, and it changes with Metal: a thumb piano,
+a music box, a gong, chimes, a plate, a toy piano, a bowl, a bell. A tap on it takes the next metal.
+
+- **The tines** play C3 to C5, white keys. They carry the heat colours of titanium, from straw at the low end to green at the high one. A tine swings and
+  glows as long as its key rings, whoever played it. A black key shakes the tine beside it, and keys above and below come back by octaves.
+- **The pool** gets a ring from every strike, which runs outward and fades.
+- **Eight knobs** like small gongs: Tone, Ring, Attack, Body on the left, Shimmer, Wobble, Rings, Level on the right. Each glows as far as it is turned.
+
+On the Lightpad, 25 squares are a C-major kalimba from C3 at the bottom left to F6 at the top right, and a square glows while its note rings.
+
+| `view` | what |
+|---|---|
+| 0 to 63 | the newest note's wave, ghost and all |
+| 64, 65 | how loud, and the last strike as it fades |
+| 66 to 80 | the fifteen tines |
+| 81 to 92 | the rings on the pool, from the inside out |
+| 93 to 100 | how loud, on the metal chosen; the other seven are 0 |
+
+The pictures were modelled and rendered for this module (Blender).
+
+**Repaired in version 3:** after `AGM_QUIET` some notes left a trace that never ended, and as long as one voice sounds the fade of `AGM_QUIET` goes on. So
+every later note was damped at once. A mode below 2e-5 is now 0. Nothing else in the sound has changed: the twenty sounds, played in new copies, are the same to the
+last bit.
 
 ## Where it comes from
 
@@ -149,3 +167,5 @@ something or contradicted itself, and what I guessed. Written while making this 
     unsure whether non-knob sound state is encouraged or merely allowed. Guess: everything the
     player can name is a knob (the example does the same), so `sound` is 0 and every sound in
     sounds.json is fully visible on the panel.
+
+**Repaired in version 4:** with Rings at 0 the strike stayed stored in the rattle, and turning Rings up later let it out at once. Now a rattle at rest is empty.

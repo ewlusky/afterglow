@@ -10,11 +10,12 @@
 #include "prism.c"
 #include "prism_sounds.c"
 #include "scope.h"
+#include "face.h"
 
 static size_t mod_size(float rate, const agm_files *files)
 {
     (void)files;
-    return prism_size(rate) + sizeof(scope);   /* the engine, and behind it what the face shows */
+    return prism_size(rate) + sizeof(scope) + sizeof(face);   /* the engine, and behind it what the face shows */
 }
 
 static int mod_open(void *me, float rate, const agm_files *files)
@@ -53,7 +54,11 @@ static void mod_render(void *me, const agm_io *io)
     int i;
     prism_render(me, io->out[0], io->out[1], io->frames);
     if (io->light) for (i = 0; i < AGM_SQUARES; ++i) io->light[i] = 0.0f;
-    if (io->view) scope_draw((scope *)((char *)me + prism_size(0)), io->out[0], io->out[1], io->frames, io->view);
+    if (io->view) {
+        scope *s = (scope *)((char *)me + prism_size(0));
+        scope_draw(s, io->out[0], io->out[1], io->frames, io->view);
+        face_draw((face *)(s + 1), me, io->frames, io->view);
+    }
 }
 
 AGM_EXPORT(atelier_syn_prism) = {

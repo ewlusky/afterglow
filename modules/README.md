@@ -42,7 +42,8 @@ SPEC.md what was never tried: we run the check and send you what it says.
 
 1. **Read** CONTRACT.md and the example's files.
 2. **Pick an id** that no folder here has: `atelier.syn.<name>` for an instrument, `atelier.eff.<name>` for an effect. It
-   can never change. This makes the folder, from a small finished module, and it passes the check at once:
+   can never change. This makes the folder, from a small finished module. The check says OK to that copy at once, which
+   says nothing about yours yet: the line "still the example's" lists what is left to replace:
 
        python modules/kit/new.py atelier.syn.<name> "Its Name"
 
@@ -103,6 +104,23 @@ Send the page about it along, as the text of the pull request or as a file besid
 It has everything the check said and measured. Fill in its last three lists: why a warning may stay, what you could not test, and
 what slowed you down in this kit. Where the code, waves and pictures come from stands in SPEC.md.
 
+**On GitHub, step by step,** with [git](https://git-scm.com) and [gh](https://cli.github.com), after `gh auth login`. Start from a copy of your own:
+
+    gh repo fork ewlusky/afterglow --clone
+    cd afterglow
+    git switch -c module-<name>
+
+Make the module there. When the check says `OK` and report.md is filled in (keep it outside `modules/<id>/`):
+
+    git add modules/<id>
+    git status
+    git commit -m "<Name>: what it is, in one line"
+    git push -u origin module-<name>
+    gh pr create --repo ewlusky/afterglow --base main --title "Module: <Name>" --body-file report.md
+
+`git status` should list your folder and nothing else under "Changes to be committed". Add `--draft` while it isn't finished. If you may push to
+this repository itself, clone it in place of the fork; the rest is the same.
+
 **What happens then.** We read the code, run the same check with stricter memory tests, measure its load on the iPad and
 play it. You get one answer with three lists, and each point names the file and the rule:
 
@@ -119,6 +137,17 @@ to do with it; that is how the contract grows.
 
 **When the kit changes,** the top of CHANGES.md says what is new and whether you need to do anything. Every module in this folder is
 checked again with every change of the kit, so a change can't quietly break a finished one.
+
+## What we haven't tried yet
+
+Two AIs have made a module from these pages. One could only write files; the other ran the check and sent its module in. Still open:
+
+- The steps on GitHub above, from a fork, by somebody who has nothing but these pages. The second AI was given its commands.
+- A computer without a compiler. There was one already.
+- Whether the pages lead to a module that is good, and not only one that passes. Nobody has listened to those two yet, and the check can't hear whether a sound is worth
+  playing. It can't see either whether a face is your own: "still the example's" finds exact copies only.
+
+If you are the first to try one of these, tell us how it went in the last list of your report.
 
 Not made, approved or supported by ROLI. ROLI, Lightpad and the names of its products belong to their owners, and are used here only to
 say what the app works with.
