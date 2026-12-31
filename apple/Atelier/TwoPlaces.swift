@@ -11,6 +11,9 @@ struct TwoPlaces: View {
   @EnvironmentObject private var desk: StageDesk
   let track: Int
 
+  /// A pad: an empty second place is the chord pad's there, and a tap on its side button opens it.
+  private var pad: Bool { track != GlowStage.Seat.keys.rawValue && GlowStage.Seat(rawValue: track) != nil }
+
   var body: some View {
     let s = desk.strip(track), at = s?.atSecond ?? false, has = s?.hasSecond ?? false, ink = Ink.track(track)
     HStack(spacing: 6) {
@@ -33,7 +36,14 @@ struct TwoPlaces: View {
         }
         .buttonStyle(Dims())
         .accessibilityLabel("Take the second sound out")
-      } else if at { Text("Pick its second sound").font(.look(15, .medium)).foregroundColor(ink.say.color).lineLimit(1).minimumScaleFactor(0.7) }
+      } else if !has && model.canPutBack(track) {
+        Button {
+          model.putBackSecond(track: track)
+          desk.flip(track, toSecond: true)
+        } label: { Label("Put it back", systemImage: "arrow.uturn.backward") }
+          .buttonStyle(Chip(fill: ink.button, size: 15, wide: false, round: 16, padding: 14)).fixedSize()
+          .accessibilityLabel("Put the second sound back")
+      } else if at { Text(pad ? "The chord pad, until you pick a sound" : "Pick its second sound").font(.look(15, .medium)).foregroundColor(ink.say.color).lineLimit(1).minimumScaleFactor(0.7) }
     }
   }
 }

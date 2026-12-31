@@ -701,6 +701,12 @@ public final class GlowStage {
   }
 
   /// Its second place is empty again. What its loops had there plays in the first sound.
+  /// One that was taken out, back into the place it left (a pack's: its slot is the app's to fill, as after a launch).
+  public func putBack(_ s: Second, track: Int) {
+    guard track >= 0 && track < GlowStage.tracks, !hasSecond(track) else { return }
+    put(second: s, track: track)
+    keepSeconds()
+  }
   public func takeOutSecond(track: Int) {
     guard hasSecond(track) else { return }
     flip(track: track, toSecond: false)

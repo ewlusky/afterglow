@@ -176,6 +176,7 @@ final class AtelierModel: ObservableObject {
   private var owed: [Int: String] = [:]
   private var owedTold = false
   private var libraryRead = false
+  @Published private var taken: [Int: Taken] = [:]
   /// How often a person gave each place a sound: one that was decoded meanwhile learns whether it is still wanted.
   private var picks = [Int](repeating: 0, count: 2 * AtelierModel.tracks)
 
@@ -335,6 +336,7 @@ final class AtelierModel: ObservableObject {
       self.loadingPlace = -1
       self.loading = nil
       self.returning = []
+      self.taken = [:]
       stage.wear(next)
       self.owe()
       self.choose(track: self.track)
@@ -441,10 +443,31 @@ final class AtelierModel: ObservableObject {
   /// Its second place is empty again.
   func takeOutSecond(track: Int) {
     guard let stage = stage, track >= 0, track < AtelierModel.tracks else { return }
+    taken[track] = stage.second(track).map { Taken(second: $0, letter: stage.jams.at[track]) }
     picks[track | 4] += 1
     owed[track | 4] = nil
     stage.takeOutSecond(track: track)
     if track == self.track { choose(track: track) }
+    frame()
+  }
+  /// A second sound that was taken out, and the letter it was taken out in: there it can come back, until another song.
+  struct Taken {
+    let second: GlowStage.Second
+    let letter: Int
+  }
+  func canPutBack(_ track: Int) -> Bool {
+    guard let stage = stage, let t = taken[track] else { return false }
+    return t.letter == stage.jams.at[track] && !stage.hasSecond(track)
+  }
+  func putBackSecond(track: Int) {
+    guard canPutBack(track), let stage = stage, let t = taken[track] else { return }
+    taken[track] = nil
+    picks[track | 4] += 1
+    stage.putBack(t.second, track: track)
+    if !t.second.pack.isEmpty {
+      owed[track | 4] = t.second.pack
+      if libraryRead { restore() }
+    }
     frame()
   }
   /// A sound is on its way to where the track is.

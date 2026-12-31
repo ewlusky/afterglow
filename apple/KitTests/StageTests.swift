@@ -463,9 +463,13 @@ final class StageTests: XCTestCase {
     stage.wear(odd)
     XCTAssertNil(stage.kept.seconds, "what makes no sense is none")
     stage.wear(song)
+    let out = try XCTUnwrap(stage.second(1))
     stage.takeOutSecond(track: 1)
     XCTAssertFalse(stage.hasSecond(1))
     XCTAssertEqual(engine.get(GS_TWO_SOUND, 1), -1)
+    stage.putBack(out, track: 1)
+    XCTAssertEqual(stage.kept, song, "back as it was, with its level and its knobs")
+    XCTAssertEqual(engine.get(GS_TWO_SOUND, 1), 5)
   }
 
   func testOneRecButtonForWhoeverPlayedLast() {
