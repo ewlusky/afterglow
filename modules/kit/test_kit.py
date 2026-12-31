@@ -72,6 +72,32 @@ def one(case):
 def kit(*a): return subprocess.run([sys.executable, os.path.join(HERE, a[0])] + list(a[1:]), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding='utf-8', errors='replace')
 
 
+def parts():
+    """What the starter effect leaves unused of parts.h works too: a place that moves all the time, and chance."""
+    with tempfile.TemporaryDirectory() as t:
+        kit('new.py', 'atelier.eff.sway', 'Sway', '--into', t); d = os.path.join(t, 'atelier.eff.sway'); c = os.path.join(d, 'src', 'module.c')
+        with open(c, encoding='utf-8') as f: s = f.read()
+        for old, new in (('  pt_wave wave;', '  pt_wave wave; float turn; uint32_t seed;'), ('  m->rate = rate;', '  m->seed = 7; m->rate = rate;'),
+                         ('pt_place(&m->line[s], &m->spot[s], m->time, m->rate)', 'pt_read(&m->line[s], (0.012f + 0.004f * sinf(m->turn + (float)s)) * m->rate) + 0.001f * (pt_chance(&m->seed) - 0.5f) * dry'),
+                         ('    pt_seen(', '    m->turn += 4 / m->rate; if (m->turn > 6.2831853f) m->turn -= 6.2831853f;\n    pt_seen(')):
+            if old not in s: return f'parts: the starter is not as expected: {old}'
+            s = s.replace(old, new)
+        with open(c, 'w', encoding='utf-8') as f: f.write(s)
+        r = kit('check.py', d, *sys.argv[1:])
+        bad = [x for x in r.stdout.splitlines() if x.startswith(('FAIL', 'warn')) and 'knob time is not heard' not in x]
+        return f'parts: {bad}' if r.returncode or bad else None
+
+
+def numbers(folder, words):
+    """--numbers measures it: every knob is in the table, and nothing is broken."""
+    with tempfile.TemporaryDirectory() as t:
+        page = os.path.join(t, 'n.md'); r = kit('check.py', os.path.join(HERE, '..', folder), '--numbers', page)
+        if r.returncode: return f'--numbers {folder}: {r.stdout[-300:]}'
+        with open(page, encoding='utf-8') as f: s = f.read()
+        lost = [w for w in words if w not in s] + [w for w in ('nan', '-120.0', 'over 30') if w in s]
+        return f'--numbers {folder}: {lost}' if lost else None
+
+
 def fresh(i):
     """new.py makes a module that passes, with a page about it that names no folder of this computer."""
     with tempfile.TemporaryDirectory() as t:
@@ -86,6 +112,8 @@ def fresh(i):
 
 
 MORE = [lambda i=i: fresh(i) for i in ('atelier.syn.try-one', 'atelier.drum.try', 'atelier.eff.try')] + [
+    parts, lambda: numbers('atelier.syn.example', ('| bright | 6 |', '| slide 1 |', '| Rubber Bass |')),
+    lambda: numbers('kit/start/atelier.eff.start', ('| tone | 16000 |', '| Old Tape |', '| mix | 0 | -13.9 | 1267 | 0.0 | 0.0 | -0.0 |')),
     lambda: None if kit('new.py', 'atelier.syn.Try', 'x').returncode else 'new.py took an id with a capital',
     lambda: None if kit('new.py', 'atelier.eff.punch', 'x').returncode else 'new.py took the id of a module that is there',
     lambda: None if kit('check.py', '--all', '--report', 'x.md').returncode else '--report took --all']
@@ -93,4 +121,4 @@ MORE = [lambda i=i: fresh(i) for i in ('atelier.syn.try-one', 'atelier.drum.try'
 with concurrent.futures.ThreadPoolExecutor(max(1, min(4, os.cpu_count() or 1))) as ex: res, more = list(ex.map(one, BAD)), list(ex.map(lambda f: f(), MORE))
 for r in res + more:
     if r: print(r)
-n = sum(bool(r) for r in res); print(f'{len(BAD) - n} of {len(BAD)} broken modules behaved as they should, {len(MORE) - sum(map(bool, more))} of {len(MORE)} tries of new.py and --report'); sys.exit(1 if n or any(more) else 0)
+n = sum(bool(r) for r in res); print(f'{len(BAD) - n} of {len(BAD)} broken modules behaved as they should, {len(MORE) - sum(map(bool, more))} of {len(MORE)} tries of new.py, parts.h, --report and --numbers'); sys.exit(1 if n or any(more) else 0)

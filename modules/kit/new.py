@@ -9,7 +9,7 @@ Change it piece by piece and run the check after each: then you always know whic
 SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky)."""
 import argparse, json, os, re, shutil, sys
 HERE = os.path.dirname(os.path.abspath(__file__)); MODULES = os.path.dirname(HERE)
-FROM = {'syn': 'atelier.syn.example', 'drum': 'atelier.syn.example', 'eff': 'atelier.eff.utility-gain'}
+FROM = {'syn': 'atelier.syn.example', 'drum': 'atelier.syn.example', 'eff': 'kit/start/atelier.eff.start'}
 SPEC = '''# {name}
 
 One sentence: what it is good for, and what nothing else in Atelier does.
@@ -57,8 +57,8 @@ def main():
     if not 0 < len(name) <= 24: sys.exit('new.py: a name of at most 24 letters')
     kind, to = m.group(1), os.path.join(a.into, a.id)
     if os.path.exists(to) or os.path.exists(os.path.join(MODULES, a.id)): sys.exit(f'new.py: there is a module {a.id} already')
-    old = FROM[kind]; c = lambda i: re.sub('[.-]', '_', i)
-    shutil.copytree(os.path.join(MODULES, old), to, ignore=shutil.ignore_patterns('test', '__pycache__', 'SPEC.md'))
+    old = os.path.basename(FROM[kind]); c = lambda i: re.sub('[.-]', '_', i)
+    shutil.copytree(os.path.join(MODULES, FROM[kind]), to, ignore=shutil.ignore_patterns('test', '__pycache__', 'SPEC.md'))
     with open(os.path.join(to, 'module.json'), encoding='utf-8') as f: family = 'drums' if kind == 'drum' else json.load(f)['family']
     q = lambda key, v: (rf'"{key}":\s*"[^"]*"', f'"{key}": {json.dumps(v, ensure_ascii=False)}')
     # (only the first of each: rows, sockets and pages have names too)

@@ -1,0 +1,7 @@
+{
+  "sounds": [
+    { "name": "Third of a Second" },
+    { "name": "Slap", "knobs": { "time": 95, "again": 0.1, "mix": 0.3 } },
+    { "name": "Old Tape", "knobs": { "time": 480, "again": 0.7, "tone": 1800, "tape": 1 } }
+  ]
+}

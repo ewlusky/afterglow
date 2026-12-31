@@ -50,7 +50,7 @@ static const agm_files FILES = { sizeof(agm_files), 0, file_get, ahead };
 /* ---- one copy, and the song round it -------------------------------------------------------------------------------- */
 typedef struct {
   void *raw; unsigned char *me; size_t size; float rate;
-  long frame; int playing, input, sine; double beat;
+  long frame; int playing, input, sine; double beat, hz;                 /* hz: of the sine, 110 when 0 */
   int in_render, frames, held[4096], nheld;     /* notes it emitted and has not ended: socket * 65536 + id */
   float peak, top, last[AGM_BLOCK][2];
   int bad;                                       /* said already */
@@ -84,8 +84,8 @@ static void on_emit(void *ctx, int socket, const agm_event *e) {
 /* the test signal for a sound input: a bright note with gaps, a little different on each side */
 static void test_in(Copy *c, float *l, float *r, int n) {
   for (int i = 0; i < n; i++) {
-    double t = (double)(c->frame + i) / c->rate; if (c->sine) { l[i] = r[i] = (float)(0.1 * sin(6.283185307179586 * 110 * t)); continue; }
-    double g = c->input && fmod(t, 0.75) < 0.5 ? TEST_IN : 0;
+    double t = (double)(c->frame + i) / c->rate; if (c->sine) { l[i] = r[i] = (float)(0.1 * sin(6.283185307179586 * (c->hz > 0 ? c->hz : 110) * t)); continue; }
+    double g = c->input && (c->input == 2 || fmod(t, 0.75) < 0.5) ? TEST_IN : 0;
     l[i] = (float)(g * (2 * fmod(t * 110, 1) - 1)); r[i] = (float)(g * (2 * fmod(t * 165, 1) - 1));
   }
 }
@@ -449,9 +449,73 @@ static float load(int s) {
   return (float)(100 * sec / (n * 32 / 48000.0));
 }
 
+/* ---- numbers: what the module does, measured, as tables. Nothing here is a problem or a warning ---------------------------------- */
+static double db(double x) { return x > 1e-6 ? 20 * log10(x) : -120; }
+typedef struct { double loud, bright, top; } Heard;           /* rms; the frequency its energy lies round; peak */
+static Heard hear(Copy *c, double sec) {
+  double e = 0, d = 0, top = 0; float was = c->last[31][0]; long n = (long)(sec * 1500);
+  for (long b = 0; b < n; b++) { render(c, 32); if (c->peak > top) top = c->peak;
+    for (int i = 0; i < 32; i++) { float l = c->last[i][0], r = c->last[i][1]; e += 0.5 * ((double)l * l + (double)r * r); d += (double)(l - was) * (l - was); was = l; } }
+  Heard h = { sqrt(e / (n * 32.0)), 0, top }; double left = e > 0 ? d / e : 0; if (left > 4) left = 4;
+  h.bright = asin(sqrt(left) / 2) * 48000 / 3.141592653589793; return h;
+}
+static double falls(Copy *c, double from) {                    /* seconds until it is 60 dB down; 30: it is not */
+  int b = 0; double e = 1; for (; b < 1500 && e > from * 0.001; b++) e = hear(c, 0.02).loud; return b * 0.02;
+}
+static void set_up(Copy *c, int s, int r, float v, float strike) {  /* a held note (or a steady bright note going in), one knob at v */
+  make(c, s, 48000, 0, 0); c->input = 2; if (r >= 0) say(c, AGM_KNOB, 0, r, v);
+  if (N_NOTES_IN && !N_SOUND_IN) { c->playing = 0; say(c, AGM_STOP, 0, 0, 0); on(c, 1, chord_key(3), strike); }
+}
+static double at_hz(int s, int r, float v, double hz) {        /* how much louder or quieter a plain sine comes out */
+  Copy c; make(&c, s, 48000, 0, 0); if (r >= 0) say(&c, AGM_KNOB, 0, r, v);
+  c.sine = 1; c.hz = hz; hear(&c, 1); double x = db(hear(&c, 1).loud / (0.1 / sqrt(2))); done(&c); return x;
+}
+static void numbers(void) {
+  static const double HZ[] = { 40, 80, 160, 315, 630, 1250, 2500, 5000, 10000, 16000 };
+  int fx = N_SOUND_IN > 0; Copy c;
+  if (!N_SOUND_OUT || !(fx || N_NOTES_IN)) { printf("This module has no sound to measure.\n"); return; }
+  if (fx) {
+    printf("## Sounds\n\nA steady bright note goes in. Louder: what comes out against what went in.\n\n| Sound | louder, dB | peak | brightness, Hz | falls 60 dB in, s |\n|---|---:|---:|---:|---:|\n");
+    double in = 0; for (int i = 0; i < 48000; i++) { double a = TEST_IN * (2 * fmod(i / 48000.0 * 110, 1) - 1), b = TEST_IN * (2 * fmod(i / 48000.0 * 165, 1) - 1); in += 0.5 * (a * a + b * b); }
+    in = sqrt(in / 48000);
+    for (int s = 0; s < N_SOUNDS; s++) { where = SOUND_NAME[s]; set_up(&c, s, -1, 0, 0); hear(&c, 1); Heard h = hear(&c, 2); stop(&c); double t = falls(&c, h.loud); done(&c);
+      printf("| %s | %.1f | %.2f | %.0f | %s%.2f |\n", SOUND_NAME[s], db(h.loud / in), h.top, h.bright, t >= 29.9 ? "over " : "", t); }
+    printf("\n## One frequency at a time\n\nA quiet sine goes in: how much louder it comes out, in dB. An effect that moves gives the average of a second.\n\n| Sound |");
+    for (int k = 0; k < 10; k++) printf(" %.0f |", HZ[k]);
+    printf("\n|---|"); for (int k = 0; k < 10; k++) printf("---:|"); printf("\n");
+    for (int s = 0; s < N_SOUNDS && s < 24; s++) { printf("| %s |", SOUND_NAME[s]); for (int k = 0; k < 10; k++) printf(" %.1f |", at_hz(s, -1, 0, HZ[k])); printf("\n"); }
+  } else {
+    printf("## Sounds\n\nOne note, held for two seconds. Attack: until it is within 1 dB of its loudest. dB of full scale.\n\n| Sound | soft (0.3), dB | 0.7, dB | hard (1), dB | peak | brightness soft, Hz | hard, Hz | attack, s | falls 60 dB in, s |\n|---|---:|---:|---:|---:|---:|---:|---:|---:|\n");
+    for (int s = 0; s < N_SOUNDS; s++) {
+      static const float ST[3] = { 0.3f, 0.7f, 1 }; Heard h[3]; double att = 0, rel = 0; where = SOUND_NAME[s];
+      for (int k = 0; k < 3; k++) {
+        double part[100], top = 0; set_up(&c, s, -1, 0, ST[k]); double e = 0, b = 0; h[k].top = 0;
+        for (int i = 0; i < 100; i++) { Heard x = hear(&c, 0.02); part[i] = x.loud; if (x.loud > top) top = x.loud; e += x.loud * x.loud; b += x.loud * x.loud * x.bright; if (x.top > h[k].top) h[k].top = x.top; }
+        h[k].loud = sqrt(e / 100); h[k].bright = e > 0 ? b / e : 0;
+        if (k == 1) { int i = 0; while (i < 99 && part[i] < 0.891 * top) i++; att = i * 0.02; say(&c, AGM_NOTE_OFF, 1, 0, 0.5f); rel = falls(&c, top); }
+        done(&c);
+      }
+      printf("| %s | %.1f | %.1f | %.1f | %.2f | %.0f | %.0f | %.2f | %s%.2f |\n", SOUND_NAME[s], db(h[0].loud), db(h[1].loud), db(h[2].loud), h[2].top, h[0].bright, h[2].bright, att, rel >= 29.9 ? "over " : "", rel);
+    }
+    printf("\n## Press and slide\n\nIn the first sound that can be held, half a second after the finger moved.\n\n| | loud, dB | brightness, Hz |\n|---|---:|---:|\n");
+    int s = 0; while (s + 1 < N_SOUNDS && !SOUND_PITCHED[s]) s++;
+    for (int k = 0; k < 6; k++) { float v = k < 3 ? 0.5f * k : (float)(k - 4); set_up(&c, s, -1, 0, 0.7f); hear(&c, 0.3); say(&c, k < 3 ? AGM_PRESS : AGM_SLIDE, 1, 0, v); hear(&c, 0.5); Heard h = hear(&c, 0.5); done(&c); printf("| %s %g | %.1f | %.0f |\n", k < 3 ? "press" : "slide", v, db(h.loud), h.bright); }
+  }
+  int s = 0; if (!fx) while (s + 1 < N_SOUNDS && !SOUND_PITCHED[s]) s++;
+  printf("\n## Knobs\n\nOne knob at a time, from its lowest to its highest, the rest as in \"%s\".%s\n\n| Knob | at | loud, dB | brightness, Hz |%s\n|---|---:|---:|---:|%s\n", SOUND_NAME[s], fx ? " The last three columns: a sine of that frequency, as above." : "", fx ? " 100 Hz, dB | 1000 Hz, dB | 8000 Hz, dB |" : "", fx ? "---:|---:|---:|" : "");
+  where = SOUND_NAME[s];
+  for (int r = 0; r < N_ROWS; r++) {
+    float v[8]; int n = 5; const Row *w = &ROWS[r];
+    if (w->steps) n = step_values(w, v); else for (int i = 0; i < 5; i++) v[i] = w->log && w->min > 0 ? w->min * powf(w->max / w->min, i / 4.0f) : w->min + (w->max - w->min) * i / 4;
+    for (int i = 0; i < n; i++) { set_up(&c, s, r, v[i], 0.7f); if (fx) hear(&c, 1); Heard h = hear(&c, 1); done(&c);
+      printf("| %s | %.5g | %.1f | %.0f |", w->key, v[i], db(h.loud), h.bright); if (fx) printf(" %.1f | %.1f | %.1f |", at_hz(s, r, v[i], 100), at_hz(s, r, v[i], 1000), at_hz(s, r, v[i], 8000)); printf("\n"); }
+  }
+}
+
 int main(int argc, char **argv) {
   const char *wavdir = argc > 1 && argv[1][0] != '-' ? argv[1] : 0; packdir = argc > 2 && argv[2][0] != '-' ? argv[2] : 0;
   setvbuf(stdout, 0, _IONBF, 0);
+  if (argc > 3) { numbers(); return fails ? 1 : 0; }
   if (M.bytes != (int)sizeof(agm_module) || M.abi != AGM_ABI) FAIL("agm_module says %d bytes and version %d; it should be %d and %d", M.bytes, M.abi, (int)sizeof(agm_module), AGM_ABI);
   if (!M.id || strcmp(M.id, MODULE_ID)) FAIL("the id in the code is not %s", MODULE_ID);
   if (!M.size || !M.open || !M.say || !M.render) { FAIL("size, open, say and render must all be there"); return 1; }
