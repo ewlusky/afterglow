@@ -6,6 +6,10 @@
  * A sample is read at most eight times as fast as it was recorded. A glide that began above that was measured from
  * where it would have been and then held to eight: it fell too steeply, went under nothing, and the reader ran
  * backwards or out of its memory. Heard, that was a burst far louder than the note. */
+#undef _FORTIFY_SOURCE
+#define _FORTIFY_SOURCE 0                                  /* (Apple's headers would make macros of the names the engine declares) */
+#undef _USE_FORTIFY_LEVEL
+#define _USE_FORTIFY_LEVEL 0
 #include <stdio.h>
 #include <string.h>
 #include <math.h>
