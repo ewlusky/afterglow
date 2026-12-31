@@ -81,13 +81,45 @@ restored after it links again. So: pad gone, silent or linked again means that S
 mid-slide and Record while steering leave nothing stuck; a song saved mid-slide opens at the base; every golden sound is the same to the last bit; and on the iPad ten
 minutes of playing, a slow-motion clip from touch to sound and the load in Atelier's sounds panel say so.
 
+## Slice 2: a sound in every slot, without 16 tracks
+
+*A plan of 31 December 2026, from reading the code. Nothing of it is built.* The first idea was a track for each slot, 16 in place of 4. That
+touches about 60 places and every saved song. This gets the same result for the player and leaves the four tracks alone.
+
+**What one hears:** an instrument plays slot 1. One flips, and new notes sound as slot 2. Notes that are held finish as they began, and the loop laid in slot 1
+goes on as it was. What is laid now over the loop belongs to slot 2, and stays there however often one flips.
+
+**How:** a track gets a second sound beside its first, and a flag for which one the fingers play. A loop's layer remembers the slot it was laid in.
+
+| Piece | Work | Where |
+|---|---|---|
+| The second sound | `ag_prm.tr[t]` stays slot 1. Beside it, native only, stand slot 2's sound, its three macros, level and pan, and the flag | `app/ag_engine.h`, for `AG_LOOP_SLOTS` alone, so the FM-1 and the pages stay the same |
+| A note takes its slot | The engine looks a track's sound up when a note starts, by `track_sound` in two places. There it asks for the slot too, and the voice keeps it for its knobs and level | `app/ag_engine.c` |
+| A sound that is a module | Both modules are open and rendered. A note, its bend and its end go to the copy it began in | `app/ag_engine.c`, `host_at` |
+| A layer keeps its slot | One bit a layer, as `tr0` keeps its key. A loop's touch starts in its layer's slot, a finger's in the one that is up. Joining two layers of different slots is refused | `app/ag_loops.h` |
+| Songs | The loop's file has room for the bit in its header. The song gets the second sounds as an added field. An older song opens with slot 2 empty | `ag_loops.h`, `SongBody.swift` |
+| Letters | A letter brings back both sounds | `agp_part_in` |
+| The flip | A tap on the Lightpad's side button, which turns over to the chord pad today, and a tap on the player on the screen | the apps |
+
+**To settle first**
+
+1. The side button's tap has a job already, the chord pad. Either it goes round (1, 2, chords) or the chord pad becomes something that can lie in slot 2. The second fits "a slot holds a sound, a
+   kit, punch-ins, or a pad that steers", and leaves the tap a plain flip. It is the owner's to say.
+2. Mute, the player's four effects and its arp are shared by both slots. The chain of effects too, for a start.
+3. Cables: a player's lanes (how loud, how hard) go on meaning the player, whichever slot sounds. A cable into slot 2's module needs a seat of its own.
+4. A second heavy module in each slot doubles what is rendered. The load line on the Sounds page says what an iPad mini carries. An idle module can rest when it has been silent for
+   a while and nothing in a loop calls it.
+
+**It is right when** every golden sound is the same to the last bit with slot 2 empty; flips on all four players at once with notes held leave nothing stuck; a loop
+of slot 1 sounds the same while the fingers play slot 2; a song saved with both opens with both; and an old song opens unchanged.
+
 ## The slices after it
 
 Each is something to play, with a check that is not an opinion.
 
 | Slice | What one can do | Shown right by |
 |---|---|---|
-| 2. A sound in every slot | Each instrument flips between two sounds; the engine goes from 4 tracks to 16 | Old songs open unchanged. Flips with notes held on all four at once leave nothing stuck |
+| 2. A sound in every slot | Each instrument flips between two sounds ([the plan](#slice-2-a-sound-in-every-slot-without-16-tracks)) | Old songs open unchanged. Flips with notes held on all four at once leave nothing stuck |
 | 3. Letters | A, B, C and on, up to 32 bars, each with its own length; loops move with the key | Tests that fail today pass: 2 bars after 4, a 12-bar take, a key change. Every way into a letter plays the same notes at the same times |
 | 4. Arrangement | Build a song of jams, blend them, and play the parts by hand over it | The same notes at the same times as letters launched by hand |
 | 5. One instrument alone | Effects and punch-ins on one instrument, wheels that bend another's notes, one sound used twice | An effect on one instrument leaves the others the same to the last bit |
