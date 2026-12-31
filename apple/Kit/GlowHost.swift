@@ -71,6 +71,13 @@ public final class GlowHost {
   private var watching: [NSObjectProtocol] = []
   private var watchingEngine: NSObjectProtocol?
   private var building = false
+  /// `start` has not come to its end yet: nothing else makes the sound meanwhile.
+  private var starting = false
+  /// The next try, put off while the app is in the background: made as soon as it comes back.
+  private var nextTry: (() -> Void)?
+  /// How long `start` waits between two tries, in seconds, and what a test puts in place of opening the session.
+  public var triesEvery = 2.0
+  public var opens: (() throws -> Void)?
   /// iOS's audio was lost while it was being built: it is built once more when that is done.
   private var lostMeanwhile = false
   private var inBackground = false
@@ -86,19 +93,41 @@ public final class GlowHost {
     if let w = watchingEngine { NotificationCenter.default.removeObserver(w) }
   }
 
-  /// Opens the session, makes the unit and starts the sound. `done` is called on the main thread.
+  /// Opens the session, makes the unit and starts the sound. iOS sometimes refuses, during a call or while another app
+  /// lets its sound go: it is tried again until it works. `done`, on the main thread: once with the engine, and once
+  /// before that with the reason, when the second try has failed too. Nothing is tried while the app is in the
+  /// background. Asked again meanwhile, or when there is a sound, it does nothing.
   public func start(_ done: @escaping (Result<GlowEngine, Error>) -> Void) {
-    do { try openSession() } catch { done(.failure(error)); return }
+    guard !starting, node == nil else { return }
+    starting = true
+    watch()                                            // (from now on: a person may leave before the sound is there)
+    attempt(1, done)
+  }
+  private func attempt(_ n: Int, _ done: @escaping (Result<GlowEngine, Error>) -> Void) {
+    let failed: (Error) -> Void = { [weak self] error in
+      guard let self = self else { return }
+      self.drop()                                      // (an AVAudioEngine that did not start is not used again)
+      if n == 2 { done(.failure(error)) }
+      DispatchQueue.main.asyncAfter(deadline: .now() + (n == 1 ? 0.5 : self.triesEvery)) { [weak self] in
+        guard let self = self else { return }
+        if self.inBackground { self.nextTry = { [weak self] in self?.attempt(n + 1, done) } } else { self.attempt(n + 1, done) }
+      }
+    }
+    do { try openSession() } catch { return failed(error) }
     build { [weak self] result in
-      if case .success = result { self?.watch() }
-      done(result)
+      switch result {
+      case .failure(let error): failed(error)
+      case .success:
+        self?.starting = false
+        done(result)
+      }
     }
   }
 
   /// The sound again after iOS stopped it (a call, another app, a new output) or after `sleep`. Safe to call at any
   /// time.
   public func resume() {
-    guard !building else { return }
+    guard !building, !starting else { return }
     guard node != nil else {
       if engine != nil { rebuild() }                   // (iOS's audio was lost while the sound slept)
       return
@@ -133,7 +162,7 @@ public final class GlowHost {
   /// the AVAudioEngine and the unit an app holds are all dead. What the engine holds is untouched: its settings, its
   /// loops, a person's sounds, and everyone's hold of it (Core MIDI's sources, the instruments' drivers).
   public func rebuild() {
-    guard engine != nil else { return }
+    guard engine != nil, !starting else { return }
     if building {
       lostMeanwhile = true
       return
@@ -212,6 +241,7 @@ public final class GlowHost {
   }
 
   private func openSession() throws {
+    if let opens = opens { return try opens() }
     if manualFrames > 0 { return }
     let s = AVAudioSession.sharedInstance()
     try s.setCategory(.playback, mode: .default, options: [.mixWithOthers])
@@ -303,7 +333,10 @@ public final class GlowHost {
       self.inBackground = false
       self.idle?.invalidate()
       self.idle = nil
-      self.resume()
+      if let next = self.nextTry {
+        self.nextTry = nil
+        next()
+      } else { self.resume() }
     })
     watching.append(center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
       guard let self = self else { return }
