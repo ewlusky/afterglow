@@ -42,6 +42,17 @@ Crush goes, and the filters' edge. Twelve settings of them stand in `sounds.json
 
 Outputs besides the sound: a pulse at each cut, to duck something with, and how far the hands lean in.
 
+## The face
+
+Sixteen blocks of cast resin in a dark slab. In each its effect is carved: how the sound lies over a bar while it is held, in three terraces (the
+shapes are the last column of the list in `test/make.py`). A held pad lights from below, as bright as its effect is in (`view` 0 to 15).
+
+The bowl beside them is the bar, once round from the top: the ring stands further out where it was louder (`view` 16 to 79), the hand is the place
+in the bar (80), and the heart lights at each cut (81). Each held pad also lights its own sixteenth of the bowl's rim in its colour. The six caps light up as their knobs go up.
+
+46 pictures lie on it. The large ones are the pads' lights, a twenty-fifth of the face each, and only the lit ones are drawn; nothing see-through
+covers the whole face. The pictures were modelled and rendered for this module from that list. The words use the open font Oxanium (SIL Open Font License), as pixels.
+
 ## How it works
 
 A ring keeps the last 5.4 seconds of what comes in. Up to four heads play from it, each fading in and out; a cut is a crossfade of 1 to 5 ms, short where a
@@ -59,6 +70,7 @@ break. The first twelve pads were `app/ag_punch.h` of this repository, on the ap
 ## Known limits
 
 - **Nobody has listened to it yet, and no real Lightpad has played it.** Timing, levels and clicks were measured.
+- **The face was only seen in a browser on a computer,** not in the app or on an iPad.
 - `loadQ8` is a guess. The check measures 2 to 4 % of one core on an x86 cloud machine.
 - Where the music has no hits (a pad, a drone), rolls start on the line itself.
 - A loop that records a pad with "When touched" switches it on in one round and off in the next.
@@ -68,4 +80,4 @@ break. The first twelve pads were `app/ag_punch.h` of this repository, on the ap
 
 `python3 modules/kit/check.py modules/atelier.eff.punch` for what every module needs. `python3 test/run.py` here for the rest: home to the last bit after every
 pad at three rates, repeats within 2.5 ms of the grid, how pads let go, the echo's time and end, every knob, no clicks on a steady tone, dice that come round, two
-wild hands. `test/make.py` writes `module.json`, `sounds.json` and `art`: change them there.
+wild hands. `test/make.py` writes `module.json` and `sounds.json`: change them there. The pictures in `art` are not made by it.
