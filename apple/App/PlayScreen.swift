@@ -233,43 +233,37 @@ struct TopBar: View {
       .buttonStyle(Dims())
       .accessibilityLabel("Key \(TopBar.key(app)), speed \(s.tempo), \(songs.name)")
       .accessibilityHint("Your songs, and this one's key, scale, speed and volume")
-      if takes.going { TakeButton() } else {
-        Steady(key: s.click) {
-          Menu {
-            Picker("The click sounds", selection: Binding(get: { app.song.click }, set: { app.setClick($0) })) {
-              ForEach(0..<TopBar.clicks.count, id: \.self) { i in Text(TopBar.clicks[i]).tag(i) }
-            }
-          } label: {
-            Image(systemName: "metronome")
-              .font(.system(size: 19, weight: .semibold))
-              .foregroundColor((s.click == 1 ? Ink.onLight : s.click == 3 ? Ink.dim : Ink.cream).color)
-              .frame(width: 44, height: 44)
-              .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill((s.click == 1 ? Ink.cream : Ink.raised).color))
-          }
-          .accessibilityLabel("The click")
-          .accessibilityValue(TopBar.clicks[min(3, max(0, s.click))])
+      if takes.going { TakeButton() } else { Menu {
+        Picker("The click sounds", selection: Binding(get: { app.song.click }, set: { app.setClick($0) })) {
+          ForEach(0..<TopBar.clicks.count, id: \.self) { i in Text(TopBar.clicks[i]).tag(i) }
         }
+      } label: {
+        Image(systemName: "metronome")
+          .font(.system(size: 19, weight: .semibold))
+          .foregroundColor((s.click == 1 ? Ink.onLight : s.click == 3 ? Ink.dim : Ink.cream).color)
+          .frame(width: 44, height: 44)
+          .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill((s.click == 1 ? Ink.cream : Ink.raised).color))
       }
-      Steady(key: [undoes, app.transport.canRedo]) {
-        Button { app.undo() } label: {
-          Image(systemName: "arrow.uturn.backward")
-            .font(.system(size: 18, weight: .semibold))
-            .foregroundColor(Ink.cream.color)
-            .frame(width: 44, height: 44)
-            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Ink.raised.color))
-        }
-        .buttonStyle(Dims())
-        .contextMenu {
-          Button { app.undo() } label: { Label("Undo", systemImage: "arrow.uturn.backward") }.disabled(!undoes)
-          Button { app.redo() } label: { Label("Redo", systemImage: "arrow.uturn.forward") }.disabled(!app.transport.canRedo)
-        }
-        // (while there is something to do again, a hold still tells)
-        .disabled(!undoes && !app.transport.canRedo)
-        .opacity(undoes || !app.transport.canRedo ? 1 : 0.42)
-        .accessibilityLabel("Undo")
-        .accessibilityHint("Takes back the last change to your loops, or calls the recording off")
-        .accessibilityAction(named: "Redo") { app.redo() }
+      .accessibilityLabel("The click")
+      .accessibilityValue(TopBar.clicks[min(3, max(0, s.click))]) }
+      Button { app.undo() } label: {
+        Image(systemName: "arrow.uturn.backward")
+          .font(.system(size: 18, weight: .semibold))
+          .foregroundColor(Ink.cream.color)
+          .frame(width: 44, height: 44)
+          .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Ink.raised.color))
       }
+      .buttonStyle(Dims())
+      .contextMenu {
+        Button { app.undo() } label: { Label("Undo", systemImage: "arrow.uturn.backward") }.disabled(!undoes)
+        Button { app.redo() } label: { Label("Redo", systemImage: "arrow.uturn.forward") }.disabled(!app.transport.canRedo)
+      }
+      // (while there is something to do again, a hold still tells)
+      .disabled(!undoes && !app.transport.canRedo)
+      .opacity(undoes || !app.transport.canRedo ? 1 : 0.42)
+      .accessibilityLabel("Undo")
+      .accessibilityHint("Takes back the last change to your loops, or calls the recording off")
+      .accessibilityAction(named: "Redo") { app.redo() }
       Spacer(minLength: 0)
       Button { app.sheet = .instruments } label: { Connected(sources: app.sources.count, lit: app.sources.contains { $0.shows == .lit }) }
         .buttonStyle(Dims())

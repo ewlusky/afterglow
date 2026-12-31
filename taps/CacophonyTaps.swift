@@ -6,7 +6,7 @@
 //   chords, arp       testChordsPage, testChordsCanBeHit; testArpPage
 //   effects, beat     testEffectsPage; testBeat
 //   loops and mixer   testMixer, testMuteAndClear, testUndoAndRedo,
-//                     testALoopIsClearedWhileOthersGo
+//                     testALoopIsClearedWhileItGoes
 //   sounds            testLovedSounds, testClosingSoundsKeepsTheChoice, testFindingASoundByAWord, testRecentHasEverySoundOneStayedWith
 //   touch             testTouchPage
 //   the song          testSongPage; its songs testTwoSongsKeepTheirLoops, testNamingCopyingAndDeletingASong
@@ -143,29 +143,30 @@ final class CacophonyTaps: Taps {
     XCTAssertTrue(state(kit) { $0 != "No loop" }, "Undo after clearing all: \(states)")
   }
 
-  /// A menu holds its choices while the loops go round and the page behind it changes on every beat.
-  func testALoopIsClearedWhileOthersGo() throws {
+  /// A menu holds its choices while a loop goes round and the page behind it moves. (Its rows were made anew a few times a
+  /// second, and a tap that met that did nothing: about one in four.)
+  func testALoopIsClearedWhileItGoes() throws {
     try open()
-    try lay(0)
     try lay(kit)
     let name = tabs[kit].label
     try tap("Loops")
     var lost = 0
-    let rounds = 8
+    let rounds = 12
     for i in 0..<rounds {
+      if states[kit] == "Stopped" { try tap("Play") }
+      XCTAssertTrue(state(kit, goes), "round \(i): it does not go round: \(states)")
       try tap(name + ", loop 1")
       try tap("Clear this loop")
-      if state(kit, within: 4, { $0 == "No loop" }) {
-        try tap("Undo")
-        XCTAssertTrue(state(kit, goes), "round \(i): Undo brings it back: \(states)")
-      } else {
+      if !state(kit, within: 4, { $0 == "No loop" }) {
         lost += 1
         note("round \(i): nothing was cleared, and the menu is \(sees("Clear this loop") ? "still open" : "closed")")
-        if sees("Clear this loop") { spot(CGPoint(x: app.frame.width / 2, y: 40)).tap() }
-        wait(1)
+        if sees("Clear this loop") { try tap("Clear this loop") }
+        XCTAssertTrue(state(kit) { $0 == "No loop" }, "round \(i): nor by a second tap: \(states)")
       }
+      try tap("Undo")
+      XCTAssertTrue(state(kit) { $0 != "No loop" }, "round \(i): Undo does not bring it back: \(states)")
     }
-    note("cleared \(rounds - lost) times of \(rounds)")
+    note("cleared by the first tap: \(rounds - lost) times of \(rounds)")
     XCTAssertEqual(lost, 0, "a tap on “Clear this loop” did nothing")
   }
 

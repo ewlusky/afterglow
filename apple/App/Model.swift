@@ -76,6 +76,8 @@ final class Live {
   var meters: [Float] = [0, 0, 0, 0]
   /// Called when the grid's light changed (the grid wakes to draw it).
   var onGlow: (() -> Void)?
+  /// Called on every beat of the clock.
+  var onBeat: (() -> Void)?
 }
 
 final class Afterglow: ObservableObject {
@@ -352,6 +354,7 @@ final class Afterglow: ObservableObject {
     guard let engine = engine else { return }
     engine.pump()
     guard let raw = engine.snapshot(), let s = Snap(raw, voices: voices, fxSlots: fxSlots) else { return }
+    let beats = s.beat != live.snap.beat || s.bar != live.snap.bar
     live.snap = s
     let t = Transport(s)
     if t != transport { transport = t }
@@ -389,6 +392,7 @@ final class Afterglow: ObservableObject {
       live.glowColour = looks[sel].colour.mix(.white, 0.6)
       live.onGlow?()
     }
+    if beats { live.onBeat?() }
   }
 
   // MARK: the tracks
