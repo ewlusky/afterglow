@@ -263,7 +263,11 @@ final class StageDesk: ObservableObject {
       s.hold = false
       s.letGo()
     }
-    model?.put(steers: Set(song.steers))
+    if let m = model {
+      // (a pad that showed Steer comes up on its notes: the chord pad would alter what the keys play)
+      for p in m.steering.subtracting(song.steers) where m.turned.contains(p) { m.turnOver(p) }
+      m.put(steers: Set(song.steers))
+    }
     chainBefore = nil
     chains.keep(in: .standard)
     model?.wear(chains)

@@ -1669,7 +1669,11 @@ final class DeskTests: XCTestCase {
     XCTAssertEqual(try JSONDecoder().decode(SongBody.self, from: JSONEncoder().encode(song)), song)
     var o = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(song)) as? [String: Any]), want = song
     want.steers = []
-    o["steers"] = nil
+    let plain = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(want)) as? [String: Any])
+    XCTAssertNil(plain["steers"], "without Steer it is the song it was")
+    XCTAssertNotNil(plain["cables"])
+    XCTAssertNotNil(o.removeValue(forKey: "steers"))
+    XCTAssertEqual(plain as NSDictionary, o as NSDictionary)
     XCTAssertEqual(try JSONDecoder().decode(SongBody.self, from: JSONSerialization.data(withJSONObject: o)), want)
     o["steers"] = "x"
     XCTAssertEqual(try JSONDecoder().decode(SongBody.self, from: JSONSerialization.data(withJSONObject: o)), want)

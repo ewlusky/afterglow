@@ -57,5 +57,18 @@ struct SongBody: Codable, Equatable {
     steers = ((try? c.decode([Int].self, forKey: .steers)) ?? []).filter { $0 >= -1 && $0 < GlowStage.tracks }
   }
 
+  func encode(to encoder: Encoder) throws {
+    var c = encoder.container(keyedBy: CodingKeys.self)
+    try c.encode(stage, forKey: .stage)
+    try c.encode(dials, forKey: .dials)
+    try c.encode(book, forKey: .book)
+    try c.encode(turned, forKey: .turned)
+    try c.encodeIfPresent(jams, forKey: .jams)
+    try c.encode(chains, forKey: .chains)
+    try c.encode(cables, forKey: .cables)
+    // (a song without Steer is what it was before there was any)
+    if !steers.isEmpty { try c.encode(steers, forKey: .steers) }
+  }
+
   private enum CodingKeys: String, CodingKey { case stage, dials, book, turned, jams, chains, cables, steers }
 }

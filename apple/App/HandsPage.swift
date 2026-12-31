@@ -107,6 +107,7 @@ struct HandsMain: View {
   private func rings(_ t: Int, _ ink: Ink) -> some View {
     let on = app.song.tracks[t].arp
     let touched: (Int, Bool) -> Void = { [weak desk] _, down in desk?.ring(on: down) }
+    let over: () -> Void = { [weak desk] in desk?.ring(on: false) }
     return ArpHost(rings: ArpRings.now(app.engine, t), ink: ink, at: { [weak app] in app?.engine?.arpSteps(track: app?.song.selected ?? 0) ?? [] }) { desk.rings = $0 }
       .opacity(on ? 1 : 0.5)
       .overlay { if on { NearestTouch(pick: { _, _ in 0 }, changed: touched) } }
@@ -117,7 +118,7 @@ struct HandsMain: View {
       .accessibilityAction {
         guard on else { return }
         desk.ring(on: true)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak desk] in desk?.ring(on: false) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2, execute: over)
       }
   }
 }

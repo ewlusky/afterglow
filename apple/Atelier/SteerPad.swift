@@ -14,7 +14,7 @@ struct SteerPad: View {
   var body: some View {
     let hand = AtelierModel.hand(of: place), none = desk.steered(hand).isEmpty
     ZStack {
-      SteerHost(steer: steer, ink: Ink.track(hand).main) { [weak desk] v in desk?.shows(v) }
+      SteerHost(steer: steer, ink: Ink.track(hand).main, bare: none) { [weak desk] v in desk?.shows(v) }
       if none {
         VStack(spacing: 10) {
           Text("It moves no knobs yet").font(.look(16)).foregroundColor(Ink.cream.color).multilineTextAlignment(.center)
@@ -44,6 +44,8 @@ struct SteerPad: View {
 private struct SteerHost: UIViewRepresentable {
   let steer: GlowSteer
   let ink: RGB
+  /// It moves nothing yet, and words stand where its lines would be.
+  let bare: Bool
   let shows: (SteerSurface) -> Void
 
   func makeUIView(context: Context) -> SteerSurface {
@@ -51,12 +53,13 @@ private struct SteerHost: UIViewRepresentable {
     shows(v)
     return v
   }
-  func updateUIView(_ v: SteerSurface, context: Context) { v.ink = ink }
+  func updateUIView(_ v: SteerSurface, context: Context) { (v.ink, v.bare) = (ink, bare) }
 }
 
 final class SteerSurface: FingerSurface {
   private let steer: GlowSteer
   var ink = RGB.white { didSet { if ink != oldValue { wake() } } }
+  var bare = false { didSet { if bare != oldValue { wake() } } }
   private var lit = 0.0
   /// Two of these may play the same one: each has sixteen numbers for its fingers.
   private static var made = 0
@@ -98,9 +101,11 @@ final class SteerSurface: FingerSurface {
     if abs(lit - to) < 0.01 { lit = to }
     // the two ways one can go
     let mx = s.on ? s.x0 * w : w / 2, my = s.on ? s.y0 * h : h / 2, dim = Ink.ground.mix(ink, 0.4)
-    list.string(8, my, w - 8, my, line: 2, dim)
-    list.string(mx, 8, mx, h - 8, line: 2, dim)
-    list.ring(mx, my, small * 0.05, line: 2, dim)
+    if !bare || s.on {
+      list.string(8, my, w - 8, my, line: 2, dim)
+      list.string(mx, 8, mx, h - 8, line: 2, dim)
+      list.ring(mx, my, small * 0.05, line: 2, dim)
+    }
     if lit > 0.02 {
       let x = s.on ? s.x * w : w * (0.5 + 0.5 * s.across), y = s.on ? s.y * h : h * (0.5 - 0.5 * s.up)
       list.string(mx, my, x, y, line: 3, Ink.ground.mix(ink, 0.7 * lit))

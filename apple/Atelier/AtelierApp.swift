@@ -431,7 +431,11 @@ final class AtelierModel: ObservableObject {
     let old = steering
     steering = places
     UserDefaults.standard.set(places.sorted(), forKey: AtelierModel.steersKept)
-    for p in old.subtracting(places) where steers.indices.contains(AtelierModel.hand(of: p)) { steers[AtelierModel.hand(of: p)].letGo() }
+    // (HOLD goes too: Steer put there again would keep knobs that nobody asked it to keep)
+    for p in old.subtracting(places) where steers.indices.contains(AtelierModel.hand(of: p)) {
+      steers[AtelierModel.hand(of: p)].hold = false
+      steers[AtelierModel.hand(of: p)].letGo()
+    }
     for s in sources where old.contains(place(of: s)) != places.contains(place(of: s)) { lay(s, at: place(of: s)) }
     endHold()
   }
