@@ -214,20 +214,28 @@ struct LetterFoot: View {
   let row: Int
 
   var body: some View {
-    let l = model.letters, foot = Arranging.foot(l, model.picture.sets, row), says = Arranging.says(foot, asked: l.asked)
-    Group {
+    let l = model.letters, foot = Arranging.foot(l, model.picture.sets, row)
+    Steady(key: Now(row: row, foot: foot, asked: l.asked, any: Parts.any(model.picture.sets, in: row), records: model.picture.recording >= 0)) { face(foot, l.asked) }
+      .overlay(alignment: .bottom) { if row == l.now && l.beats > 0 { LetterHand(live: model.live).padding(.horizontal, 12).padding(.bottom, 5) } }
+  }
+
+  /// All that it shows and says.
+  private struct Now: Equatable { let row: Int, foot: Arranging.Foot, asked: GlowLetters.Asked, any: Bool, records: Bool }
+
+  private func face(_ foot: Arranging.Foot, _ asked: GlowLetters.Asked) -> some View {
+    let says = Arranging.says(foot, asked: asked)
+    return Group {
       switch foot {
       case .letter(let plays, let comes):
         Menu {
           Button { desk.bringAtEnd(letter: row) } label: { Label("Bring it in when this one ends", systemImage: "arrow.turn.down.right") }
-            .disabled(plays || comes && l.asked == .end)
+            .disabled(plays || comes && asked == .end)
           Button { desk.jam.add(row) } label: { Label("Add it to the song", systemImage: "text.append") }
             .disabled(!Parts.any(model.picture.sets, in: row))
           Button(role: .destructive) { model.stage?.clear(letter: row) } label: { Label("Clear \(GlowLetters.name(row))", systemImage: "trash") }
             .disabled(!Parts.any(model.picture.sets, in: row))
         } label: {
           LetterFace(letter: row, plays: plays, comes: comes)
-            .overlay(alignment: .bottom) { if plays && l.beats > 0 { LetterHand(live: model.live).padding(.horizontal, 12).padding(.bottom, 5) } }
         } primaryAction: { desk.bring(letter: row) }
           .accessibilityHint(says.hint)
           .accessibilityAddTraits(plays ? .isSelected : [])

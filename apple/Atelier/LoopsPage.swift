@@ -139,15 +139,30 @@ private struct LoopRowsPage: View {
 
   private func place(_ t: Int, _ row: Int, _ sets: [LoopSet]) -> some View {
     let p = Parts.place(sets, t, row), bars = t < sets.count ? sets[t].bars[row] : 0
-    return Group {
-      switch p {
-      case .waits, .comes(lays: false): WaitingLoop(tap: { desk.bring(t, row) }, clear: { model.clear(track: t, slot: row) })
-      default: Button { desk.bring(t, row) } label: { Color.clear }.buttonStyle(Pressed())
+    let now = OnePlace(t: t, row: row, place: p, name: desk.names[t], value: LoopTalk.place(p, bars: bars, now: desk.states[t]), hint: LoopTalk.hint(p, bars: bars))
+    return Steady(key: now) {
+      Group {
+        switch now.place {
+        case .waits, .comes(lays: false): WaitingLoop(tap: { desk.bring(t, row) }, clear: { model.clear(track: t, slot: row) })
+        default: Button { desk.bring(t, row) } label: { Color.clear }.buttonStyle(Pressed())
+        }
       }
+        .accessibilityLabel("\(now.name), loop \(GlowLetters.name(row))")
+        .accessibilityValue(now.value)
+        .accessibilityHint(now.hint)
     }
-      .accessibilityLabel("\(desk.names[t]), loop \(GlowLetters.name(row))")
-      .accessibilityValue(LoopTalk.place(p, bars: bars, now: desk.states[t]))
-      .accessibilityHint(LoopTalk.hint(p, bars: bars))
+  }
+  /// All that a small loop shows and says.
+  private struct OnePlace: Equatable { let t: Int, row: Int, place: Parts.Place, name: String, value: String, hint: String }
+
+  /// All that a player's menu shows and says. (Not the bar its loop is in, which moves.)
+  private struct OneMenu: Equatable {
+    let t: Int, name: String, muted: Bool, empty: Bool, layered: Bool, recording: Int, sets: [LoopSet], tiles: Bool, wide: Bool
+  }
+  private func now(_ t: Int, _ l: LoopsLayout) -> OneMenu {
+    let s = desk.strip(t), p = model.picture
+    return OneMenu(t: t, name: desk.names[t], muted: s?.muted ?? false, empty: s?.loop.state == .empty, layered: (s?.loop.layers ?? 0) > 0,
+                   recording: p.recording, sets: p.sets, tiles: l.tiles, wide: l.wide)
   }
 
   /// The words of a row, over its light. A tap on it records a loop where there is none, and closes the one that is made; a
@@ -157,14 +172,22 @@ private struct LoopRowsPage: View {
     let offers = !empty && model.picture.recording < 0
     return Group {
       if offers {
-        Menu { can(t, others: !l.tiles) } label: { words(t, l, many: many) }
+        // (the words lie over the menu and are not in it: they count the bars, and the menu keeps still)
+        Steady(key: now(t, l)) {
+          Menu { can(t, others: !l.tiles) } label: { Color.clear.contentShape(Rectangle()) }
+            .menuStyle(.button)
+            .buttonStyle(Pressed())
+            .accessibilityLabel("\(desk.names[t]), \(Seats.name(t))")
+            .accessibilityHint("What can be done with this loop")
+        }
+        .overlay { words(t, l, many: many).allowsHitTesting(false).accessibilityElement(children: .ignore).accessibilityLabel(desk.states[t]) }
       } else {
         Button { desk.record(t) } label: { words(t, l, many: many) }
+          .buttonStyle(Dims())
+          .accessibilityLabel("\(desk.names[t]), \(Seats.name(t)). \(next ? "Records next" : desk.states[t])")
+          .accessibilityHint(lays ? "Ends the recording" : next ? "Calls it off" : model.picture.recording >= 0 ? "Records when the one being recorded loops" : "Records a loop")
       }
     }
-    .buttonStyle(Dims())
-    .accessibilityLabel("\(desk.names[t]), \(Seats.name(t)). \(next ? "Records next" : desk.states[t])")
-    .accessibilityHint(lays ? "Ends the recording" : next ? "Calls it off" : offers ? "What can be done with this loop" : model.picture.recording >= 0 ? "Records when the one being recorded loops" : "Records a loop")
   }
 
   /// What a tap on a loop in the menu does, short enough for one line whatever the loop does: no line under it moves.
@@ -239,14 +262,16 @@ private struct LoopRowsPage: View {
             .buttonStyle(Chip(on: muted, size: 15))
             .accessibilityAddTraits(muted ? .isSelected : [])
         }
-        Menu {
-          can(t, others: !l.tiles)
-          if !wide { Button { model.setMuted(!muted, track: t) } label: { Label(muted ? "Unmute" : "Mute", systemImage: muted ? "speaker.wave.2" : "speaker.slash") } }
-        } label: {
-          Image(systemName: "ellipsis").font(.system(size: 17, weight: .bold)).foregroundColor(Ink.cream.color).frame(width: 52, height: 44)
-            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Ink.raised.color))
+        Steady(key: now(t, l)) {
+          Menu {
+            can(t, others: !l.tiles)
+            if !wide { Button { model.setMuted(!muted, track: t) } label: { Label(muted ? "Unmute" : "Mute", systemImage: muted ? "speaker.wave.2" : "speaker.slash") } }
+          } label: {
+            Image(systemName: "ellipsis").font(.system(size: 17, weight: .bold)).foregroundColor(Ink.cream.color).frame(width: 52, height: 44)
+              .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Ink.raised.color))
+          }
+          .accessibilityLabel("More for \(desk.names[t])")
         }
-        .accessibilityLabel("More for \(desk.names[t])")
       }
       if wide {
         DotFader(label: "How loud \(desk.names[t]) is", value: Double(s?.level ?? 0.8), ink: ink, reset: Double(GlowStage.start[t]), live: { [weak desk] in
