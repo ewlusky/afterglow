@@ -1155,6 +1155,21 @@ final class StageDesk: ObservableObject {
         after(3.6) { if let s = GlowLibrary.instruments.first?.sounds.first { self.choose(s) } }
         after(5) { self.panel = .sounds }
       case "face": synthFace = true
+      case "chopsrest", "chopsplay", "chopssteel", "punchrest", "punchhold", "punchmore":
+        after(3.6) {
+          self.page = .bench
+          self.setBench { $0.change { $0.put(.synth, at: 1) } }
+          let own = GlowLibrary.instruments.first { $0.id.hasSuffix(w.hasPrefix("chops") ? "chops" : "punch") }?.sounds ?? []
+          let name = ["chopssteel": "Steel, plain", "punchhold": "Tape Room", "punchmore": "Rocket"][w] ?? ""
+          if let s = own.first(where: { $0.name == name }) ?? own.first { self.choose(s) }
+        }
+        after(6) { self.synthFace = true }
+        if w.hasPrefix("chops"), w != "chopsrest" {
+          for n in 0..<90 { after(8 + 0.4 * Double(n)) { self.facePadsUp(); self.facePad(36 + n % 16, strike: 112) } }
+        }
+        if w == "punchhold" || w == "punchmore" {
+          for n in 0..<20 { after(8 + 2 * Double(n)) { for q in w == "punchhold" ? [41, 46, 51] : [36, 48, 50] { self.facePad(q, strike: 112) } } }
+        }
       case "synth":
         // (its knobs on the bench)
         after(3.6) {
