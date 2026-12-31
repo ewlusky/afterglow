@@ -927,7 +927,8 @@ typedef struct {
   int run, key, scale, root, chord;                        /* the song, as it was told */
 } hslot;
 typedef struct { uint32_t id, age; int slot, ch, note, track; float bend, press, slide; } hnote;   /* (id 0: none) */
-static hslot HS[AGB_SOUNDS];
+#define HOSTS (AGB_SOUNDS + AG_FX_PLACES)                  /* the slots, and after them the effects' own places */
+static hslot HS[HOSTS];
 static struct { int run; float beat; int key, scale, root, chord; } song_now;   /* where the song is as this block begins */
 void ag_host_song(int run, float beat, int key, int scale, int root, int chord)
 {
@@ -982,7 +983,7 @@ static void host_on(int k, uint32_t id, int track, int note, float strike)
 static void host_all_off(int track, int hard)              /* a track's notes (-1: every one) */
 {
   for (int i = 0; i < AG_VOICES; i++) if (HN[i].id && (track < 0 || HN[i].track == track)) host_off(&HN[i], 0.5f);
-  if (hard) for (int k = 0; k < AGB_SOUNDS; k++) if (HS[k].on && HS[k].live > 0) HS[k].h.say(HS[k].h.ctx, AGH_QUIET, HS[k].at, 0, 0, 0);   /* (its own echoes ring out: asked no more, it would keep them for the next note) */
+  if (hard) for (int k = 0; k < HOSTS; k++) if (HS[k].on && HS[k].live > 0) HS[k].h.say(HS[k].h.ctx, AGH_QUIET, HS[k].at, 0, 0, 0);   /* (its own echoes ring out: asked no more, it would keep them for the next note) */
 }
 static void host_cut(int slot)                             /* the slot's instrument goes: nothing asks for it again */
 {
@@ -1749,7 +1750,7 @@ static void voice_drum(voice *v, bus_t *b, int o, int n)
 static void host_tell(hslot *q)
 {
   const trk_t *t = &TR[q->track];
-  for (int m = 0; m < 3; m++) if (q->mac[m] != t->mb[m]) { q->mac[m] = t->mb[m]; q->h.say(q->h.ctx, AGH_MACRO, 0, 0, m, t->mb[m]); }
+  if (q < HS + AGB_SOUNDS) for (int m = 0; m < 3; m++) if (q->mac[m] != t->mb[m]) { q->mac[m] = t->mb[m]; q->h.say(q->h.ctx, AGH_MACRO, 0, 0, m, t->mb[m]); }
   float tempo = f_clamp(ag_prm.tempo, 40.0f, 240.0f);
   if (q->tempo != tempo) { q->tempo = tempo; q->h.say(q->h.ctx, AGH_TEMPO, 0, 0, 0, tempo); }
   if (q->h.song && song_now.scale) {                       /* (0: no player has said anything yet) */
@@ -1788,13 +1789,19 @@ static void host_render(bus_t *b, int nf)
 }
 /* ---- the effects of the host's (ag_engine.h ag_host.fx): who works on whom this block ---- */
 static int ins_n;
-static struct { int slot, aim; } INS[AG_TRACKS];           /* aim: a track, or -1: everything */
-static float ins_wet[AGB_SOUNDS];                          /* how far each is in (its track's mute takes it out) */
+static struct { int slot, aim; } INS[AG_FX_PLACES + AG_TRACKS];   /* aim: a track, or -1: everything */
+static float ins_wet[HOSTS];                               /* how far each is in (its track's mute, or its place's switch, takes it out) */
 static struct { float r[3], w; int known; } INT[AG_TRACKS];   /* a player's sends as parts of its dry; how far they are taken after the effect */
 static void ins_plan(void)
 {
   uint32_t was = ins_on, there = 0;
   ins_n = 0; ins_on = 0;
+  for (int p = 0; p < AG_FX_PLACES; p++) {
+    int k = AGB_SOUNDS + p, aim = p / AG_CHAIN;
+    if (!HS[k].on || (ag_prm.fx_off >> p & 1 && ins_wet[k] <= 0)) continue;
+    INS[ins_n].slot = k; INS[ins_n++].aim = aim < AG_TRACKS ? aim : -1;
+    if (aim < AG_TRACKS) ins_on |= 1u << aim;
+  }
   for (int t = 0; t < AG_TRACKS; t++) {
     int k = host_at(track_sound(t)), aim = (int)ag_prm.fx_aim[t] - 1;
     if (k < 0 || !HS[k].h.fx || there >> k & 1) continue;  /* (one on two tracks works for the first) */
@@ -1811,7 +1818,8 @@ static void ins_run(int aim, float *l, float *r, int n)
   for (int i = 0; i < ins_n; i++) {
     if (INS[i].aim != aim) continue;
     hslot *q = &HS[INS[i].slot];
-    float *g = &ins_wet[INS[i].slot], to = ag_prm.tr[q->track].mute ? 0.0f : 1.0f, dl[AG_BLOCK], dr[AG_BLOCK];
+    const int place = INS[i].slot - AGB_SOUNDS;
+    float *g = &ins_wet[INS[i].slot], to = (place >= 0 ? ag_prm.fx_off >> place & 1 : (uint32_t)ag_prm.tr[q->track].mute) ? 0.0f : 1.0f, dl[AG_BLOCK], dr[AG_BLOCK];
     const int whole = *g == 1.0f && to == 1.0f;
     if (!whole) { memcpy(dl, l, (size_t)n * sizeof *l); memcpy(dr, r, (size_t)n * sizeof *r); }
     q->h.fx(q->h.ctx, l, r, n); q->at = 0;
@@ -1821,6 +1829,7 @@ static void ins_run(int aim, float *l, float *r, int n)
       if (*g != to) { *g += d; if (*g < 0) *g = 0; if (*g > 1) *g = 1; }
       l[k] = dl[k] + (l[k] - dl[k]) * *g; r[k] = dr[k] + (r[k] - dr[k]) * *g;
     }
+    if (place >= 0 && *g <= 0 && to <= 0) q->h.say(q->h.ctx, AGH_QUIET, 0, 0, 0, 0);   /* (it rests: no old echo when it is back) */
   }
 }
 #endif
@@ -2178,6 +2187,17 @@ int ag_pcm_slot_host(int slot, const agb_sound *b, const ag_host *h)
   q->kit = 0; q->mono = 0; q->oct = 0; q->zone0 = (uint16_t)(slot * PCM_ZPS); q->nzones = 0;
   if (h) { HS[slot].h = *h; HS[slot].gl = HS[slot].gr = -1.0f; HS[slot].on = 1; HS[slot].scale = -1; }
   if (slot + 1 > bank_n) bank_n = slot + 1;
+  return 1;
+}
+#endif
+#ifdef AG_HOST_SLOTS
+int ag_fx_place(int place, const ag_host *h)
+{
+  if (place < 0 || place >= AG_FX_PLACES) return 0;
+  hslot *q = &HS[AGB_SOUNDS + place];
+  memset(q, 0, sizeof *q); ins_wet[AGB_SOUNDS + place] = 0;
+  if (!h || !h->say || !h->fx) return 0;
+  q->h = *h; q->on = 1; q->live = 1; q->scale = -1;
   return 1;
 }
 #endif

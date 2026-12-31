@@ -92,8 +92,8 @@ static void p_render(void *me, const agm_io *io)
 }
 static void p_close(void *me) { (void)me; closed++; }
 static const agm_module PROBE = { sizeof(agm_module), AGM_ABI, "test.probe", p_size, p_open, p_sound, p_say, p_render, p_close, 0, 0 };
-static const glow_agm_row ROWS[K_N] = { { 0.5f, 0, 1, 0, 0 }, { 1000, 10, 100000, 1, 0 }, { 0, 0, 2, 0, 1 } };
-/* ---- an effect: while a note is held it makes the sound K_LEVEL times as loud, else it leaves it alone; K_KIND 1: an echo of its own ---- */
+static const glow_agm_row ROWS[K_N] = { { 0.5f, 0, 1, 0, 0 }, { 1000, 10, 100000, 1, 0 }, { 0, 0, 3, 0, 1 } };
+/* ---- an effect: while a note is held it makes the sound K_LEVEL times as loud, else it leaves it alone; K_KIND 1: an echo of its own, 3: as if a note were always held ---- */
 typedef struct { int held, n; float level, kind, line[4800]; } bend_t;
 static bend_t *newest_fx;
 static size_t f_size(float rate, const agm_files *f) { (void)rate; (void)f; return sizeof(bend_t); }
@@ -110,7 +110,7 @@ static void f_render(void *me, const agm_io *io)
 {
   bend_t *p = (bend_t *)me;
   for (int i = 0; i < io->frames; i++) {
-    float g = p->held ? p->level : 1, back = p->line[p->n];
+    float g = p->held || p->kind == 3 ? p->level : 1, back = p->line[p->n];
     p->line[p->n] = io->in[0][i]; p->n = (p->n + 1) % 4800;
     for (int c = 0; c < 2; c++) { io->out[c][i] = g == 1 ? io->in[c][i] : io->in[c][i] * g; if (p->kind == 1) io->out[c][i] += back; }
     if (p->kind == 2) io->out[0][i] = NAN;
@@ -169,6 +169,48 @@ static void effects(void)
   h = fx_scene(1, 0, 0, 2, 0); OK(h && glow_agm_failed(h) && differs() == 0, "on everything too"); glow_agm_drop(h);
   char why[200]; glow_agm_kind k = BKIND; k.sound_in = 0; glow_agm_sound s = { "Bender", 0, { -1, -1, -1 }, { 0, 0, 0 }, 1, { 0, 0 } };
   OK(!glow_agm_prepare_effect(&k, &s, 0, 48000, 0, 0, why, sizeof why) && why[0], "one that hears nothing: %s", why);
+}
+/* ---- the effects' own places: no track stands for them ---- */
+static glow *stage; static glow_agm *hands[GLOW_FX_PLACES];
+static int into(int place, float level, float kind)
+{
+  char why[200]; const float K[K_N] = { level, 1000, kind }; glow_agm_sound s = { "Bender", K, { -1, -1, -1 }, { 0, 0, 0 }, 1, { 0, 0 } };
+  glow_agm_drop(hands[place]);
+  glow_sound *a = glow_agm_prepare_effect(&BKIND, &s, 0, 48000, &hands[place], 0, why, sizeof why);
+  return a && glow_fx_put(stage, place, a);
+}
+static void stage_open(void) { glow_config cfg = { 48000, 0, 0 }; stage = glow_open(&cfg); glow_set(stage, GS_SPACE, 0, 1); for (int t = 0; t < 4; t++) glow_set(stage, GS_LEVEL, t, 0.25f); listen(stage, 4736); }
+static void chord(int track) { pick(stage, track); listen(stage, 1280); at_track(stage, track, 0x92, 57, 100); at_track(stage, track, 0x93, 64, 90); listen(stage, 48000); }
+static void stage_close(void) { glow_close(stage); for (int i = 0; i < GLOW_FX_PLACES; i++) { glow_agm_drop(hands[i]); hands[i] = 0; } }
+static float jump(void) { float d = 0; for (int i = 2; i < 48000; i++) { float a = fabsf(L[i] - 2 * L[i - 1] + L[i - 2]); if (a > d) d = a; } return d; }
+static void places(void)
+{
+  stage_open(); chord(0); double dry = keep(); stage_close();
+  stage_open(); chord(2); double dry2 = loud; stage_close();
+  stage_open(); OK(into(0, 0, 0) && into(19, 0, 0) && glow_fx_place(stage, 0) == GLOW_SLOT_COMING, "effects go into places of their own"); chord(0);
+  OK(differs() < 1e-6f && glow_fx_place(stage, 0) == GLOW_SLOT_PLAYS && glow_fx_place(stage, 1) == GLOW_SLOT_EMPTY, "ones that do nothing change nothing (%g)", differs()); stage_close();
+  stage_open(); for (int i = 0; i < 4; i++) into(i, 0.7f, 3); chord(0);
+  OK(fabs(loud / dry - 0.2401) < 0.02, "a player's four work one after the other: %.3f of it", loud / dry);
+  glow_midi(stage, GLOW_PORT_SCREEN, 0, 1, 0x82, 57, 0); glow_midi(stage, GLOW_PORT_SCREEN, 0, 1, 0x83, 64, 0); listen(stage, 96000); listen(stage, 96000); chord(2);
+  OK(fabs(loud / dry2 - 1) < 0.05, "and leave the next player alone: %.3f", loud / dry2);
+  stage_close();
+  stage_open(); for (int i = 16; i < 20; i++) into(i, 0.7f, 3); chord(2);
+  OK(fabs(loud / dry2 - 0.2401) < 0.02, "the last four work on everything: %.3f", loud / dry2); stage_close();
+  stage_open(); into(1, 0.5f, 3); glow_set(stage, GS_MUTE, 3, 1); glow_set(stage, GS_MUTE, 1, 1); glow_set(stage, GS_FX_OFF, 1, 1); chord(0);
+  OK(differs() < 1e-6f && glow_get(stage, GS_FX_OFF, 1) == 1 && glow_get(stage, GS_FX_OFF, 0) == 0, "one that is passed by is not heard (%g)", differs());
+  listen(stage, 48000); float calm = jump(); double all = loud;
+  glow_set(stage, GS_FX_OFF, 1, 0); listen(stage, 48000); float on = jump(); listen(stage, 24064);
+  OK(on < 2 * calm + 1e-4f && loud < 0.75 * all, "back in without a click (%.5f, by itself %.5f)", on, calm);
+  glow_set(stage, GS_FX_OFF, 1, 1); listen(stage, 48000); OK(jump() < 2 * calm + 1e-4f, "and out (%.5f)", jump());
+  OK(into(1, 0, 3), "one is exchanged while it is passed by"); listen(stage, 1280); glow_set(stage, GS_FX_OFF, 1, 0); listen(stage, 9600); listen(stage, 24064);
+  OK(loud < 1e-4, "and the new one is heard (%.6f)", loud);
+  OK(glow_fx_clear(stage, 1), "taken out"); listen(stage, 24064); OK(loud > 0.3 * all && glow_fx_place(stage, 1) == GLOW_SLOT_EMPTY, "the player is heard again");
+  glow_config cfg = { 48000, 0, 0 }; into(0, 0, 3); listen(stage, 1280); OK(glow_reopen(stage, &cfg) && glow_fx_place(stage, 0) == GLOW_SLOT_PLAYS, "opened again it is where it was");
+  char why[200]; glow_agm_sound s = { "Probe", 0, { -1, -1, -1 }, { 0, 0, 0 }, 1, { 0, 0 } }; const glow_agm_kind K = { &PROBE, ROWS, K_N, 1, 2, 1 };
+  glow_sound *a = glow_agm_prepare(&K, &s, 0, 48000, 0, 0, why, sizeof why); OK(a && !glow_fx_put(stage, 2, a), "an instrument is refused there");
+  a = glow_agm_prepare_effect(&BKIND, &s, 0, 48000, 0, 0, why, sizeof why); OK(a && !glow_fx_put(stage, GLOW_FX_PLACES, a) && !glow_fx_clear(stage, -1) && !glow_clear(stage, 24), "and a place that is none");
+  stage_close();
+  OK(opened == closed, "no copy is left");
 }
 static const glow_agm_kind KIND = { &PROBE, ROWS, K_N, 1, 2, 1 };
 
@@ -267,6 +309,7 @@ int main(void)
   k = KIND; k.sound_out = 0; OK(!glow_agm_prepare(&k, &s, 0, 48000, 0, 0, why, sizeof why) && why[0], "one without a sound: %s", why);
   OK(opened == closed, "and nothing is left behind");
   effects();
+  places();
   printf(fails ? "agmtest: %d FAILED\n" : "agmtest: all fine\n", fails);
   return fails != 0;
 }
