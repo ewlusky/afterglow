@@ -88,18 +88,21 @@ enum LoopTalk {
     }
   }
 
+  /// One of an instrument's loops: by its number, or in Atelier by its letter.
+  static func called(_ slot: Int, _ letters: Bool) -> String { letters ? String(UnicodeScalar(UInt8(65 + max(0, min(25, slot))))) : "\(slot + 1)" }
+
   /// Undo or Redo, in words: what came back, or went.
-  private static func stepped(_ arg: Int, _ name: String, waits: Bool) -> Line {
+  private static func stepped(_ arg: Int, _ name: String, waits: Bool, letters: Bool) -> Line {
     let slot = arg >> 4 & 15, again = arg >> 8 & 1 != 0, back = arg >> 9 & 1 != 0, loop = arg >> 10 & 1 != 0, all = arg >> 11 & 1 != 0
     let then = again ? "Undo takes that back." : "Redo does it again."
     if all { return Line(big: back ? "Your loops are back." : "The loops are gone again.", small: then) }
     if !loop { return Line(big: back ? "\(name)’s layer is back." : "\(name)’s last layer is off.", small: then) }
-    return Line(big: back ? "\(name)’s loop is back." : "\(name)’s loop is off.", small: back && waits ? "It waits in Loops as loop \(slot + 1)." : then)
+    return Line(big: back ? "\(name)’s loop is back." : "\(name)’s loop is off.", small: back && waits ? "It waits in Loops as loop \(called(slot, letters))." : then)
   }
 
   /// The player's message (app/ag_play.h SAY_*) in words. `names`: the instruments; `selected`: the one Record is for;
-  /// `slots`: which of its loops each one is at; `free`: some of them have no loop yet; `more`: how another one is picked, and where the loops are mixed.
-  static func said(_ code: Int, _ arg: Int, names: [String], selected: Int, slots: [Int] = [], free: Bool, more: (next: String, mix: String)) -> Line? {
+  /// `slots`: which of its loops each one is at; `free`: some of them have no loop yet; `letters`: they have letters, not numbers; `more`: how another one is picked, and where the loops are mixed.
+  static func said(_ code: Int, _ arg: Int, names: [String], selected: Int, slots: [Int] = [], free: Bool, letters: Bool = false, more: (next: String, mix: String)) -> Line? {
     let t = min(max(0, arg & 3), names.count - 1), n = arg >> 4, name = names[t]
     func strong(_ big: String, _ small: String) -> Line { Line(big: big, small: small, tone: .strong) }
     func plain(_ big: String, _ small: String) -> Line { Line(big: big, small: small) }
@@ -125,9 +128,9 @@ enum LoopTalk {
       let slot = arg >> 4 & 15, long = bars(arg >> 8 & 255), speed = arg >> 16
       if speed > 0 { return strong("Kept: \(long) at \(speed)", "That is the speed you played.") }
       // (where the instrument had no loop it plays on at once; else it waits beside the one that plays)
-      return strong("Kept: \(long)", t < slots.count && slots[t] != slot ? "It waits in Loops as \(name)’s loop \(slot + 1)." : "\(name) goes round. Undo lets it go again.")
+      return strong("Kept: \(long)", t < slots.count && slots[t] != slot ? "It waits in Loops as \(name)’s loop \(called(slot, letters))." : "\(name) goes round. Undo lets it go again.")
     case 24: return plain("\(name) has twelve loops, and that is all.", "Clear one to keep another.")
-    case 25: return stepped(arg, name, waits: t < slots.count && slots[t] != arg >> 4 & 15)
+    case 25: return stepped(arg, name, waits: t < slots.count && slots[t] != arg >> 4 & 15, letters: letters)
     default: return nil
     }
   }

@@ -243,6 +243,8 @@ public final class GlowStage {
     public var grooveFill = false
     /// The punch-ins that are held. They change with every finger: `Live.punches`.
     public var punches = Punches()
+    /// The loops by letter, and the arrangement (GlowLoops.swift).
+    public var letters = GlowLetters()
 
     public init() {}
 
@@ -254,7 +256,7 @@ public final class GlowStage {
     public var live: Live {
       Live(peaks: strips.map { $0.peak }, sounding: strips.map { $0.sounding }, loud: strips.map { $0.loud }, arps: strips.map { $0.arp }, positions: strips.map { $0.loop.position },
            bars: strips.map { $0.loop.bar }, beat: beat, countIn: countIn, bar: bar, playedLast: playedLast, recordTrack: recordTrack,
-           beatsToSwitch: beatsToSwitch, punches: punches)
+           beatsToSwitch: beatsToSwitch, punches: punches, letters: letters)
     }
 
     /// The same picture without what moves all the time: it changes when a person or an instrument did something,
@@ -270,6 +272,7 @@ public final class GlowStage {
       p.beatsToSwitch = nil
       p.playedLast = -1
       p.punches = Punches()
+      p.letters = letters.still
       for i in p.strips.indices {
         p.strips[i].peak = 0
         p.strips[i].sounding = []
@@ -305,10 +308,12 @@ public final class GlowStage {
     /// Beats until the slots that are queued come in (Picture.beatsToSwitch); nil: none is, or the clock stands.
     public var beatsToSwitch: Double?
     public var punches = Punches()
+    /// The letters, with where the one that plays is and the beats to the next.
+    public var letters = GlowLetters()
 
     public init() {}
     init(peaks: [Float], sounding: [[Int]], loud: [[Int: Float]], arps: [[Int]], positions: [Double], bars: [Int], beat: Int, countIn: Int, bar: Int, playedLast: Int, recordTrack: Int,
-         beatsToSwitch: Double?, punches: Punches) {
+         beatsToSwitch: Double?, punches: Punches, letters: GlowLetters) {
       self.peaks = peaks
       self.sounding = sounding
       self.loud = loud
@@ -322,6 +327,7 @@ public final class GlowStage {
       self.recordTrack = recordTrack
       self.beatsToSwitch = beatsToSwitch
       self.punches = punches
+      self.letters = letters
     }
   }
 
@@ -344,6 +350,9 @@ public final class GlowStage {
   /// A track's sound when it is a pack's: the pack sound's id (GlowPackSound.id), "" for a built-in one. The app
   /// that has the library decodes these after a launch and gives each to `setSound` again.
   public private(set) var packSounds: [String]
+
+  /// What each player has in each letter of the loops (GlowLoops.swift).
+  public let jams = GlowJams()
 
   private let keep: UserDefaults?
   /// Where a person put an instrument (a seat's number, or -1 for none), and where one was put when it first came,
@@ -676,6 +685,16 @@ public final class GlowStage {
     for (track, on) in each(song.muted, new.muted).enumerated() { setMuted(on, track: track) }
   }
 
+  /// A player is at another letter of the loops: its sound and its place in the mixer are what it has there. (The engine has them
+  /// already: GlowJams.)
+  func wears(_ t: Int, sound: Int, pack: String, level: Float, pan: Float) {
+    (builtIn[t], packSounds[t], levels[t], pans[t]) = (sound, pack, level, pan)
+    keepSounds()
+    keep?.set(levels.map { Double($0) }, forKey: Keys.levels)
+    keep?.set(pans.map { Double($0) }, forKey: Keys.pans)
+  }
+  func has(_ t: Int) -> (sound: Int, pack: String) { (builtIn[t], packSounds[t]) }
+
   private func keepSounds() {
     keep?.set(builtIn, forKey: Keys.sounds)
     keep?.set(packSounds, forKey: Keys.packs)
@@ -982,6 +1001,7 @@ public final class GlowStage {
         p.beatsToSwitch = snap[past] >= 0 ? Double(snap[past]) : nil
         // (the punch-ins stand after those nine: the pads that are held, the one that plays, how far it is leaned into)
         if snap.count >= past + 12 { p.punches = Punches(down: Int(snap[past + 9]), now: Int(snap[past + 10]), step: Int(snap[past + 11])) }
+        p.letters = GlowLetters(snap, from: past + 13) ?? GlowLetters()
         let first = Int(snap[past + 1]), take = Int(snap[past + 2]), to = Int(snap[past + 3])
         p.firstBars = first
         firstNow = first
@@ -989,7 +1009,7 @@ public final class GlowStage {
           let was = strips[p.recording].loop.state
           if was == .recording {
             strips[p.recording].loop.closesNow = take
-            strips[p.recording].loop.closesAlone = first > 0 ? 8 * first : 8
+            strips[p.recording].loop.closesAlone = engine.get(GS_LOOPS_LETTERS) != 0 ? GlowLetters.longest : first > 0 ? 8 * first : 8
           }
           if to >= 0 && to < n && to != p.recording && (was == .recording || was == .layering) {
             p.next = Next(closing: p.recording, asked: to, was: was)
@@ -999,6 +1019,8 @@ public final class GlowStage {
         for t in 0..<n { strips[t].slots.bars[0] = strips[t].loop.bars }
       }
       slotsNow = strips.map { $0.slots }
+      // (a player that went to another letter has other sounds and levels there: the picture once more, with them)
+      if jams.follow(slotsNow, self) { return picture() }
     }
     for t in 0..<n { strips[t].sounding.sort() }
     p.strips = strips

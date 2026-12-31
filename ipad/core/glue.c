@@ -68,9 +68,15 @@ EXPORT("g_init") void g_init(float sr)
 
 /* one block of sound: the player's events, the voices (both of the FM-1's cores' shares, one after the other), the
    effects, then TONE; -> the left channel (the right one follows it in g_out_r) */
+#ifdef AG_LOOP_SLOTS
+static int jam_plays;                                /* this copy makes the sound: it knows by itself which letter a track is at */
+#endif
 EXPORT("g_render") float *g_render(int frames)
 {
   if (frames > AG_BLOCK) frames = AG_BLOCK;
+#ifdef AG_LOOP_SLOTS
+  jam_plays = 1;
+#endif
   agp_block(frames);
   ag_block_begin(frames);
   ag_block_voices(0, AG_SPLIT, 0);
@@ -123,7 +129,7 @@ EXPORT("g_midi_pad") void g_midi_pad(int s, int d1, int d2) { agp_midi_pad(s, d1
 EXPORT("g_post") void g_post(int ev, int a, int b) { agp_post(ev, a, b); }
 
 /* ---- settings (the page applies each to both copies) ---------------------------------------------------------- */
-EXPORT("g_set") void g_set(int what, int a, float v)
+static void set_one(int what, int a, float v)
 {
   int t = a & 3, iv = v > -2.0e9f && v < 2.0e9f ? (int)(v < 0 ? v - 0.5f : v + 0.5f) : 0;
   switch (what) {
@@ -151,6 +157,8 @@ EXPORT("g_set") void g_set(int what, int a, float v)
 #endif
 #ifdef AG_LOOP_SLOTS
   case GS_LOOPS_FULL: agp_set.lp_full = iv < 0 ? 0 : iv > 2 ? 2 : iv; break;
+  case GS_RIDE_X: ag_prm.ride.hand_on = v >= -1.0f && v <= 1.0f; ag_prm.ride.hand = ag_prm.ride.hand_on ? v : 0.0f; if (!ag_prm.ride.hand_on) ag_prm.ride.hand_throw = 0.0f; break;
+  case GS_RIDE_Y: ag_prm.ride.hand_throw = v < 0 ? 0 : v > 1 ? 1 : v; break;
 #endif
   case GS_CLICK: agp_set.click = iv < 0 || iv >= AGL_CLICKS ? AGL_CLICK_REC : iv; break;   /* the loops' click (AGL_CLICK_*) */
   case GS_KEY: agp_set.key = iv % 12; break;
@@ -221,6 +229,61 @@ EXPORT("g_set") void g_set(int what, int a, float v)
 #endif
   default: break;
   }
+}
+#ifdef AG_LOOP_SLOTS
+float g_get(int what, int a);
+int g_sound_is_kit(int s);
+/* ---- every letter has its own of these for each track (GS_JAM_PART): the plain settings are the letter's that the track is at ---- */
+static const uint8_t JAM_GS[GJ_N] = { GS_SOUND, GS_MACRO, GS_MACRO, GS_MACRO, GS_LEVEL, GS_PAN, GS_TR_OCT, GS_CH_ON, GS_CH_TYPE, GS_CH_CPLX, GS_CH_STRUM, GS_CH_BASS,
+                                      GS_CH_INVERT, GS_CH_SLIDE, GS_CH_LEAN, GS_ARP_ON, GS_ARP_PRESET, GS_ARP_PATTERN, GS_ARP_DENSITY, GS_ARP_OCTAVES, GS_ARP_LATCH };
+static float jam_v[AGL_SLOTS][AG_TRACKS][GJ_N];
+static uint32_t jam_has[AGL_SLOTS][AG_TRACKS];       /* a bit for each that is its own already */
+static int8_t jam_at[AG_TRACKS];
+static float jam_live(int t, int k)
+{
+  return k == GJ_LEVEL ? ag_prm.tr[t].level : k == GJ_PAN ? ag_prm.tr[t].pan : k == GJ_OCT ? (float)agp_set.tr_oct[t] : g_get(JAM_GS[k], k > GJ_SOUND && k < GJ_LEVEL ? t | (k - GJ_MACRO) << 2 : t);
+}
+static void jam_wear(int t, int k, float v) { set_one(JAM_GS[k], k > GJ_SOUND && k < GJ_LEVEL ? t | (k - GJ_MACRO) << 2 : t, v); }
+static void jam_in(int t, int s)                     /* track t is at letter s: what it has there; what it has not yet, it takes from here */
+{
+  jam_at[t] = (int8_t)s;
+  for (int k = 0; k < GJ_N; k++) {
+    if (jam_has[s][t] >> k & 1u) jam_wear(t, k, jam_v[s][t][k]);
+    else { jam_v[s][t][k] = jam_live(t, k); jam_has[s][t] |= 1u << k; }
+  }
+}
+static int jam_kit(int t, int s) { return jam_has[s][t] & 1u ? g_sound_is_kit((int)jam_v[s][t][GJ_SOUND]) : -1; }
+#endif
+EXPORT("g_set") void g_set(int what, int a, float v)
+{
+#ifdef AG_LOOP_SLOTS
+  const int t = a & 3;
+  switch (what) {
+  case GS_LOOPS_LETTERS:
+    agp_set.lp_letters = v != 0;
+    agp_part_in = v != 0 ? jam_in : 0; agp_part_kit = v != 0 ? jam_kit : 0;
+    if (v != 0) for (int i = 0; i < AG_TRACKS; i++) jam_in(i, jam_at[i]);
+    return;
+  case GS_JAM: if (a < 0) agp_jam_take((int)v); else agp_jam_word(a, (int32_t)v); return;
+  case GS_JAM_AT: if (!jam_plays && agp_set.lp_letters && v >= 0 && v < AGL_SLOTS && jam_at[t] != (int)v) jam_in(t, (int)v); return;
+  case GS_JAM_PART: {
+    if (a == -1) { memset(jam_has, 0, sizeof jam_has); for (int i = 0; i < AG_TRACKS; i++) jam_in(i, jam_at[i]); return; }
+    if (a < 0) { if (-2 - a < AGL_SLOTS) memset(jam_has[-2 - a], 0, sizeof jam_has[0]); return; }
+    const int k = a & 31, tr = a >> 5 & 3, s = a >> 7;
+    if (k >= GJ_N || s >= AGL_SLOTS) return;
+    jam_v[s][tr][k] = v; jam_has[s][tr] |= 1u << k;
+    if (s == jam_at[tr]) jam_wear(tr, k, v);
+    return;
+  }
+  default: break;
+  }
+  set_one(what, a, v);
+  if (agp_set.lp_letters) for (int k = 0; k < GJ_N; k++) if (JAM_GS[k] == what && (what != GS_MACRO || k - GJ_MACRO == (a >> 2) % 3)) {
+    jam_v[jam_at[t]][t][k] = jam_live(t, k); jam_has[jam_at[t]][t] |= 1u << k; return;
+  }
+#else
+  set_one(what, a, v);
+#endif
 }
 EXPORT("g_get") float g_get(int what, int a)
 {
@@ -293,6 +356,8 @@ EXPORT("g_get") float g_get(int what, int a)
 #endif
 #ifdef AG_LOOP_SLOTS
   case GS_LOOPS_FULL: return (float)agp_set.lp_full;
+  case GS_LOOPS_LETTERS: return (float)agp_set.lp_letters;
+  case GS_JAM_PART: return a >= 0 && (a & 31) < GJ_N && a >> 7 < AGL_SLOTS && jam_has[a >> 7][a >> 5 & 3] >> (a & 31) & 1u ? jam_v[a >> 7][a >> 5 & 3][a & 31] : -1000.0f;   /* (it has none of its own) */
 #endif
   case GS_N_VOICES: return (float)AG_VOICES;
   case GS_N_FX_SLOTS: return (float)AG_FX_SLOTS;
@@ -365,11 +430,13 @@ EXPORT("g_arp_len96") int g_arp_len96(void) { return i32b; }
 #define SNAP_TAIL 52                            /* (glue's order below; engine.js readSnap reads it) */
 #ifdef AG_LOOP_SLOTS
 #define SNAP_SLOTS (AG_TRACKS * (2 + AGL_SLOTS) + 9)   /* (native) the loop slots, after the tail */
+#define SNAP_LETTERS AGL_SNAP                   /* (native) the letters and the arrangement (ag_letters.h), after the punch-ins */
 #else
 #define SNAP_SLOTS 0
+#define SNAP_LETTERS 0
 #endif
 #ifdef AG_HUB
-#define SNAP_HUB 28                             /* (AG_HUB) the live modulation offsets, after the slots and the punch-ins */
+#define SNAP_HUB 28                             /* (AG_HUB) the live modulation offsets, the last of the picture */
 #else
 #define SNAP_HUB 0
 #endif
@@ -378,7 +445,7 @@ EXPORT("g_arp_len96") int g_arp_len96(void) { return i32b; }
 #else
 #define SNAP_PUNCH 0
 #endif
-static float SNAP[16 + AG_VOICES * SNAP_V + AG_FX_SLOTS * 2 + SNAP_TAIL + SNAP_SLOTS + SNAP_PUNCH + SNAP_HUB];
+static float SNAP[16 + AG_VOICES * SNAP_V + AG_FX_SLOTS * 2 + SNAP_TAIL + SNAP_SLOTS + SNAP_PUNCH + SNAP_LETTERS + SNAP_HUB];
 EXPORT("g_snap_len") int g_snap_len(void) { return (int)(sizeof SNAP / sizeof SNAP[0]); }
 EXPORT("g_snap") float *g_snap(void)
 {
@@ -446,10 +513,13 @@ EXPORT("g_snap") float *g_snap(void)
      how often it cut so far */
   *p++ = (float)ag_st.punch_down; *p++ = (float)ag_st.punch_now; *p++ = (float)ag_st.punch_step; *p++ = (float)ag_st.punch_n;
 #endif
+#ifdef AG_LOOP_SLOTS
+  p = agp_letters_snap(p);
+#endif
 #ifdef AG_HUB
   /* (AG_HUB, ADR-001 D3) the live modulation offsets: 12 macros, 4 levels, 4 pans, 7 FX Z, and how many modulation
      events were applied */
-  p = SNAP + 16 + AG_VOICES * SNAP_V + AG_FX_SLOTS * 2 + SNAP_TAIL + SNAP_SLOTS + SNAP_PUNCH;
+  p = SNAP + 16 + AG_VOICES * SNAP_V + AG_FX_SLOTS * 2 + SNAP_TAIL + SNAP_SLOTS + SNAP_PUNCH + SNAP_LETTERS;
   for (int i = 0; i < 12; i++) *p++ = ag_mod[AGM_MACRO + i];
   for (int i = 0; i < AG_TRACKS; i++) *p++ = ag_mod[AGM_LEVEL + i];
   for (int i = 0; i < AG_TRACKS; i++) *p++ = ag_mod[AGM_PAN + i];
@@ -465,7 +535,7 @@ EXPORT("g_snap") float *g_snap(void)
    + 8 an event of the 8192, 69 KB at 8 tracks); g_keep_load takes the n bytes the page put there (1: the loops are
    back, stopped; 0: refused, and no loop at all). */
 #ifdef AG_LOOP_SLOTS
-#define KEEP_MAX 532480                         /* (native: LP_CHUNKS 1024, 65536 events, 514 KB at 4 tracks) */
+#define KEEP_MAX 532480                         /* (native: 65536 events, 514 KB at 4 tracks; more than that are no image, -2: the apps keep songs) */
 #else
 #define KEEP_MAX 73728
 #endif

@@ -41,6 +41,11 @@ static void gv_halt(void);
 #ifndef LP_CHUNKS
 #define LP_CHUNKS 128                                /* 64 KB: 8192 events */
 #endif
+#if LP_CHUNKS > 2048
+#define LP_PIECES 2048                               /* the pieces one loop can have: 32 bars of five fingers that never rest */
+#else
+#define LP_PIECES LP_CHUNKS
+#endif
 #ifndef LP_LAPS
 #define LP_LAPS 40                                   /* laps a track: its layers' times round */
 #endif
@@ -57,7 +62,9 @@ typedef struct { uint32_t w0, w1; } lev;
 /* (native) a chord's style (ag_play.h AGQ_STYLE), whenever it changes. A chord that began in one is an ON with its value's
    top bit set, and the style right after it, at the same time: it is played as one (lp_event). Builds without styles, the
    FM-1's and the pages', refuse a loop that has one in it. */
-#define LE_STYLE (LE_ONX + 4)
+#define LE_STYLE (LE_ONX + 4)                        /* (10. 11 and 12 are kept for the tilt and the roll of a Pencil, two more moves
+                                                        of a touch. A build that does not know a kind refuses the file, and the
+                                                        app puts it aside whole: GlowLoops.swift) */
 #define LE_STYLED 0x8000
 #define LE_LAST LE_STYLE
 #define LE_DIMS 4                                    /* what of a touch moves: glide, press, slide, and its style */
@@ -93,7 +100,7 @@ static int nfree = -1;                               /* (-1: the pieces not hand
 typedef struct { int32_t ev0, n, cur; uint8_t layer, open; } llap;
 typedef struct {
   int st, bars, nl, nlap, nev, nch;
-  lpiece ch[LP_CHUNKS];                              /* its pieces, in order */
+  lpiece ch[LP_PIECES];                              /* its pieces, in order */
   uint8_t ly0[AGL_LAYERS];                           /* each layer's first lap */
   llap lp[LP_LAPS];
   int32_t ph;                                        /* where it is round its loop, in units: this block's start */
@@ -181,6 +188,36 @@ static int tr_note(int note, int by)                 /* (past the ends of the ke
   while (note > 127) note -= 12;
   return note;
 }
+/* The letters (ag_letters.h): with them tp_pos is where the letter is, from its top, and a loop is always tp_pos round its own
+   length: so it needs no other loop's bars (M is 1 then: there is a loop), and a letter plays the same whenever it comes. */
+#define LETTERS (agp_set.lp_letters != 0)
+agp_letters_t agp_lt;
+static int lt_now, lt_q = -1, lt_late;               /* the letter; the one asked for by hand (-1: none); it waits for the end */
+static int32_t lt_off[AG_TRACKS];                    /* where a track's loop is, past where tp_pos has it, in units */
+static uint8_t lt_quiet[AG_TRACKS], lt_hush[AG_TRACKS];   /* the track is sent out (its loop goes round unheard); it is to be, on the line */
+static int lt_unit = 4, lt_fresh;                    /* what is asked for by hand waits for a line of so many beats (0: none); it was
+                                                        asked for just now */
+static int32_t lt_c, lt_tp = -1, lt_back[AG_TRACKS]; /* units since the letter or the block came in; where tp_pos is when this block of
+                                                        sound ends, and a layer's loop that was cut short in it (-1: as they were going) */
+static int lt_top;                                   /* a block of the arrangement began: the bar begins there */
+static uint32_t lt_beats;                            /* the beats since the clock started */
+static int lt_still;                                 /* a letter that comes by itself is no change to keep */
+/* the arrangement: its blocks as they were last told, and the one that plays (it goes on when it is taken out) */
+typedef struct { int32_t id, beats, mv, mvn; int8_t src[AG_TRACKS]; uint8_t off[AG_TRACKS], lvl[AG_TRACKS]; uint8_t fx, amt, how, aim, blend, blen; } lblock;
+static lblock LB[AGL_BLOCKS], lt_b;
+static int32_t lt_w[AGL_WORDS];                      /* as the screens write it */
+static uint32_t lt_mv[AGL_MOVES], lt_bm[AGL_MOVES];  /* the moves of all of them; of the one that plays */
+static int lt_n, lt_i = -1, lt_jump = -1, lt_home_to = -1, lt_round = 1, lt_song, lt_over;   /* how many; the place that plays; the one asked for
+                                                        next; the one the song goes on from at the next bar; it goes round; the arrangement plays;
+                                                        it came to its end */
+static int32_t lt_len(void);
+static void lt_ask(int what, int b);
+static void lt_block(int32_t du, float fpu);
+static void lt_change(int s, int by_hand);
+static void lt_init(void);
+static void lt_hands(void);
+static void lt_rest(void);
+static void lt_loud(void);
 static void lp_home_here(void) { lp_home = agp_set.key; lp_off = lp_tr; }   /* (no loop yet: the song is in this key) */
 static void laps_fold(ltrack *k, int first);
 static int laps_full(ltrack *k, int first);          /* no lap left, even with the laps from first on folded */
@@ -196,7 +233,7 @@ static void lp_init(void)                            /* (power-on) no loop, the 
   memset(lr_ahead, 0, sizeof lr_ahead);
   memset(LS, 0, sizeof LS); rec_nx = -1;
   for (int t = 0; t < AG_TRACKS; t++) { lk_slot[t] = 0; lk_q[t] = -1; lk_in[t] = -1; }
-  kr_init(); hi_init(); lp_tr = lp_off = 0; lp_home = agp_set.key;
+  kr_init(); hi_init(); lp_tr = lp_off = 0; lp_home = agp_set.key; lt_init();
 #endif
   for (int s = 0; s < AG_TOUCH; s++) { LR[s].ser = -1; LR[s].t = -1; }
   tp_run = 0; M = 0; rec_t = -1; tp_cin = tp_pos = tp_du = beat_u = 0; tp_beat = 0; tp_frac = 0; ar_lead = -1;
@@ -238,13 +275,25 @@ static int pieces(void) { return nfree + hi_ch; }
 #define piece() lfree[--nfree]
 #define pieces() nfree
 #endif
-static int room(const ltrack *k) { return k->nch * LP_CH - k->nev + pieces() * LP_CH; }
+#if LP_PIECES < LP_CHUNKS
+#define LP_MOST(k, n) ((k)->nch + (n) > LP_PIECES)   /* n pieces more are more than one loop can have */
+#define LP_NONE(k) (pieces() <= 0 || LP_MOST(k, 1))
+#else
+#define LP_NONE(k) (pieces() <= 0)
+#endif
+static int room(const ltrack *k)
+{
+#if LP_PIECES < LP_CHUNKS
+  if (LP_MOST(k, pieces())) return LP_PIECES * LP_CH - k->nev;
+#endif
+  return k->nch * LP_CH - k->nev + pieces() * LP_CH;
+}
 static int lev_put(int t, int kind, int ser, int val, int32_t time)
 {
   ltrack *k = &LK[t];
   if (kind != LE_OFF && room(k) <= LP_CH) { k->full = 1; return 0; }   /* (the last room is for the notes' ends) */
   if (k->nev >= k->nch * LP_CH) {
-    if (pieces() <= 0) { k->full = 1; return 0; }
+    if (LP_NONE(k)) { k->full = 1; return 0; }
     k->ch[k->nch++] = piece();
   }
   if (time < 0) time = 0;
@@ -469,6 +518,7 @@ static void lay_begin(int t)
 #endif
   int dub = k->bars > 0;
 #ifdef AG_LOOP_SLOTS
+  lt_hands(); lt_quiet[t] = lt_hush[t] = 0;          /* (what is laid is laid by hand, and heard) */
   if (!lp_any()) lp_home_here();
   k->tr0[k->nl] = (int16_t)lp_tr;
 #endif
@@ -477,6 +527,12 @@ static void lay_begin(int t)
   llap *a = &k->lp[k->nlap++];
   a->ev0 = k->nev; a->n = 0; a->cur = 0; a->layer = (uint8_t)(k->nl - 1); a->open = 1;
   k->ser = 0; k->full = 0; k->target = 0; k->rel = 0; k->ph0 = M ? tp_pos : 0;
+#ifdef AG_LOOP_SLOTS
+  if (LETTERS && !lt_len()) {                        /* (nothing goes round for it to fit: its top is the bar line nearest) */
+    k->ph0 = tp_beat * U_BEAT + beat_u;
+    if (k->ph0 > U_BAR / 2) k->ph0 -= U_BAR;
+  }
+#endif
   k->st = dub ? AGL_DUB : AGL_REC;
   rec_t = t;
 #ifdef AG_LOOP_SLOTS
@@ -615,6 +671,20 @@ static void lp_event(int t, int layer, const lev *e, int32_t u, float fpu)   /* 
 static void lp_range(int t, int32_t a, int32_t b, int32_t off, float fpu)
 {
   ltrack *k = &LK[t];
+#ifdef AG_LOOP_SLOTS
+  if (b - a > 1) {                                   /* (more than there is room to put in order: one half after the other) */
+    int m = 0;
+    for (int i = 0; i < k->nlap && m <= LP_SORT; i++) {
+      const llap *p = &k->lp[i];
+      if (!p->open) for (int c = p->cur; c < p->n && m <= LP_SORT && LEV_T(lev_at(k, p->ev0 + c)) < b; c++) m++;
+    }
+    if (m > LP_SORT) {
+      const int32_t half = (b - a) / 2;
+      lp_range(t, a, a + half, off, fpu); lp_range(t, a + half, b, off + half, fpu);
+      return;
+    }
+  }
+#endif
   const lev *ev[LP_SORT]; uint8_t ly[LP_SORT];
   int n = 0;
   for (int i = 0; i < k->nlap; i++) {
@@ -706,7 +776,7 @@ static int32_t lp_flam(void) { return (int32_t)(f_clamp(ag_prm.tempo, 40.0f, 240
 /* A layer may be laid for as many rounds as a person likes, and each is a lap: before there are none left, every two
    neighbours of a layer become one (their events in one order of time: all of a layer's laps play together, so it sounds
    the same). Each is in order already, so one is put aside and the two are merged. */
-static lev LM[LP_CHUNKS * LP_CH / 2 + 1];
+static lev LM[LP_PIECES * LP_CH / 2 + 1];
 static void laps_fold(ltrack *k, int first)
 {
   int w = first;
@@ -835,7 +905,8 @@ static void clock_start(void)                        /* every loop from its top 
 {
   tp_run = 1; tp_pos = 0; beat_u = 0; tp_beat = 0; tp_cin = 0;
 #ifdef AG_LOOP_SLOTS
-  tp_starts++;
+  tp_starts++; lt_beats = 0; lt_c = 0;
+  for (int t = 0; t < AG_TRACKS; t++) lt_off[t] = 0;
 #endif
   for (int t = 0; t < AG_TRACKS; t++) { lp_notes_off(t, -1); LK[t].ph = 0; laps_top(&LK[t]); }
   arp_regrid();
@@ -848,6 +919,9 @@ static void clock_start(void)                        /* every loop from its top 
 static int take_bars(const ltrack *k)
 {
   float x = (float)k->rel * (1.0f / (float)U_BAR);
+#ifdef AG_LOOP_SLOTS
+  if (LETTERS) { int b = (int)(x + 0.5f); return b < 1 ? 1 : b > AGL_LETTER_BARS ? AGL_LETTER_BARS : b; }
+#endif
   if (!M) {
     int b = (int)(x + 0.5f);
     return b < 1 ? 1 : b > AGL_MAX_BARS ? AGL_MAX_BARS : b;
@@ -897,6 +971,10 @@ static void take_finalize(int t, int bars)
   int32_t L = bars * U_BAR, p0 = k->ph0, wraps = 0;
   lay_release(t);                                    /* (what is still held ends here, in the take) */
   while (p0 >= L) p0 -= L;
+#ifdef AG_LOOP_SLOTS
+  while (p0 < 0) p0 += L;
+  const int32_t others = LETTERS ? lt_len() : 0;     /* (its own bars are not there yet) */
+#endif
   int first = k->ly0[k->nl - 1];
   llap *a = &k->lp[first];
 #ifdef AG_LOOP_SLOTS
@@ -930,7 +1008,11 @@ static void take_finalize(int t, int bars)
   k->bars = bars; k->ph = now; k->st = AGL_PLAY; k->target = 0; rec_t = -1;
   LP_CHANGED();
 #ifdef AG_LOOP_SLOTS
-  hi_open(); hi_came(t, lk_slot[t], k->nl == 1, M ? M : bars);
+  hi_open(); hi_came(t, lk_slot[t], k->nl == 1, LETTERS ? 1 : M ? M : bars);
+  if (LETTERS) {                                     /* (the letter goes on where it is; a take that made it longer: where that is) */
+    M = 1;
+    if (L > others) { tp_pos = now; lt_off[t] = 0; }
+  }
 #endif
   if (!M) {                                          /* the first loop: the clock's top is where it began */
     M = bars; tp_pos = k->rel;
@@ -1033,6 +1115,8 @@ static void clock_stop(void)
   for (int t = 0; t < AG_TRACKS; t++) lp_notes_off(t, -1);
 #ifdef AG_LOOP_SLOTS
   for (int t = 0; t < AG_TRACKS; t++) if (lk_q[t] >= 0) sl_swap(t, lk_q[t]);   /* (what was queued: in now, stopped) */
+  if (lt_q >= 0) lt_change(lt_q, 1);
+  lt_rest();
 #endif
 #ifdef AG_GROOVE
   gv_halt();
@@ -1160,6 +1244,8 @@ static void lp_transport(int on)
   if (on && !tp_run) {
     if (!lp_any()) { say(SAY_EMPTY, sel); return; }
     if (rec_t >= 0 && LK[rec_t].st == AGL_ARMED) lay_cancel(rec_t);
+#ifdef AG_LOOP_SLOTS
+#endif
     clock_start(); say(SAY_PLAY, 0);
   } else if (!on && (tp_run || tp_cin)) {
     clock_stop(); say(SAY_STOP, 0);
@@ -1242,10 +1328,11 @@ static void sl_swap(int t, int s)                    /* track t plays slot s, fr
   LK[t] = LS[t][s];
   memset(&LS[t][s], 0, sizeof LS[t][s]);
   lk_slot[t] = (int8_t)s;
-  LP_CHANGED();
+  if (!lt_still) LP_CHANGED();
   ltrack *k = &LK[t];
   k->ph = 0; k->rel = 0; k->target = 0; laps_top(k);
   k->st = k->bars ? AGL_PLAY : AGL_EMPTY;
+  if (LETTERS && agp_part_in) agp_part_in(t, s);     /* (its sound there, before anything of it is heard) */
 }
 static void lp_queue(int t, int s)                   /* PE_QUEUE */
 {
@@ -1254,7 +1341,12 @@ static void lp_queue(int t, int s)                   /* PE_QUEUE */
                                                         judged here, in the order the asks came) */
   if (s < 0 || s >= AGL_SLOTS || s == lk_slot[t]) { lk_q[t] = -1; return; }
   lk_q[t] = (int8_t)s;
-  if (!tp_run && rec_t != t) sl_swap(t, s);          /* (the clock stopped: at once) */
+  if (LETTERS) { lt_hands(); lt_hush[t] = 0; lt_fresh = 1; }
+  if (!tp_run && rec_t != t) {                       /* (the clock stopped: at once) */
+    sl_swap(t, s);
+    for (int u = 0; u < AG_TRACKS; u++) if (lk_slot[u] != s) return;
+    lt_now = s;                                      /* (all of them are there: that is the letter now) */
+  }
 }
 static void lp_clear_slot(int t, int s)              /* PE_CLEAR_SLOT: a slot's loop goes, the one that plays or one
                                                         that waits */
@@ -1272,6 +1364,7 @@ static void lp_clear_slot(int t, int s)              /* PE_CLEAR_SLOT: a slot's 
 }
 static void lp_queue_set(int s)                      /* PE_QUEUE_SET */
 {
+  if (LETTERS) { lt_ask(AGLT_LETTER, s); return; }
   if (s < 0 || s >= AGL_SLOTS) return;
   for (int t = 0; t < AG_TRACKS; t++) if (sl_bars(t, s)) lp_queue(t, s);
 }
@@ -1376,7 +1469,7 @@ static int hi_in(hist *e)                            /* and comes back; 0: it ca
                                                         where there is nothing: it comes back to where it played) */
   const int live = e->s == lk_slot[t];
   ltrack *k = sl_at(t, e->s), *x = &e->k;
-  if (e->whole ? k->bars || !x->bars : !k->bars || k->nl >= AGL_LAYERS || !x->nlap) return 0;
+  if (e->whole ? k->bars || !x->bars : !k->bars || k->nl >= AGL_LAYERS || !x->nlap || k->nch + x->nch > LP_PIECES) return 0;
   if (!e->whole && k->nlap + x->nlap > LP_LAPS) { laps_fold(k, 0); laps_fold(x, 0); if (k->nlap + x->nlap > LP_LAPS) return 0; }
   hi_ch -= x->nch;
   if (e->whole) { *k = *x; k->st = AGL_PLAY; k->ph = 0; k->rel = 0; k->target = 0; k->full = 0; }
@@ -1461,7 +1554,7 @@ static hist *hi_offer(void)
   hist *e = &HI[ho[hi_at - 1]];
   if (!e->keep || e->bpm1 <= 0.0f || ag_prm.tempo != e->bpm1) return 0;
   const float r = e->bpm0 / e->fit;                  /* (longer than a first loop can be at that tempo: not offered) */
-  return kp_need((int32_t)((float)e->end * r), (int32_t)((float)e->last * r)) <= AGL_MAX_BARS ? e : 0;
+  return kp_need((int32_t)((float)e->end * r), (int32_t)((float)e->last * r)) <= (LETTERS ? AGL_LETTER_BARS : AGL_MAX_BARS) ? e : 0;
 }
 
 /* ---- "Keep that" (PE_KEEP): the phrase just played on a track, not laid by REC, becomes a loop in its next free slot.
@@ -1482,8 +1575,14 @@ static void kr_init(void)
   for (int t = 0; t < AG_TRACKS; t++) { kr_w[t] = kr_t[t] = kr_id[t] = kr_from[t] = 0; kr_ser[t] = 0; kp_last[t] = -1; kp_prev[t] = 0; }
   kc_now = kc_du = 0; kc_frac = 0;
 }
+static int kp_letter;                                /* (letters) the bars of the letter it goes into; 0: nothing in it */
 static int kp_bars(int want)                         /* the bars a kept loop goes round in, for a phrase of want */
 {
+  if (LETTERS) {                                     /* (what fits the letter: a part of it, or so many times it) */
+    for (int c = want < 1 ? 1 : want; c <= AGL_LETTER_BARS; c++)
+      if (kp_letter ? c % kp_letter == 0 || kp_letter % c == 0 : !(c & (c - 1))) return c;
+    return AGL_LETTER_BARS;
+  }
   int base = M ? M : 1, b = base;
   while (b < want && b < 8 * base) b <<= 1;
   return b;
@@ -1573,6 +1672,22 @@ static float kp_speed(int t, uint32_t pb, float bpm)
   const float T = 60.0f / (slope * (float)bd);
   return T > bt * 0.94f && T < bt * 1.06f ? T : bt;
 }
+static void lap_turn(ltrack *k, int32_t by)          /* a loop of one lap begins so much later in its round: what goes past its
+                                                        end is the next time round, a lap of its own */
+{
+  const int32_t L = L_of(k);
+  const int n = k->nev;
+  if (by <= 0) return;
+  for (int i = 0; i < n; i++) {
+    lev *e = lev_at(k, i);
+    int32_t ph = LEV_T(e) + by;
+    if (ph >= L) {
+      ph -= L;
+      if (k->nlap == 1) { k->lp[1] = k->lp[0]; k->lp[1].ev0 = i; k->lp[1].n = n - i; k->lp[0].n = i; k->nlap = 2; }
+    }
+    e->w0 = (e->w0 & 0xFF000000u) | (uint32_t)ph;
+  }
+}
 static void kp_in(int t, int32_t at)                 /* a kept loop goes on from at, counted from its top (k->ph: the same,
                                                         round the loop): all of it was just heard, unless it has gone round since */
 {
@@ -1586,7 +1701,7 @@ static void kp_plays(int t, int32_t at)              /* the clock starts with tr
 {
   clock_start();
   const int32_t own = at;
-  int32_t top = 8 * M * U_BAR, bu;
+  int32_t top = LETTERS && lt_len() ? lt_len() : 8 * M * U_BAR, bu;
   while (at >= top) at -= top;
   tp_pos = at; bu = at;
   while (bu >= U_BAR) bu -= U_BAR;
@@ -1625,6 +1740,8 @@ static int kp_keep(int t, int ask)
   if (!LK[t].bars) slot = c;
   else for (int d = 1; d < AGL_SLOTS && slot < 0; d++) { int q = (c + d) % AGL_SLOTS; if (!LS[t][q].bars) slot = q; }
   if (slot < 0) { say(SAY_SLOTS_FULL, t); return -1; }
+  kp_letter = 0;
+  if (LETTERS) for (int u = 0; u < AG_TRACKS; u++) if (sl_bars(u, slot) > kp_letter) kp_letter = sl_bars(u, slot);
   /* its time: the clock's units; or, with no loop and no clock, the frames it came at, at the speed it was played */
   const krev *f = KR(t, pb);
   const int own = !M && !tp_run && tp_cin <= 0;
@@ -1665,7 +1782,7 @@ static int kp_keep(int t, int ask)
     if (KP_T(e) - S < -KP_EARLY) continue;
     if (e->k >= LE_BEND && e->k <= LE_SLIDE) nmove++; else nnote++;
   }
-  const int32_t can = (pieces() - 4) * LP_CH - 4 * AG_TOUCH;   /* (and REC can still begin) */
+  const int32_t can = ((pieces() < LP_PIECES ? pieces() : LP_PIECES) - 4) * LP_CH - 4 * AG_TOUCH;   /* (and REC can still begin) */
   if (nnote > can) { say(SAY_FULL, t); return -1; }
   while (nmove / every > can - nnote) every <<= 1;
   /* the loop: its touches from the phrase's, in time. A touch begun before S (more than a sixteenth) and still
@@ -1746,7 +1863,8 @@ static int kp_keep(int t, int ask)
   nk.lp[0].ev0 = 0; nk.lp[0].n = n; nk.lp[0].cur = 0; nk.lp[0].layer = 0; nk.lp[0].open = 0;
   nk.st = AGL_PLAY;
   kp_prev[t] = kr_from[t]; kr_from[t] = kr_id[t]; kp_last[t] = (int8_t)slot;
-  if (!M) M = bars;
+  const int32_t others = LETTERS ? lt_len() : 0;
+  if (!M) M = LETTERS ? 1 : bars;
   LP_CHANGED();
   hi_open();
   hist *h = hi_came(t, slot, 1, M);
@@ -1765,6 +1883,15 @@ static int kp_keep(int t, int ask)
   if (at < 0) at = 0;
   if (tp_run && tp_cin <= 0) {                       /* plays on, in time, from what comes next */
     k->ph = at % L;
+    if (LETTERS) {                                   /* (its top is where the letter was then) */
+      if (others) {
+        int32_t p0 = (tp_pos - at) % others;
+        if (p0 < 0) p0 += others;
+        lap_turn(k, p0 % L);
+        k->ph = (at + p0) % L;
+      }
+      if (L > others) { tp_pos = k->ph; lt_off[t] = 0; }
+    }
     kp_in(t, at);
   } else if (!tp_cin) kp_plays(t, at);               /* the clock starts, as if the phrase had been laid */
   say(SAY_KEPT, said);
@@ -1777,7 +1904,7 @@ static void lp_stay(void)                            /* PE_STAY */
   const int t = h->t;
   ltrack *k = sl_at(t, h->s);
   const float r = h->bpm0 / h->fit;                  /* (the same moments, in units of the tempo there was) */
-  M = 0;                                             /* (it is the only loop, and is measured as the first one again) */
+  M = 0; kp_letter = 0;                              /* (it is the only loop, and is measured as the first one again) */
   const int bars = kp_bars(kp_need((int32_t)((float)h->end * r), (int32_t)((float)h->last * r)));
   const int32_t L = bars * U_BAR;
   lp_notes_off(t, -1);
@@ -1786,7 +1913,7 @@ static void lp_stay(void)                            /* PE_STAY */
     int32_t ph = (int32_t)((float)LEV_T(e) * r);
     e->w0 = (e->w0 & 0xFF000000u) | (uint32_t)(ph < L ? ph : L - 1);
   }
-  k->bars = bars; M = bars; h->m = bars;
+  k->bars = bars; M = h->m = LETTERS ? 1 : bars;
   tempo_set(h->bpm0);
   h->bpm0 = h->bpm1 = 0.0f;
   LP_CHANGED();
@@ -1804,6 +1931,7 @@ static int lp_write_notes(int t, int s, int flags, int bars, const glow_note *no
   if (t < 0 || t >= AG_TRACKS || s < 0 || s >= AGL_SLOTS || bars < 1 || n < 1 || n > GLOW_LOOP_MAX_NOTES) return 0;
   int okb = 0;
   for (int x = 1; x <= 8; x <<= 1) if (bars == M * x) okb = 1;
+  if (LETTERS) okb = bars <= AGL_LETTER_BARS;
   int first = 0;                                              /* (the first loop: M is never more than AGL_MAX_BARS, a file with more is no song) */
   for (int x = 8; !M && x >= 1; x >>= 1) if (bars % x == 0 && bars / x <= AGL_MAX_BARS) first = bars / x;
   if (!okb && !first) return 0;
@@ -1855,7 +1983,7 @@ static int lp_write_notes(int t, int s, int flags, int bars, const glow_note *no
     LS[t][s] = nk;                                            /* a waiting slot */
   }
   if (kp_last[t] == s) kp_last[t] = -1;                       /* (no longer "Keep that"'s to take back) */
-  if (!M) M = first;
+  if (!M) M = LETTERS ? 1 : first;
   LP_CHANGED();
   hi_open();
   hi_came(t, s, 1, M);
@@ -1909,9 +2037,27 @@ static void lp_advance(void)
 #ifdef AG_LOOP_SLOTS
   int bar_line = tp_beat * U_BEAT + beat_u + du >= U_BAR;   /* (the block before crossed a bar line of the clock) */
 #endif
+#ifdef AG_LOOP_SLOTS
+  if (lt_over) { clock_stop(); return; }             /* (the arrangement came to its end) */
+#endif
   beat_u += du;
+#ifdef AG_LOOP_SLOTS
+  while (beat_u >= U_BEAT) { beat_u -= U_BEAT; tp_beat = (tp_beat + 1) & 3; lt_beats++; }
+  lt_c += du;
+  if (lt_top) { lt_top = 0; tp_beat = 0; }
+#else
   while (beat_u >= U_BEAT) { beat_u -= U_BEAT; tp_beat = (tp_beat + 1) & 3; }
+#endif
   tp_pos += du;
+#ifdef AG_LOOP_SLOTS
+  if (LETTERS) {
+    int32_t round = lt_len();
+    if (!round) round = AGL_LETTER_BARS * U_BAR;     /* (silence: only so that it does not count for ever) */
+    if (lt_tp >= 0) tp_pos = lt_tp;
+    lt_tp = -1;
+    while (tp_pos >= round) tp_pos -= round;
+  } else
+#endif
   if (M) while (tp_pos >= 8 * M * U_BAR) tp_pos -= 8 * M * U_BAR;
   for (int t = 0; t < AG_TRACKS; t++) {
     ltrack *k = &LK[t];
@@ -1924,6 +2070,9 @@ static void lp_advance(void)
       if (ld_n) lay_due(t, k->rel);
 #endif
       int cap = M ? 8 * M : AGL_MAX_BARS;
+#ifdef AG_LOOP_SLOTS
+      if (LETTERS) cap = AGL_LETTER_BARS;
+#endif
       if (k->full && !k->target) { k->full = 0; k->target = take_bars(k); say(SAY_FULL, t); }
       if (k->target && k->rel >= k->target * U_BAR) take_finalize(t, k->target);
       else if (k->rel >= cap * U_BAR) take_finalize(t, cap);
@@ -1933,6 +2082,7 @@ static void lp_advance(void)
     int32_t L = L_of(k);
     k->ph += du;
 #ifdef AG_LOOP_SLOTS
+    if (lt_back[t] >= 0) { k->ph = L + lt_back[t]; lt_back[t] = -1; }   /* (the letter began again: the layer goes round here) */
     if (ld_n && k->st == AGL_DUB) lay_due(t, k->ph);
 #endif
     if (k->ph < L) {
@@ -1981,7 +2131,8 @@ static void lp_rekey(void)                           /* the key moved: the loops
     const int kit = is_kit(t);
     for (int s = 0; s < AGL_SLOTS; s++) {
       ltrack *k = sl_at(t, s);
-      if (kit) for (int i = 0; i < k->nl; i++) k->tr0[i] = (int16_t)(k->tr0[i] + by);   /* (drums stay as they are) */
+      const int own = s != lk_slot[t] && LETTERS && agp_part_kit ? agp_part_kit(t, s) : -1;   /* (each letter has sounds of its own) */
+      if (own < 0 ? kit : own) for (int i = 0; i < k->nl; i++) k->tr0[i] = (int16_t)(k->tr0[i] + by);   /* (drums stay as they are) */
     }
     if (kit) { for (int i = 0; i < hi_n; i++) if (HI[ho[i]].t == t) for (int l = 0; l < AGL_LAYERS; l++) HI[ho[i]].k.tr0[l] = (int16_t)(HI[ho[i]].k.tr0[l] + by); continue; }
     for (int j = 0; j < LP_POLY; j++) {              /* (what sounds in them goes on in the new key; what is nearly over ends) */
@@ -1993,6 +2144,431 @@ static void lp_rekey(void)                           /* the key moved: the loops
   }
   if (lp_any()) LP_CHANGED();                        /* (drums alone too: the key they are kept in is another) */
   else if (rec_t < 0) lp_home_here();
+}
+#endif
+#ifdef AG_LOOP_SLOTS
+/* ================================================================ the letters (ag_letters.h) ======================= */
+void (*agp_part_in)(int track, int letter);          /* (the host's: a track is at another letter now, before anything of it is heard) */
+int (*agp_part_kit)(int track, int letter);          /* its sound there is a kit; -1: it has none of its own there */
+#define LT_MOD(a, L) (((a) % (L) + (L)) % (L))
+static int32_t lt_len(void)                          /* how long what goes round is, in units: the block, or the letter's longest loop; 0: nothing does */
+{
+  int b = 0;
+  if (lt_song) return lt_b.beats * U_BEAT;
+  for (int t = 0; t < AG_TRACKS; t++) if (!lt_quiet[t] && LK[t].bars > b) b = LK[t].bars;
+  return b * U_BAR;
+}
+static int lt_has(int s) { for (int t = 0; t < AG_TRACKS; t++) if (sl_bars(t, s)) return 1; return 0; }
+static void lt_agree(void) { for (int t = 1; t < AG_TRACKS; t++) if (lk_slot[t] != lk_slot[0]) return; lt_now = lk_slot[0]; }   /* (all at one letter: that is the one) */
+static int lt_mixed(void) { for (int t = 0; t < AG_TRACKS; t++) if (lt_quiet[t] || lk_slot[t] != lt_now) return 1; return 0; }
+static void lt_loud(void) { for (int t = 0; t < AG_TRACKS; t++) ag_prm.ride.part[t] = 1.0f; }
+/* ---- what the arrangement holds down: a block's effect, its blend, and the moves that were kept with it ---- */
+#ifndef AG_PUNCH                                      /* (a build without the punch-ins: their moves do nothing) */
+#define AG_PUNCHES 16
+#define ag_punch_as(who, pad, on, lean) ((void)(lean))
+#endif
+static int8_t lt_down[AG_PUNCHES];                   /* the punch-ins it holds */
+static float lt_moved[AG_PUNCHES + 2];               /* the kept moves: how far each pad is leaned into (below 0: it is up), and the bend's two */
+static int lt_mi;                                    /* the next of them */
+static void lt_still_moves(void) { lt_mi = 0; for (int i = 0; i < AG_PUNCHES; i++) lt_moved[i] = -1.0f; lt_moved[AG_PUNCHES] = lt_moved[AG_PUNCHES + 1] = 0.0f; }
+static void lt_ride(void)
+{
+  float w[AG_PUNCHES], sweep = 0, echo = 0, crush = 0, rise = 0;
+  int cut = 0;
+  for (int i = 0; i < AG_PUNCHES; i++) w[i] = -1.0f;
+  if (lt_song) {
+    const int32_t R = lt_len();
+    int32_t n = lt_b.blen * U_BEAT;
+    const float x = (float)tp_pos / (float)R;
+    while (lt_mi < lt_b.mvn && (int32_t)(lt_bm[lt_mi] & 0x1FFFu) * (U_BEAT / 64) <= tp_pos) {
+      const uint32_t m = lt_bm[lt_mi++]; const int p = (int)(m >> 13 & 31u), v = (int)(m >> 18);
+      if (p < AG_PUNCHES) lt_moved[p] = v ? (float)(v - 1) * (1.0f / 62.0f) : -1.0f;
+      else if (p < AG_PUNCHES + 2) lt_moved[p] = !v ? 0.0f : p == AG_PUNCHES ? (float)(v - 32) * (1.0f / 31.0f) : (float)v * (1.0f / 63.0f);
+    }
+    for (int i = 0; i < AG_PUNCHES; i++) w[i] = lt_moved[i];
+    const float a = (float)lt_b.amt * 0.01f * (lt_b.how == AGL_RISES ? x : lt_b.how == AGL_FALLS ? 1.0f - x : 1.0f);
+    if (lt_b.fx == AGL_FX_DARK) sweep = -a; else if (lt_b.fx == AGL_FX_THIN) sweep = a;
+    else if (lt_b.fx == AGL_FX_ECHO) echo = a; else if (lt_b.fx == AGL_FX_CRUSH) crush = a;
+    else if (lt_b.fx && lt_b.fx <= AG_PUNCHES && a > w[lt_b.fx - 1]) w[lt_b.fx - 1] = a;
+    if (n > R) n = R;
+    if (lt_b.blend > AGL_BLEND_HAND && tp_pos >= R - n) {   /* the block's last beats, on the way into the next */
+      const float y = (float)(tp_pos - (R - n)) / (float)n;
+      switch (lt_b.blend) {
+      case AGL_BLEND_SWEEP: sweep = y * 0.86f; break;
+      case AGL_BLEND_SINK: sweep = -y * 0.82f; break;
+      case AGL_BLEND_ECHO: echo = 1.0f; break;
+      case AGL_BLEND_RISER: rise = y; sweep = y * 0.45f; break;
+      case AGL_BLEND_ROLL: w[3] = 0.15f + 0.8f * y; break;
+      case AGL_BLEND_STOP: w[4] = lt_b.blen >= 2 ? 0.0f : 0.35f; break;
+      case AGL_BLEND_BREATH: cut = 1; break;
+      default: break;
+      }
+    }
+    ag_prm.ride.bend = lt_moved[AG_PUNCHES]; ag_prm.ride.throw_ = lt_moved[AG_PUNCHES + 1];
+  } else ag_prm.ride.bend = ag_prm.ride.throw_ = 0.0f;
+  ag_prm.ride.sweep = sweep; ag_prm.ride.echo = echo; ag_prm.ride.crush = crush; ag_prm.ride.rise = rise; ag_prm.ride.cut = cut;
+  for (int i = 0; i < AG_PUNCHES; i++) {
+    if (w[i] >= 0) { lt_down[i] = 1; ag_punch_as(1, i, 1, w[i]); }
+    else if (lt_down[i]) { lt_down[i] = 0; ag_punch_as(1, i, 0, 0); }
+  }
+}
+static void lt_hands(void)                           /* from the arrangement to the hands, and nothing jumps */
+{
+  if (!lt_song) return;
+  lt_song = 0; lt_jump = -1;
+  const int32_t R = lt_len(), was = tp_pos;
+  if (R) while (tp_pos >= R) tp_pos -= R;
+  for (int t = 0; t < AG_TRACKS; t++) if (LK[t].bars) lt_off[t] = LT_MOD(was + lt_off[t] - tp_pos, L_of(&LK[t]));
+  lt_still_moves(); lt_ride();
+}
+static void lt_rest(void)                            /* the clock stopped: everybody is back, at the letters they were at */
+{
+  lt_agree(); lt_song = 0; lt_over = lt_top = lt_fresh = 0; lt_tp = lt_jump = lt_home_to = lt_q = -1;
+  for (int t = 0; t < AG_TRACKS; t++) { lt_quiet[t] = lt_hush[t] = 0; lt_off[t] = 0; lt_back[t] = -1; }
+  lt_loud(); lt_still_moves(); lt_ride();
+}
+static void lt_init(void)
+{
+  lt_now = lt_n = lt_late = lt_still = 0; lt_q = lt_i = -1; lt_round = 1; lt_unit = 4; lt_c = 0; lt_beats = 0;
+  memset(&lt_b, 0, sizeof lt_b); lt_b.beats = 4;
+  lt_rest();
+}
+/* ---- a track goes to letter s, at a place in its loop (out: it goes round there unheard) ---- */
+static void lt_put(int t, int s, int out, int32_t at)
+{
+  if (s != lk_slot[t]) sl_swap(t, s); else lp_notes_off(t, -1);
+  lk_q[t] = -1; lt_hush[t] = 0; lt_quiet[t] = (uint8_t)out;
+  ltrack *k = &LK[t];
+  if (!k->bars) return;
+  k->ph = LT_MOD(at, L_of(k)); laps_top(k);
+  if (k->ph && !out) lp_chase(t, U_BEAT / 2);
+}
+static void lp_go(int t, int32_t a, int32_t n, int32_t off, float fpu)   /* track t's loop for n units from phase a on */
+{
+  ltrack *k = &LK[t];
+  if (!k->bars || lt_quiet[t] || k->st == AGL_REC) return;
+  const int32_t L = L_of(k);
+  if (a + n < L) { lp_range(t, a, a + n, off, fpu); return; }
+  lp_range(t, a, L, off, fpu); laps_top(k); lp_range(t, 0, a + n - L, off + L - a, fpu);
+}
+/* the same inside this block of sound, on the line that falls in it: what it had goes on up to there. One that is there already,
+   at that very place, plays on as if nothing had been asked. */
+static void lt_track(int t, int s, int out, int32_t at, int32_t line, int32_t du, float fpu)
+{
+  ltrack *k = &LK[t];
+  if (s == lk_slot[t] && out == lt_quiet[t] && (!k->bars || LT_MOD(at - k->ph - line, L_of(k)) == 0)) {
+    lk_q[t] = -1; lt_hush[t] = 0;
+    lp_go(t, k->ph, du, 0, fpu);
+    return;
+  }
+  lp_go(t, k->ph, line, 0, fpu);
+  lt_put(t, s, out, at);
+  k = &LK[t];
+  if (!k->bars) return;
+  lp_go(t, k->ph, du - line, line, fpu);
+  lk_in[t] = (k->ph + du - line) % L_of(k);
+}
+/* every track to letter s, at its top, with the clock stopped */
+static void lt_change(int s, int by_hand)
+{
+  lt_q = -1; lt_still = !by_hand; lt_now = s; lt_c = 0;
+  for (int t = 0; t < AG_TRACKS; t++) { lt_off[t] = 0; lt_put(t, s, 0, 0); }
+  lt_still = 0; lt_loud();
+}
+/* ---- the arrangement ---- */
+static int lt_src(const lblock *b, int t) { return b->src[t] >= 0 && b->src[t] < AGL_SLOTS ? b->src[t] : lk_slot[t]; }
+static void lt_wear(int i)                           /* the block at i is the one that plays */
+{
+  lt_i = i; lt_b = LB[i];
+  for (int j = 0; j < lt_b.mvn; j++) lt_bm[j] = lt_mv[lt_b.mv + j];
+  lt_still_moves();
+  for (int t = 0; t < AG_TRACKS; t++) { lt_off[t] = lt_b.off[t] * U_BEAT; ag_prm.ride.part[t] = (float)lt_b.lvl[t] * 0.01f; }
+}
+static void lt_enter(int i, int32_t line, int32_t du, float fpu)   /* it comes in on the line */
+{
+  lt_wear(i); lt_still = 1;
+  for (int t = 0; t < AG_TRACKS; t++) lt_track(t, lt_src(&lt_b, t), lt_b.src[t] < 0, lt_off[t], line, du, fpu);
+  lt_still = 0;
+  lt_tp = du - line; lt_c = -line; lt_top = 1;
+}
+static void lt_begin(int i, int32_t at)              /* the clock starts with it, at a place in it */
+{
+  if (rec_t >= 0 || i < 0 || i >= lt_n) return;
+  lt_rest(); clock_start();
+  lt_song = 1; lt_wear(i);
+  const int32_t R = lt_len();
+  if (at < 0 || at >= R) at = 0;
+  lt_still = 1;
+  for (int t = 0; t < AG_TRACKS; t++) lt_put(t, lt_src(&lt_b, t), lt_b.src[t] < 0, at + lt_off[t]);
+  lt_still = 0;
+  tp_pos = at; lt_c = at; at %= U_BAR; tp_beat = (int)(at / U_BEAT); beat_u = at % U_BEAT;
+  say(SAY_PLAY, 0);
+}
+static int lt_after(void) { return lt_jump >= 0 && lt_jump < lt_n ? lt_jump : lt_i + 1 < lt_n ? lt_i + 1 : lt_round && lt_n ? 0 : -1; }
+static uint32_t lt_word(int i) { return (uint32_t)lt_w[i]; }
+int agp_jam_word(int i, int32_t v) { if (i < 0 || i >= AGL_WORDS) return 0; lt_w[i] = v & 0xFFFFFF; return 1; }
+int agp_jam_take(int n)                              /* the arrangement as it was just written: n blocks */
+{
+  int ok = n >= 0 && n <= AGL_BLOCKS;
+  static lblock X[AGL_BLOCKS];
+  for (int i = 0; i < n && ok; i++) {
+    lblock *b = &X[i]; const int w = i * AGL_BLOCK_WORDS;
+    b->id = (int32_t)lt_word(w);
+    b->beats = (int32_t)(lt_word(w + 1) >> 16);
+    for (int t = 0; t < AG_TRACKS; t++) {
+      const int s = (int)(lt_word(w + 1) >> (4 * t) & 15u);
+      b->src[t] = (int8_t)(s < AGL_SLOTS ? s : -1);
+      b->off[t] = (uint8_t)(lt_word(w + 2 + t / 2) >> (8 * (t & 1)) & 255u);
+      b->lvl[t] = (uint8_t)(lt_word(w + 4 + t / 2) >> (8 * (t & 1)) & 255u);
+    }
+    b->fx = (uint8_t)(lt_word(w + 6) & 31u); b->how = (uint8_t)(lt_word(w + 6) >> 5 & 3u); b->aim = (uint8_t)(lt_word(w + 6) >> 7 & 7u); b->amt = (uint8_t)(lt_word(w + 6) >> 10 & 127u);
+    b->blend = (uint8_t)(lt_word(w + 7) & 15u); b->blen = (uint8_t)(lt_word(w + 7) >> 4 & 31u);
+    b->mv = (int32_t)(lt_word(w + 8) & 2047u); b->mvn = (int32_t)(lt_word(w + 8) >> 11);
+    ok = b->id > 0 && b->beats >= 1 && b->beats <= AGL_BLOCK_BEATS && b->fx < AGL_FX_N && (b->fx <= 12 || b->fx >= AGL_FX_DARK) && b->amt <= 100 && b->blend < AGL_BLENDS && (b->blen >= 1 || !b->blend) && b->mv + b->mvn <= AGL_MOVES;
+    for (int t = 0; t < AG_TRACKS; t++) if (b->lvl[t] > 130) ok = 0;
+  }
+  if (!ok) return 0;
+  for (int i = 0; i < n; i++) LB[i] = X[i];
+  for (int i = 0; i < AGL_MOVES; i++) lt_mv[i] = lt_word(AGL_BLOCKS * AGL_BLOCK_WORDS + i);
+  const int jump = lt_jump >= 0 ? lt_jump : -1;
+  lt_n = n;
+  if (jump >= n) lt_jump = -1;
+  if (!lt_song) return 1;
+  int i = 0;
+  while (i < n && LB[i].id != lt_b.id) i++;
+  if (i == n) { lt_i = (lt_i < n ? lt_i : n) - 1; return 1; }   /* (it was taken out: it plays to its end, and on from there) */
+  /* the one that plays was changed: heard at once */
+  const lblock was = lt_b;
+  const int32_t R = LB[i].beats * U_BEAT;
+  const int mi = lt_mi;
+  float mv[AG_PUNCHES + 2];
+  for (int j = 0; j < AG_PUNCHES + 2; j++) mv[j] = lt_moved[j];
+  lt_wear(i);
+  if (lt_b.mvn == was.mvn) { lt_mi = mi; for (int j = 0; j < AG_PUNCHES + 2; j++) lt_moved[j] = mv[j]; }
+  if (tp_pos >= R) { const int32_t in = tp_pos % U_BAR; tp_pos = R >= U_BAR ? R - U_BAR + in : in % R; }   /* (shorter now: it is in its last bar) */
+  lt_still = 1;
+  for (int t = 0; t < AG_TRACKS; t++) if (lt_b.src[t] != was.src[t] || lt_b.off[t] != was.off[t]) lt_put(t, lt_src(&lt_b, t), lt_b.src[t] < 0, tp_pos + lt_off[t]);
+  lt_still = 0;
+  return 1;
+}
+/* ---- in the block of sound ---- */
+/* Before anything of it is played: the place fits the length, and every loop is where it should be. Both are so already unless
+   something changed since the one before: a loop came or went, or a take made the letter longer. */
+static void lt_settle(void)
+{
+  if (M > 1) M = 1;
+  const int32_t R = lt_len();
+  if (!R) return;
+  while (tp_pos >= R) tp_pos -= R;
+  for (int t = 0; t < AG_TRACKS; t++) {
+    ltrack *k = &LK[t];
+    if (!k->bars) continue;
+    const int32_t to = (tp_pos + lt_off[t]) % L_of(k), was = k->ph;
+    if (was == to) continue;
+    k->ph = to;
+    if (k->st == AGL_DUB && k->ph < was) {           /* (a layer's lap is in the order of time: a new one begins) */
+      llap *a = &k->lp[k->nlap - 1];
+      if (a->n) {
+        const uint8_t ly = a->layer;
+        a->open = 0;
+        if (laps_full(k, k->ly0[ly])) { dub_close(t, SAY_FULL); continue; }
+        llap *b = &k->lp[k->nlap++];
+        b->ev0 = k->nev; b->n = 0; b->cur = 0; b->layer = ly; b->open = 1;
+      }
+    }
+    if (!lt_quiet[t]) lp_chase(t, U_BEAT / 2);
+  }
+}
+static int32_t lt_line(int32_t *late)                /* the units to the line that what was asked for by hand waits for; late: it is
+                                                        that much past one, too little to wait for the next */
+{
+  const int32_t u = lt_unit * U_BEAT, bu = tp_beat * U_BEAT + beat_u;
+  *late = 0;
+  if (!u) return 0;
+  const int32_t p = lt_unit <= 4 ? bu % u : LT_MOD(lt_c, u);
+  if (!p) return 0;
+  if (lt_fresh && p <= U_BEAT / 4) { *late = p; return 0; }
+  return u - p;
+}
+static void lt_song_block(int32_t du, float fpu)
+{
+  const int32_t R = lt_len(), end = R - tp_pos;
+  const int nx = lt_after();
+  if (end <= du) {
+    if (nx >= 0) { lt_jump = -1; lt_enter(nx, end, du, fpu); return; }
+    for (int t = 0; t < AG_TRACKS; t++) { lp_go(t, LK[t].ph, end, 0, fpu); lp_notes_off(t, -1); }
+    lt_over = 1;
+    return;
+  }
+  for (int t = 0; t < AG_TRACKS; t++) {
+    if (lt_b.blend == AGL_BLEND_HAND && nx >= 0) {   /* they change over one after another, the last player first */
+      const int32_t n = lt_b.blen * U_BEAT < R ? lt_b.blen * U_BEAT : R, line = R - n + (AG_TRACKS - 1 - t) * (n / AG_TRACKS) - tp_pos;
+      if (line >= 0 && line < du) {
+        const lblock *b = &LB[nx];
+        const int32_t off = b->off[t] * U_BEAT - (R - tp_pos - line);
+        lt_still = 1; lt_track(t, lt_src(b, t), b->src[t] < 0, off, line, du, fpu); lt_still = 0;
+        lt_off[t] = LK[t].bars ? LT_MOD(off - tp_pos - line, L_of(&LK[t])) : 0;
+        ag_prm.ride.part[t] = (float)b->lvl[t] * 0.01f;
+        continue;
+      }
+    }
+    lp_go(t, LK[t].ph, du, 0, fpu);
+  }
+}
+static void lt_block(int32_t du, float fpu)
+{
+  lt_agree(); lt_settle(); lt_ride();
+  if (lt_song) { lt_song_block(du, fpu); return; }
+  const int32_t R = lt_len(), bu = tp_beat * U_BEAT + beat_u, bar = bu ? U_BAR - bu : 0, end = R ? R - tp_pos : bar;
+  int32_t late, line = lt_line(&late);
+  lt_fresh = 0;
+  if (lt_home_to >= 0 && rec_t < 0 && bar <= du) {   /* back to the song */
+    const int i = lt_home_to < lt_n ? lt_home_to : 0;
+    lt_home_to = -1;
+    if (lt_n) { lt_song = 1; lt_q = -1; lt_enter(i, bar, du, fpu); return; }
+  }
+  if (lt_q >= 0 && rec_t < 0) {                      /* a letter (while a take or a layer is laid it waits) */
+    if (lt_late) { line = end; late = 0; }
+    if (line <= du) {
+      const int s = lt_q;
+      lt_q = -1; lt_now = s; lt_loud();
+      for (int t = 0; t < AG_TRACKS; t++) { lt_off[t] = 0; lt_track(t, s, 0, late, line, du, fpu); }
+      lt_tp = late + du - line; lt_c = late - line;
+      return;
+    }
+  }
+  int alone = 1;                                     /* nobody else is heard: then what comes begins at its top */
+  for (int t = 0; t < AG_TRACKS; t++) if (LK[t].bars && !lt_quiet[t] && !(lk_q[t] >= 0 || lt_hush[t])) alone = 0;
+  for (int t = 0; t < AG_TRACKS; t++) {
+    ltrack *k = &LK[t];
+    if ((lk_q[t] >= 0 || lt_hush[t]) && rec_t != t && line <= du) {   /* one player to another letter, in step with the others; or out */
+      const int s = lk_q[t] >= 0 ? lk_q[t] : lk_slot[t], out = lt_hush[t];
+      int32_t off = lt_off[t];
+      if (!out) {
+        off = 0; ag_prm.ride.part[t] = 1.0f;
+        for (int u = AG_TRACKS - 1; u >= 0; u--) if (u != t && LK[u].bars && !lt_quiet[u]) off = lt_off[u];
+        if (alone) off = late - line - tp_pos;
+      }
+      lt_track(t, s, out, tp_pos + line + off, line, du, fpu);
+      lt_off[t] = LK[t].bars ? LT_MOD(off, L_of(&LK[t])) : 0;
+      continue;
+    }
+    if (!k->bars || k->st == AGL_REC) continue;
+    const int32_t L = L_of(k);
+    if (R && end <= du && R % L) {                   /* the letter begins again in the middle of this loop */
+      lp_go(t, k->ph, end, 0, fpu);
+      lp_notes_off(t, -1); laps_top(k);
+      if (k->st == AGL_DUB) { lp_go(t, 0, du - end, end, fpu); lt_back[t] = du - end; continue; }
+      if (lt_off[t] % L) { k->ph = lt_off[t] % L; if (!lt_quiet[t]) lp_chase(t, U_BEAT / 2); }
+      lp_go(t, lt_off[t] % L, du - end, end, fpu);
+      lk_in[t] = (lt_off[t] + du - end) % L;
+      continue;
+    }
+    lp_go(t, k->ph, du, 0, fpu);
+  }
+}
+static ltrack *lt_closed(int t, int *nl, int *nlap, int *nev)   /* what track t plays now, without a layer being laid; 0: nothing */
+{
+  ltrack *k = &LK[t];
+  if (!k->bars || !k->nl || lt_quiet[t]) return 0;
+  *nl = k->nl; *nlap = k->nlap; *nev = k->nev;
+  if (k->st == AGL_DUB) { --*nl; *nlap = k->ly0[*nl]; *nev = k->lp[*nlap].ev0; }
+  return k;
+}
+static void lt_new(int s, int empty)                 /* AGLT_NEW */
+{
+  int nl, nlap, nev, want = 0, group = 0;
+  if (s < 0 || s >= AGL_SLOTS) { s = -1; for (int d = 1; d < AGL_SLOTS && s < 0; d++) if (!lt_has((lt_now + d) % AGL_SLOTS)) s = (lt_now + d) % AGL_SLOTS; }
+  if (s < 0 || lt_has(s) || s == lt_now) { say(SAY_SLOTS_FULL, 0); return; }
+  if (!empty) {
+    for (int t = 0; t < AG_TRACKS; t++) if (lt_closed(t, &nl, &nlap, &nev)) want += (nev + LP_CH - 1) >> 6;
+    if (nfree < 0) pool_init();
+    if (want > pieces() - 8) { say(SAY_FULL, 0); return; }   /* (and REC can still begin) */
+    for (int t = 0; t < AG_TRACKS; t++) {
+      const ltrack *k = lt_closed(t, &nl, &nlap, &nev);
+      ltrack *x = &LS[t][s];
+      if (!k || s == lk_slot[t]) continue;
+      *x = *k; x->nch = 0; x->nl = nl; x->nlap = nlap; x->nev = nev; x->st = AGL_PLAY; x->ph = x->rel = 0; x->target = 0; x->full = 0;
+      for (int i = 0; i < nev; i += LP_CH) {
+        const lpiece q = piece();
+        for (int j = 0; j < LP_CH; j++) LEV[q][j] = LEV[k->ch[i >> 6]][j];
+        x->ch[x->nch++] = q;
+      }
+      if (!group) { hi_open(); group = 1; }
+      hi_came(t, s, 1, M);
+      if (kp_last[t] == s) kp_last[t] = -1;
+    }
+    if (!group) { say(SAY_EMPTY, 0); return; }
+    LP_CHANGED();
+  }
+  lt_ask(AGLT_LETTER, s);
+}
+static void lt_ask(int what, int b)
+{
+  const int i = b & 255, x = b >> 8 & 255;
+  if (what == AGLT_LETTER) {
+    if (i >= AGL_SLOTS) return;
+    if (lt_q == i && lt_late == (x & 1)) { lt_q = -1; return; }
+    if (tp_run && tp_cin <= 0 && !lt_song && i == lt_now && !lt_mixed()) { lt_q = -1; return; }   /* (it plays: it stays) */
+    if (!tp_run || tp_cin > 0) { if (rec_t < 0) { lt_rest(); lt_change(i, 1); } return; }
+    lt_hands(); lt_home_to = -1;
+    lt_q = i; lt_late = x & 1; lt_fresh = 1;
+    for (int t = 0; t < AG_TRACKS; t++) if (t != rec_t) { lk_q[t] = -1; lt_hush[t] = 0; }
+  } else if (what == AGLT_PART) {
+    const int t = b & 3, s = b >> 4 & 15;
+    lt_hands(); lt_home_to = lt_q = -1;
+    if (s < AGL_SLOTS) {
+      if (tp_run && s == lk_slot[t] && !lt_quiet[t]) { lk_q[t] = -1; lt_hush[t] = 0; return; }   /* (it plays that: it stays) */
+      lt_hush[t] = 0; lk_q[t] = (int8_t)s;
+      if (b & 256) for (int u = 0; u < AG_TRACKS; u++) if (u != t && !tp_run) lt_quiet[u] = 1;
+    } else { lk_q[t] = -1; lt_hush[t] = !lt_quiet[t]; }
+    lt_fresh = 1;
+    if (!tp_run && rec_t != t) { const int out = lt_hush[t]; lt_put(t, out ? lk_slot[t] : lk_q[t] >= 0 ? lk_q[t] : lk_slot[t], out, 0); ag_prm.ride.part[t] = 1.0f; }
+  } else if (what == AGLT_UNIT) lt_unit = b == 0 || b == 1 || b == 16 ? b : 4;
+  else if (what == AGLT_LEVEL) { lt_hands(); ag_prm.ride.part[b & 3] = (float)(b >> 2 > 130 ? 130 : b >> 2) * 0.01f; }
+  else if (what == AGLT_HANDS) lt_hands();
+  else if (what == AGLT_ROUND) lt_round = b != 0;
+  else if (what == AGLT_PLAY) { const int j = b & 63; if (j < lt_n) lt_begin(j, b >> 6 ? LB[j].beats * U_BEAT - (b >> 6) * U_BEAT : 0); }
+  else if (what == AGLT_JUMP) { if (i >= lt_n) return; if (lt_song) lt_jump = lt_jump == i ? -1 : i; else lt_begin(i, 0); }
+  else if (what == AGLT_BACK) { if (!lt_song && tp_run && lt_n && rec_t < 0) lt_home_to = lt_home_to >= 0 ? -1 : i < lt_n ? i : 0; }
+  else if (what == AGLT_NEW) lt_new(i, x & 1);
+  else if (what == AGLT_CLEAR) {
+    if (i >= AGL_SLOTS || !lt_has(i)) return;
+    if (rec_t >= 0 && lk_slot[rec_t] == i) lay_cancel(rec_t);
+    if (lt_q == i) lt_q = -1;
+    hi_open();
+    for (int t = 0; t < AG_TRACKS; t++) if (sl_bars(t, i)) { hi_went(t, i, 1); if (kp_last[t] == i) kp_last[t] = -1; }
+    LP_CHANGED(); lp_none_left();
+  }
+}
+#define lp_ask lt_ask                                /* PE_LOOPS */
+static void lt_tell(void)
+{
+  const float inv = 1.0f / (float)U_BEAT;
+  const int32_t R = lt_len(), bu = tp_beat * U_BEAT + beat_u, end = R ? R - tp_pos : U_BAR - bu;
+  const int on = tp_run && tp_cin <= 0;
+  int quiet = 0, hush = 0, any = 0, nx = -1;
+  for (int t = 0; t < AG_TRACKS; t++) { quiet |= lt_quiet[t] << t; hush |= lt_hush[t] << t; any |= lk_q[t] >= 0 || lt_hush[t]; }
+  int32_t late, line = lt_line(&late);
+  if (!line && lt_unit) line = lt_unit * U_BEAT;
+  agp_lt.now = lt_song || lt_mixed() ? -1 : lt_now; agp_lt.next = lt_q; agp_lt.asked = lt_q < 0 ? 0 : 1 + lt_late;
+  agp_lt.len = (float)R * inv; agp_lt.at = R && on ? (float)tp_pos * inv : 0.0f;
+  if (lt_song) nx = lt_after();
+  agp_lt.go = !on || rec_t >= 0 ? -1.0f : lt_song ? (float)end * inv : lt_home_to >= 0 ? (float)(U_BAR - bu) * inv : lt_q >= 0 ? (float)(lt_late ? end : line) * inv : any ? (float)line * inv : -1.0f;
+  agp_lt.quiet = quiet; agp_lt.hush = hush; agp_lt.song = lt_song; agp_lt.id = lt_song ? lt_b.id : 0; agp_lt.next_id = nx >= 0 ? LB[nx].id : 0;
+  agp_lt.jump = lt_jump >= 0 && lt_jump < lt_n ? LB[lt_jump].id : 0; agp_lt.back = lt_home_to >= 0; agp_lt.unit = lt_unit;
+  agp_lt.clock = on ? (float)(lt_beats & 0xFFFFFu) + (float)beat_u * inv : 0.0f;
+  for (int t = 0; t < AG_TRACKS; t++) { agp_lt.level[t] = ag_prm.ride.part[t]; agp_lt.off[t] = LK[t].bars ? (float)LT_MOD(lt_off[t], L_of(&LK[t])) * inv : 0.0f; }
+}
+float *agp_letters_snap(float *p)
+{
+  *p++ = (float)agp_lt.now; *p++ = (float)agp_lt.next; *p++ = (float)agp_lt.asked; *p++ = agp_lt.len;
+  *p++ = agp_lt.at; *p++ = agp_lt.go; *p++ = (float)agp_lt.quiet; *p++ = (float)agp_lt.hush;
+  *p++ = (float)agp_lt.song; *p++ = (float)agp_lt.id; *p++ = (float)agp_lt.next_id; *p++ = (float)agp_lt.jump;
+  *p++ = (float)agp_lt.back; *p++ = (float)agp_lt.unit; *p++ = agp_lt.clock; *p++ = 0;
+  for (int t = 0; t < AG_TRACKS; t++) *p++ = agp_lt.level[t];
+  for (int t = 0; t < AG_TRACKS; t++) *p++ = agp_lt.off[t];
+  return p;
 }
 #endif
 /* the clicks and the loops' events that fall in this block; the arps' ticks when the clock leads them */
@@ -2028,6 +2604,7 @@ static void lp_block(int frames)
         if (lp_muted[t] && !ag_prm.tr[t].mute) ln_wake(t, U_BEAT / 2);   /* (let back in: what is down in its loop is heard now) */
         if (lp_recut[t]) { lp_recut[t] = 0; if (!ag_prm.tr[t].mute) ln_wake(t, U_BEAT / 2); }
         lp_muted[t] = ag_prm.tr[t].mute != 0;
+        if (LETTERS) continue;                       /* (lt_block has them) */
         if (lk_q[t] >= 0 && rec_t != t) {            /* a slot queued: does the bar line fall in this block? */
           int32_t bu = tp_beat * U_BEAT + beat_u, ub = bu ? U_BAR - bu : 0;
           if (ub < du) {
@@ -2049,6 +2626,9 @@ static void lp_block(int frames)
                                                         the laps start again nowhere, and the loop is silent from then on) */
         else { lp_range(t, a, L, 0, fpu); laps_top(k); lp_range(t, 0, b - L, L - a, fpu); }
       }
+#ifdef AG_LOOP_SLOTS
+      if (LETTERS) lt_block(du, fpu);
+#endif
 #ifdef AG_GROOVE
       gv_block(du, fpu);
 #endif
@@ -2086,8 +2666,11 @@ static void lp_block(int frames)
     if (lk_q[t] >= 0 && rec_t != t) qd = 1;          /* (a track being laid keeps its slot: no switch on that line) */
     for (int s = 0; s < AGL_SLOTS; s++) agp_st.lp_sbars[t][s] = sl_bars(t, s);
   }
+  if (LETTERS && lt_q >= 0) for (int t = 0; t < AG_TRACKS; t++) if (lk_slot[t] != lt_q && sl_bars(t, lt_q)) agp_st.lp_queued[t] = lt_q;
+  lt_tell();
   int32_t bu = tp_beat * U_BEAT + beat_u;
   agp_st.lp_switch = qd && tp_run && tp_cin <= 0 ? (float)(U_BAR - bu) * (1.0f / (float)U_BEAT) : -1.0f;
+  if (LETTERS && lt_q >= 0) agp_st.lp_switch = agp_lt.go;
   agp_st.lp_m = M; agp_st.lp_next = rec_nx;
   agp_st.lp_undo = rec_t >= 0 || hi_at > 0; agp_st.lp_redo = rec_t < 0 && hi_at < hi_n;
   const hist *offer = hi_offer();
@@ -2194,7 +2777,7 @@ static int kp_track(int t, int m, agp_keep_get get, void *ctx, uint32_t n, uint3
 #ifdef AG_LOOP_SLOTS
   if (!m && bars >= 1 && bars <= 8 * AGL_MAX_BARS) ok = 1;
 #endif
-  if (!ok || w[0] >> 24 || w[1] > (uint32_t)(LP_CHUNKS * LP_CH) || w[2] != place || w[3] || nl < 1 || nl > AGL_LAYERS ||
+  if (!ok || w[0] >> 24 || w[1] > (uint32_t)(LP_PIECES * LP_CH) || w[2] != place || w[3] || nl < 1 || nl > AGL_LAYERS ||
       nlap < nl || nlap > LP_LAPS || (uint32_t)(nlap + nv) * 8u > n - *at || ((nv + LP_CH - 1) >> 6) > nfree) return 0;
   if (ly[0] != 0) return 0;                          /* each layer's first lap: the first one's 0, then on up */
   for (int i = 1; i < AGL_LAYERS; i++)
@@ -2354,6 +2937,7 @@ static void ks_none(void)                            /* no loop in any slot, eve
 {
   kp_clear();
   lp_tr = lp_off = 0; lp_home = -1;                  /* (in the key there is when lp_rekey asks next) */
+  lt_init();
   for (int t = 0; t < AG_TRACKS; t++) { lk_slot[t] = 0; kr_from[t] = kr_id[t]; }   /* (what was played was the other song's) */
 }
 int agp_song_load(const uint8_t *in, int size)
@@ -2368,7 +2952,7 @@ int agp_song_load(const uint8_t *in, int size)
   if (size < KS_HEAD) return 0;
   kp_mem(ctx, 0, w, KS_HEAD);
   int loops = (int)(w[1] >> 8 & 255u), m = (int)(w[1] >> 16 & 255u);
-  if (w[0] != KP_MAGIC || (w[1] & 255u) != KS_VER || w[1] >> 24 || w[4] != n || w[5] > 12u || loops > AG_TRACKS * AGL_SLOTS ||
+  if (w[0] != KP_MAGIC || (w[1] & 255u) != KS_VER || w[1] >> 24 || w[4] != n ||  w[5] > 12u || loops > AG_TRACKS * AGL_SLOTS ||
       (loops ? m < 1 || m > AGL_MAX_BARS : m != 0)) return 0;
   for (int t = 0; t < AG_TRACKS; t++) if ((w[3] >> (8 * t) & 255u) >= AGL_SLOTS) return 0;
   for (int t = 0; t < AG_TRACKS; t++) lk_slot[t] = (int8_t)(w[3] >> (8 * t) & 255u);
@@ -2387,7 +2971,16 @@ int agp_song_load(const uint8_t *in, int size)
   }
   if (!ok || at != n || all != w[2]) { ks_none(); return 0; }
   M = m;
+  {                                                  /* (the letter is the one that most tracks are at, those with a loop first) */
+    int most = 0;
+    for (int s = 0; s < AGL_SLOTS; s++) {
+      int v = 0;
+      for (int t = 0; t < AG_TRACKS; t++) if (lk_slot[t] == s) v += LK[t].bars ? 5 : 1;
+      if (v > most) { most = v; lt_now = s; }
+    }
+  }
   if (w[5]) lp_home = (int)w[5] - 1;                 /* (the key it was kept in: another one now, and it is played in that) */
+  if (LETTERS && agp_part_in) for (int t = 0; t < AG_TRACKS; t++) agp_part_in(t, lk_slot[t]);
   return 1;
 }
 #endif

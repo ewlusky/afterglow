@@ -31,11 +31,13 @@ struct SongBody: Codable, Equatable {
   var book: ChordBook
   /// (nothing, in a song from before there was this)
   var turned = SynthKnobs()
+  /// The arrangement, and what each letter of the loops has of its own. (Nothing, in a song from before there was this.)
+  var jams: JamBook?
   var chains = EffectChains()
   var cables = Cables()
 
-  init(stage: GlowStage.Kept, dials: Dials, book: ChordBook, turned: SynthKnobs = SynthKnobs(), chains: EffectChains = EffectChains(), cables: Cables = Cables()) {
-    (self.stage, self.dials, self.book, self.turned, self.chains, self.cables) = (stage, dials, book, turned, chains, cables)
+  init(stage: GlowStage.Kept, dials: Dials, book: ChordBook, turned: SynthKnobs = SynthKnobs(), jams: JamBook? = nil, chains: EffectChains = EffectChains(), cables: Cables = Cables()) {
+    (self.stage, self.dials, self.book, self.turned, self.jams, self.chains, self.cables) = (stage, dials, book, turned, jams, chains, cables)
   }
 
   init(from decoder: Decoder) throws {
@@ -46,9 +48,10 @@ struct SongBody: Codable, Equatable {
     dials = d.flatMap { $0.sane ? $0 : nil } ?? .plain
     book = b.flatMap { $0.tracks.count == ChordBook.count ? $0 : nil } ?? ChordBook()
     turned = (try? c.decode(SynthKnobs.self, forKey: .turned)) ?? SynthKnobs()
+    jams = try? c.decode(JamBook.self, forKey: .jams)
     chains = (try? c.decode(EffectChains.self, forKey: .chains)) ?? EffectChains()
     cables = (try? c.decode(Cables.self, forKey: .cables)) ?? Cables()
   }
 
-  private enum CodingKeys: String, CodingKey { case stage, dials, book, turned, chains, cables }
+  private enum CodingKeys: String, CodingKey { case stage, dials, book, turned, jams, chains, cables }
 }

@@ -36,7 +36,8 @@ public enum HubPE {
   public static let style: Int = 31
   public static let ring: Int = 32
   public static let pluck: Int = 33
-  public static let last: Int = 33
+  public static let loops: Int = 34
+  public static let last: Int = 34
   public static let hub: Int = 224
   public static let mod: Int = 224
   public static let modRest: Int = 225
@@ -88,7 +89,7 @@ public enum HubSnap {
   public static let bpm: Int = 6
   public static let bpmN: Int = 7
   public static let was: Int = 8
-  public static let hubBase: Int = 121
+  public static let hubBase: Int = 145
   public static let hubMacro: Int = 0
   public static let hubLevel: Int = 12
   public static let hubPan: Int = 16

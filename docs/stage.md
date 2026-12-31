@@ -24,6 +24,11 @@ published when it changes. `model.live.now` moves 30 times a second.
 | one REC button | `model.record()`: the loop being laid (then REC closes it), else who played last, else the selected track. Which one that is now: `live.now.recordTrack`. Who played last: `live.now.playedLast`, -1 for nobody yet; a person's notes only |
 | REC for a second track | the engine closes the first on its bar line and begins the second there. `picture.next` (closing, asked, was) while that waits |
 | a loop's place in time | `live.now.bars[t]`, `live.now.bar`, `strip.loop.bars`, `closesAt`, `barsLeft(in:)`, `closesNow` (the bars it would have if REC came now), `closesAlone`, `picture.firstBars` |
+| the letters (Atelier) | `picture.letters` (`GlowLetters`): the one that plays (nil: the players are at different ones), the next, who is out, how loud, and where it is; what moves is in `live.now.letters` |
+| to start them | `bring(letter:atEnd:)`, one player's `bring(track:letter:alone:)` and `out(track:)`, `line(_:)` (how many beats it waits for), `newLetter(_:empty:)`, `clear(letter:)` |
+| the song of blocks (Atelier) | `GlowArrangement(engine:).write([GlowBlock])`, also while it plays; `play(block:before:)`, `jump(to:)`, `takeOver()`, `back(to:)`, `round(_:)`. `letters.block` is the id of the one that plays |
+| a letter's own sounds | `model.jams` (`GlowJams`): `kept(_:)` and `wear(_:_:)` for a song's file. What is turned while a letter plays is that letter's |
+| the bend of everything | `bend((x:y:))` from -1 to 1, nil: let go |
 | twelve loops a track | `strip.slots`: `at`, `queued`, `bars[12]` (0 is empty), `playing`, `free` (where "Keep that" would go) |
 | to switch, keep, clear | `queue(track:slot:again:)`, `queueSet(_:)` (the same place on every track that has a loop there), `keep(track:bars:)`, `clear(track:slot:)`. `undo()` and `redo()` go over every change to the loops on any track (`picture.canUndo`, `canRedo`); `undo(track:)` is only that track's last layer. `stay()` right after a keep that set the tempo (`picture.tempoBefore`). `live.now.beatsToSwitch` counts down |
 | pan | `strip.pan` -1 to 1, `model.setPan(_:track:)` |
