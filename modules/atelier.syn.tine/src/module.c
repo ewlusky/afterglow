@@ -247,7 +247,7 @@ static void step(Me *m, float *l, float *r) {     /* AGM_STEP frames: all the sl
       float t = (f + 1) * (1.0f / AGM_STEP), s = 0, d = 0, buzz = bz0 + (bz1 - bz0) * t, gl = g0 + (v->g - g0) * t;
       for (int i = 0; i < ma->n; i++) {
         float a = v->amp[i];
-        if (a < 2e-5f && v->tgt[i] < 2e-5f) continue;
+        if (a < 2e-5f && v->tgt[i] < 2e-5f) { v->amp[i] = v->tgt[i] = 0; continue; }   /* or ten such leftovers keep the voice, and QUIET, going for good */
         float w = tsin(m, v->ph[i]), x = w, c = (T0[i] + (T1[i] - T0[i]) * t) * a;
         if (gl > 0.004f) { float y = gl * tsin(m, v->pg[i]); w += y; x -= y; }
         s += c * w;
