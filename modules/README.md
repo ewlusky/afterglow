@@ -42,7 +42,8 @@ SPEC.md what was never tried: we run the check and send you what it says.
 
 1. **Read** CONTRACT.md and the example's files.
 2. **Pick an id** that no folder here has: `atelier.syn.<name>` for an instrument, `atelier.eff.<name>` for an effect. It
-   can never change. This makes the folder, from a small finished module, and it passes the check at once:
+   can never change. This makes the folder, from a small finished module. The check says OK to that copy at once, which
+   says nothing about yours yet: the line "still the example's" lists what is left to replace:
 
        python modules/kit/new.py atelier.syn.<name> "Its Name"
 

@@ -222,9 +222,10 @@ def check_module_json(folder, p):
     if not isinstance(ports, list) or not ports: p.fail('ports: the list of sockets'); return None
     n = {(k, d): 0 for k in PORTS for d in ('in', 'out')}
     for q in ports:
-        if not isinstance(q, dict) or q.get('kind') not in PORTS or q.get('dir') not in ('in', 'out') or not text(q.get('name'), 16) \
-                or not isinstance(q.get('key'), str) or q['key'] in seen:
-            p.fail(f'port {q!r}: needs its own key, a name, kind ({", ".join(PORTS)}) and dir (in, out)'); continue
+        if not isinstance(q, dict): p.fail(f'port {q!r}: an object with key, name, kind and dir'); continue
+        wrong = [w for w, bad in ((f'kind is one of {", ".join(PORTS)}', q.get('kind') not in PORTS), ('dir is in or out', q.get('dir') not in ('in', 'out')),
+                                  ('name has 1 to 16 characters', not text(q.get('name'), 16)), ('key is a word that no other port has', not isinstance(q.get('key'), str) or q['key'] in seen)) if bad]
+        if wrong: p.fail(f'port {q.get("key")!r}: {"; ".join(wrong)}'); continue
         seen.add(q['key']); n[q['kind'], q['dir']] += 1
         if q['kind'] == 'control' and q['dir'] == 'in': p.fail(f'port {q["key"]}: every knob is a control input already, leave it out')
         if q['kind'] == 'control' and q.get('min') not in (0, -1): p.fail(f'port {q["key"]}: min is 0 or -1, for 0..1 or -1..1')
@@ -524,6 +525,21 @@ on {platform.platform()}, with {cc_says(compiler()[0])}.
     print(f'wrote {path}')
 
 
+def left_over(folder, m):
+    """What is still as new.py put it there. No warning, for a new copy passes clean; but an OK then says nothing about the module."""
+    def read(*at):
+        try:
+            with open(os.path.join(*at), 'rb') as f: return f.read().replace(b'\r\n', b'\n')
+        except OSError: return None
+    starts = [os.path.join(MODULES, 'atelier.syn.example'), os.path.join(HERE, 'start', 'atelier.eff.start')]
+    if any(os.path.abspath(folder) == os.path.abspath(s) for s in starts): return []
+    left = [w for w, yes in (('about', m.get('about') == 'Not described yet.'), ('the tag "example"', 'example' in m.get('tags', []))) if yes]
+    for at, w in ((('sounds.json',), 'its sounds'), (('art', 'face.svg'), 'its face')):
+        mine = read(folder, *at)
+        if mine and any(mine == read(s, *at) for s in starts): left.append(w)
+    return left
+
+
 def check_module(folder, a):
     print(f'== {os.path.basename(os.path.normpath(folder))}'); p = Problems()
     if not os.path.isdir(folder): p.fail('no such folder'); return False, p, None, []
@@ -534,6 +550,8 @@ def check_module(folder, a):
         with open(a.header, 'w', encoding='utf-8') as f: f.write(gen_h(d, sounds))
         return not p.fails, p, d, sounds
     if main and d and sounds: build_and_play(folder, main, d, sounds, a, p)
+    left = left_over(folder, d['m']) if d else []
+    if left: print('      still the example\'s: ' + ', '.join(left))
     ok = not p.fails
     print(f'{"OK" if ok else "NOT OK"}: {len(p.fails)} problems, {len(p.warns)} warnings\n')
     return ok, p, d, sounds
