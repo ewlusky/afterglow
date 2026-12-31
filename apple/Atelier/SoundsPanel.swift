@@ -253,8 +253,10 @@ struct SoundsPanel: View {
       // from the app's start, so that a crack heard while playing can be looked up afterwards)
       TimelineView(.periodic(from: .now, by: 2)) { _ in
         let load = GlowAudioUnit.engineLoad(), late = GlowAudioUnit.engineLate()
-        small("The sound engine uses \(Int((load.now * 100).rounded())) % of its time, at worst \(Int((load.worst * 100).rounded())) %. Too late since the app opened: \(late == 0 ? "never" : late == 1 ? "once" : "\(late) times")", ink)
-        small(model.memoryWords, ink)
+        VStack(alignment: .leading, spacing: 8) {
+          small("The sound engine uses \(Int((load.now * 100).rounded())) % of its time, at worst \(Int((load.worst * 100).rounded())) %. Too late since the app opened: \(late == 0 ? "never" : late == 1 ? "once" : "\(late) times")", ink)
+          small(model.memoryWords, ink)
+        }
       }
       if all.isEmpty {
         NoPacks(app: "Atelier", ink: ink).padding(.horizontal, module ? 0 : 24).padding(.top, 8)

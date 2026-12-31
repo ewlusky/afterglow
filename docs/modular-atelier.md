@@ -45,8 +45,6 @@ A rack of framed modules. The owner called it "the perfect blend of styles". The
 | Backing by rules and a bank of patterns, not by a live AI model | See [Backing](#backing) |
 | A tap on the Lightpad's side button flips the slot. Holding it starts a recording, and a tap ends the take | The owner's word (29 December): one flips more often than one records. Built with the chord pad, which is what a tap flips to |
 
-**Open for the owner:** whether to build Steer now.
-
 ## What every module promises
 
 - It takes notes with bend, press and slide, or control moves, or sound. It always knows the beat, the key and the present chord.
@@ -59,27 +57,21 @@ The order is always: touch, chords, arp, sound, its own effects, its level, effe
 
 ## Slice 1: Steer
 
-A Lightpad has its sound in slot 1 and Steer in slot 2. Loop something on the pad, flip, and the loop goes on under it. Sideways and up move two knobs of another instrument's
-sound; a firm press switches an effect on for everything; letting go puts it all back, unless Hold is on. It can point at the keys, the other pad or the screen, and it works on the
-glass without a Lightpad. It needs no track, so the four players and saved songs stay as they are.
+*Built on 31 December 2026, not yet tried on a real Lightpad.* A Lightpad, or a pad on the glass, moves knobs in place of playing notes. Loop something on the pad, tap its side button, and the loop goes on
+under it. It needs no track, so the four players stay as they are. The questions for its look are in issue #296.
 
-Rules: it never steers another Steer. The first touch changes nothing; from there to the edge covers the rest of the knob's range. The first finger leads and others wait.
+- **Where it is.** Behind a pad's notes lies the chord pad or Steer: a choice for each pad, kept with the song (`SongBody.steers`; none in an older song). With Steer a tap on the side button goes there and
+  back, and the player's two sounds change on the glass. Held, the button records into the pad's own player.
+- **What it moves.** Sideways, up and press are three lanes for each pad (`GLOW_LANE_HAND`), and cables lead from them to the knobs of any module or effect (`Cables.From.steer`). Cables add up, stop at the knob's
+  ends and never write to its own place, so a song saved in the middle of a slide keeps the knob where the hand put it.
+- **The finger.** Where it lands is the middle: nothing moves. From there to the edge is the whole way. The first finger leads; another waits and has to land again. Lifted, all glides back in about a tenth
+  of a second. With Hold sideways and up stay, press never does; every page says so at the top, and a tap there lets go. So do another song and a pad that is unplugged.
+- **The files.** `apple/Core/glow_steer.c` is what the Lightpad and the glass both play, `Kit/GlowSteer.swift` its face for Swift, `Atelier/SteerPad.swift` the pad on the glass and the panel of its knobs. Tests:
+  `steertest.c`, `agmtest.c`, `DeskTests.swift`.
 
-1. **Settle the Lightpad calls first.** There is Lightpad work on the owner's PC that is not pushed and may open the same calls ([HANDOFF.md](../HANDOFF.md#what-comes-next)). One version only.
-2. **The pad's picture mode.** `agrid_mode(1)`, `agrid_screen` and `agrid_touch_get` in `app/ag_grid.h`: the pad draws 25 colours (5 by 5) and sends every touch as x, y 0 to 2000 and z 0 to 1000. No
-   native app uses it. It has to come out through `apple/Core/glow_roli.c` (names in `glow_rename.h`) and `GlowMIDI.swift`. The FM-1 firmware has an example: `gw_ps_fx` in `app/app.c`.
-3. **`Steer.swift`, new: an offset over a base.** Only the base may be read back and saved. `StageDesk.read()` and `keepSoon()` (line 157 on) store any knob 0.6 s after it moves, so a steered knob would
-   be saved as if it had been set.
-4. **A slot for each Lightpad,** in a file of its own, saved with the song as an added field in `SongBody.swift`. `GlowStage.sideButton` (line 522) records today; it becomes tap to flip, hold to
-   record.
-5. **The effect.** `PE_FX` passes no pressure (`app/ag_play.c`, line 657), so it is on or off at a threshold.
+**Not built:** the player's own three knobs as ends for cables (that needs the engine), and Steer's moves in loops.
 
-**Traps.** Touches of the picture mode are read by a 10 ms timer on the main thread from a queue of 32 that drops lifts when it is full. No lift comes when a pad is unplugged, and the mode is not
-restored after it links again. So: pad gone, silent or linked again means that Steer lets go and the mode is sent once more.
-
-**It is right when** a pretend pad draws a path and the knobs follow it without a jump and return; a flip with fingers down, a touch that lands during the flip, a lost lift, a cable pulled
-mid-slide and Record while steering leave nothing stuck; a song saved mid-slide opens at the base; every golden sound is the same to the last bit; and on the iPad ten
-minutes of playing, a slow-motion clip from touch to sound and the load in Atelier's sounds panel say so.
+**It is right when** ten minutes of playing on the iPad, a slow-motion clip from touch to sound and the load in Atelier's sounds panel say so.
 
 ## Slice 2: a sound in every slot, without 16 tracks
 

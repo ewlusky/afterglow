@@ -57,11 +57,24 @@ struct Cables: Codable, Equatable {
     }
   }
   static let beats = (0..<Int(GLOW_WAVES)).map { 1 << $0 }
+  /// What a finger does on a pad that steers, in the engine's order (GLOW_LANE_HAND). The words are in songs.
+  enum Push: String, CaseIterable {
+    case across, up, press
+    var title: String {
+      switch self {
+      case .across: return "Sideways"
+      case .up: return "Up and down"
+      case .press: return "Press"
+      }
+    }
+  }
 
   enum From: Hashable {
     case player(Int, Does)
     /// So many beats long.
     case wave(Wave, Int)
+    /// A pad that steers: a player's, or the last, the one of the pads that sit nowhere (GlowSteer.hands).
+    case steer(Int, Push)
     /// What a module gives, by its port's key.
     case out(End, module: String, port: String)
 
@@ -69,6 +82,7 @@ struct Cables: Codable, Equatable {
       switch self {
       case .player(let t, let d): return "player/\(t)/\(d.rawValue)"
       case .wave(let w, let b): return "wave/\(w.rawValue)/\(b)"
+      case .steer(let h, let p): return "steer/\(h)/\(p.rawValue)"
       case .out(let e, let m, let p): return "out/\(e.word)/\(m)/\(p)"
       }
     }
@@ -81,6 +95,9 @@ struct Cables: Codable, Equatable {
       case ("wave", 3):
         guard let k = Wave(rawValue: w[1]), let b = Int(w[2]), Cables.beats.contains(b) else { return nil }
         self = .wave(k, b)
+      case ("steer", 3):
+        guard let h = Int(w[1]), (0..<GlowSteer.hands).contains(h), let p = Push(rawValue: w[2]) else { return nil }
+        self = .steer(h, p)
       case ("out", 4):
         guard let e = End(w[1]) else { return nil }
         self = .out(e, module: w[2], port: w[3])
@@ -170,6 +187,7 @@ struct Cables: Codable, Equatable {
     switch from {
     case .player(let t, let d): return Int(GLOW_LANE_PLAYER_AT) + 4 * t + Does.allCases.firstIndex(of: d)!
     case .wave(let w, let b): return beats.firstIndex(of: b).map { Int(GLOW_LANE_WAVE_AT) + beats.count * Wave.allCases.firstIndex(of: w)! + $0 }
+    case .steer(let h, let p): return Int(GLOW_LANE_HAND_AT) + Push.allCases.count * h + Push.allCases.firstIndex(of: p)!
     case .out(let e, let module, let port):
       guard let s = stands(e, module), s.of.id == module, let n = s.of.gives.firstIndex(where: { $0.key == port }), n < Int(GLOW_SOCKETS) else { return nil }
       return Int(GLOW_SOCKETS) * s.seat + n

@@ -47,6 +47,7 @@ struct StageFrame: View {
         case .song: SongPanel(mix: l.width < 900)
         case .songs: SongsPanel()
         case .instruments: InstrumentsPanel()
+        case .steer(let place): SteerPanel(place: place)
         }
       }
     } else {
@@ -136,6 +137,7 @@ struct HeaderBar: View {
       .layoutPriority(-1)
       .accessibilityLabel("Key and speed: \(desk.keyWords()), \(Int(desk.dials.tempo.rounded())) beats a minute")
       .accessibilityHint("Your songs are here too. \(songs.name) is open.")
+      SteerHolds(short: layout.width < 1160)
       if takes.going { TakeButton() }
       if !takes.going || layout.width >= 1160 { ClickMenu() }
       Button { flip(.instruments) } label: {

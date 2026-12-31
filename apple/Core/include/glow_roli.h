@@ -29,6 +29,7 @@
 #define GLOW_ROLI_H
 #include "glowcore.h"
 #include "glow_quads.h"
+#include "glow_steer.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -95,7 +96,10 @@ int glow_pad_tick(glow_pad *p, uint32_t ms, int tracks);
    up; held for half a second, GLOW_PAD_HELD while it is still down, and no tap after it (the app makes them "the other
    face" and "record"). 0: the grid alone, and the button as ever. The chord pad is the caller's, and outlives this. */
 void glow_pad_quads(glow_pad *p, glow_quads *GLOW_NULLABLE q);
-void glow_pad_turn(glow_pad *p, int on);              /* the chord pad on it, or its grid */
+/* Steer (glow_steer.h) in the chord pad's place, for a pad that is offered one: turned over, its fingers move that one's
+   lanes. 0: the chord pad again. It is the caller's, and outlives this. */
+void glow_pad_steer(glow_pad *p, glow_steer *GLOW_NULLABLE s);
+void glow_pad_turn(glow_pad *p, int on);              /* what lies behind it on it, or its grid */
 int glow_pad_turned(const glow_pad *p);
 int glow_pad_state(const glow_pad *p);                /* GLOW_PAD_* */
 int glow_pad_shows(const glow_pad *p);                /* GLOW_SHOWS_* */

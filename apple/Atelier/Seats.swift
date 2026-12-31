@@ -18,7 +18,9 @@ struct PadSeat: View {
       let look = NoteLook(engine: engine, track: t), ink = Ink.track(t)
       Group {
         // (turned over: the chord pad; else a Lightpad's own pads, or the layout that suits the sound)
-        if model.turned.contains(t), let quads = model.quads {
+        if model.turned.contains(t), model.steering.contains(t), model.steers.indices.contains(t) {
+          SteerPad(steer: model.steers[t], place: t)
+        } else if model.turned.contains(t), let quads = model.quads {
           ChordPad(quads: quads).padding(6)
         } else if strip.instruments.contains(where: { $0.kind == .lightpad }) {
           PadsHost(seat: seat, board: board(strip, look, ink))
@@ -263,11 +265,11 @@ struct SeatLabel: View {
       }
       if seat == .keys {
         // (a tap on its side button goes to the other sound then)
-        if desk.strip(t)?.hasSecond ?? false, here.contains(where: { $0.kind == .lightpad }) { over(model.turned.contains(t)) }
+        if (desk.strip(t)?.hasSecond ?? false) || model.steering.contains(t), here.contains(where: { $0.kind == .lightpad }) { over(model.turned.contains(t)) }
         range
       } else {
         let turned = model.turned.contains(t)
-        if turned { ChordPadMenu(seat: seat) } else if !here.contains(where: { $0.kind == .lightpad }) { layout(strip) }
+        if turned, model.steering.contains(t) { SteerMenu(place: t) } else if turned { ChordPadMenu(seat: seat) } else if !here.contains(where: { $0.kind == .lightpad }) { layout(strip) }
         over(turned)
       }
     }
@@ -281,7 +283,7 @@ struct SeatLabel: View {
         .frame(width: 36, height: StageLayout.label).contentShape(Rectangle())
     }
     .buttonStyle(Dims())
-    .accessibilityLabel(turned ? "\(Seats.name(seat.rawValue)): its own pads" : "\(Seats.name(seat.rawValue)): chord pad")
+    .accessibilityLabel(turned ? "\(Seats.name(seat.rawValue)): its own pads" : "\(Seats.name(seat.rawValue)): \(model.steering.contains(seat.rawValue) ? "Steer" : "chord pad")")
   }
 
   /// A pad's layout; a kit has only its drums.
@@ -344,6 +346,7 @@ private struct ChordPadMenu: View {
         Way(words: "Pressing adds notes", on: keys.lean ?? false) { desk.turnKeys { $0.lean = !($0.lean ?? false) } }
       }
       Button("Shape as played") { desk.straighten() }
+      BehindWays(place: seat.rawValue)
     } label: {
       HStack(spacing: 5) {
         Text("Chord pad").font(.look(15)).foregroundColor(Ink.cream.color).lineLimit(1).minimumScaleFactor(0.7)
@@ -369,6 +372,8 @@ private struct SeatMenu: View {
       Button { model.move(s, to: sits ? nil : seat) } label: { if sits { Label(s.name, systemImage: "checkmark") } else { Text("\(s.name) here") } }
     }
     if seat != .keys && !model.sources.isEmpty { Button { model.swapPads() } label: { Label("Swap the two pads", systemImage: "arrow.left.arrow.right") } }
+    // (the keys on the glass have nothing behind them)
+    if seat != .keys || here.contains(where: { $0.kind == .lightpad }) { BehindWays(place: seat.rawValue) }
     Button { desk.panel = .instruments } label: { Label(model.sources.isEmpty ? "Connect an instrument" : "All instruments", systemImage: "pianokeys") }
   }
 }

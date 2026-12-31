@@ -53,9 +53,11 @@ glow_sound *GLOW_NULLABLE glow_sound_host(const uint8_t *GLOW_NONNULL sound, con
 /* Where cables come from (glowcore.h, GLOW_LANE_*), as the audio thread leaves it: for glow_agm.c. A seat's lanes are its module's to
    write, each block (glow_lane_say); when it doesn't, because it is gone or passed by, they are 0 again two blocks later. */
 #ifndef __cplusplus
-struct glow_lanes { _Atomic float v[GLOW_LANES]; uint32_t when[GLOW_SEATS], now; float at[16]; };
+struct glow_lanes { _Atomic float v[GLOW_LANES]; uint32_t when[GLOW_SEATS], now; float at[16]; _Atomic float hand[3 * GLOW_HANDS]; };
 #endif
 void glow_lane_say(glow_lanes *GLOW_NONNULL b, int seat, const float *GLOW_NONNULL v, int n);
+/* what a hand asks of its three lanes, from the screens' thread: they get there evenly */
+void glow_hand_say(glow_lanes *GLOW_NONNULL b, int hand, const float *GLOW_NONNULL v);
 
 extern const glow_engine *GLOW_NONNULL const glow_copies[];   /* copies/glow_copies.c */
 extern const int glow_copies_n;                  /* (two for each engine of one view: 2 * glow_engines()) */

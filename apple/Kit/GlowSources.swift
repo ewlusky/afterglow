@@ -187,6 +187,12 @@ extension GlowSource {
     glow_pad_turn(pad, on ? 1 : 0)
   }
 
+  /// Behind its grid lies Steer (glow_steer.h) in place of the chord pad, or the chord pad again.
+  public static func steer(_ source: GlowSource, by steer: OpaquePointer?, cable: OpaquePointer?) {
+    guard source.kind == .lightpad, let cable = cable, let pad = driver(of: source.serial, on: cable) else { return }
+    glow_pad_steer(pad, steer)
+  }
+
   private static func padDetail(_ pad: OpaquePointer) -> String {
     let words = ["off", "setting it up", "asking for its memory", "loading our grid", "saying hello", "our grid", "it took no program of ours"]
     let state = Int(glow_pad_state(pad))

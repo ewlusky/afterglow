@@ -84,16 +84,20 @@ struct HandsMain: View {
 
   private func wheel(_ t: Int) -> some View {
     let wheel = desk.wheel(app), laying = app.transport.recording == t && app.song.tracks[t].chords
+    // (made out here: a view's closure holds the desk, and one inside it can't hold it weakly)
+    let play: (ChordWheel.Spot, Bool) -> Void = { [weak desk] s, on in desk?.chord(s, on: on) }
+    let key: (Int) -> Void = { [weak desk] n in desk?.edit(.key(n)) }
+    let string: (Int, Int?) -> Void = { [weak desk] n, at in desk?.string(n, at) }
     return ChordsAndStrings(strings: wheel.inKey || desk.book.piano) {
       WheelView(wheel: wheel, ink: Ink.track(t), notes: desk.notes, arp: app.song.tracks[t].arp,
                 closed: laying ? Set(wheel.spots.filter { desk.way($0) == .cannot }.map { $0.id }) : [],
-                play: { [weak desk] s, on in desk?.chord(s, on: on) }, chosen: desk.chosen)
+                play: play, chosen: desk.chosen)
     } under: {
       if let s = desk.tuned(wheel) {
         if desk.book.piano {
-          ChordPiano(chord: s.voiced, sounding: desk.notes, ink: Ink.track(t), root: s.root, closed: laying, name: wheel.says(s)) { [weak desk] in desk?.edit(.key($0)) }
+          ChordPiano(chord: s.voiced, sounding: desk.notes, ink: Ink.track(t), root: s.root, closed: laying, name: wheel.says(s), tap: key)
         } else {
-          StringsView(ringing: desk.strings, notes: ChordStrings.notes(s), ink: Ink.track(t), root: s.root, closed: desk.stringsRest, name: wheel.says(s)) { [weak desk] in desk?.string($0, $1) }
+          StringsView(ringing: desk.strings, notes: ChordStrings.notes(s), ink: Ink.track(t), root: s.root, closed: desk.stringsRest, name: wheel.says(s), play: string)
         }
       }
     }
@@ -102,9 +106,11 @@ struct HandsMain: View {
   /// The rings go round what is held on an instrument; a finger on them holds the key's home chord.
   private func rings(_ t: Int, _ ink: Ink) -> some View {
     let on = app.song.tracks[t].arp
+    let touched: (Int, Bool) -> Void = { [weak desk] _, down in desk?.ring(on: down) }
+    let over: () -> Void = { [weak desk] in desk?.ring(on: false) }
     return ArpHost(rings: ArpRings.now(app.engine, t), ink: ink, at: { [weak app] in app?.engine?.arpSteps(track: app?.song.selected ?? 0) ?? [] }) { desk.rings = $0 }
       .opacity(on ? 1 : 0.5)
-      .overlay { if on { NearestTouch(pick: { _, _ in 0 }, changed: { [weak desk] _, down in desk?.ring(on: down) }) } }
+      .overlay { if on { NearestTouch(pick: { _, _ in 0 }, changed: touched) } }
       .accessibilityElement()
       .accessibilityLabel("The arp’s three rings")
       .accessibilityHint(on ? "Plays the home chord through the arp" : "")
@@ -112,7 +118,7 @@ struct HandsMain: View {
       .accessibilityAction {
         guard on else { return }
         desk.ring(on: true)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak desk] in desk?.ring(on: false) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2, execute: over)
       }
   }
 }

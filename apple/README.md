@@ -193,6 +193,8 @@ what decides is C in `Core/glow_roli.c` (`include/glow_roli.h`), so it is the sa
   (a joystick), a shape, six strings, an effect, and HOLD in the middle. `Kit/GlowQuads.swift` is the one thing that both a Lightpad and
   the glass play; `Look/QuadLight.swift` says where everything stands, and `Atelier/QuadPad.swift` is a view that needs nothing else of
   the stage. A loop keeps a chord's style as an event of its own (`LE_STYLE`), which the FM-1 and the web do not have: they refuse such a song.
+- **Steer** (ATELIER; `Core/glow_steer.c`, `include/glow_steer.h`) lies behind a pad in the chord pad's place when one picks it (`glow_pad_steer`): its
+  fingers move three lanes that cables come from, and no note plays. `Kit/GlowSteer.swift` is played by a Lightpad and the glass alike.
 - **A packet is read to its end.** A block in API mode tells of every touch in ROLI's own words too (its protocol's
   messages 0x10 to 0x15, a button of its own as 0x20 and 0x21), beside whatever its program makes of the touch, and a
   packet is a run of messages. Both drivers used to stop at the first such word, so what stood behind it in the same

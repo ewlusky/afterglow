@@ -4,6 +4,7 @@
 module GlowCore {
   header "glowcore.h"
   header "glow_quads.h"
+  header "glow_steer.h"
   header "glow_roli.h"
   header "glow_packs.h"
   header "glow_store.h"

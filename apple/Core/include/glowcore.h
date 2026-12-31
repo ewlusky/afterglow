@@ -226,6 +226,8 @@ int glow_fx_place(glow *g, int place);   /* GLOW_SLOT_EMPTY and on */
      GLOW_LANE_OF(seat, n)     control output n of the module in that seat: a slot, or GLOW_SEAT_PLACE + a place for effects
      GLOW_LANE_PLAYER + 4 * player + 0 how loud it is, evened out; 1 its hardest finger; 2 its furthest slide, -1 .. 1; 3 how high it plays
                                (0 at the lowest C of a piano, 1 seven octaves up; it stays where the last note was)
+     GLOW_LANE_HAND + 3 * hand + 0 how far across a pad that steers is pushed, -1 .. 1; 1 how far up; 2 how hard, 0 .. 1 (glow_steer.h).
+                               The hands: each player's pad, then the pads that sit nowhere
      GLOW_LANE_WAVE + n        waves in time with the song, -1 .. 1: GLOW_WAVES lengths of a sine (1, 2, 4, 8, 16 and 32 beats), then as
                                many of a line that rises and falls back, then of a new place at random each time
    (the waves are made where the cable ends: glow_lane_at says 0 for them) */
@@ -234,11 +236,13 @@ int glow_fx_place(glow *g, int place);   /* GLOW_SLOT_EMPTY and on */
 #define GLOW_SEATS (GLOW_SEAT_PLACE + GLOW_FX_PLACES)
 #define GLOW_LANE_OF(seat, n) (GLOW_SOCKETS * (seat) + (n))
 #define GLOW_LANE_PLAYER (GLOW_SOCKETS * GLOW_SEATS)
-#define GLOW_LANES (GLOW_LANE_PLAYER + 16)
+#define GLOW_LANE_HAND (GLOW_LANE_PLAYER + 16)
+#define GLOW_HANDS 5
+#define GLOW_LANES (GLOW_LANE_HAND + 3 * GLOW_HANDS)
 #define GLOW_LANE_WAVE GLOW_LANES
 #define GLOW_WAVES 6
 #define GLOW_LANE_END (GLOW_LANE_WAVE + 3 * GLOW_WAVES)
-enum { GLOW_LANE_PLAYER_AT = GLOW_LANE_PLAYER, GLOW_LANE_WAVE_AT = GLOW_LANE_WAVE };   /* (for Swift, which cannot read a macro made of others) */
+enum { GLOW_LANE_PLAYER_AT = GLOW_LANE_PLAYER, GLOW_LANE_HAND_AT = GLOW_LANE_HAND, GLOW_LANE_WAVE_AT = GLOW_LANE_WAVE };   /* (for Swift, which cannot read a macro made of others) */
 typedef struct glow_lanes glow_lanes;
 glow_lanes *glow_lanes_of(glow *g);      /* the engine's own, as long as it is open, also when it is opened again */
 float glow_lane_at(glow *g, int lane);   /* any thread: where it was just now, for a picture of it */

@@ -1131,6 +1131,10 @@ void glow_lane_say(glow_lanes *b, int seat, const float *v, int n)
     atomic_store_explicit(&b->v[GLOW_LANE_OF(seat, i)], x < 1.0f ? x : 1.0f, memory_order_relaxed);
   }
 }
+void glow_hand_say(glow_lanes *b, int hand, const float *v)
+{
+  for (int i = 0; i < 3; i++) atomic_store_explicit(&b->hand[3 * hand + i], v[i] > -1.0f ? v[i] < 1.0f ? v[i] : 1.0f : -1.0f, memory_order_relaxed);
+}
 /* after each block: what the players did, evened out, and the lanes of the seats that said nothing */
 static void lanes_step(glow *g)
 {
@@ -1147,6 +1151,15 @@ static void lanes_step(glow *g)
       if (a[i] < 1e-5f && a[i] > -1e-5f) a[i] = 0;
       atomic_store_explicit(&b->v[GLOW_LANE_PLAYER + 4 * t + i], a[i] > 1.0f ? 1.0f : a[i], memory_order_relaxed);
     }
+  }
+  /* (a finger's reports come every 10 ms or so: evened out over that; let go, they are back in a tenth of a second) */
+  const float with = dt / (dt + 0.010f), back = dt / (dt + 0.030f);
+  for (int i = 0; i < 3 * GLOW_HANDS; i++) {
+    const float to = atomic_load_explicit(&b->hand[i], memory_order_relaxed), is = atomic_load_explicit(&b->v[GLOW_LANE_HAND + i], memory_order_relaxed);
+    if (to == is) continue;
+    float x = is + (to - is) * (to == 0 ? back : with);
+    if (x - to < 1e-4f && to - x < 1e-4f) x = to;
+    atomic_store_explicit(&b->v[GLOW_LANE_HAND + i], x, memory_order_relaxed);
   }
   b->now++;
   for (int s = 0; s < GLOW_SEATS; s++) if (b->now - b->when[s] == 3) for (int i = 0; i < GLOW_SOCKETS; i++) atomic_store_explicit(&b->v[GLOW_LANE_OF(s, i)], 0.0f, memory_order_relaxed);
