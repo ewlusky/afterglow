@@ -261,10 +261,12 @@ static void bc_land(bc_state *st)
     if (st->env < 1.0e-30) st->env = 0.0;
 }
 
+#include "face.h"
+
 static size_t bc_size(float rate, const agm_files *files)
 {
     (void)rate; (void)files;
-    return sizeof(bc_state);
+    return sizeof(bc_state) + sizeof(bc_face);
 }
 
 static int bc_open(void *me, float rate, const agm_files *files)
@@ -274,7 +276,7 @@ static int bc_open(void *me, float rate, const agm_files *files)
     int i;
     (void)files;
     if (!st) return 0;
-    memset(st, 0, sizeof(*st));
+    memset(st, 0, sizeof(*st) + sizeof(bc_face));
     if (!(rate == rate) || rate < 8000.0f || rate > 192000.0f) rate = 48000.0f;
     st->sr = (double)rate;
     st->glide = 1.0 - exp(-(double)AGM_STEP / (0.020 * st->sr));
@@ -491,7 +493,10 @@ static void bc_render(void *me, const agm_io *io)
     }
 
     if (io->light) for (int i = 0; i < AGM_SQUARES; ++i) io->light[i] = 0.0f;
-    if (io->view) bc_scope(st, out_l, out_r, frames, io->view);
+    if (io->view) {
+        bc_scope(st, out_l, out_r, frames, io->view);
+        bc_look(st, (bc_face *)(st + 1), io);
+    }
 }
 
 AGM_EXPORT(atelier_eff_bitcrusher) = {

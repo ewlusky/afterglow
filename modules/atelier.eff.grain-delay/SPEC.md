@@ -1,4 +1,4 @@
-# atelier.eff.grain-delay - Grain Delay (module spec, version 2)
+# atelier.eff.grain-delay - Grain Delay (module spec, version 4)
 
 - **Kind:** effect (sound input -> sound output), family `echo`.
 - **Folder:** `modules/atelier.eff.grain-delay/` (`module.json`, `sounds.json`, `SPEC.md`,
@@ -154,3 +154,16 @@ Timing noise may change the named sound and percent slightly between runs. `test
 ## Moved by something else
 
 A cable can swing a knob over its whole travel many times a second. Mix and Level walk frame by frame. Time moves only the grains still to come: a grain that sounds keeps its own place and its pitch.
+
+## Face
+
+63 splinters of glass in the air, nine wide and seven high. Every grain that sounds lights the splinter at its place, and a little the ones beside it:
+across is how long ago the piece was played (0.1 to 2 seconds, as Time), up is its pitch (as Pitch). So Spread, Chord and Detune are seen as they are heard.
+Freeze covers the edges with frost. A finger in the glass sets Time (across) and Pitch (up). `src/face.h` writes into `io->view`, after the wave (0 to 63)
+and the loudness (64):
+
+| view | what |
+|---|---|
+| 65 to 127 | how brightly each splinter burns, row by row from the lowest pitch, each row from now to long ago |
+
+The pictures were modelled and rendered for this module (Blender). Nothing in `src/face.h` is read by the sound: the output of every sound is the same, sample for sample, as in version 3.
