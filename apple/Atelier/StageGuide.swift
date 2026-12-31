@@ -8,11 +8,12 @@ import Foundation
 import GlowKit
 
 enum StagePage: Int, CaseIterable {
-  case stage, bench, sound, chords, effects, loops
+  case stage, hub, bench, sound, chords, effects, loops
 
   var title: String {
     switch self {
     case .stage: return "Stage"
+    case .hub: return "Modules"
     case .bench: return "Bench"
     case .sound: return "Sound"
     case .chords: return "Chords"
@@ -42,6 +43,8 @@ enum Seats {
   static func name(_ t: Int) -> String { ["Left pad", "Keys", "Right pad", "Fourth"][min(3, max(0, t))] }
   /// Inside a sentence: "the left pad".
   static func the(_ t: Int) -> String { ["the left pad", "the keys", "the right pad", "the fourth player"][min(3, max(0, t))] }
+  /// Whose a chain of effects is: a player's, or everything's.
+  static func whole(_ chain: Int) -> String { chain >= GlowStage.tracks ? "Everything" : name(chain) }
   static func short(_ t: Int) -> String { ["left pad", "keys", "right pad", "extra"][min(3, max(0, t))] }
 }
 
@@ -288,6 +291,7 @@ enum StageGuide {
       if m.picture.strips.contains(where: { $0.loop.state != .empty }) { return Line(small: "Drag a player to mix it. Hold it to mute it.") }
       if m.played { return Line(small: LoopTalk.keepIt) }
       return Line(small: m.live.playedLast < 0 ? "Play any of them. Tap a name to change its sound." : "Tap Record and play: it becomes a loop.")
+    case .hub: return Line(small: "Tap a module, then put it on \(Seats.the(m.front)).")
     case .bench: return Line(small: m.locked ? "The lock lets you change what is here." : "Tap a module’s name to put another in its place.")
     case .sound: return Line(small: m.shown.isEmpty ? "White is what a touch or a knob adds." : m.shown)
     case .chords:

@@ -98,6 +98,13 @@ void ag_host_song(int run, float beat, int key, int scale, int root, int chord);
 /* b as above (its name, kind, colours, macros' names and gain are read). h = 0: the sound's name and colours only, for a
    copy of the engine that never plays. 1, or 0 (the slot is then empty) */
 int ag_pcm_slot_host(int slot, const agb_sound *b, const ag_host *h);
+/* Places for effects that no track has to stand for: a chain of AG_CHAIN for each player and one for everything (the last).
+   Place AG_CHAIN * (player) + n is that chain's n-th, and works before the effects that stand on tracks. An effect here has
+   no notes and no macros, and no track's mute stops it; ag_prm.fx_off passes it by, in 5 ms, and it is then not asked for
+   anything. h 0: the place is empty. 1, or 0 (it is then empty) */
+#define AG_CHAIN 4
+#define AG_FX_PLACES (AG_CHAIN * (AG_TRACKS + 1))
+int ag_fx_place(int place, const ag_host *h);
 #endif
 void ag_pcm_clear(int slot);
 #endif
@@ -167,6 +174,7 @@ typedef struct {
 #endif
 #ifdef AG_HOST_SLOTS
   int32_t fx_aim[AG_TRACKS];          /* what the effect on this track works on (ag_host.fx): 0 everything, 1 .. 4 that player */
+  uint32_t fx_off;                    /* the effects in places of their own that are passed by, a bit each (ag_fx_place) */
 #endif
 #ifdef AG_FX_LINE
   int32_t fx_line;                    /* 1: EMULSION's and WOBBLER's delays listen while they are off, so that they are full

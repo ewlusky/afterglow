@@ -139,10 +139,20 @@ final class AtelierModel: ObservableObject {
   /// What a person turned on a module's sound, by its id (the desk keeps it).
   var synthKnobs: ((String) -> [String: Double])?
   /// A hand on the copy of a module that plays a sound, while a slot has it.
-  func hand(_ sound: String) -> GlowHand? { (slots?.held ?? []).compactMap { $0 }.first { $0.id == sound }?.hand }
+  func hand(_ sound: String) -> GlowHand? { places?.hand(sound) ?? (slots?.held ?? []).compactMap { $0 }.first { $0.id == sound }?.hand }
   /// One of its knobs, now; all of every module's, as the desk has them.
   func turn(_ sound: String, row: Int, to v: Double) { hand(sound)?.turn(row, v) }
-  func wearSynthKnobs() { for case let h? in slots?.held ?? [] { h.hand?.wear(synthKnobs?(h.id) ?? [:]) } }
+  func wearSynthKnobs() {
+    for case let h? in slots?.held ?? [] { h.hand?.wear(synthKnobs?(h.id) ?? [:]) }
+    places?.wearKnobs()
+  }
+  /// The effects' own places (Chains.swift), as they should stand now. (A module this version has not is left out, and stays in the song.)
+  private var places: GlowPlaces?
+  func wear(_ chains: EffectChains) {
+    places?.wear((0..<EffectChains.places).map { p in
+      chains[p].flatMap { o in GlowLibrary.sound(o.sound, of: [], []).map { GlowPlaces.Want(key: o.key, sound: $0, on: !o.off) } }
+    })
+  }
   private var builtIn: [Choice] = []
   private var watching: [NSObjectProtocol] = []
   /// The output and buffer length the notes' waits are being counted for (`readFacts`).
@@ -205,6 +215,10 @@ final class AtelierModel: ObservableObject {
     // (a sound that some letter of the loops has stays, though nobody plays it now)
     slots.also = { [weak self] in self?.stage.map { $0.jams.sounds($0) } ?? [] }
     self.slots = slots
+    let places = GlowPlaces(engine: engine)
+    places.turned = { [weak self] key in self?.synthKnobs?(key) ?? [:] }
+    places.onFailure = { [weak self] name, error in self?.note = "\(name): \(error.localizedDescription)" }
+    self.places = places
     // (the app was ended while one was being made. What the loops have to say comes after it, and stays)
     takes.rescue()
     // (the loops come back stopped: they play on the sounds the stage has, at the tempo the desk sets)

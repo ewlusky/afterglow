@@ -1,5 +1,10 @@
 # Changes in the module kit
 
+## 31 December 2026
+
+- Effects have places of their own in Atelier: a chain of four for each player and one for everything. No player is given up for one any more.
+  A module needs no change for it. In such a place it gets no notes (CONTRACT.md, "An effect").
+
 ## 30 December 2026, later
 
 - The check warns when an effect still sounds 30 s after what came in has stopped and hardly gets quieter, with any knob at its top or bottom.

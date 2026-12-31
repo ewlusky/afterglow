@@ -349,7 +349,7 @@ private struct BenchContent<Header: View>: View {
   }
 }
 
-private extension BenchModule {
+extension BenchModule {
   /// The ones to choose from: a synth's knobs only where a synth is built in.
   static var here: [BenchModule] { allCases.filter { $0 != .synth || !GlowLibrary.instruments.isEmpty } }
 }

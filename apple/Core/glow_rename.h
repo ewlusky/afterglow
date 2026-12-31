@@ -38,6 +38,7 @@
 #define ag_fx_macro GLOW_NS(ag_fx_macro)
 #define ag_fx_name GLOW_NS(ag_fx_name)
 #define ag_fx_off GLOW_NS(ag_fx_off)
+#define ag_fx_place GLOW_NS(ag_fx_place)
 #define ag_fx_touch GLOW_NS(ag_fx_touch)
 #define ag_host_song GLOW_NS(ag_host_song)
 #define ag_kit_col GLOW_NS(ag_kit_col)

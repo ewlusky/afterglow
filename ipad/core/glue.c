@@ -203,6 +203,7 @@ static void set_one(int what, int a, float v)
 #endif
 #ifdef AG_HOST_SLOTS
   case GS_FX_AIM: ag_prm.fx_aim[a & 3] = iv < 0 || iv > AG_TRACKS ? 0 : iv; break;
+  case GS_FX_OFF: if (a >= 0 && a < AG_FX_PLACES) { if (iv) ag_prm.fx_off |= 1u << a; else ag_prm.fx_off &= ~(1u << a); } break;
 #endif
   case GS_VOICE_LIMIT: ag_voice_limit = iv; break;
 #ifdef AG_SPARE
@@ -323,6 +324,7 @@ EXPORT("g_get") float g_get(int what, int a)
 #endif
 #ifdef AG_HOST_SLOTS
   case GS_FX_AIM: return (float)ag_prm.fx_aim[t];
+  case GS_FX_OFF: return a >= 0 && a < AG_FX_PLACES ? (float)(ag_prm.fx_off >> a & 1) : 0;
 #endif
 #ifdef AG_PARTS
   case GS_PARTS_ON: return (float)ag_parts_are_on(t);
