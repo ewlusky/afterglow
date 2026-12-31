@@ -178,7 +178,8 @@ final class AtelierModel: ObservableObject {
   private var libraryRead = false
   @Published private var taken: [Int: Taken] = [:]
   /// How often a person gave each place a sound: one that was decoded meanwhile learns whether it is still wanted.
-  private var picks = [Int](repeating: 0, count: 2 * AtelierModel.tracks)
+  /// (by place and letter: what is picked in one letter leaves a sound that is on its way to another one alone)
+  private var picks = [Int: Int]()
 
   init() {
     // (under a test the app starts nothing: tests make their own engines and their own MIDI)
@@ -337,7 +338,7 @@ final class AtelierModel: ObservableObject {
     kept.replace(with: loops, old: old) { [weak self] ok in
       guard let self = self, ok, let stage = self.stage else { return done(false) }
       let next = next()
-      for t in self.picks.indices { self.picks[t] += 1 }        // (a sound still on its way was the other song's)
+      for (k, n) in self.picks { self.picks[k] = n + 1 }        // (a sound still on its way was the other song's)
       self.asked = []
       self.loadingPlace = -1
       self.loading = nil
@@ -433,10 +434,11 @@ final class AtelierModel: ObservableObject {
     return id
   }
 
-  /// The ids of the pack sounds it has, its first one's before its second's, whichever is up.
+  /// The ids of the pack sounds it has, in both its places: that of the one that is up comes first.
   func packSounds(track: Int) -> [String] {
     guard let stage = stage, let engine = engine else { return [] }
-    return [false, true].compactMap { second in
+    let up = stage.isUp(track)
+    return [up, !up].compactMap { second in
       let n = Int(engine.get(second ? GS_TWO_SOUND : GS_SOUND, track)), id = stage.pack(track, second: second)
       return n < 0 || engine.isOwn(sound: n) || id.isEmpty ? nil : id
     }
@@ -460,7 +462,7 @@ final class AtelierModel: ObservableObject {
   func takeOutSecond(track: Int) {
     guard let stage = stage, track >= 0, track < AtelierModel.tracks else { return }
     taken[track] = stage.second(track).map { Taken(second: $0, letter: stage.jams.at[track]) }
-    picks[track | 4] += 1
+    picked(track | 4)
     owed[track | 4] = nil
     stage.takeOutSecond(track: track)
     if track == self.track { choose(track: track) }
@@ -478,7 +480,7 @@ final class AtelierModel: ObservableObject {
   func putBackSecond(track: Int) {
     guard canPutBack(track), let stage = stage, let t = taken[track] else { return }
     taken[track] = nil
-    picks[track | 4] += 1
+    picked(track | 4)
     stage.putBack(t.second, track: track)
     if !t.second.pack.isEmpty {
       owed[track | 4] = t.second.pack
@@ -489,7 +491,7 @@ final class AtelierModel: ObservableObject {
   /// A sound is on its way to its second place, in the letter it is at.
   func isComingSecond(_ track: Int) -> Bool { comingHere.contains { $0.place == track | 4 } }
   /// A sound is on its way to where the track is.
-  func isLoading(_ track: Int) -> Bool { loading != nil && loadingPlace == place(track) }
+  func isLoading(_ track: Int) -> Bool { loading != nil && loadingPlace == place(track) && comingHere.contains { $0.place == loadingPlace && $0.sound.id == loading } }
   func isReturning(_ track: Int) -> Bool { returning.contains(place(track)) }
   /// The knobs of its first sound, and all of its second, whichever is up.
   func firstKnobs(_ track: Int) -> [Double]? { engine.map { e in (0..<3).map { Double(e.get(GS_MACRO, track | $0 << 2)) } } }
@@ -497,7 +499,7 @@ final class AtelierModel: ObservableObject {
   /// A person gives a track a sound: the engine's number of a built-in one, or of a pack's that the engine holds.
   func setSound(_ number: Int, track: Int) {
     guard track >= 0, track < AtelierModel.tracks else { return }
-    picks[place(track)] += 1
+    picked(place(track))
     put(number, track: track, second: stage?.atSecond[track] ?? false)
   }
 
@@ -664,16 +666,24 @@ final class AtelierModel: ObservableObject {
   /// While another is being decoded it waits its turn: the last one asked for on a track is the one that track gets.
   func play(_ sound: GlowPackSound, done: ((Int, Bool) -> Void)? = nil) {
     let place = self.place(track)
-    guard slots != nil, !coming.contains(where: { $0.place == place && $0.sound.id == sound.id }) else { return }
-    picks[place] += 1
-    let next = Asked(sound: sound, place: place, letter: stage?.jams.at[track] ?? -1, pick: picks[place], done: done), busy = decoding != nil
+    guard slots != nil, !comingHere.contains(where: { $0.place == place && $0.sound.id == sound.id }) else { return }
+    let pick = picked(place)
+    let next = Asked(sound: sound, place: place, letter: stage?.jams.at[track] ?? -1, pick: pick, done: done), busy = decoding != nil
     show(next)
     guard busy else { return load(next) }
-    asked.removeAll { $0.place == next.place }
+    asked.removeAll { $0.spot == next.spot }
     asked.append(next)
   }
   /// The sounds on their way that are still wanted, one a place at most.
-  private var coming: [Asked] { ([decoding].compactMap { $0 } + asked).filter { picks[$0.place] == $0.pick } }
+  private var coming: [Asked] { ([decoding].compactMap { $0 } + asked).filter { picks[$0.spot] == $0.pick } }
+  /// Something was picked for a place in the letter it is at: what was still on its way there is not wanted any more.
+  @discardableResult
+  private func picked(_ place: Int) -> Int {
+    let spot = AtelierModel.spot(place, stage?.jams.at[place & 3] ?? -1), n = (picks[spot] ?? 0) + 1
+    picks[spot] = n
+    return n
+  }
+  private static func spot(_ place: Int, _ letter: Int) -> Int { place | (letter + 1) << 3 }
   /// Those for the letter its player is at; one for another letter goes there.
   private var comingHere: [Asked] { coming.filter { isHere($0) } }
   private func isHere(_ a: Asked) -> Bool { a.letter < 0 || a.letter == stage?.jams.at[a.track] }
@@ -686,6 +696,7 @@ final class AtelierModel: ObservableObject {
     let done: ((Int, Bool) -> Void)?
     var track: Int { place & 3 }
     var second: Bool { place > 3 }
+    var spot: Int { AtelierModel.spot(place, letter) }
   }
   private func show(_ a: Asked) {
     loadingPlace = a.place
@@ -701,7 +712,7 @@ final class AtelierModel: ObservableObject {
       guard let self = self else { return }
       self.decoding = nil
       // (one whose track was given something else meanwhile is not read at all)
-      self.asked.removeAll { self.picks[$0.place] != $0.pick }
+      self.asked.removeAll { self.picks[$0.spot] != $0.pick }
       let next = self.asked.isEmpty ? nil : self.asked.removeFirst()
       if let next = next { self.show(next) } else {
         self.loadingPlace = -1
@@ -713,7 +724,7 @@ final class AtelierModel: ObservableObject {
         self.note = "\(sound.name): \(error.localizedDescription)"
       case .success(let number):
         self.readHeld()
-        guard self.picks[a.place] == a.pick else { return }
+        guard self.picks[a.spot] == a.pick else { return }
         if !self.isHere(a), let stage = self.stage {
           stage.jams.give(number, pack: sound.id, a.track, in: a.letter, second: a.second, fresh: a.done != nil, stage)
           return self.frame()

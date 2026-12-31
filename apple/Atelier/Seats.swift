@@ -78,15 +78,28 @@ private struct PadsHost: UIViewRepresentable {
       return (v?.board.notes ?? []).map { Float(lit[$0] ?? 0) }
     }
     v.counting = { [weak desk] in desk?.model?.picture.recording == t ? desk?.counting() ?? (0, 0) : (0, 0) }
-    v.onHeld = { [weak desk, weak v] held, _ in if !held.isEmpty, v?.played ?? false { desk?.stopShowing() } }
+    let later = context.coordinator
+    v.onHeld = { [weak desk, weak v] held, _ in
+      if !held.isEmpty, v?.played ?? false { desk?.stopShowing() }
+      if held.isEmpty, let b = later.board {
+        later.board = nil
+        v?.board = b
+      }
+    }
     desk.seat(t, v)
     return v
   }
 
   func updateUIView(_ v: PadSurface, context: Context) {
     v.chords = desk.dials.tracks[seat.rawValue].chords
-    v.board = board
+    // (other pads would let go of what is held: they come up once the fingers have left)
+    let waits = v.played && v.board.side != board.side
+    context.coordinator.board = waits ? board : nil
+    if !waits { v.board = board }
   }
+
+  final class Coordinator { var board: PadBoard? }
+  func makeCoordinator() -> Coordinator { Coordinator() }
 }
 
 private struct LayoutHost: UIViewRepresentable {
@@ -156,7 +169,14 @@ private struct KeysHost: UIViewRepresentable {
   func makeUIView(context: Context) -> KeySurface {
     let v = KeySurface()
     v.sounding = { [weak desk] in desk.map { $0.sounding($0.keysTrack) } ?? [:] }
-    v.onHeld = { [weak desk, weak v] held, _ in if !held.isEmpty, v?.played ?? false { desk?.stopShowing() } }
+    let later = context.coordinator
+    v.onHeld = { [weak desk, weak v] held, _ in
+      if !held.isEmpty, v?.played ?? false { desk?.stopShowing() }
+      if held.isEmpty, let b = later.board {
+        later.board = nil
+        v?.board = b
+      }
+    }
     desk.seat(1, v)
     return v
   }
@@ -168,11 +188,18 @@ private struct KeysHost: UIViewRepresentable {
     }
     let t = track
     v.emit = { [weak desk] s, a, b in desk?.send(s, a, b, track: t) }
-    v.board = board
+    // (from keys to drums and back while a note is held: the others come up once the fingers have left, or it would end here)
+    let waits = v.played && v.board.tiles.contains { $0.isDrum } != board.tiles.contains { $0.isDrum }
+    context.coordinator.board = waits ? board : nil
+    if !waits { v.board = board }
     if up { desk.seatAgain(1, v) }
   }
 
-  final class Coordinator { var track = 1 }
+  final class Coordinator {
+    var track = 1
+    /// The keys that wait for the fingers to leave.
+    var board: KeyBoard?
+  }
   func makeCoordinator() -> Coordinator { Coordinator() }
 }
 

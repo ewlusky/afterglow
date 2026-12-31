@@ -402,7 +402,12 @@ final class StageDesk: ObservableObject {
     guard !cables.isEmpty else { return [] }
     let at = ends(key)
     guard let of = mine(key)?.instrument?.of ?? at.first.flatMap({ self.all(at: $0).first?.of }) else { return [] }
-    return cables.wires(into: at, of: of) { self.stands($0, $1) }
+    // (what a module gives itself comes from this copy of it: a player may have two sounds of one module)
+    let own = model?.slot(of: key)
+    return cables.wires(into: at, of: of) { end, module in
+      if let seat = own, module == of.id, at.contains(end) { return (of: of, seat: seat) }
+      return self.stands(end, module)
+    }
   }
   /// (a sound may have come into another slot, or an effect into its place)
   private func wire() {
@@ -801,6 +806,7 @@ final class StageDesk: ObservableObject {
     if b.on != bench.on { folded = false }
     bench = b
     bench.keep(in: .standard)
+    leaveEmpties()
     speak()
   }
   func fold(_ on: Bool) {
