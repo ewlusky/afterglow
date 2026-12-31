@@ -172,10 +172,15 @@ all the time, with that sound in `in[0]` and `in[1]`, whether or not a note is h
   note you start, also at `AGM_STOP` and `AGM_QUIET`.
 - Control outputs: write one value per `render`.
 - **A cable** goes from a lane to a knob, with a depth from -1 to 1 of the knob's travel. Lanes are every control output of every module, what
-  each player does (how loud it is, press, slide, how high it plays) and waves in time with the song (a swing, a rise, chance; 1 to 32 beats). One
-  module takes 16. The app follows a lane over about 5 ms, so your output may jump, as an envelope's start does; its knob's place stays yours.
+  each player does (how loud it is, press, slide, how high it plays), waves in time with the song (a swing, a rise, chance; 1 to 32 beats) and a pad that
+  steers (below). One module takes 16. Lanes on one knob add up, and stop at its ends. The app follows a lane over about 5 ms, so your output may jump, as an envelope's start does; its knob's place stays yours.
   Only knobs that turn smoothly take one, not `bool`, `enum` or `count`. Players see a control output by its `name`, so say what it follows:
   "Loudness", "Each cut". `"min": 0` or `-1` tells them which way it goes. Cables between sound sockets are not there yet.
+- **Steer:** a Lightpad, or a pad on the screen, can move knobs in place of playing notes. Sideways and up are lanes from -1 to 1, press from 0 to 1,
+  and the player picks a knob of any module for each. You write nothing for it, and can't tell it from another cable. It is the hardest thing a knob
+  meets: a finger may cross its whole range in a tenth of a second, a new place comes about every 10 ms, and lifting brings it back as fast. The app
+  draws lines between the places, you get `AGM_KNOB` in nearly every block, and the sound has to follow without steps or crackle. What goes well under
+  a finger is what `main` is for: a knob one hears over its whole travel, not one that only does something in its last tenth.
 
 ### Faces: `faces`
 

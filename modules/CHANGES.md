@@ -1,5 +1,10 @@
 # Changes in the module kit
 
+## 31 December 2026, evening
+
+- A pad can steer: a finger on it moves the knobs a player picks, in place of playing notes. No module needs a change for it. CONTRACT.md, under
+  "Sockets", says what a knob goes through then.
+
 ## 31 December 2026, later
 
 - A player can have two sounds and flip between them. No module needs a change for it. CONTRACT.md, "One copy, from start to end", says what a copy
