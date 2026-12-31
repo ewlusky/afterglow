@@ -4,6 +4,7 @@
 // SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
 
 import SwiftUI
+import GlowCore
 import GlowKit
 
 struct ModuleBack: View {
