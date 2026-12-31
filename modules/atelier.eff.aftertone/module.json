@@ -1,0 +1,49 @@
+{
+  "id": "atelier.eff.aftertone",
+  "kind": "effect",
+  "family": "echo",
+  "name": "Aftertone",
+  "version": 1,
+  "about": "Not described yet.",
+  "tags": ["echo"],
+  "caps": { "abi": 1, "loadQ8": 4, "loadFrom": "guess" },
+  "rows": [
+    { "key": "time", "index": 0, "name": "Time", "def": 330, "min": 20, "max": 1500, "unit": "ms", "curve": "log", "main": true },
+    { "key": "again", "index": 1, "name": "Again", "def": 0.4, "min": 0, "max": 0.95, "unit": "norm", "main": true },
+    { "key": "tone", "index": 2, "name": "Tone", "def": 5000, "min": 300, "max": 16000, "unit": "hz", "curve": "log", "main": true },
+    { "key": "tape", "index": 3, "name": "Tape", "def": 0, "min": 0, "max": 1, "unit": "bool", "main": false },
+    { "key": "mix", "index": 4, "name": "Mix", "def": 0.35, "min": 0, "max": 1, "unit": "norm", "main": true },
+    { "key": "level", "index": 5, "name": "Level", "def": 0, "min": -24, "max": 6, "unit": "db", "main": false }
+  ],
+  "ports": [
+    { "key": "in", "name": "In", "kind": "sound", "dir": "in" },
+    { "key": "out", "name": "Out", "kind": "sound", "dir": "out" }
+  ],
+  "faces": {
+    "panel": [
+      { "name": "Echo", "sections": [
+        { "name": "Echo", "items": [ { "as": "knob", "row": "time" }, { "as": "knob", "row": "again" }, { "as": "knob", "row": "tone" }, { "as": "switch", "row": "tape" } ] },
+        { "name": "Out", "items": [ { "as": "knob", "row": "mix" }, { "as": "knob", "row": "level" } ] }
+      ] }
+    ],
+    "lightpad": { "as": "field", "x": "time", "y": "again" }
+  },
+  "look": {
+    "colors": { "back": "#10141c", "panel": "#1a2130", "ink": "#eef3ff", "accent": "#ff8f5c", "glow": "#ffd2b8" },
+    "knob": "arc",
+    "letters": "plain",
+    "face": {
+      "height": 430,
+      "art": "art/face.svg",
+      "items": [
+        { "as": "curve", "view": [0, 64], "draw": "ring", "x": 330, "y": 40, "w": 340, "h": 340, "color": "#ffd2b8", "glow": true },
+        { "as": "knob", "row": "time", "x": 60, "y": 60, "w": 150, "h": 150 },
+        { "as": "knob", "row": "again", "x": 110, "y": 260, "w": 110, "h": 110 },
+        { "as": "knob", "row": "tone", "x": 780, "y": 60, "w": 150, "h": 150 },
+        { "as": "knob", "row": "mix", "x": 700, "y": 270, "w": 90, "h": 90 },
+        { "as": "knob", "row": "level", "x": 800, "y": 270, "w": 90, "h": 90 },
+        { "as": "switch", "row": "tape", "x": 900, "y": 270, "w": 90, "h": 90 }
+      ]
+    }
+  }
+}
