@@ -293,7 +293,8 @@ Atelier is meant to have dozens.
 - Several of a kind are welcome, such as five drum machines. Each has its own id and stands in the same `family`.
 - **Swapping while playing:** the app opens the new copy beside the old one and switches on the bar. The old one gets its note offs, rings out, and
   is closed. Its loops and cables stay with the slot.
-- **Before a scene starts,** the app adds up load and memory of its modules and says so if it is too much. Those copies are opened before the switch.
+- **What it all costs together** is measured while it plays: Atelier's Sounds page shows the share of its time that the sound engine uses, and how
+  often it came too late. `sh apple/Core/test/load.sh` tells beforehand, on a computer, what each module adds and what full songs cost.
 - If a song's module or pack is missing, its place stays, with its name, and the loops are kept.
 - iPadOS lets no app download new code. So a new module comes with a new version of the app. New sounds for it can come any time, as a pack.
 
