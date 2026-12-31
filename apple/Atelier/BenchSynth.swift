@@ -42,7 +42,7 @@ struct BenchSynth: View {
               .accessibilityLabel("Every knob as the sound came")
           }
           if let f = face, at == 0 {
-            SynthFace(s: s, face: f, ink: ink, words: words).frame(maxWidth: .infinity, maxHeight: .infinity)
+            SynthFace(s: s, face: f, ink: ink, words: words, under: desk.synthFace).frame(maxWidth: .infinity, maxHeight: .infinity)
           } else if screens.indices.contains(at - first) {
             SynthKnobRows(s: s, screen: screens[at - first], ink: ink, words: words)
           }

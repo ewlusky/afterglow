@@ -12,6 +12,8 @@ struct SynthFace: View {
   let face: GlowInstrument.Face
   let ink: Ink
   let words: RGB
+  /// It lies under the same face, opened large: nothing on it moves.
+  var under = false
 
   /// How large a drawing stands in a room, and whether a finger can still turn its smallest knob.
   static func scale(_ f: GlowInstrument.Face, width: Double, height: Double) -> Double { max(0, min(width / 1000, height / f.height)) }
@@ -50,7 +52,7 @@ struct SynthFace: View {
 
   /// Drawn again thirty times a second with the numbers the module writes.
   private func moving<What: View>(_ what: @escaping ([Float]) -> What) -> some View {
-    TimelineView(.animation(minimumInterval: 1.0 / 30)) { _ in what(now()) }
+    TimelineView(.animation(minimumInterval: 1.0 / 30, paused: under)) { _ in what(now()) }
   }
   private func now() -> [Float] {
     guard let hand = desk.model?.hand(s.id) else { return [] }
