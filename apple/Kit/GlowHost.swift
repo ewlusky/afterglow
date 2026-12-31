@@ -74,8 +74,8 @@ public final class GlowHost {
   /// `start` has not come to its end yet: nothing else makes the sound meanwhile.
   private var starting = false
   /// How long `start` waits between two tries, in seconds, and what a test puts in place of opening the session.
-  var triesEvery = 2.0
-  var opens: (() throws -> Void)?
+  public var triesEvery = 2.0
+  public var opens: (() throws -> Void)?
   /// iOS's audio was lost while it was being built: it is built once more when that is done.
   private var lostMeanwhile = false
   private var inBackground = false
