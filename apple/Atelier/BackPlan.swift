@@ -189,9 +189,15 @@ struct BackHand {
   mutating func down(_ u: BackPlan.Under?, _ p: BackPlan.Spot, source: (Int, Int) -> Cables.From, row: (Int) -> String?, _ c: inout Cables) -> Bool {
     guard !busy else { return true }
     switch u {
-    case .plug(let i): held = (i, p)
+    case .plug(let i):
+      // (while a tapped socket waits, a plug is its knob: a second cable goes in beside the first)
+      if let f = armed, c.all.indices.contains(i) {
+        armed = nil
+        return put(f, c.all[i].row, 0.4, &c)
+      }
+      held = (i, p)
     case .source(let r, let n):
-      picked = nil
+      forget()
       pull = Pull(from: source(r, n), depth: 0.4, at: p, old: nil)
     case .knob(let n):
       guard let key = row(n) else { break }

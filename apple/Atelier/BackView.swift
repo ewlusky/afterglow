@@ -10,7 +10,10 @@ import GlowKit
 struct ModuleBack: View {
   @EnvironmentObject private var model: AtelierModel
   @EnvironmentObject private var desk: StageDesk
-  @Environment(\.accessibilityVoiceOverEnabled) private var spoken
+  @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+  @Environment(\.accessibilitySwitchControlEnabled) private var switches
+  /// Who can't see or can't point gets the list: the plate is one picture to them.
+  private var spoken: Bool { voiceOver || switches }
   @Environment(\.accessibilityReduceMotion) private var calm
   let end: Cables.End
   let of: GlowInstrument
@@ -288,7 +291,7 @@ struct ModuleBack: View {
   @ViewBuilder private func foot(_ plan: BackPlan, _ groups: [BackGroup], pages: Int) -> some View {
     let f = plan.foot
     VStack(alignment: .leading, spacing: 6) {
-      if let i = hand.picked, desk.cables.all.indices.contains(i) { line(i, plan, groups) } else {
+      if let i = hand.picked, desk.cables.into(end, of.id).contains(i) { line(i, plan, groups) } else {
         HStack(spacing: 10) {
           Text(hand.pull?.moved == true ? "Drop it on a knob, or let go to leave it out." : hand.armed != nil ? "Now tap the knob it goes to." : "Pull a cable from a socket to a knob. Turn a ring to say how far.")
             .font(.look(15)).foregroundColor(Ink.cream.color).lineLimit(2).minimumScaleFactor(0.8)
