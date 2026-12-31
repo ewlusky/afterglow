@@ -866,6 +866,12 @@ static void test_stage(void)
     glow_view_at(r.g, 1, 0); crun(&r, two, 2, 1500);
     OK(holds(r.g, 1, left, &moved) && moved == 5 && left->cfg[20] == 5, "the left pad given the first track: it has that grid, a 5 x 5 now");
     glow_view_at(r.g, 1, 3); crun(&r, two, 2, 1500); }
+  { /* the two change places, at once and after the app stood still for longer than it waits before it links a pad anew */
+    glow_view_at(r.g, 1, 1); glow_view_at(r.g, 2, 3); crun(&r, two, 2, 500);
+    const int at_once = holds(r.g, 1, left, 0) && holds(r.g, 2, right, 0) && left->cfg[20] == 5 && right->cfg[20] == 4;
+    r.now += 3500; glow_view_at(r.g, 1, 3); glow_view_at(r.g, 2, 1); crun(&r, two, 2, 5000);
+    OK(at_once && holds(r.g, 1, left, 0) && holds(r.g, 2, right, 0) && left->cfg[20] == 4 && right->cfg[20] == 5 && !left->bad[0] && !right->bad[0],
+       "the two change places: each has the other's grid within half a second, and within five when the app had stood still for 3.5 s"); }
   { a.sided = b.sided = 0; r.sides = 0;
     fp_press(right, 1); crun(&r, two, 2, 80); fp_press(right, 0); crun(&r, two, 2, 600);
     OK(r.sides == 1 && !a.sided && b.sided == 1 << place_of(&b, RIGHT), "the right pad's side button is the right pad's: the app is told whose it was"); }
