@@ -306,6 +306,12 @@ static void switched_steps_click(void) {
       ref = after;
     }
     done(&c);
+    for (int i = 0; i < nv && worst > 0; i++) {                   /* a sound with beats or gaps of its own has such edges without any switching */
+      if (N_SOUND_IN) { if (!sine_copy(&c, s)) return; } else { if (!make(&c, s, 48000, 0, 0)) return; c.playing = 0; say(&c, AGM_STOP, 0, 0, 0); }
+      say(&c, AGM_KNOB, 0, r, v[i]); if (!N_SOUND_IN && N_NOTES_IN) on(&c, 1, chord_key(3), 0.8f);
+      h[0] = h[1] = 0; rough(&c, h, 300); if (worst <= 4 * rough(&c, h, 675 * nv) + 0.02f * top) worst = 0;
+      done(&c);
+    }
     if (worst > 0) { bad[nbad] = r; how[nbad] = worst; nbad++; }
   }
   if (!nbad) return;
