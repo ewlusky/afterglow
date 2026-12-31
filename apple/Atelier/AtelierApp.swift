@@ -789,6 +789,13 @@ final class AtelierModel: ObservableObject {
   }
   private var jamsAsked: Set<String> = []
 
+  /// How much memory the sounds take, in a sentence.
+  var memoryWords: String {
+    guard let s = slots else { return "" }
+    let mb = 1_048_576, left = GlowSlots.left()
+    return "The sounds take \(s.bytes / mb) MB of \(s.limit / mb) MB." + (left > 0 ? " iPadOS leaves the app \(left / mb) MB more." : "")
+  }
+
   /// What the slots hold, for the sound pickers and the library's ticks.
   private func readHeld() {
     let all = (slots?.held ?? []).compactMap { $0 }

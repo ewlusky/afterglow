@@ -1628,6 +1628,20 @@ final class DeskTests: XCTestCase {
     XCTAssertEqual(c.into(.player(1), synth.id).count, Cables.most)
   }
 
+  /// An effect put in place of another, the newest in the song, is another one: a cable into the old one goes with it.
+  func testAReplacedEffectLosesItsCables() throws {
+    var chains = EffectChains()
+    chains.put("a", at: 1)
+    chains.put("b", at: 5)
+    let old = try XCTUnwrap(chains[5]).tag
+    var cables = Cables()
+    XCTAssertTrue(cables.put(Cables.One(from: .wave(.sine, 4), to: .effect(old), module: "m", row: "r", depth: 0.5)))
+    chains.put("c", at: 5)
+    XCTAssertNotEqual(chains[5]?.tag, old)
+    cables.stay(with: chains)
+    XCTAssertTrue(cables.isEmpty)
+  }
+
   /// A song from before there were cables opens as it was, with none; and one whose cables make no sense still opens.
   func testAnOlderSongHasNoCables() throws {
     let engine = try XCTUnwrap(GlowEngine()), stage = GlowStage(engine: engine, keep: nil)
