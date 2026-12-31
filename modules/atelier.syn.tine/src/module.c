@@ -71,6 +71,13 @@ typedef struct {
   uint32_t rng, age;
 } Voice;
 
+#define F_TINES 66                   /* view 66 to 80: how much each drawn tine rings */
+#define F_RINGS 81                   /* view 81 to 92: the rings that run over the pool from a strike */
+#define F_METAL 93                   /* view 93 to 100: how loud, on the metal chosen */
+#define DROPS 8
+static const int TK[15] = { 48, 50, 52, 53, 55, 57, 59, 60, 62, 64, 65, 67, 69, 71, 72 };   /* the keys of the drawn tines */
+typedef struct { float tine[15], force[DROPS], since[DROPS]; int next; } Face;
+
 typedef struct {                     /* one copy: nothing that changes lives outside it */
   float rate, knob[K_N];
   float tone, ring, shim, width, level, wobd, loud, box, buzz;    /* smoothed knobs */
@@ -79,9 +86,11 @@ typedef struct {                     /* one copy: nothing that changes lives out
   Voice v[VOICES];
   uint32_t age;
   int quiet, newest;
+  Face face;                         /* what the drawing shows; the sound never reads it */
 } Me;
 
 static float clampf(float x, float lo, float hi) { if (!(x >= lo)) return lo; if (x > hi) return hi; return x; }
+static int abs_(int x) { return x < 0 ? -x : x; }
 static float w1(float x) { x -= floorf(x); return x; }
 static float walk(float sec, float rate, int n) { return 1 - expf(-(float)n / (sec * rate)); }
 static float tsin(const Me *m, float ph) {       /* a sine from the table: ph already wrapped to 0..1 */
@@ -122,6 +131,8 @@ static void say(void *me, const agm_event *e) {
       v->pan = clampf((e->index - 60) / 26.0f, -1, 1) * 0.75f;   /* low notes left, high right, like the face of a kalimba */
       v->flash = v->strike; if (!again) { v->g = 0; v->e = -9; v->lean = 0; v->rat = v->last = 0; }   /* a stolen voice keeps walking where it was */
       m->newest = (int)(v - m->v);
+      m->face.force[m->face.next] = v->strike; m->face.since[m->face.next] = 0;    /* a drop in the pool of the face */
+      m->face.next = (m->face.next + 1) % DROPS;
       float hz = clampf(440 * exp2f((v->key + clampf(m->knob[K_PITCH], -24, 24) - 69) / 12), 8, 9000);
       if (!again) v->hz = hz;                    /* a new note starts on its pitch; a stolen one walks there */
       float tone = clampf(m->knob[K_TONE], 0, 1);
@@ -312,6 +323,39 @@ static void step(Me *m, float *l, float *r) {     /* AGM_STEP frames: all the sl
   m->loud += (clampf(power * 0.25f, 0, 1) - m->loud) * walk(0.06f, m->rate, AGM_STEP);
 }
 
+static int tine_of(int key) {        /* the drawn tine nearest to a key; keys above and below come back by octaves */
+  int best = 0;
+  while (key > 73) key -= 12;
+  while (key < 47) key += 12;
+  for (int i = 1; i < 15; i++) if (abs_(TK[i] - key) < abs_(TK[best] - key)) best = i;
+  return best;
+}
+
+static void face_draw(Me *m, int frames, float *view) {
+  Face *f = &m->face;
+  float t = (float)frames / m->rate, now[15] = { 0 }, slow = 1 - expf(-t / 0.05f);
+  for (int n = 0; n < VOICES; n++) if (m->v[n].sounding) {
+    int i = tine_of(m->v[n].key);
+    float p = m->v[n].pw * 0.45f;
+    p = p / sqrtf(1 + p * p);
+    if (p > now[i]) now[i] = p;
+  }
+  for (int i = 0; i < 15; i++) {
+    f->tine[i] += (now[i] > f->tine[i] ? 1 : slow) * (now[i] - f->tine[i]);
+    view[F_TINES + i] = f->tine[i];
+  }
+  for (int i = 0; i < DROPS; i++) if (f->force[i] > 0) {
+    f->since[i] += t;
+    if (f->since[i] > 3) { f->force[i] = 0; continue; }
+    for (int j = 0; j < 12; j++) {               /* seven rings in a second, fading as they go */
+      float d = ((float)j + 0.8f - 7 * f->since[i]) * (1 / 1.1f);
+      view[F_RINGS + j] += f->force[i] * expf(-d * d - 0.9f * f->since[i]);
+    }
+  }
+  for (int j = 0; j < 12; j++) view[F_RINGS + j] = clampf(view[F_RINGS + j], 0, 1);
+  view[F_METAL + (int)clampf(m->knob[K_METAL], 0, 7)] = clampf(m->loud, 0, 1);
+}
+
 static void render(void *me, const agm_io *io) {
   Me *m = me;
   for (int f = 0; f < io->frames; f += AGM_STEP) step(m, io->out[0] + f, io->out[1] + f);
@@ -342,6 +386,8 @@ static void render(void *me, const agm_io *io) {
     }
     io->view[64] = m->loud;
     io->view[65] = clampf(v->flash, 0, 1);
+    for (int i = 66; i < AGM_VIEW; i++) io->view[i] = 0;
+    face_draw(m, io->frames, io->view);
   }
   for (int i = 0; i < VOICES; i++) if (m->v[i].sounding) return;
   m->quiet = 0;                                    /* all silent: ready for the next note */
