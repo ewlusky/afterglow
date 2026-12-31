@@ -1,4 +1,4 @@
-# atelier.eff.chorus - Chorus (module spec, version 2)
+# atelier.eff.chorus - Chorus (module spec, version 3)
 
 Effect, family `motion`. MIT, Copyright (c) 2026 Evan (ewlusky). C11 with the standard library only; no samples, no
 presets of anyone's. A clean-room chorus.
@@ -30,6 +30,20 @@ leaves one moving voice.
 - Drift: a new place every one to three seconds, smoothed twice with 0.7 s, from a seed that AGM_QUIET sets again.
 - Rows walk to their new value in about 20 ms, worked out once in 32 frames. Output is held within 15.999; what is not a number counts as 0.
 - AGM_QUIET empties everything.
+
+## Face
+
+Northern lights over a lake. Every voice is a curtain that sways as far as that voice's delay does; Voices at Six brings three more in other colours, and
+Vibrato leaves one. The sound as it came is the moon's light on the water. A finger in the sky sets Speed (across) and Depth (up). What `src/face.h` writes
+into `io->view`, after the wave (0 to 63) and the loudness (64):
+
+| view | what |
+|---|---|
+| 65 to 118 | six curtains, nine pictures each from as far left as a voice sways to as far right: how brightly each shines, so that two next to each other share a place between them |
+| 119 | the light on the water |
+
+The pictures were made for this module (drawn by a program; dials and frames modelled and rendered in Blender). Nothing in `src/face.h` is read by the sound:
+the output of every sound is the same, sample for sample, as in version 2.
 
 ## Changes
 
