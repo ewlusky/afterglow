@@ -1,0 +1,58 @@
+// ATELIER for the iPad – a player's two sounds (GlowStage.Second): which of them the fingers play, and the way to a second one.
+// A tap on a Lightpad's side button goes from one to the other too.
+// SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
+
+import SwiftUI
+import GlowKit
+
+/// The two places, over the sounds that go into them: the one that is lit gets the sound that is picked next.
+struct TwoPlaces: View {
+  @EnvironmentObject private var model: AtelierModel
+  @EnvironmentObject private var desk: StageDesk
+  let track: Int
+
+  var body: some View {
+    let s = desk.strip(track), at = s?.atSecond ?? false, has = s?.hasSecond ?? false, ink = Ink.track(track)
+    HStack(spacing: 6) {
+      Button { desk.flip(track, toSecond: false) } label: { Text("1") }
+        .buttonStyle(Chip(on: !at, fill: ink.button, size: 16, wide: false, round: 16, padding: 16)).fixedSize()
+        .accessibilityLabel("First sound")
+        .accessibilityAddTraits(at ? [] : .isSelected)
+      Button { desk.flip(track, toSecond: true) } label: {
+        HStack(spacing: 5) {
+          Text("2")
+          if !has { Image(systemName: "plus").font(.system(size: 12, weight: .bold)) }
+        }
+      }
+      .buttonStyle(Chip(on: at, fill: ink.button, size: 16, wide: false, round: 16, padding: 16)).fixedSize()
+      .accessibilityLabel(has ? "Second sound" : "Add a second sound")
+      .accessibilityAddTraits(at ? .isSelected : [])
+      if at && has {
+        Button { model.takeOutSecond(track: track) } label: {
+          Image(systemName: "minus.circle").font(.system(size: 18, weight: .semibold)).foregroundColor(Ink.quiet.color).frame(width: 44, height: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(Dims())
+        .accessibilityLabel("Take the second sound out")
+      } else if at { Text("Pick its second sound").font(.look(15, .medium)).foregroundColor(ink.say.color).lineLimit(1).minimumScaleFactor(0.7) }
+    }
+  }
+}
+
+/// Over a seat: which of its two sounds is up. A tap goes to the other one.
+struct FlipButton: View {
+  @EnvironmentObject private var desk: StageDesk
+  let track: Int
+
+  var body: some View {
+    let up = desk.strip(track)?.second ?? false, ink = Ink.track(track)
+    Button { desk.flip(track) } label: {
+      HStack(spacing: 3) {
+        Text("1").foregroundColor((up ? Ink.dim : ink.hot).color)
+        Text("2").foregroundColor((up ? ink.hot : Ink.dim).color)
+      }
+      .font(.look(16)).frame(width: 40, height: StageLayout.label).contentShape(Rectangle())
+    }
+    .buttonStyle(Dims())
+    .accessibilityLabel(up ? "Second sound. To the first" : "First sound. To the second")
+  }
+}

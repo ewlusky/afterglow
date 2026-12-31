@@ -215,6 +215,8 @@ struct SeatLabel: View {
       }
       .accessibilityLabel("\(Seats.name(t)): \(here.isEmpty ? "played on the screen" : here.map { $0.name }.joined(separator: ", "))")
       Spacer(minLength: 0)
+      let mine = seat == .keys ? desk.keysTrack : t
+      if desk.strip(mine)?.hasSecond ?? false { FlipButton(track: mine) }
       if seat == .keys { range } else {
         let turned = model.turned.contains(t)
         if turned { ChordPadMenu(seat: seat) } else if !here.contains(where: { $0.kind == .lightpad }) { layout(strip) }

@@ -10,6 +10,7 @@ import GlowCore
 
 /// An instrument's knobs, chords and arp.
 struct PlayerDials: Equatable, Codable {
+  /// Of the sound the fingers play: its second one, when that is up (GlowStage.flip).
   var knobs = [0.5, 0.5, 0.5]
   var chords = false
   /// 0: the key's own chord on every note; else major, minor ... (g_chord_type_name).
@@ -41,7 +42,7 @@ extension PlayerDials {
   init(reading engine: GlowEngine, track t: Int) {
     self.init()
     func number<W: BinaryInteger>(_ what: W) -> Int { Int(engine.get(what, t)) }
-    knobs = (0..<3).map { Double(engine.get(GS_MACRO, t | $0 << 2)) }
+    knobs = (0..<3).map { Double(engine.get(GS_NOW_MACRO, t | $0 << 2)) }
     chords = number(GS_CH_ON) != 0
     type = number(GS_CH_TYPE)
     shape = number(GS_CH_CPLX)
@@ -62,7 +63,7 @@ extension PlayerDials {
   func put(on engine: GlowEngine, track t: Int, over o: PlayerDials? = nil) {
     func set<W: BinaryInteger, V: Equatable>(_ what: W, _ v: V, _ was: V?, _ told: Float) { if v != was { engine.set(what, t, told) } }
     func flag(_ b: Bool) -> Float { b ? 1 : 0 }
-    for i in 0..<3 where knobs[i] != o?.knobs[i] { engine.set(GS_MACRO, t | i << 2, Float(knobs[i])) }
+    for i in 0..<3 where knobs[i] != o?.knobs[i] { engine.set(GS_NOW_MACRO, t | i << 2, Float(knobs[i])) }
     set(GS_CH_ON, chords, o?.chords, flag(chords))
     set(GS_CH_TYPE, type, o?.type, Float(type))
     set(GS_CH_CPLX, shape, o?.shape, Float(shape))

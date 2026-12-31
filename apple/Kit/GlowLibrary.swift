@@ -854,7 +854,7 @@ public final class GlowSlots {
   public private(set) var held: [Held?]
   /// The samples of all slots together stay under this while a slot that no track plays can make way.
   public var limit = GlowSlots.room()
-  /// How many tracks the app has: what their GS_SOUND says is never taken away.
+  /// How many tracks the app has: what their GS_SOUND and GS_TWO_SOUND say is never taken away.
   public var tracks = 4
   /// Sounds that must stay though no track plays them now, by the engine's numbers (GlowJams.sounds).
   public var also: (() -> Set<Int>)?
@@ -917,7 +917,7 @@ public final class GlowSlots {
   private func playing() -> Set<Int> {
     let base = engine.builtinCount
     var busy = Set<Int>()
-    for t in 0..<tracks { busy.insert(Int(engine.get(GS_SOUND, t)) - base) }
+    for t in 0..<tracks { for place in [GS_SOUND, GS_TWO_SOUND] { busy.insert(Int(engine.get(place, t)) - base) } }
     for n in also?() ?? [] { busy.insert(n - base) }
     return busy
   }

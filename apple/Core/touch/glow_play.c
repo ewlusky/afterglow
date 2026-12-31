@@ -62,7 +62,7 @@ static void send(glow_play *p, const glow_lay_event *ev, int n)
     case GLOW_E_SLIDE: { const int s = (int)floorf(64.0f + (e->v - 0.5f) * 126.0f + 0.5f); if (v->on && s != v->slide) midi(p, id, 0xB0, 74, s); v->slide = s; break; }
     case GLOW_E_PRESS: { const int s = seven(e->v); if (v->on && s != v->press) midi(p, id, 0xD0, s, 0); v->press = s; break; }
     case GLOW_E_CONTROL:
-      if (e->control < HOLD) glow_set(p->g, GS_MACRO, (e->tag & 3) | e->control << 2, e->v);
+      if (e->control < HOLD) glow_set(p->g, GS_NOW_MACRO, (e->tag & 3) | e->control << 2, e->v);
       else {
         const int on = e->v > 0.5f;
         glow_post(p->g, GLOW_PORT_SCREEN, 0, PE_SUSTAIN, on, 0);
@@ -92,7 +92,7 @@ int glow_play_follow(glow_play *p, int track, int made, int hold)
 {
   const glow_engine *e = p->e;
   const int t = track < 0 ? 0 : track > 3 ? 3 : track;
-  const int s = (int)e->g_get(GS_SOUND, t), kit = e->names.g_sound_is_kit(s), cat = e->names.g_sound_cat(s);
+  const int s = (int)e->g_get(GS_NOW_SOUND, t), kit = e->names.g_sound_is_kit(s), cat = e->names.g_sound_cat(s);
   /* (a layout's number is its category's: glow_layout.h. A sound filed under the drums that is no kit has notes) */
   const int own = cat >= 0 && cat < CAT_DRUMS ? cat : GLOW_MADE_KEYS;
   const int m = kit ? GLOW_MADE_DRUMS : made >= 0 && made < GLOW_MADE_N ? made : own;
@@ -118,7 +118,7 @@ int glow_play_follow(glow_play *p, int track, int made, int hold)
     glow_lay_set(&p->lay, &GLOW_MADE[m], &k);
     p->shown = 1; p->made = m; p->key = k;
   }
-  for (int i = 0; i < HOLD; i++) glow_lay_show(&p->lay, i, e->g_get(GS_MACRO, t | i << 2));
+  for (int i = 0; i < HOLD; i++) glow_lay_show(&p->lay, i, e->g_get(GS_NOW_MACRO, t | i << 2));
   /* a pedal just tapped is as it was tapped until the engine says the same: its picture is a few milliseconds old */
   if (hold >= 0) {
     if (p->hold_wait && (hold != 0) != p->hold) p->hold_wait--;

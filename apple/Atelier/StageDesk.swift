@@ -11,7 +11,13 @@ import GlowCore
 
 final class StageDesk: ObservableObject {
   @Published var page = StagePage.stage { didSet { if page != oldValue { left(oldValue) } } }
-  @Published var panel: StagePanel? { didSet { if panel != oldValue { quiet() } } }
+  @Published var panel: StagePanel? {
+    didSet {
+      guard panel != oldValue else { return }
+      quiet()
+      if oldValue == .sounds { leaveEmpty() }
+    }
+  }
   /// The player in front: the one tapped last, or on the stage the one somebody plays. Its sound, chords and Record are
   /// what the screens are about.
   @Published private(set) var front = 1
@@ -199,10 +205,18 @@ final class StageDesk: ObservableObject {
     keepSoon()
   }
 
+  /// The settings as they are kept: the knobs in them are the first sound's (the stage keeps the second's: GlowStage.Second).
+  private var keptDials: Dials {
+    var d = dials
+    for t in 0..<GlowStage.tracks { d.tracks[t].knobs = model?.firstKnobs(t) ?? d.tracks[t].knobs }
+    return d
+  }
+
   private func keepSoon() {
     kept?.cancel()
     let w = DispatchWorkItem { [weak self] in
-      self?.dials.keep(in: .standard)
+      self?.keptDials.keep(in: .standard)
+      self?.model?.stage?.keepSeconds()
       self?.synthKnobs.keep(in: .standard)
       self?.cables.keep(in: .standard)
     }
@@ -214,7 +228,8 @@ final class StageDesk: ObservableObject {
   func rest() {
     kept?.cancel()
     if ready {
-      dials.keep(in: .standard)
+      keptDials.keep(in: .standard)
+      model?.stage?.keepSeconds()
       synthKnobs.keep(in: .standard)
       cables.keep(in: .standard)
       jam.keep()
@@ -493,7 +508,7 @@ final class StageDesk: ObservableObject {
     letGo()
     model.setSound(GlowEngine.punchIns, track: t)
     model.setMuted(false, track: t)
-    fresh(t)
+    fresh(t, atSecond(t))
   }
 
   /// Which of the dice's sixteen patterns they play: the player's own, else the screen's.
@@ -567,6 +582,7 @@ final class StageDesk: ObservableObject {
     guard t != front, t >= 0, t < GlowStage.tracks else { return }
     stopShowing()
     letGo()
+    leaveEmpty()
     front = t
     shown = ""
     model?.choose(track: t)
@@ -640,16 +656,17 @@ final class StageDesk: ObservableObject {
     return SoundShelf.own(model?.engine?.soundName(strip(t)?.sound ?? 0) ?? "")
   }
 
-  /// What each player had before the sound it has now.
-  @Published private var before = [SoundKey?](repeating: nil, count: GlowStage.tracks)
+  /// What each player had before the sound it has now, in its first place and then in its second.
+  @Published private var before = [SoundKey?](repeating: nil, count: 2 * GlowStage.tracks)
+  private var place: Int { front | (atSecond(front) ? 4 : 0) }
   private func remember(_ new: SoundKey) {
     let old = key(front)
-    if old != new { before[front] = old }
+    if old != new, !isEmpty(front) { before[place] = old }
   }
   /// That sound's name, for the player in front. Nil: there is no way back.
   var beforeName: String? {
-    if before[front] == key(front) { return nil }        // (a song that was opened brought it)
-    switch before[front] {
+    if before[place] == key(front) || isEmpty(front) { return nil }        // (a song that was opened brought it)
+    switch before[place] {
     case .builtIn(let n): return model?.engine.map { Said.name($0.soundName(n)) }
     case .mine(let id): return mine(id)?.name
     case nil: return nil
@@ -657,27 +674,50 @@ final class StageDesk: ObservableObject {
   }
   /// The sound it had before, and with another tap the one it has now.
   func putBack() {
-    switch before[front] {
+    switch before[place] {
     case .builtIn(let n): choose(n)
     case .mine(let id): if let s = mine(id) { choose(s) }
     case nil: break
     }
   }
 
+  // MARK: a player's two sounds (GlowStage.Second)
+
+  /// It is at its second place.
+  func atSecond(_ t: Int) -> Bool { model?.stage?.atSecond[t] ?? false }
+  /// It is there, and nothing is in it yet, nor on its way: the next sound that is picked goes there.
+  func isEmpty(_ t: Int) -> Bool { atSecond(t) && !(model?.stage?.hasSecond(t) ?? false) }
+  /// The player in front goes to one of its places, or to its other one.
+  func flip(_ t: Int, toSecond: Bool? = nil) {
+    step(to: t)
+    stopShowing()
+    model?.flip(track: t, toSecond: toSecond)
+    shown = ""
+  }
+  /// Nothing was picked for the second place: back to the first.
+  private func leaveEmpty() {
+    if isEmpty(front), !(model?.isLoading(front) ?? false) { model?.flip(track: front, toSecond: false) }
+  }
+
   /// A sound for the player in front, its knobs where it was made. (The one it has already stays as it is.)
   func choose(_ sound: Int) {
-    guard let model = model, key(front) != .builtIn(sound) || model.returning.contains(front) || model.loadingTrack == front else { return }
+    guard let model = model, key(front) != .builtIn(sound) || isEmpty(front) || model.isReturning(front) || model.isLoading(front) else { return }
     letGo()
     remember(.builtIn(sound))
+    let second = atSecond(front)
     model.setSound(sound, track: front)
-    fresh(front)
+    fresh(front, second)
   }
   func choose(_ sound: GlowPackSound) {
-    guard let model = model, key(front) != .mine(sound.id) || model.loadingTrack == front else { return }
+    guard let model = model, key(front) != .mine(sound.id) || isEmpty(front) || model.isLoading(front) else { return }
+    if atSecond(front), sound.isEffect {
+      model.note = "An effect goes in a player’s first place"
+      return
+    }
     letGo()
     remember(.mine(sound.id))
     model.choose(track: front)
-    model.play(sound) { [weak self] t in self?.fresh(t) }
+    model.play(sound) { [weak self] t, second in self?.fresh(t, second) }
   }
   /// Its sound with something put into it or taken out: the knobs stay where they are.
   func change(to sound: GlowPackSound) {
@@ -686,10 +726,15 @@ final class StageDesk: ObservableObject {
     model.choose(track: front)
     model.play(sound)
   }
-  private func fresh(_ t: Int) {
+  private func fresh(_ t: Int, _ second: Bool) {
     if t == front { shown = "" }
+    // (it came to the place the player is not at now)
+    if let engine = model?.engine, second != (model?.stage?.isUp(t) ?? false) {
+      for i in 0..<3 { engine.set(second ? GS_TWO_MACRO : GS_MACRO, t | i << 2, 0.5) }
+      return keepSoon()
+    }
     // (an arp would hold the punch-ins after the finger, and a kit's page has no switch for it)
-    let punches = model?.engine.map { Int($0.get(GS_SOUND, t)) == GlowEngine.punchIns } ?? false
+    let punches = model?.engine.map { Int($0.get(GS_NOW_SOUND, t)) == GlowEngine.punchIns } ?? false
     turn {
       $0.tracks[t].knobs = [0.5, 0.5, 0.5]
       if punches {
@@ -700,7 +745,7 @@ final class StageDesk: ObservableObject {
   }
 
   /// Its sound is on its way: decoded now, or on its way back after a launch.
-  func isAway(_ t: Int) -> Bool { model.map { ($0.loading != nil && $0.loadingTrack == t) || $0.returning.contains(t) } ?? false }
+  func isAway(_ t: Int) -> Bool { model.map { $0.isLoading(t) || $0.isReturning(t) } ?? false }
   /// Its chords are not heard: its sound plays one note at a time, and no arp plays the chord's notes in turn.
   func isSingle(_ t: Int) -> Bool {
     guard let engine = model?.engine, let s = strip(t), !dials.tracks[t].arp else { return false }
@@ -1429,7 +1474,7 @@ final class StageDesk: ObservableObject {
 extension StageDesk: SongHome {
   var songNow: SongBody? {
     guard ready, let stage = model?.stageNow else { return nil }
-    var d = dials
+    var d = keptDials
     for t in model?.freshSoon ?? [] { d.tracks[t].knobs = [0.5, 0.5, 0.5] }
     return SongBody(stage: stage, dials: d, book: book, turned: synthKnobs, jams: jam.book, chains: chains, cables: cables)
   }

@@ -459,17 +459,22 @@ public final class GlowJams {
     public var pack: String
     /// The rest in the engine's order (GJ_MACRO and on).
     public var values: [Float]
-    public init(sound: Int, pack: String, values: [Float]) { (self.sound, self.pack, self.values) = (sound, pack, values) }
+    /// Its second sound there; nil: none.
+    public var second: GlowStage.Second?
+    public init(sound: Int, pack: String, values: [Float], second: GlowStage.Second? = nil) { (self.sound, self.pack, self.values, self.second) = (sound, pack, values, second) }
   }
   /// By letter, then by track; nil: nothing of its own yet, it takes what it finds.
   public typealias Kept = [[Part?]]
 
-  private struct Named: Equatable { var sound: Int, pack: String }
+  private struct Named {
+    var sound: Int, pack: String
+    var second: (sound: Int, pack: String)?
+  }
   private var named = [[Named?]](repeating: [Named?](repeating: nil, count: GlowStage.tracks), count: GlowLetters.most)
   /// The letter each player is at; -1: not known.
   public private(set) var at = [Int](repeating: -1, count: GlowStage.tracks)
   private var on = false
-  static let values = GJ_N - 1
+  static let values = GJ_TWO - 1
 
   init() {}
   private func place(_ k: Int, _ t: Int, _ letter: Int) -> Int { k | t << 5 | letter << 7 }
@@ -488,7 +493,7 @@ public final class GlowJams {
         at[t] = to
         stage.engine.set(GS_JAM_AT, t, Float(to))
         if let n = named[to][t] {
-          stage.wears(t, sound: n.sound, pack: n.pack, level: get(GJ_LEVEL, t, to, stage), pan: get(GJ_PAN, t, to, stage))
+          stage.wears(t, sound: n.sound, pack: n.pack, level: get(GJ_LEVEL, t, to, stage), pan: get(GJ_PAN, t, to, stage), second: n.second)
         } else { named[to][t] = now(t, stage) }
       }
       // (a loop that came to be in a letter this player was never at, by Keep that or in a song from before: with what it has now)
@@ -498,7 +503,7 @@ public final class GlowJams {
   }
   private func now(_ t: Int, _ stage: GlowStage) -> Named {
     let n = stage.has(t)
-    return Named(sound: n.sound, pack: n.pack)
+    return Named(sound: n.sound, pack: n.pack, second: n.second)
   }
   private func get(_ k: Int, _ t: Int, _ letter: Int, _ stage: GlowStage) -> Float { stage.engine.get(GS_JAM_PART, place(k, t, letter)) }
   private func copy(_ t: Int, _ from: Int, _ to: Int, _ stage: GlowStage) {
@@ -521,7 +526,11 @@ public final class GlowJams {
       (0..<GlowStage.tracks).map { t in
         guard let n = at[t] == l ? now(t, stage) : named[l][t] else { return nil }
         let v = (1...GlowJams.values).map { stage.engine.get(GS_JAM_PART, place($0, t, l)) }
-        return v.contains { $0 <= -999 } ? nil : Part(sound: n.sound, pack: n.pack, values: v)
+        guard !v.contains(where: { $0 <= -999 }) else { return nil }
+        let second = n.second.map { s in
+          GlowStage.Second(sound: s.sound, pack: s.pack, level: get(GJ_TWO_LEVEL, t, l, stage), pan: get(GJ_TWO_PAN, t, l, stage), knobs: (0..<3).map { get(GJ_TWO_MACRO + $0, t, l, stage) })
+        }
+        return Part(sound: n.sound, pack: n.pack, values: v, second: second)
       }
     }
   }
@@ -536,7 +545,10 @@ public final class GlowJams {
     for (l, parts) in (song ?? []).prefix(GlowLetters.most).enumerated() {
       for (t, p) in parts.prefix(GlowStage.tracks).enumerated() {
         guard let p = p, engine.isOwn(sound: p.sound), p.values.count == GlowJams.values, p.values.allSatisfy({ $0.isFinite && $0 > -999 }) else { continue }
-        named[l][t] = Named(sound: p.sound, pack: p.pack)
+        // (a pack's second sound is none until the app has it: `arrived`)
+        let s = p.second.flatMap { $0.sane(engine) ? $0 : nil }, two = s ?? GlowStage.Second(sound: -1)
+        named[l][t] = Named(sound: p.sound, pack: p.pack, second: s.map { (sound: $0.sound, pack: $0.pack) })
+        for (k, v) in ([Float(two.sound)] + two.knobs + [two.level, two.pan]).enumerated() { engine.set(GS_JAM_PART, place(GJ_TWO + k, t, l), v) }
         engine.set(GS_JAM_PART, place(GJ_SOUND, t, l), Float(p.sound))
         for (k, v) in p.values.enumerated() { engine.set(GS_JAM_PART, place(k + 1, t, l), v) }
       }
@@ -550,6 +562,8 @@ public final class GlowJams {
       for t in row.indices {
         let p = at[t] == l ? stage.has(t).pack : row[t]?.pack ?? ""
         if !p.isEmpty, stage.engine.isOwn(sound: Int(stage.engine.get(GS_JAM_PART, place(GJ_SOUND, t, l)))) { all.insert(p) }
+        let q = (at[t] == l ? stage.has(t).second : row[t]?.second)?.pack ?? ""
+        if !q.isEmpty, get(GJ_TWO, t, l, stage) < 0 { all.insert(q) }
       }
     }
     return all
@@ -557,12 +571,16 @@ public final class GlowJams {
   /// One of them is in the engine now, by this number.
   public func arrived(_ pack: String, as number: Int, _ stage: GlowStage) {
     for (l, row) in named.enumerated() { for (t, n) in row.enumerated() where n?.pack == pack && at[t] != l { stage.engine.set(GS_JAM_PART, place(GJ_SOUND, t, l), Float(number)) } }
-    for t in 0..<GlowStage.tracks where stage.has(t).pack == pack && Int(stage.engine.get(GS_SOUND, t)) != number { stage.setSound(number, track: t, pack: pack) }
+    for (l, row) in named.enumerated() { for (t, n) in row.enumerated() where n?.second?.pack == pack && at[t] != l { stage.engine.set(GS_JAM_PART, place(GJ_TWO, t, l), Float(number)) } }
+    for t in 0..<GlowStage.tracks {
+      if stage.has(t).pack == pack && Int(stage.engine.get(GS_SOUND, t)) != number { stage.setSound(number, track: t, pack: pack) }
+      if stage.has(t).second?.pack == pack && Int(stage.engine.get(GS_TWO_SOUND, t)) != number { stage.setSound(number, track: t, pack: pack, second: true) }
+    }
   }
   /// The engine's numbers of every sound a letter has: none of them may leave its slot.
   public func sounds(_ stage: GlowStage) -> Set<Int> {
     var all = Set<Int>()
-    for l in 0..<GlowLetters.most { for t in 0..<GlowStage.tracks where named[l][t] != nil { all.insert(Int(stage.engine.get(GS_JAM_PART, place(GJ_SOUND, t, l)))) } }
+    for l in 0..<GlowLetters.most { for t in 0..<GlowStage.tracks where named[l][t] != nil { for k in [GJ_SOUND, GJ_TWO] { all.insert(Int(stage.engine.get(GS_JAM_PART, place(k, t, l)))) } } }
     return all
   }
   /// What a player has in a letter, for a screen: the engine's number of its sound, and the pack's id.
@@ -576,6 +594,6 @@ public final class GlowJams {
     return v > -999 ? Double(v) : nil
   }
   public func set(level: Double, _ t: Int, in letter: Int, _ stage: GlowStage) {
-    if at[t] == letter { stage.setLevel(Float(level), track: t) } else { stage.engine.set(GS_JAM_PART, place(GJ_LEVEL, t, letter), Float(max(0, min(1, level)))) }
+    if at[t] == letter { stage.setLevel(Float(level), track: t, second: false) } else { stage.engine.set(GS_JAM_PART, place(GJ_LEVEL, t, letter), Float(max(0, min(1, level)))) }
   }
 }

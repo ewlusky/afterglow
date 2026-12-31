@@ -405,6 +405,68 @@ final class StageTests: XCTestCase {
     XCTAssertEqual(stage.kept.levels, fresh.levels)
   }
 
+  /// A player's second sound: the one that is up is what the screens see and the mixer sets, both are kept, and an empty place
+  /// changes nothing.
+  func testAPlayersSecondSound() throws {
+    let name = "stage.test.\(UUID().uuidString)"
+    let keep = try XCTUnwrap(UserDefaults(suiteName: name))
+    defer { keep.removePersistentDomain(forName: name) }
+    let engine = try XCTUnwrap(stageEngine()), stage = GlowStage(engine: engine, keep: keep), first = stage.fresh.sounds[1]
+    let plain = try JSONEncoder().encode(stage.kept)
+    XCTAssertFalse(String(decoding: plain, as: UTF8.self).contains("seconds"), "a song without one is written as ever")
+    stage.flip(track: 1)
+    var p = play(engine, stage)
+    XCTAssertTrue(p.strips[1].atSecond && !p.strips[1].hasSecond && !p.strips[1].second)
+    XCTAssertEqual(p.strips[1].sound, first, "nothing is there yet: the fingers play the first")
+    stage.setLevel(0.6, track: 1)
+    stage.setSound(5, track: 1, second: true)
+    stage.setLevel(0.25, track: 1)
+    stage.setPan(0.5, track: 1)
+    engine.set(GS_NOW_MACRO, 1 | 2 << 2, 0.75)
+    p = play(engine, stage)
+    XCTAssertTrue(p.strips[1].second)
+    XCTAssertEqual([p.strips[1].sound, Int(engine.get(GS_SOUND, 1))], [5, first])
+    XCTAssertEqual(p.strips[1].name, engine.soundName(5))
+    XCTAssertEqual([p.strips[1].level, p.strips[1].pan], [0.25, 0.5])
+    XCTAssertEqual(stage.second(1), GlowStage.Second(sound: 5, level: 0.25, pan: 0.5, knobs: [0.5, 0.5, 0.75]))
+    XCTAssertEqual(engine.get(GS_MACRO, 1 | 2 << 2), 0.5)
+    stage.flip(track: 1)
+    p = play(engine, stage)
+    XCTAssertEqual(p.strips[1].sound, first)
+    XCTAssertEqual([p.strips[1].level, p.strips[1].pan], [0.6, 0])
+    // a pack's, which the app has not decoded yet
+    stage.setSound(engine.builtinCount + 1, track: 2, pack: "Made Up.zip/7", second: true)
+    XCTAssertEqual(stage.pack(2, second: true), "Made Up.zip/7")
+    stage.flip(track: 1)
+    stage.keepSeconds()
+    let song = stage.kept, saved = try JSONEncoder().encode(song)
+
+    let again = GlowStage(engine: try XCTUnwrap(stageEngine()), keep: keep)
+    XCTAssertEqual(again.kept, song, "after a launch")
+    XCTAssertFalse(again.isUp(1), "at the first")
+    XCTAssertTrue(again.hasSecond(2))
+    again.flip(track: 2)
+    XCTAssertFalse(again.isUp(2), "a pack's that is on its way is not played yet")
+
+    stage.wear(try JSONDecoder().decode(GlowStage.Kept.self, from: plain))
+    p = play(engine, stage)
+    XCTAssertEqual(stage.kept, stage.fresh)
+    XCTAssertFalse(p.strips.contains { $0.hasSecond || $0.atSecond }, "a song from before: one sound each, in the first place")
+    XCTAssertEqual(engine.get(GS_TWO_SOUND, 1), -1)
+    stage.wear(try JSONDecoder().decode(GlowStage.Kept.self, from: saved))
+    XCTAssertEqual(stage.kept, song)
+    XCTAssertFalse(stage.isUp(1))
+    XCTAssertEqual(engine.get(GS_TWO_SOUND, 1), 5)
+    var odd = song
+    odd.seconds = [GlowStage.Second(sound: 9999), GlowStage.Second(sound: 5, level: .nan), GlowStage.Second(sound: 5, knobs: [])]
+    stage.wear(odd)
+    XCTAssertNil(stage.kept.seconds, "what makes no sense is none")
+    stage.wear(song)
+    stage.takeOutSecond(track: 1)
+    XCTAssertFalse(stage.hasSecond(1))
+    XCTAssertEqual(engine.get(GS_TWO_SOUND, 1), -1)
+  }
+
   func testOneRecButtonForWhoeverPlayedLast() {
     guard let engine = stageEngine() else { return XCTFail("no engine of three views opened") }
     let stage = GlowStage(engine: engine, keep: nil)

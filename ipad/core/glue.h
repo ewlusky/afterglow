@@ -74,12 +74,16 @@ enum {
                                   what the loop plays goes on as it began */
   GS_TWO_SOUND = 87,           /* -1: none, as it comes. PE_TRACK_OFF with track | 4 when it changes */
   GS_TWO_MACRO = 88, GS_TWO_LEVEL = 89,
+  GS_NOW_SOUND = 94,           /* g_get only: the sound the fingers play now, the first or the second */
+  GS_NOW_MACRO = 95,           /* a macro of that one, as GS_MACRO */
   /* g_get only: what this build has */
   GS_N_VOICES = 90, GS_N_FX_SLOTS = 91, GS_N_GROOVE_STYLES = 92, GS_PE_LAST = 93
 };
 
 /* what a track has in each letter: a GS_* setting each (glue.c JAM_GS) */
-enum { GJ_SOUND, GJ_MACRO, GJ_LEVEL = 4, GJ_PAN, GJ_OCT, GJ_CH, GJ_ARP = 15, GJ_N = 21 };
+enum { GJ_SOUND, GJ_MACRO, GJ_LEVEL = 4, GJ_PAN, GJ_OCT, GJ_CH, GJ_ARP = 15,
+       GJ_TWO = 21, GJ_TWO_MACRO, GJ_TWO_LEVEL = 25, GJ_TWO_PAN,   /* (AG_TWO) its second sound there: -1 none */
+       GJ_N = 27 };
 
 /* ---- g_pad_info(i) ------------------------------------------------------------------------------------------- */
 enum {

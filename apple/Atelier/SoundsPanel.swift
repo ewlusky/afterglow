@@ -31,8 +31,10 @@ struct SoundsPanel: View {
         HeartButton(on: desk.finds.loved.contains(ref), name: desk.names[desk.front]) { desk.shelve { $0.love(ref) } }
         SearchField(text: $search).frame(maxWidth: 420)
         Spacer(minLength: 0)
+        if !module { TwoPlaces(track: desk.front) }
       }
       .padding(.horizontal, module ? 0 : 22)
+      if module { TwoPlaces(track: desk.front).frame(maxWidth: .infinity, alignment: .leading) }
       kinds(ink)
       ScrollViewReader { reader in
         ScrollView {
@@ -93,7 +95,7 @@ struct SoundsPanel: View {
 
   /// A tap on a sound: it goes on. On the bench a tap on the one that is on, or every tap for who wants it so, says: done.
   private func pick(_ id: String, _ put: () -> Void) {
-    if let done = done, id == ref, model.loading == nil { return done() }
+    if let done = done, id == ref, !desk.isEmpty(desk.front), model.loading == nil { return done() }
     put()
     if desk.bench.quick { done?() }
   }
@@ -109,7 +111,7 @@ struct SoundsPanel: View {
   }
   /// The same, or a pack's that is still on its way to that player.
   private func given(_ t: Int) -> String {
-    model.loadingTrack == t ? model.loading.map { SoundShelf.mine(GlowPackSound.base(of: $0)) } ?? ref(t) : ref(t)
+    model.isLoading(t) ? model.loading.map { SoundShelf.mine(GlowPackSound.base(of: $0)) } ?? ref(t) : ref(t)
   }
   /// Every sound there is, the app's own first.
   private var every: [FoundSound] {
