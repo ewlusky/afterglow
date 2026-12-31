@@ -8,6 +8,7 @@ OUT = 'io->control[0] = m->loud;'
 EFF, END = 'atelier.eff.punch:src/module.c', '  show(p, io);\n}\n\nAGM_EXPORT'          # an effect is broken at the end of its render
 EACH = '  for (int k = 0; k < io->frames; k++) for (int s = 0; s < 2; s++) io->out[s][k] '
 BAD = [  # file, old, new, what the check must say
+    (J, '"name": "Loudness"', '"name": "Loudness: how loud"', 'name has 1 to 16'),
     (C, OUT, OUT + ' io->out[0][3] = 0.0f / (io->frames - io->frames);', 'broken number'),
     (C, 'f < io->frames; f += AGM_STEP', 'f < 32; f += AGM_STEP', 'did not write'),
     (C, '* 0.12f *', '* 0.9f *', 'too loud'),

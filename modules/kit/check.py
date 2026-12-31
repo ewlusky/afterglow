@@ -222,9 +222,10 @@ def check_module_json(folder, p):
     if not isinstance(ports, list) or not ports: p.fail('ports: the list of sockets'); return None
     n = {(k, d): 0 for k in PORTS for d in ('in', 'out')}
     for q in ports:
-        if not isinstance(q, dict) or q.get('kind') not in PORTS or q.get('dir') not in ('in', 'out') or not text(q.get('name'), 16) \
-                or not isinstance(q.get('key'), str) or q['key'] in seen:
-            p.fail(f'port {q!r}: needs its own key, a name, kind ({", ".join(PORTS)}) and dir (in, out)'); continue
+        if not isinstance(q, dict): p.fail(f'port {q!r}: an object with key, name, kind and dir'); continue
+        wrong = [w for w, bad in ((f'kind is one of {", ".join(PORTS)}', q.get('kind') not in PORTS), ('dir is in or out', q.get('dir') not in ('in', 'out')),
+                                  ('name has 1 to 16 characters', not text(q.get('name'), 16)), ('key is a word that no other port has', not isinstance(q.get('key'), str) or q['key'] in seen)) if bad]
+        if wrong: p.fail(f'port {q.get("key")!r}: {"; ".join(wrong)}'); continue
         seen.add(q['key']); n[q['kind'], q['dir']] += 1
         if q['kind'] == 'control' and q['dir'] == 'in': p.fail(f'port {q["key"]}: every knob is a control input already, leave it out')
         if q['kind'] == 'control' and q.get('min') not in (0, -1): p.fail(f'port {q["key"]}: min is 0 or -1, for 0..1 or -1..1')

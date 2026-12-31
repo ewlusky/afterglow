@@ -139,8 +139,9 @@ An instrument's own modulation (envelopes, LFOs, what press does) is made of ord
 |---|---|---|
 | `sound` | stereo sound | added together |
 | `notes` | notes with bend, press and slide | played together |
-| `control` | one moving value. `"min": 0` for 0 to 1, `"min": -1` for -1 to 1 | added, each with its own depth |
+| `control` | one moving value, out of the module. `"min": 0` for 0 to 1, `"min": -1` for -1 to 1 | added, each with its own depth |
 
+- `key` is a word no other socket of yours has, and `name` is what the player reads, up to 16 characters.
 - An instrument has at least one notes input and a sound output. An effect has a sound input and output. At most 8 of one kind each way,
   and one notes input.
 - Every knob is a control input by itself: don't list any.
@@ -171,16 +172,19 @@ all the time, with that sound in `in[0]` and `in[1]`, whether or not a note is h
 - **Notes out:** call `emit` during `render`, with `at` as the frame in this block. Give each note an id of your own, and end every
   note you start, also at `AGM_STOP` and `AGM_QUIET`.
 - Control outputs: write one value per `render`.
-- **A cable** goes from a lane to a knob, with a depth from -1 to 1 of the knob's travel. Lanes are every control output of every module, what
-  each player does (how loud it is, press, slide, how high it plays), waves in time with the song (a swing, a rise, chance; 1 to 32 beats) and a pad that
-  steers (below). One module takes 16. Lanes on one knob add up, and stop at its ends. The app follows a lane over about 5 ms, so your output may jump, as an envelope's start does; its knob's place stays yours.
-  Only knobs that turn smoothly take one, not `bool`, `enum` or `count`. Players see a control output by its `name`, so say what it follows:
-  "Loudness", "Each cut". `"min": 0` or `-1` tells them which way it goes. Cables between sound sockets are not there yet.
+- **A cable** goes from a lane to a knob, with a depth from -1 to 1 of the knob's travel. Lanes are every control output of every module, what each
+  player does (how loud it is, press, slide, how high it plays), waves in time with the song (a swing, a rise, chance; 1 to 32 beats) and a pad that
+  steers (below). One module takes 16. Lanes on one knob add up, and stop at its ends. The app follows a lane over about 5 ms, so your output may
+  jump, as an envelope's start does; its knob's place stays yours. The depth is a share of the knob's way from `min` to `max` as its `curve` lays it
+  out, so on a `log` knob equal pushes are equal steps to the ear, and you get the value in the row's own unit. Only knobs that turn smoothly take
+  one, not `bool`, `enum` or `count`. Players see a control output by its `name`, so say what it follows: "Loudness", "Each cut". `"min": 0` or `-1`
+  tells them which way it goes. Cables between sound sockets are not there yet.
 - **Steer:** a Lightpad, or a pad on the screen, can move knobs in place of playing notes. Sideways and up are lanes from -1 to 1, press from 0 to 1,
   and the player picks a knob of any module for each. You write nothing for it, and can't tell it from another cable. It is the hardest thing a knob
   meets: a finger may cross its whole range in a tenth of a second, a new place comes about every 10 ms, and lifting brings it back as fast. The app
-  draws lines between the places, you get `AGM_KNOB` in nearly every block, and the sound has to follow without steps or crackle. What goes well under
-  a finger is what `main` is for: a knob one hears over its whole travel, not one that only does something in its last tenth.
+  draws lines between the places, you get `AGM_KNOB` in nearly every block, and the sound has to follow without steps or crackle: a walk of 5 to 20 ms
+  towards the newest value does it. What goes well under a finger is what `main` is for: a knob one hears over its whole travel, not one that only
+  does something in its last tenth.
 
 ### Faces: `faces`
 
@@ -190,7 +194,7 @@ What every module has, so that it works on every device. The app draws these in 
   `{ "as": "knob", "row": "cutoff" }`, or `switch` (a `bool`), `choice` (an `enum`), `envelope` with `"rows": [attack, decay, sustain, release]`, or `steps` with
   2 to 32 `rows`. Put every row on some page (the check warns if one is missing).
 - **`lightpad`:** the pad has 25 squares, and feels position and pressure. Either the whole pad is one field,
-  `{ "as": "field", "x": "cutoff", "y": "drive", "press": "warp" }` (`press` may be left out), or
+  `{ "as": "field", "x": "cutoff", "y": "drive", "press": "warp" }` (`press` may be left out; to the right and up is more), or
   `{ "as": "squares", "squares": [ 25 of them ] }`, from top left to bottom right, row by row. A square is `null` or one of these:
 
 | Square | Does |
@@ -271,7 +275,8 @@ Optional, and wanted: every module may have an art style of its own.
 ### A phrase: `phrase`
 
 A few notes that show it off, played when someone presses "listen" and by the check: up to 64 of
-`{ "at": 0, "len": 1, "note": 60, "strike": 0.8, "press": 0.5, "slide": 0 }`, in beats, at 120 beats a minute. It ends within 32 beats.
+`{ "at": 0, "len": 1, "note": 60, "strike": 0.8, "press": 0.5, "slide": 0 }`, in beats, at 120 beats a minute. The key is let go at `at` + `len`
+and rings out from there; press and slide are said once, as it begins. It ends within 32 beats.
 Only for modules that take notes.
 
 ## Sounds: `sounds.json`
@@ -331,7 +336,7 @@ silence after letting go and after `AGM_QUIET`, blocks of 32, 128 and 256, two c
 rates, each knob jumping from end to end, saving, and damaged saves. It also measures how an instrument plays, and warns:
 
 - **in tune:** one note in every octave from key 36 to 96, and key 60 bent by 12. More than 30 cents off is a warning. It listens for the strongest
-  tone near the pitch, and says nothing where there is none.
+  tone near the pitch, and says nothing where there is none. A wide vibrato counts too: if it's meant, let the warning stand and say why.
 - **strike:** a hard strike should be at least 1 dB louder than a soft one.
 - **a held note:** press and slide should change a note that already sounds. The check also lists the knobs such a note doesn't hear. That's
   right for an attack or a release; for a tone or a filter it's a mistake.
@@ -346,7 +351,7 @@ on the right, half a second long, every 0.75 s. After `AGM_STOP` nothing comes i
 - **on a plain sine** of 110 Hz at 0.1, which hides nothing: it should not start much louder than it goes on, nor lean to one side, and a knob or the
   tempo that moves should add no edge.
 
-Every knob is turned to its ends in a new copy, and again in one that already runs: both should be heard.
+For instruments and effects alike, every knob is turned to its ends in a new copy, and again in one that already runs: both should be heard.
 
 With many sounds, the longest tests run on the first 24 only,
 and saving on the first three. The rules count for all of them.

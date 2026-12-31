@@ -336,7 +336,7 @@ static void fades_away(int s) {                                /* an effect whos
 }
 /* Two copies with a knob at either end: is there a difference? late: both had it turned down first, while they ran, and then one of them up,
    as a player turns it. A knob that is only followed until it arrived somewhere is not heard then. */
-static int heard_in(int r, int late) {
+static int differs_at(int r, int late, float to) {
   int heard = 0;
   for (int s = 0; s < N_SOUNDS && s < 24 && !heard; s++) {
     Copy a, b; if (!make(&a, s, 48000, 0, 0)) return 1; if (!make(&b, s, 48000, 0, 0)) { done(&a); return 1; }
@@ -347,7 +347,7 @@ static int heard_in(int r, int late) {
       render(&a, 32); render(&b, 32);
     }
     if (!late) say(&a, AGM_KNOB, 0, r, ROWS[r].min);
-    say(&b, AGM_KNOB, 0, r, ROWS[r].max);
+    say(&b, AGM_KNOB, 0, r, to);
     if (N_NOTES_IN) for (int i = 0; i < 3; i++) { on(&a, i, chord_key(i), 0.8f); on(&b, i, chord_key(i), 0.8f); say(&a, AGM_PRESS, i, 0, 0.6f); say(&b, AGM_PRESS, i, 0, 0.6f); }
     for (int k = 0; k < 1500 && !heard; k++) {
       if (k == 750 && N_NOTES_IN) for (int i = 0; i < 3; i++) { say(&a, AGM_NOTE_OFF, i, 0, 0.5f); say(&b, AGM_NOTE_OFF, i, 0, 0.5f); }
@@ -356,6 +356,9 @@ static int heard_in(int r, int late) {
   }
   return heard;
 }
+/* (a knob that goes round, such as one of vowels that ends where it began, sounds the same at both ends and not half way) */
+static float middle(int r) { return ROWS[r].steps ? floorf((ROWS[r].min + ROWS[r].max) * 0.5f) : (ROWS[r].min + ROWS[r].max) * 0.5f; }
+static int heard_in(int r, int late) { return differs_at(r, late, ROWS[r].max) || differs_at(r, late, middle(r)); }
 static void knobs_do_something(void) {
   if (N_SOUND_OUT) for (int r = 0; r < N_ROWS; r++) {
     if (!heard_in(r, 0)) WARN("knob %s is not heard in the first seconds of any sound (fine if it works later in the song: say so in SPEC.md)", ROWS[r].key);
@@ -382,7 +385,7 @@ static void a_held_note(void) {
   if (!press) WARN("press changes nothing while a note is held");
   if (!slide) WARN("slide changes nothing while a note is held");
   for (int r = 0; r < N_ROWS; r++) {
-    int heard = 0; for (int s = 0; s < N_SOUNDS && s < 24 && !heard; s++) if (SOUND_PITCHED[s]) heard = while_held(s, AGM_KNOB, r, ROWS[r].min, ROWS[r].max);
+    int heard = 0; for (int s = 0; s < N_SOUNDS && s < 24 && !heard; s++) if (SOUND_PITCHED[s]) heard = while_held(s, AGM_KNOB, r, ROWS[r].min, ROWS[r].max) || while_held(s, AGM_KNOB, r, ROWS[r].min, middle(r));
     if (!heard) { printf("%s%s", first ? "      a note that is held does not hear these knobs (right for an attack or a release, seldom for others): " : ", ", ROWS[r].key); first = 0; }
   }
   if (!first) printf("\n");

@@ -4,6 +4,10 @@
 
 - A pad can steer: a finger on it moves the knobs a player picks, in place of playing notes. No module needs a change for it. CONTRACT.md, under
   "Sockets", says what a knob goes through then.
+- The check hears a knob that goes round, such as vowels that end where they began. It used to say that such a knob does nothing.
+- An AI that wrote an instrument from these pages alone, without being able to run anything, found more gaps. The check now names what is wrong with a
+  socket. CONTRACT.md says how a cable's depth is counted, how fast a knob should follow, how long a socket's name may be, which way a field goes, when a
+  phrase's keys are let go, and what a wide vibrato does to the tuning test.
 
 ## 31 December 2026, later
 
