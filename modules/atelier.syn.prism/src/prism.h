@@ -12,8 +12,8 @@ extern "C" {
 #endif
 
 #define PRISM_MAX_VOICES 24
-#define PRISM_PARTIALS 12
-#define PRISM_ROWS 12
+#define PRISM_PARTIALS 32
+#define PRISM_ROWS 15
 
 enum prism_row {
     PRISM_ROW_STRETCH = 0,
@@ -27,7 +27,10 @@ enum prism_row {
     PRISM_ROW_SPREAD = 8,
     PRISM_ROW_DRIVE = 9,
     PRISM_ROW_GLIDE = 10,
-    PRISM_ROW_LEVEL = 11
+    PRISM_ROW_LEVEL = 11,
+    PRISM_ROW_FOCUS = 12,
+    PRISM_ROW_ODD = 13,
+    PRISM_ROW_DECAY = 14
 };
 
 static size_t prism_size(float rate);
@@ -46,7 +49,6 @@ static void prism_bend(void *mem, int id, float semitones);
 static void prism_press(void *mem, int id, float press);
 static void prism_slide(void *mem, int id, float slide);
 static void prism_quiet(void *mem);
-static void prism_tempo(void *mem, float bpm);
 
 static void prism_render(void *mem, float *out_l, float *out_r, int frames);
 

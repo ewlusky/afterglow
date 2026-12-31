@@ -23,7 +23,7 @@
   "faces": {
     "panel": [
       {
-        "name": "Model Dist",
+        "name": "Drive Lab",
         "sections": [
           { "name": "Dist", "items": [
             { "as": "choice", "row": "kind" },
@@ -59,10 +59,10 @@
         { "as": "picture", "file": "art/emblem.svg", "x": 750, "y": 20, "w": 190, "h": 170, "by": 64, "move": "fade", "to": 1.0 },
         { "as": "text", "text": "Kind", "x": 80, "y": 206, "w": 120, "h": 20, "size": 16, "align": "center", "color": "#c6d6ff" },
         { "as": "text", "text": "Drive", "x": 320, "y": 206, "w": 120, "h": 20, "size": 16, "align": "center", "color": "#c6d6ff" },
-        { "as": "text", "text": "Low Cut", "x": 560, "y": 206, "w": 120, "h": 20, "size": 16, "align": "center", "color": "#c6d6ff" },
-        { "as": "text", "text": "High Cut", "x": 800, "y": 206, "w": 120, "h": 20, "size": 16, "align": "center", "color": "#c6d6ff" },
-        { "as": "text", "text": "In Gain", "x": 80, "y": 356, "w": 120, "h": 20, "size": 16, "align": "center", "color": "#c6d6ff" },
-        { "as": "text", "text": "Out Gain", "x": 320, "y": 356, "w": 120, "h": 20, "size": 16, "align": "center", "color": "#c6d6ff" },
+        { "as": "text", "text": "Highs", "x": 560, "y": 206, "w": 120, "h": 20, "size": 16, "align": "center", "color": "#c6d6ff" },
+        { "as": "text", "text": "Lows", "x": 800, "y": 206, "w": 120, "h": 20, "size": 16, "align": "center", "color": "#c6d6ff" },
+        { "as": "text", "text": "Push", "x": 80, "y": 356, "w": 120, "h": 20, "size": 16, "align": "center", "color": "#c6d6ff" },
+        { "as": "text", "text": "Level", "x": 320, "y": 356, "w": 120, "h": 20, "size": 16, "align": "center", "color": "#c6d6ff" },
         { "as": "text", "text": "Mix", "x": 560, "y": 356, "w": 120, "h": 20, "size": 16, "align": "center", "color": "#c6d6ff" },
         { "as": "choice", "row": "kind", "x": 80, "y": 230, "w": 120, "h": 84 },
         { "as": "knob", "row": "drive", "x": 320, "y": 230, "w": 120, "h": 84 },

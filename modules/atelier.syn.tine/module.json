@@ -3,7 +3,7 @@
   "kind": "sound",
   "family": "pluck",
   "name": "Tine",
-  "version": 1,
+  "version": 2,
   "about": "Struck and plucked metal: thumb pianos, music boxes and small gongs under ten expressive fingers.",
   "tags": ["metal", "pluck", "kalimba", "gong", "music box", "mpe"],
   "caps": { "abi": 1, "loadQ8": 18, "loadFrom": "guess" },
@@ -19,7 +19,8 @@
     { "key": "pitch",   "index": 7,  "name": "Pitch",   "def": 0,    "min": -24,  "max": 24,   "unit": "semis" },
     { "key": "space",   "index": 8,  "name": "Space",   "def": 0.6,  "min": 0,    "max": 1,    "unit": "norm" },
     { "key": "level",   "index": 9,  "name": "Level",   "def": 0.75, "min": 0,    "max": 1,    "unit": "norm" },
-    { "key": "wobble",  "index": 10, "name": "Wobble",  "def": 0,    "min": 0,    "max": 1,    "unit": "norm" }
+    { "key": "wobble",  "index": 10, "name": "Wobble",  "def": 0,    "min": 0,    "max": 1,    "unit": "norm" },
+    { "key": "buzz",    "index": 11, "name": "Rings",   "def": 0,    "min": 0,    "max": 1,    "unit": "norm" }
   ],
   "ports": [
     { "key": "notes", "name": "Notes",    "kind": "notes",   "dir": "in" },
@@ -30,7 +31,7 @@
     "panel": [
       { "name": "Metal", "sections": [
         { "name": "Voice",  "items": [ { "as": "choice", "row": "metal" }, { "as": "knob", "row": "tone" }, { "as": "knob", "row": "ring" } ] },
-        { "name": "Motion", "items": [ { "as": "knob", "row": "shimmer" }, { "as": "knob", "row": "wobble" } ] } ] },
+        { "name": "Motion", "items": [ { "as": "knob", "row": "shimmer" }, { "as": "knob", "row": "wobble" }, { "as": "knob", "row": "buzz" } ] } ] },
       { "name": "Touch", "sections": [
         { "name": "Strike", "items": [ { "as": "knob", "row": "attack" }, { "as": "knob", "row": "body" } ] },
         { "name": "Let Go", "items": [ { "as": "knob", "row": "catch" } ] } ] },

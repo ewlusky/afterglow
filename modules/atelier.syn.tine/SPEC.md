@@ -5,6 +5,15 @@ toy pianos, bowls and bells — all one engine. Good for plucked melody with a h
 colour behind it: every finger strikes, presses, slides, bends and lets go of a metal thing of its
 own. Made by GLM (Z.ai), December 2026.
 
+## Changes, 31 Dec 2026 (version 2)
+
+- Ten to twelve modes for each metal in the place of four to eight, and the high ones ring long enough to be heard.
+- A hard strike is a short one: it wakes the high modes, while a thumb or a felt wakes the low ones.
+- Modes lie left and right by turns and each ghost sits across from its mode; it was nearly mono. In mono the sides cancel and the middle stays.
+- Slide leans the ringing modes by about an octave of slope either way; press swells and holds what rings.
+- A new knob, **Rings** (`buzz`, index 11): the little rings round an mbira's tines. **Body** is now a box with three resonances as well as the thump.
+- Several sounds are moved apart: the bowls, the ghost music box, the boxwood kalimba. Names and all other rows stay.
+
 ## The touch
 
 - **Strike** is the whole character of the hit: loudness, how many high modes wake, and how bright
@@ -23,14 +32,14 @@ own. Made by GLM (Z.ai), December 2026.
 
 **Metal** (Kalimba, Music Box, Gong, Chime, Plate, Toy Piano, Bowl, Bell: the bank of modes, the
 beat of the ghost, the wobble rate), **Tone**, **Ring**, **Shimmer**, **Attack** (ms: a pick to a
-felt), **Catch**, **Body**, **Pitch**, **Space**, **Level**, **Wobble**. Metal, Attack, Body and
+felt), **Catch**, **Body**, **Pitch**, **Space**, **Level**, **Wobble**, **Rings**. Metal, Attack, Body and
 the strike half of Tone are set at the strike; Tone, Ring, Shimmer, Pitch, Space, Level and Wobble
 move ringing notes smoothly. Nothing else is needed: no `save`/`restore`, because every sound is
 knobs.
 
 ## How the sound is made
 
-Modal synthesis. Each note is up to eight damped sine modes with fixed frequency ratios,
+Modal synthesis. Each note is up to twelve damped sine modes with fixed frequency ratios,
 amplitudes and decay times that imitate the shape of the thing: a bridge-loaded kalimba tine
 rings at 1 : 2.4 : 6.3 : 9.8, a music-box comb is far more stretched, a gong's modes crowd close
 and inharmonic, a bell carries a hum an octave below its prime. Decay lengthens as the note falls

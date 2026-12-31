@@ -357,7 +357,9 @@ static double br_shim_step(br_state *st, float *ring)
     buf[st->shim_w] = st->shim_src;
     wa = 1.0 - fabs(2.0 * (age_a / n) - 1.0);
     wb = 1.0 - fabs(2.0 * (age_b / n) - 1.0);
-    out = wa * br_shim_tap(st, buf, age_a) + wb * br_shim_tap(st, buf, age_b);
+    /* Read at twice the speed, what lies above a quarter of the rate would fold back: three neighbours soften it */
+    out = wa * (0.5 * br_shim_tap(st, buf, age_a) + 0.25 * (br_shim_tap(st, buf, age_a + 1.0) + br_shim_tap(st, buf, age_a + 2.0)))
+        + wb * (0.5 * br_shim_tap(st, buf, age_b) + 0.25 * (br_shim_tap(st, buf, age_b + 1.0) + br_shim_tap(st, buf, age_b + 2.0)));
     age_a -= 1.0;
     if (age_a < 0.0) age_a += n;
     st->shim_age = age_a;
@@ -587,7 +589,7 @@ static void br_say(void *me, const agm_event *e)
     case AGM_QUIET:
         for (int i = 0; i < BR_ROWS; ++i) st->rows_s[i] = (double)st->rows[i];
         br_recompute(st);
-        st->kill_t = st->kill_n;   /* fade the wet out, then clear it whole */
+        if (!st->kill_t) st->kill_t = st->kill_n;   /* fade the wet out, then clear it whole */
         st->dirty = 0;
         break;
     default:
@@ -650,7 +652,7 @@ static void br_process_frame(br_state *st, float *ring, float raw_l, float raw_r
     center = 0.5 * st->early_gain * (reflected_l + reflected_r)
            + st->late_gain * (mid + a + c + 0.5 * (b + d));
     side = st->side_gain * (0.6 * st->early_gain * (reflected_l - reflected_r)
-           + st->late_gain * (dry_l - dry_r + b - d));
+           + st->late_gain * (rin_l - rin_r + b - d));
     /* The damping shelf shapes the whole wet, not only what recirculates. */
     wl = br_biquad_run(&st->high_shelf, center + side, &st->damp_hist[0]);
     wr = br_biquad_run(&st->high_shelf, center - side, &st->damp_hist[1]);

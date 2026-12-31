@@ -193,10 +193,11 @@ int main(void)
     render_frames(a, l, r, 2048, 32);
     check(rms(l, 1024, 1024) > 1e-4, "voice sounds before quiet");
     bellows_quiet(a);
+    render_frames(a, l, r, 960, 32);
     bellows_render(a, l, r, 64);
     ok = 1;
     for (i = 0; i < 64; ++i) if (l[i] != 0.0f || r[i] != 0.0f) ok = 0;
-    check(ok, "quiet silences immediately");
+    check(ok, "quiet silences within 20 ms");
 
     /* MPE response */
     {

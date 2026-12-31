@@ -3,23 +3,26 @@
   "kind": "sound",
   "family": "pad",
   "name": "Prism",
-  "version": 1,
+  "version": 2,
   "about": "A spectral additive choir that morphs formants and bends partials under your fingers.",
   "tags": ["additive", "spectral", "formant", "choir", "mpe"],
   "caps": { "abi": 1, "loadQ8": 24, "loadFrom": "guess" },
   "rows": [
-    { "key": "stretch", "index": 0, "name": "Stretch", "def": 0.3, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
-    { "key": "formant", "index": 1, "name": "Formant", "def": 0.4, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
-    { "key": "tilt", "index": 2, "name": "Tilt", "def": 0.55, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
-    { "key": "air", "index": 3, "name": "Air", "def": 0.2, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
-    { "key": "shimmer", "index": 4, "name": "Shimmer", "def": 0.25, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
-    { "key": "attack", "index": 5, "name": "Attack", "def": 0.15, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": false },
-    { "key": "release", "index": 6, "name": "Release", "def": 0.4, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": false },
-    { "key": "vibrato", "index": 7, "name": "Vibrato", "def": 0.2, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": false },
-    { "key": "spread", "index": 8, "name": "Spread", "def": 0.45, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": false },
-    { "key": "drive", "index": 9, "name": "Drive", "def": 0.15, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
-    { "key": "glide", "index": 10, "name": "Glide", "def": 0.15, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": false },
-    { "key": "level", "index": 11, "name": "Level", "def": 0.7, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true }
+    { "key": "stretch", "index": 0, "name": "Stretch", "def": 0.5, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
+    { "key": "formant", "index": 1, "name": "Formant", "def": 0.78, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
+    { "key": "tilt", "index": 2, "name": "Tilt", "def": 0.74, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
+    { "key": "air", "index": 3, "name": "Air", "def": 0.16, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
+    { "key": "shimmer", "index": 4, "name": "Shimmer", "def": 0.45, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
+    { "key": "attack", "index": 5, "name": "Attack", "def": 0.22, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": false },
+    { "key": "release", "index": 6, "name": "Release", "def": 0.55, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": false },
+    { "key": "vibrato", "index": 7, "name": "Vibrato", "def": 0.12, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": false },
+    { "key": "spread", "index": 8, "name": "Spread", "def": 0.65, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": false },
+    { "key": "drive", "index": 9, "name": "Drive", "def": 0, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
+    { "key": "glide", "index": 10, "name": "Glide", "def": 0.18, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": false },
+    { "key": "level", "index": 11, "name": "Level", "def": 0.7, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
+    { "key": "focus", "index": 12, "name": "Focus", "def": 0.45, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": false },
+    { "key": "odd", "index": 13, "name": "Hollow", "def": 0.55, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": false },
+    { "key": "decay", "index": 14, "name": "Decay", "def": 0.1, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": false }
   ],
   "ports": [
     { "key": "notes", "name": "Notes", "kind": "notes", "dir": "in" },
@@ -39,6 +42,11 @@
             { "as": "knob", "row": "air" },
             { "as": "knob", "row": "shimmer" },
             { "as": "knob", "row": "drive" }
+          ] },
+          { "name": "Body", "items": [
+            { "as": "knob", "row": "focus" },
+            { "as": "knob", "row": "odd" },
+            { "as": "knob", "row": "decay" }
           ] }
         ]
       },

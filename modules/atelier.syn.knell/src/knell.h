@@ -12,8 +12,8 @@ extern "C" {
 #endif
 
 #define KNELL_MAX_VOICES 24
-#define KNELL_MODES 12
-#define KNELL_ROWS 12
+#define KNELL_MODES 16
+#define KNELL_ROWS 14
 
 enum knell_row {
     KNELL_ROW_MATERIAL = 0,
@@ -27,7 +27,9 @@ enum knell_row {
     KNELL_ROW_SPREAD = 8,
     KNELL_ROW_DRIVE = 9,
     KNELL_ROW_GLIDE = 10,
-    KNELL_ROW_LEVEL = 11
+    KNELL_ROW_LEVEL = 11,
+    KNELL_ROW_MALLET = 12,
+    KNELL_ROW_BEAT = 13
 };
 
 static size_t knell_size(float rate);
@@ -49,9 +51,8 @@ static void knell_bend(void *mem, int id, float semitones);
 static void knell_press(void *mem, int id, float press);
 static void knell_slide(void *mem, int id, float slide);
 static void knell_quiet(void *mem);
-static void knell_tempo(void *mem, float bpm);
 
-/* Render stereo float samples in 32-frame sub-blocks; output is finite and bounded in [-1, 1]. */
+/* Render stereo float samples (frames is a multiple of 32); output is finite and bounded in [-1, 1]. */
 static void knell_render(void *mem, float *out_l, float *out_r, int frames);
 
 #ifdef __cplusplus

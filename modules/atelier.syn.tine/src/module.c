@@ -1,17 +1,17 @@
 /* atelier.syn.tine - struck and plucked metal for ten expressive fingers.
  * Every note is a bank of ringing metal modes with a nail click and a thump of the body,
- * and a ghost that shimmers under pressure: thumb pianos, music boxes, small gongs, bells.
+ * a ghost that shimmers under pressure and little rings that buzz: thumb pianos, music boxes, small gongs, bells.
  * SPDX-License-Identifier: MIT - Copyright (c) 2026 the module's maker (written by GLM, Z.ai). */
 #include <math.h>
 #include "agm.h"
 
 #define VOICES 20                    /* 16 can be held; four more ring out after their note off */
-#define MODES  8                     /* the most modes any metal has */
+#define MODES  12                    /* the most modes any metal has */
 #define TBL    2048                  /* a sine table of the copy's own, filled in open */
-#define SCALE  0.07f                 /* one hard note is about a tenth of full scale */
+#define SCALE  0.115f                 /* one hard note is about a sixth of full scale at its peak */
 #define TAU    6.2831853f
 
-enum { K_METAL, K_TONE, K_RING, K_SHIMMER, K_ATTACK, K_CATCH, K_BODY, K_PITCH, K_SPACE, K_LEVEL, K_WOBBLE, K_N };
+enum { K_METAL, K_TONE, K_RING, K_SHIMMER, K_ATTACK, K_CATCH, K_BODY, K_PITCH, K_SPACE, K_LEVEL, K_WOBBLE, K_BUZZ, K_N };
 
 typedef struct {                     /* a metal: its modes, and how it answers the touch */
   int n;
@@ -24,30 +24,30 @@ typedef struct {                     /* a metal: its modes, and how it answers t
 } Mat;
 
 static const Mat MAT[8] = {
-  { 4, { 1, 2.42f, 6.31f, 9.83f, 0, 0, 0, 0 },                        /* kalimba: the bridge loads the tine */
-      { 1.333f, .56f, .213f, .093f, 0, 0, 0, 0 },
-      { 2.6f, .5f, .22f, .12f, 0, 0, 0, 0 }, .004f, 5.2f, .22f },
-  { 5, { 1, 3.98f, 7.59f, 11.17f, 15.4f, 0, 0, 0 },                   /* music box: a very stretched comb */
-      { 1.35f, .405f, .243f, .135f, .068f, 0, 0, 0 },
-      { 1.9f, .45f, .22f, .13f, .08f, 0, 0, 0 }, .0022f, 5.8f, .04f },
-  { 8, { 1, 1.183f, 1.506f, 2.02f, 2.56f, 2.92f, 3.66f, 4.94f },      /* gong: crowded and inharmonic */
-      { .69f, .36f, .32f, .277f, .208f, .166f, .111f, .069f },
-      { 4.2f, 3.4f, 2.7f, 2.1f, 1.6f, 1.2f, .85f, .55f }, .013f, 4.6f, 0 },
-  { 5, { .5f, 1, 2.76f, 5.4f, 8.93f, 0, 0, 0 },                       /* chime: a hum an octave below */
-      { .354f, 1.106f, .42f, .221f, .0995f, 0, 0, 0 },
-      { 3.1f, 2.7f, 1.5f, .7f, .35f, 0, 0, 0 }, .0012f, 4.9f, 0 },
-  { 6, { 1, 1.42f, 1.98f, 2.76f, 3.42f, 4.52f, 0, 0 },                /* plate: short and clangy */
-      { .812f, .447f, .39f, .276f, .179f, .097f, 0, 0 },
-      { 1, .68f, .5f, .34f, .24f, .15f, 0, 0 }, .007f, 6.1f, .06f },
-  { 4, { 1, 3.93f, 7.83f, 12.4f, 0, 0, 0, 0 },                        /* toy piano: a stiff little tine */
-      { 1.457f, .495f, .175f, .073f, 0, 0, 0, 0 },
-      { 1.15f, .3f, .13f, .07f, 0, 0, 0, 0 }, .003f, 5.5f, .1f },
-  { 5, { 1, 1.028f, 2.71f, 5.19f, 8.1f, 0, 0, 0 },                    /* bowl: two close modes beating */
-      { 1.17f, .444f, .351f, .164f, .07f, 0, 0, 0 },
-      { 5.2f, 4.6f, 3.4f, 2, 1, 0, 0, 0 }, .0045f, 3.6f, 0 },
-  { 7, { .5f, 1, 1.19f, 1.56f, 2, 2.67f, 3.01f, 0 },                  /* bell: hum, prime, tierce, quint */
-      { .255f, .849f, .407f, .306f, .221f, .102f, .059f, 0 },
-      { 3.3f, 2.9f, 2, 1.5f, 1.1f, .7f, .45f, 0 }, .0014f, 5, 0 },
+  { 10, { 1, 2.42f, 5.3f, 6.31f, 9.83f, 12.6f, 15.1f, 19.4f, 24.2f, 30 },                /* kalimba: the bridge loads the tine */
+      { 1, .34f, .30f, .42f, .34f, .22f, .26f, .20f, .16f, .12f },
+      { 2.4f, 1.5f, .8f, .75f, .5f, .4f, .32f, .24f, .18f, .13f }, .004f, 5.2f, .22f },
+  { 10, { 1, 3.98f, 5.1f, 7.59f, 11.17f, 13.3f, 15.4f, 20.2f, 25.7f, 32 },              /* music box: a very stretched comb */
+      { 1, .55f, .12f, .45f, .40f, .14f, .35f, .28f, .22f, .16f },
+      { 1.9f, 1.0f, .5f, .55f, .36f, .3f, .25f, .18f, .13f, .1f }, .0022f, 5.8f, .04f },
+  { 12, { 1, 1.183f, 1.506f, 2.02f, 2.56f, 2.92f, 3.66f, 4.94f, 6.13f, 7.71f, 9.6f, 12.1f },   /* gong: crowded and inharmonic */
+      { .8f, .5f, .5f, .5f, .48f, .45f, .45f, .42f, .42f, .38f, .34f, .30f },
+      { 4.2f, 3.4f, 3.0f, 2.6f, 2.2f, 1.9f, 1.6f, 1.3f, 1.05f, .85f, .7f, .55f }, .013f, 4.6f, 0 },
+  { 10, { .5f, 1, 1.72f, 2.76f, 5.4f, 7.1f, 8.93f, 13.34f, 18.6f, 24.8f },              /* chime: a hum an octave below */
+      { .22f, 1, .14f, .60f, .55f, .18f, .45f, .35f, .25f, .18f },
+      { 3.1f, 2.7f, 2.0f, 2.0f, 1.25f, .9f, .75f, .45f, .28f, .18f }, .0012f, 4.9f, 0 },
+  { 12, { 1, 1.42f, 1.98f, 2.76f, 3.42f, 4.52f, 5.63f, 6.9f, 8.4f, 10.7f, 13.2f, 16.5f },      /* plate: short and clangy */
+      { .7f, .55f, .55f, .55f, .5f, .5f, .5f, .48f, .45f, .42f, .4f, .35f },
+      { 1, .85f, .72f, .62f, .55f, .46f, .4f, .34f, .29f, .24f, .2f, .16f }, .007f, 6.1f, .06f },
+  { 10, { 1, 2.0f, 3.93f, 5.6f, 7.83f, 10.1f, 12.4f, 16.7f, 21.5f, 27 },                /* toy piano: a stiff little tine */
+      { 1, .16f, .65f, .2f, .5f, .2f, .42f, .3f, .22f, .15f },
+      { 1.15f, .6f, .6f, .35f, .34f, .24f, .22f, .15f, .1f, .08f }, .003f, 5.5f, .1f },
+  { 12, { 1, 1.007f, 2.71f, 2.723f, 5.19f, 5.21f, 8.1f, 8.13f, 11.5f, 11.54f, 15.3f, 19.6f },   /* bowl: pairs of close modes, beating */
+      { .75f, .5f, .5f, .4f, .4f, .3f, .3f, .25f, .22f, .18f, .16f, .12f },
+      { 5.2f, 4.6f, 3.9f, 3.6f, 2.6f, 2.4f, 1.6f, 1.5f, 1, .95f, .6f, .4f }, .0045f, 3.6f, 0 },
+  { 12, { .5f, 1, 1.19f, 1.5f, 2, 2.51f, 2.67f, 3.01f, 4.17f, 5.43f, 6.79f, 8.21f },     /* bell: hum, prime, tierce, quint, nominal */
+      { .30f, .8f, .55f, .3f, .75f, .25f, .35f, .45f, .5f, .45f, .4f, .35f },
+      { 4.3f, 2.9f, 2.4f, 1.9f, 1.9f, 1.4f, 1.3f, 1.2f, .95f, .75f, .6f, .48f }, .0014f, 5, 0 },
 };
 
 static const int SQ[AGM_SQUARES] = {  /* the Lightpad's notes, top left to bottom right: C3 bottom left to F6 */
@@ -61,6 +61,8 @@ typedef struct {
   float hz;                          /* the pitch it walks to */
   float ph[MODES], pg[MODES];        /* phases of the modes and of their ghosts */
   float amp[MODES], tgt[MODES];      /* ringing loudness, and where the strike is taking it */
+  float lean;                        /* press, gliding */
+  float rlp, rat, last;                  /* the little rings: their rattle, and the wave a frame ago */
   float tT[MODES];                   /* the tone tilt of each mode, kept for the face's wave */
   float g, e, pw, flash;             /* ghost gain, brightness, how much is sounding, the last strike */
   float click, ctt, ctf, lp;         /* the nail: loudness, decay, softness, low-pass state */
@@ -71,7 +73,8 @@ typedef struct {
 
 typedef struct {                     /* one copy: nothing that changes lives outside it */
   float rate, knob[K_N];
-  float tone, ring, shim, width, level, wobd, loud;    /* smoothed knobs */
+  float tone, ring, shim, width, level, wobd, loud, box, buzz;    /* smoothed knobs */
+  float z[2][3][2];                  /* the box or gourd below: three resonances, left and right */
   float tbl[TBL + 1];
   Voice v[VOICES];
   uint32_t age;
@@ -117,28 +120,33 @@ static void say(void *me, const agm_event *e) {
       v->bend = v->press = v->slide = 0; v->lift = 1;
       v->mat = ma; v->age = m->age++;
       v->pan = clampf((e->index - 60) / 26.0f, -1, 1) * 0.75f;   /* low notes left, high right, like the face of a kalimba */
-      v->flash = v->strike; if (!again) { v->g = 0; v->e = 1; }   /* a stolen voice keeps walking where it was */
+      v->flash = v->strike; if (!again) { v->g = 0; v->e = -9; v->lean = 0; v->rat = v->last = 0; }   /* a stolen voice keeps walking where it was */
       m->newest = (int)(v - m->v);
       float hz = clampf(440 * exp2f((v->key + clampf(m->knob[K_PITCH], -24, 24) - 69) / 12), 8, 9000);
       if (!again) v->hz = hz;                    /* a new note starts on its pitch; a stolen one walks there */
       float tone = clampf(m->knob[K_TONE], 0, 1);
+      float atk = clampf(m->knob[K_ATTACK], 0.2f, 60);
+      /* a hard strike is a short one and wakes the high modes; a felt or a thumb only the low ones */
+      float reach = 1900 * exp2f(3.4f * (tone - 0.5f) + 4.8f * (v->strike - 0.8f)) * powf(hz / 261.6f, 0.4f) / (1 + 0.022f * atk), all = 0.02f;
+      float hit[MODES] = { 0 };
+      for (int i = 0; i < ma->n; i++) {
+        float f = hz * ma->ratio[i], q = f / 16500, h = f / reach;
+        hit[i] = ma->amp[i] / (1 + h * h) / (1 + q * q * q * q);
+        all += hit[i] * hit[i];
+      }
+      float force = exp2f(2.9f * (v->strike - 0.8f)) / sqrtf(all) * powf(1 + 0.45f / (ma->tau[1] * clampf(m->knob[K_RING], 0.05f, 8)), 0.5f);   /* short metal may hit harder */
       for (int i = 0; i < MODES; i++) {
-        float A = 0;
-        if (i < ma->n) {
-          float d = ma->n > 1 ? (float)i / (ma->n - 1) : 0, f = hz * ma->ratio[i], q = f / 16500;
-          A = ma->amp[i] * powf(v->strike, 0.22f + 0.55f * d) * powf(2, 3.4f * (tone - 0.5f) * d) / (1 + q * q * q * q);
-        }
-        v->tgt[i] = clampf(A + (again ? 0.35f * v->amp[i] : 0), 0, 1.6f);   /* energy adds; the phase stays */
-        if (!again) { v->amp[i] = 0; v->ph[i] = 0; v->pg[i] = 0; }
+        float A = hit[i] * force;
+        v->tgt[i] = clampf(A + (again ? 0.35f * v->amp[i] : 0), 0, 3.5f);   /* energy adds; the phase stays */
+        if (!again) { v->amp[i] = 0; v->ph[i] = 0; v->pg[i] = 0.25f * (i & 3); }
       }
       for (int i = ma->n; i < MODES; i++) { v->tgt[i] = 0; v->amp[i] = 0; } /* modes the new metal lacks are never summed */
-      float atk = clampf(m->knob[K_ATTACK], 0.2f, 60);
       v->ctt = 0.0025f + atk * 0.00028f;                       /* the nail: from a pick to a felt */
       v->ctf = clampf(9000 * exp2f(-0.021f * atk) * (0.4f + 1.3f * tone), 700, 15000);
-      v->click = (0.1f + 0.9f * v->strike) * (1 - 0.55f * atk / 60) * (0.45f + 0.75f * tone) * 0.5f;
+      v->click = exp2f(4 * (v->strike - 0.8f)) * (1 - 0.7f * atk / 60) * (0.35f + 0.9f * tone) * 0.4f;
       v->lp = 0;
-      float body = clampf(m->knob[K_BODY], 0, 1) * (0.4f + 0.6f * v->strike);
-      v->body[0] = body * 0.9f; v->body[1] = body * 0.45f;
+      float body = clampf(m->knob[K_BODY], 0, 1) * exp2f(2.9f * (v->strike - 0.8f));
+      v->body[0] = body * 0.55f; v->body[1] = body * 0.3f;
       v->rng = 0x9E3779B9u * (uint32_t)(e->id + 131) + v->age * 0x85EBCA6Bu + 7u;   /* the chance of the nail, seeded by the note */
       break;
     }
@@ -162,6 +170,8 @@ static void step(Me *m, float *l, float *r) {     /* AGM_STEP frames: all the sl
   m->width += (clampf(k[K_SPACE], 0, 1)    - m->width) * slow;
   m->level += (clampf(k[K_LEVEL], 0, 1)    - m->level) * slow;
   m->wobd  += (clampf(k[K_WOBBLE], 0, 1)   - m->wobd)  * slow;
+  float buz0 = m->buzz;
+  m->buzz  += (clampf(k[K_BUZZ], 0, 1)     - m->buzz)  * slow;
   for (int i = 0; i < AGM_STEP; i++) l[i] = r[i] = 0;
 
   for (int n = 0; n < VOICES; n++) {
@@ -181,16 +191,19 @@ static void step(Me *m, float *l, float *r) {     /* AGM_STEP frames: all the sl
       rel = expf(-1 / ((0.006f + (1 - c * (1 - 0.6f * v->lift)) * 2) * m->rate));
     }
 
-    /* tone leans the bank: the knob tilts it, slide leans on where it was plucked, press opens it */
-    float e_t = clampf((0.6f + 0.8f * m->tone) * (1 + 0.45f * v->slide + 0.2f * v->press), 0.32f, 2.2f);
-    float e0 = v->e > 0 ? v->e : e_t;
+    /* slide leans on where the metal was struck, press opens it; the tone was in the strike and leans a little more */
+    float e_t = 0.6f * (m->tone - 0.5f) + 1.05f * v->slide + 0.45f * v->press;
+    float e0 = v->e > -4 ? v->e : e_t;
     v->e = e0 + (e_t - e0) * slow;
+    float pr0 = v->lean;                           /* press swells what still rings, and holds it longer */
+    v->lean = pr0 + (v->press - pr0) * slow;
+    float sw0 = exp2f(0.75f * pr0), sw1 = exp2f(0.75f * v->lean);
     float g_t = clampf(m->shim * 0.25f + v->press * (0.12f + 0.5f * m->shim), 0, 0.4f);   /* press blooms the ghost */
     float g0 = v->g;
     v->g = g0 + (g_t - g0) * slow;
     float sp = ma->spread * (0.45f + 1.1f * m->shim);           /* more shimmer, faster beat */
 
-    float tau0 = clampf(powf(261.6f / v->hz, 0.55f), 0.45f, 2.2f) * m->ring;    /* low notes ring longer */
+    float tau0 = clampf(powf(261.6f / v->hz, 0.55f), 0.45f, 2.2f) * m->ring * (1 + 1.2f * v->lean);    /* low notes ring longer */
     float inc0[MODES], dinc[MODES], mi[MODES], T0[MODES], T1[MODES];
     for (int i = 0; i < ma->n; i++) {
       float f0 = hz0 * ma->ratio[i], f1 = v->hz * ma->ratio[i];
@@ -198,8 +211,9 @@ static void step(Me *m, float *l, float *r) {     /* AGM_STEP frames: all the sl
       dinc[i] = (f1 - f0) / m->rate;               /* the glide, spread over the step */
       mi[i] = expf(-1 / (ma->tau[i] * tau0 * m->rate)) * rel;
       float q0 = f0 / 16500, q1 = f1 / 16500;      /* what would fold on high notes is quieted instead */
-      T0[i] = clampf(powf(e0, i * 0.4f), 0.04f, 6) / (1 + q0 * q0 * q0 * q0);
-      T1[i] = clampf(powf(v->e, i * 0.4f), 0.04f, 6) / (1 + q1 * q1 * q1 * q1);
+      float up = log2f(ma->ratio[i]);
+      T0[i] = clampf(exp2f(e0 * up) * sw0, 0.02f, 6) / (1 + q0 * q0 * q0 * q0);
+      T1[i] = clampf(exp2f(v->e * up) * sw1, 0.02f, 6) / (1 + q1 * q1 * q1 * q1);
       v->tT[i] = T1[i];
     }
 
@@ -215,14 +229,20 @@ static void step(Me *m, float *l, float *r) {     /* AGM_STEP frames: all the sl
     float flm = expf(-(float)AGM_STEP / (0.16f * m->rate));      /* the face's hammer falls back */
     v->flash *= flm;
 
+    /* the modes lie left and right by turns, the ground mode in the middle; each ghost sits across from its mode */
+    float bz0 = buz0, bz1 = m->buzz, rt = 1 - expf(-TAU * 5200 / m->rate), rf = expf(-1 / (0.004f * m->rate)) * rel;
+    float w0 = 0.62f * wid0, w1_ = 0.62f * m->width;
     for (int f = 0; f < AGM_STEP; f++) {
-      float t = (f + 1) * (1.0f / AGM_STEP), s = 0, gl = g0 + (v->g - g0) * t;
+      float t = (f + 1) * (1.0f / AGM_STEP), s = 0, d = 0, buzz = bz0 + (bz1 - bz0) * t, gl = g0 + (v->g - g0) * t;
       for (int i = 0; i < ma->n; i++) {
         float a = v->amp[i];
         if (a < 2e-5f && v->tgt[i] < 2e-5f) continue;
-        float w = tsin(m, v->ph[i]);
-        if (gl > 0.004f) w += gl * tsin(m, v->pg[i]);
-        s += (T0[i] + (T1[i] - T0[i]) * t) * a * w;
+        float w = tsin(m, v->ph[i]), x = w, c = (T0[i] + (T1[i] - T0[i]) * t) * a;
+        if (gl > 0.004f) { float y = gl * tsin(m, v->pg[i]); w += y; x -= y; }
+        s += c * w;
+        if (i == 0) d += c * (w - x) * 0.5f;
+        else if (i & 1) d += c * x;
+        else d -= c * x;
         float dc = inc0[i] + dinc[i] * t;
         v->ph[i] = w1(v->ph[i] + dc);
         v->pg[i] = w1(v->pg[i] + dc * (1 + sp));
@@ -230,12 +250,20 @@ static void step(Me *m, float *l, float *r) {     /* AGM_STEP frames: all the sl
         float am = a * mi[i];
         v->amp[i] = am + (v->tgt[i] - am) * wf;
       }
-      if (v->click > 1e-5f) {                      /* the nail, or the felt */
+      if (v->click > 1e-5f || (buzz > 0.001f && v->pw > 1e-3f)) {
         v->rng = v->rng * 1664525u + 1013904223u;
         float nz = (float)(int32_t)(v->rng >> 8) * (1.0f / 8388608.0f) - 1;
-        v->lp += (nz - v->lp) * cta;
-        s += v->click * v->lp * 2;
-        v->click *= ctm;
+        if (v->click > 1e-5f) {                    /* the nail, or the felt */
+          v->lp += (nz - v->lp) * cta;
+          s += v->click * v->lp * 2;
+          v->click *= ctm;
+        }
+        /* the little rings round the tine: each swing past the middle throws them, and they rattle for a few ms */
+        float swing = clampf(s, 0, 1.5f), hop = swing > v->last ? swing - v->last : 0;
+        v->last = swing;
+        v->rat = v->rat * rf + hop * 0.5f;
+        v->rlp += ((nz * v->rat + 0.4f * hop) - v->rlp) * rt;
+        s += buzz * 1.1f * v->rlp;
       }
       if (v->body[0] > 1e-5f || v->body[1] > 1e-5f) {    /* the thump of the body */
         s += tsin(m, v->bph[0]) * v->body[0] + tsin(m, v->bph[1]) * v->body[1];
@@ -244,13 +272,15 @@ static void step(Me *m, float *l, float *r) {     /* AGM_STEP frames: all the sl
         v->body[0] *= bm; v->body[1] *= bm2;
       }
       if (v->wob > 0.004f) {                       /* a stirred gong */
-        s *= 1 - v->wob * 0.45f * (1 - tsin(m, w1(v->wobph + 0.25f)));
+        float y = 1 - v->wob * 0.45f * (1 - tsin(m, w1(v->wobph + 0.25f)));
+        s *= y; d *= y;
         v->wobph = w1(v->wobph + winc);
       }
-      s *= SCALE * (lev0 + (m->level - lev0) * t);
-      float pp = v->pan * 0.6f * (wid0 + (m->width - wid0) * t);
-      l[f] += s * (1 - pp);
-      r[f] += s * (1 + pp);
+      float out = SCALE * (lev0 + (m->level - lev0) * t), pp = v->pan * 0.35f * (wid0 + (m->width - wid0) * t);
+      s *= out;
+      d = d * out * (w0 + (w1_ - w0) * t) + s * pp;
+      l[f] += s - d;
+      r[f] += s + d;
     }
 
     float pw = v->click * 2 + v->body[0] + v->body[1];
@@ -259,7 +289,27 @@ static void step(Me *m, float *l, float *r) {     /* AGM_STEP frames: all the sl
     power += v->pw;
     if (!v->held && v->pw < 2e-4f) { v->sounding = 0; v->pw = 0; v->flash = 0; }
   }
-  m->loud += (clampf(power * 0.4f, 0, 1) - m->loud) * walk(0.06f, m->rate, AGM_STEP);
+  /* the body answers: three wide resonances of a box or a gourd, then a soft edge that keeps a chord clean */
+  static const float at[3] = { 190, 420, 1050 }, wide[3] = { 0.5f, 0.42f, 0.5f }, much[3] = { 0.8f, 0.9f, 0.5f };
+  float fr[3], hush = expf(-1 / (0.0012f * m->rate));
+  for (int q = 0; q < 3; q++) fr[q] = 2 * sinf(0.5f * TAU * at[q] / m->rate);
+  float b0 = m->box, b1 = m->box += (clampf(k[K_BODY], 0, 1) - m->box) * slow;
+  for (int c = 0; c < 2; c++) {
+    float *o = c ? r : l;
+    for (int i = 0; i < AGM_STEP; i++) {
+      float x = o[i], y = 0;
+      for (int q = 0; q < 3; q++) {
+        float fq = fr[q], *z = m->z[c][q];
+        if (m->quiet) { z[0] *= hush; z[1] *= hush; }
+        z[0] += fq * z[1];
+        z[1] += fq * (x - z[0] - wide[q] * z[1]);
+        y += much[q] * wide[q] * z[1];
+      }
+      x += (b0 + (b1 - b0) * (i + 1) * (1.0f / AGM_STEP)) * y;
+      o[i] = x / sqrtf(1 + x * x);
+    }
+  }
+  m->loud += (clampf(power * 0.25f, 0, 1) - m->loud) * walk(0.06f, m->rate, AGM_STEP);
 }
 
 static void render(void *me, const agm_io *io) {
@@ -270,7 +320,7 @@ static void render(void *me, const agm_io *io) {
     for (int i = 0; i < AGM_SQUARES; i++) {
       float b = 0;
       for (int n = 0; n < VOICES; n++) if (m->v[n].sounding && m->v[n].key == SQ[i]) {
-        float p = m->v[n].pw * 0.45f;
+        float p = m->v[n].pw * 0.28f;
         if (p > b) b = p;
       }
       io->light[i] = clampf(b, 0, 1);
@@ -288,7 +338,7 @@ static void render(void *me, const agm_io *io) {
         if (v->g > 0.004f) w += v->g * tsin(m, w1(v->pg[s] + ma->ratio[s] * t * (1 + spv)));
         y += v->amp[s] * v->tT[s] * w;
       }
-      io->view[i] = 0.5f + 0.5f * clampf(y * 0.35f, -0.98f, 0.98f);
+      io->view[i] = 0.5f + 0.5f * clampf(y * 0.3f, -0.98f, 0.98f);
     }
     io->view[64] = m->loud;
     io->view[65] = clampf(v->flash, 0, 1);
