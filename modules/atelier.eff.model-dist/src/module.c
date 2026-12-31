@@ -1,4 +1,4 @@
-/* Model Dist effect module for the Atelier module kit (agm.h, ABI 1).
+/* Drive Lab effect module for the Atelier module kit (agm.h, ABI 1).
  * SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky).
  * Stereo model distortion: 25 shaping models (tables, diode/tube solves, folds, clamps,
  * quantizer), 4x oversampling, 24 dB ladder low/high cut, DC blocker, input/output gain, mix.
@@ -40,16 +40,29 @@ typedef struct {
     float comp;
 } md_ladder;
 
+/* One kind at work. Two of them sound while one kind fades into the next. */
+typedef struct {
+    int kind;
+    float dc[2], held[2], counter;
+    float ear[2];                       /* low cut of what the level follower hears */
+    float power, gain;                  /* the shaped sound's power, and what brings it to the dry one's level */
+    int young;                          /* base samples left in which the follower is quick */
+} md_voice;
+
 typedef struct {
     double sr;
     int started, dirty, kind;
+    md_voice voice[2];
+    int now, fade_left, fade_len;       /* voice[now] sounds; while fade_left counts down the other one goes */
+    float dry_ear[2], dry_power, ear_k, up_k, down_k, quick_k, gain_k, knob_k;
+    float g9, g14, g17, w17, q23;       /* what some kinds make of the drive */
+    float lp_on, hp_on, lp_want, hp_want;
     float rows[MD_ROWS];
     double rows_s[MD_ROWS];
     double drive_control, dry_wet, dry_wet_target, mix_step;
     float input_target, output_target, input_gain, output_gain, drive;
-    float dc, dc_coeff, reduce_counter, held[2];
+    float dc_coeff;
     float tube_input_pole, tube_servo_pole, tube_output_pole;
-    int ramp_remaining;
     md_tube tube, init_tube;
     float tables[5][2049], tube_table[1999];
     float ladder_table[128];
@@ -59,9 +72,9 @@ typedef struct {
     int scope_at;
 } md_state;
 
-static const float md_defaults[MD_ROWS] = { 20.0f, 2.0f, 22000.0f, 20.0f, 0.3f, 0.9f, 1.0f };
-static const float md_min[MD_ROWS] = { 0.0f, 0.0f, 20.0f, 20.0f, 0.0f, 0.0f, 0.0f };
-static const float md_max[MD_ROWS] = { 100.0f, 24.0f, 22000.0f, 22000.0f, 1.0f, 1.0f, 1.0f };
+static const float md_defaults[MD_ROWS] = { 35.0f, 2.0f, 14000.0f, 20.0f, 10.0f, 0.0f, 1.0f };
+static const float md_min[MD_ROWS] = { 0.0f, 0.0f, 500.0f, 20.0f, -12.0f, -24.0f, 0.0f };
+static const float md_max[MD_ROWS] = { 100.0f, 24.0f, 22000.0f, 1000.0f, 36.0f, 12.0f, 1.0f };
 
 static float md_clamp(float v, float lo, float hi, float fallback)
 {
@@ -100,10 +113,9 @@ static double md_rate_or_default(float rate)
     return (double)rate;
 }
 
-static float md_gain_value(float normalized)
+static float md_db(float db)
 {
-    float value = 1.5835f * normalized;
-    return 2.0f * value * value * value;
+    return powf(10.0f, 0.05f * db);
 }
 
 static float md_clip(float value)
@@ -229,9 +241,8 @@ static void md_tube_process(md_state *st, float left, float right, float current
     st->tube.in_low[0] += st->tube_input_pole * (left * gain - st->tube.in_low[0]);
     st->tube.in_low[1] += st->tube_input_pole * (right * gain - st->tube.in_low[1]);
     {
-        const float old_servo_left = st->tube.servo[0];
-        shaped[0] = md_tube_sample(st, st->tube.in_low[0] - old_servo_left);
-        shaped[1] = md_tube_sample(st, st->tube.in_low[1] - old_servo_left);
+        shaped[0] = md_tube_sample(st, st->tube.in_low[0] - st->tube.servo[0]);
+        shaped[1] = md_tube_sample(st, st->tube.in_low[1] - st->tube.servo[1]);
     }
     for (int ch = 0; ch < 2; ++ch) {
         st->tube.servo[ch] = st->tube_servo_pole * st->tube.servo[ch]
@@ -264,16 +275,25 @@ static void md_warm_tube(md_state *st)
     st->init_tube = st->tube;
 }
 
-static float md_shape(md_state *st, float input, float current_drive)
+static void md_drive_gains(md_state *st, float drive)
+{
+    st->g9 = md_base10_gain((59.0f * drive + 1.0f) / 20.0f);
+    st->g14 = md_base10_gain((1.0f + 59.0f * drive * drive) / 60.0f);
+    st->g17 = md_base10_gain((1.0f + 11.0f * drive) / 12.0f);
+    st->w17 = (1.0f - st->g17 / 30.0f) * (1.0f - st->g17 / 30.0f);
+    st->q23 = powf(2.0f, 2.0f + 16.0f * powf(fmaxf(0.0f, 1.0f - drive), 2.5f));
+}
+
+static float md_shape(const md_state *st, int kind, float input, float current_drive)
 {
     const float drive_squared = current_drive * current_drive;
-    switch (st->kind) {
+    switch (kind) {
     case 0:
         return md_clip(input * (1.0f + 39.0f * drive_squared));
     case 1: case 2: case 3: case 4: case 5: {
         static const float scale[5] = { 4.0f, 4.0f, 3.0f, 4.0f, 4.0f };
-        const float *table = st->tables[st->kind - 1];
-        const float pos = 1024.0f + 32.0f * input * (1.0f + scale[st->kind - 1] * drive_squared);
+        const float *table = st->tables[kind - 1];
+        const float pos = 1024.0f + 32.0f * input * (1.0f + scale[kind - 1] * drive_squared);
         if (pos <= 0.0f) return table[0];
         if (pos >= 2048.0f) return table[2048];
         return md_table_sample(table, pos);
@@ -283,14 +303,14 @@ static float md_shape(md_state *st, float input, float current_drive)
     case 7: case 8: {
         const float scaled = input * (1.0f + 19.0f * current_drive * current_drive
             * current_drive) * 20.1f;
-        const float low = st->kind == 7 ? -19.0f : -1.0f;
+        const float low = kind == 7 ? -19.0f : -1.0f;
         if (scaled > 19.0f) return (md_clip(scaled - 19.0f) + 19.0f) / 20.1f;
         if (scaled < low) return (md_clip(scaled - low) + low) / 20.1f;
         return scaled / 20.1f;
     }
     case 9: case 10: {
-        const float scaled = input * md_base10_gain((59.0f * current_drive + 1.0f) / 20.0f);
-        if (st->kind == 9) {
+        const float scaled = input * st->g9;
+        if (kind == 9) {
             const float comp = scaled * 16.0f;
             const float result = comp > 2.0f ? 3.0f - 1.0f / (comp - 1.0f)
                 : comp < -15.0f ? -16.0f - 1.0f / (comp + 14.0f) : comp;
@@ -300,44 +320,44 @@ static float md_shape(md_state *st, float input, float current_drive)
                               : -1.0f - 1.0f / (scaled - 1.0f);
     }
     case 11:
-        return fminf(1.0f, fmaxf(-1.0f, md_clip(input * powf(
-            1.0f + drive_squared * 0.4f * 5.8129210472f, 3.0f))));
+    {
+        const float g = 1.0f + drive_squared * 0.4f * 5.8129210472f;
+        return fminf(1.0f, fmaxf(-1.0f, md_clip(input * g * g * g)));
+    }
     case 12: {
-        const float gain = powf(1.0f + drive_squared * 0.5f * 5.8129210472f, 3.0f);
+        const float g = 1.0f + drive_squared * 0.5f * 5.8129210472f, gain = g * g * g;
         const float scaled = input * gain;
         return md_clip((scaled - 3.0f * (scaled - md_clip(scaled))) / md_clip(gain));
     }
     case 13: case 15: case 16: {
-        const float scale = st->kind == 15 ? 9.0f : 19.0f;
+        const float scale = kind == 15 ? 9.0f : 19.0f;
         const float scaled = input * (1.0f + scale * current_drive * current_drive * current_drive);
-        const float lower = st->kind == 16 ? 0.0f : -1.0f;
+        const float lower = kind == 16 ? 0.0f : -1.0f;
         return fminf(1.0f, fmaxf(lower, scaled));
     }
     case 14: {
-        const float scaled = fminf(1.5f, fmaxf(-1.5f, input * md_base10_gain(
-            (1.0f + 59.0f * drive_squared) / 60.0f)));
+        const float scaled = fminf(1.5f, fmaxf(-1.5f, input * st->g14));
         return scaled - 0.14814814925f * scaled * scaled * scaled;
     }
     case 17: case 18: {
-        const float gain = md_base10_gain((1.0f + 11.0f * current_drive) / 12.0f);
-        const float width = powf(1.0f - gain / 30.0f, 2.0f);
+        const float gain = st->g17;
+        const float width = st->w17;
         const float scaled = input * gain;
         float clipped;
-        if (st->kind == 17) return fminf(1.0f, fmaxf(-width, scaled));
+        if (kind == 17) return fminf(1.0f, fmaxf(-width, scaled));
         clipped = fminf(1.0f, fmaxf(-1.0f, scaled));
         return clipped * width + fabsf(clipped) * (1.0f - width);
     }
     case 19: case 20: case 21: case 22: {
-        const float scale = st->kind == 19 ? 1.5f : st->kind == 20 ? 3.0f : 2.5f;
+        const float scale = kind == 19 ? 1.5f : kind == 20 ? 3.0f : 2.5f;
         const float scaled = input * (1.0f + scale * drive_squared) + 1.0e-8f;
-        if (st->kind == 19) return scaled * scaled * sinf(1.0f / (0.5f * scaled));
-        if (st->kind == 20) return 0.5f * scaled + 0.5f * scaled * sinf(1.0f / (0.5f * scaled));
-        if (st->kind == 21) return 0.8f * scaled + 0.2f * scaled * sinf(20.0f * scaled);
+        if (kind == 19) return scaled * scaled * sinf(1.0f / (0.5f * scaled));
+        if (kind == 20) return 0.5f * scaled + 0.5f * scaled * sinf(1.0f / (0.5f * scaled));
+        if (kind == 21) return 0.8f * scaled + 0.2f * scaled * sinf(20.0f * scaled);
         return 0.8f * scaled + 0.2f * scaled * sinf(40.0f * scaled * scaled * scaled);
     }
     case 23: {
-        const float release = 1.0f - current_drive;
-        const float quantize = powf(2.0f, 2.0f + 16.0f * powf(release, 2.5f));
+        const float quantize = st->q23;
         return floorf(input * quantize) / quantize;
     }
     default:
@@ -514,46 +534,125 @@ static void md_ladder_configure(md_ladder *l, int high, double rate, float cutof
     for (int i = 0; i < 5; ++i) l->mix[i] = m[i] * 1.2f;
 }
 
-static void md_advance_ramp(float *current, float target, int ramp_remaining)
+/* A first guess of the make-up gain: a quiet and a middling sine through the shaper, set against themselves */
+static float md_guess(md_state *st, int kind)
 {
-    if (ramp_remaining == 0) {
-        *current = target;
-        return;
+    const float drive = (float)st->drive_control, push = st->input_target;
+    float in = 1.0e-9f, out = 1.0e-9f, mean = 0.0f, y[96];
+    md_tube kept = st->tube;
+    md_drive_gains(st, drive);
+    if (kind == 6) st->tube = st->init_tube;
+    for (int i = 0; i < 96; ++i) {
+        const float x = 0.2f * sinf(6.2831853f * (float)i / 48.0f);
+        if (kind == 6) { md_tube_process(st, push * x, push * x, drive); y[i] = st->tube.output[0]; }
+        else y[i] = md_shape(st, kind, push * x, drive);
+        if (i >= 48) { in += x * x; mean += y[i] / 48.0f; }
     }
-    *current += (target - *current) / (float)ramp_remaining;
+    for (int i = 48; i < 96; ++i) out += (y[i] - mean) * (y[i] - mean);
+    st->tube = kept;
+    md_drive_gains(st, st->drive);
+    return fminf(fmaxf(sqrtf(in / out), 0.0003f), 32.0f);
+}
+
+static void md_voice_start(md_state *st, md_voice *v, int kind)
+{
+    memset(v, 0, sizeof(*v));
+    v->kind = kind;
+    v->gain = md_guess(st, kind);
+    if (st->dry_power < 1.0e-6f) st->dry_power = 1.0e-6f;
+    v->power = st->dry_power / (v->gain * v->gain);
+    v->young = (int)(0.08 * st->sr);
+    if (kind == 6) {
+        st->tube = st->init_tube;
+        md_tube_process(st, 0.0f, 0.0f, (float)st->drive_control);
+        v->dc[0] = st->tube.output[0];      /* start from its rest, without a thump */
+        v->dc[1] = st->tube.output[1];
+    }
+}
+
+static void md_voice_run(md_state *st, md_voice *v, float l, float r, float *out)
+{
+    float s[2];
+    if (v->kind == 6) {
+        md_tube_process(st, l, r, st->drive);
+        s[0] = st->tube.output[0];
+        s[1] = st->tube.output[1];
+    } else {
+        s[0] = md_shape(st, v->kind, l, st->drive);
+        s[1] = md_shape(st, v->kind, r, st->drive);
+    }
+    for (int ch = 0; ch < 2; ++ch) {
+        s[ch] -= v->dc[ch];
+        v->dc[ch] += st->dc_coeff * s[ch];
+    }
+    if (v->kind == 24) {
+        const float open = 1.0f - st->drive;
+        v->counter += 0.01f + 0.99f * open * open * open;
+        if (v->counter >= 1.0f) {
+            v->counter -= 1.0f;
+            v->held[0] = s[0];
+            v->held[1] = s[1];
+        }
+        s[0] = v->held[0];
+        s[1] = v->held[1];
+    }
+    out[0] = s[0] * v->gain;
+    out[1] = s[1] * v->gain;
+}
+
+/* What the ear makes of a sample: a little less of the bass, both sides together */
+static float md_hear(float *ear, float k, float l, float r)
+{
+    ear[0] += k * (l - ear[0]);
+    ear[1] += k * (r - ear[1]);
+    l -= 0.8f * ear[0];
+    r -= 0.8f * ear[1];
+    return 0.5f * (l * l + r * r);
+}
+
+/* Once a base sample: the make-up gain follows the powers of the dry and the shaped sound, which move alike */
+static void md_voice_follow(md_state *st, md_voice *v, float l, float r)
+{
+    const float undo = 1.0f / v->gain;
+    const float p = md_hear(v->ear, st->ear_k, l * undo, r * undo);
+    const float k = v->young > 0 ? st->quick_k : p > v->power ? st->up_k : st->down_k;
+    float want;
+    if (v->young > 0) --v->young;
+    if (!(p < 1.0e12f)) return;
+    v->power += k * (p - v->power);
+    if (st->dry_power < 1.0e-6f || v->power < 1.0e-12f) return;
+    want = fminf(fmaxf(sqrtf(st->dry_power / v->power), 0.0003f), 32.0f);
+    v->gain += st->gain_k * (want - v->gain);
 }
 
 static void md_recompute(md_state *st)
 {
     float drive_pct = md_clamp((float)st->rows_s[MD_DRIVE], 0.0f, 100.0f, 20.0f);
-    int kind = (int)lrint((double)md_clamp((float)st->rows[MD_KIND], 0.0f, 24.0f, 2.0f));
-    float low = md_clamp((float)st->rows_s[MD_LOW], 20.0f, 22000.0f, 22000.0f);
-    float high = md_clamp((float)st->rows_s[MD_HIGH], 20.0f, 22000.0f, 20.0f);
-    float in_norm = md_clamp((float)st->rows_s[MD_IN], 0.0f, 1.0f, 0.3f);
-    float out_norm = md_clamp((float)st->rows_s[MD_OUT], 0.0f, 1.0f, 0.9f);
-    double mix = (double)md_clamp((float)st->rows_s[MD_MIX], 0.0f, 1.0f, 1.0f);
-    if (kind < 0) kind = 0;
-    if (kind > 24) kind = 24;
-    st->kind = kind;
+    float low = (float)st->rows_s[MD_LOW], high = (float)st->rows_s[MD_HIGH];
+    st->kind = (int)lrint((double)md_clamp(st->rows[MD_KIND], 0.0f, 24.0f, 2.0f));
     st->drive_control = (double)(drive_pct / 100.0f);
-    st->input_target = md_gain_value(in_norm);
-    st->output_target = md_gain_value(out_norm);
-    st->dry_wet_target = mix;
-    md_ladder_configure(&st->lp, 0, st->sr * 4.0, low, 0.15f);
-    md_ladder_configure(&st->hp, 1, st->sr * 4.0, high, 0.15f);
+    st->input_target = md_db((float)st->rows_s[MD_IN]);
+    st->output_target = md_db((float)st->rows_s[MD_OUT]);
+    st->dry_wet_target = st->rows_s[MD_MIX];
+    st->lp_want = low >= 21900.0f ? 0.0f : 1.0f;       /* at their ends the two filters are out of the way */
+    st->hp_want = high <= 20.1f ? 0.0f : 1.0f;
+    md_ladder_configure(&st->lp, 0, st->sr * 4.0, low, 0.0f);
+    md_ladder_configure(&st->hp, 1, st->sr * 4.0, high, 0.0f);
 }
 
 static void md_reset_state(md_state *st)
 {
-    st->dc = 0.0f;
-    st->reduce_counter = 0.0f;
-    st->held[0] = st->held[1] = 0.0f;
-    st->input_gain = 1.0f;
-    st->output_gain = 1.0f;
-    st->drive = 0.0f;
-    st->ramp_remaining = 512 * 4;
+    st->input_gain = st->input_target;
+    st->output_gain = st->output_target;
+    st->drive = (float)st->drive_control;
     st->dry_wet = st->dry_wet_target;
-    st->tube = st->init_tube;
+    st->lp_on = st->lp_want;
+    st->hp_on = st->hp_want;
+    st->dry_ear[0] = st->dry_ear[1] = 0.0f;
+    st->dry_power = 0.0f;
+    st->now = 0;
+    st->fade_left = 0;
+    md_voice_start(st, &st->voice[0], st->kind);
     md_ladder_snap(&st->lp);
     md_ladder_snap(&st->hp);
     memset(st->lp.s, 0, sizeof(st->lp.s));
@@ -582,6 +681,13 @@ static int md_open(void *me, float rate, const agm_files *files)
     memset(st, 0, sizeof(*st));
     st->sr = r;
     st->dc_coeff = (float)(1.0 - exp(-62.831855773925781 / (r * 4.0)));
+    st->ear_k = (float)(1.0 - exp(-6.2831853 * 250.0 / r));
+    st->up_k = (float)(1.0 - exp(-1.0 / (0.15 * r)));
+    st->down_k = (float)(1.0 - exp(-1.0 / (0.40 * r)));
+    st->quick_k = (float)(1.0 - exp(-1.0 / (0.02 * r)));
+    st->gain_k = (float)(1.0 - exp(-1.0 / (0.01 * r)));
+    st->knob_k = (float)(1.0 - exp(-1.0 / (0.003 * r)));
+    st->fade_len = (int)(0.025 * r);
     st->mix_step = 1.0 - exp(-1.0 / (0.020 * r * 4.0));
     {
         const float resistance = 500000.0f, h = 3500.0018f;
@@ -703,15 +809,31 @@ static void md_render(void *me, const agm_io *io)
             float up_l[4], up_r[4];
             float mixed_l[4], mixed_r[4];
             float result_l, result_r;
+            float now_l = 0.0f, now_r = 0.0f, old_l = 0.0f, old_r = 0.0f, fade;
+            md_voice *v = &st->voice[st->now], *old = &st->voice[!st->now];
+            if (st->fade_left == 0 && v->kind != st->kind) {
+                st->now = !st->now;
+                old = v;
+                v = &st->voice[st->now];
+                md_voice_start(st, v, st->kind);
+                st->fade_left = st->fade_len;
+            }
+            fade = (float)st->fade_left / (float)st->fade_len;
+            fade = fade * fade * (3.0f - 2.0f * fade);
+            st->input_gain += st->knob_k * (st->input_target - st->input_gain);
+            if (st->drive != (float)st->drive_control) {
+                st->drive += st->knob_k * ((float)st->drive_control - st->drive);
+                if (fabsf(st->drive - (float)st->drive_control) < 1.0e-5f) st->drive = (float)st->drive_control;
+                md_drive_gains(st, st->drive);
+            }
+            st->lp_on += st->knob_k * (st->lp_want - st->lp_on);
+            st->hp_on += st->knob_k * (st->hp_want - st->hp_on);
+            st->output_gain += st->knob_k * (st->output_target - st->output_gain);
+            if (fabsf(st->output_gain - st->output_target) < 1.0e-5f) st->output_gain = st->output_target;
             md_upsample(st, 0, dry_l, up_l);
             md_upsample(st, 1, dry_r, up_r);
             for (int j = 0; j < 4; ++j) {
-                float shaped_l, shaped_r, lp_l, lp_r, hp_l, hp_r, wet_l, wet_r;
-                float mix_l, mix_r;
-                md_advance_ramp(&st->input_gain, st->input_target, st->ramp_remaining);
-                md_advance_ramp(&st->output_gain, st->output_target, st->ramp_remaining);
-                md_advance_ramp(&st->drive, (float)st->drive_control, st->ramp_remaining);
-                if (st->ramp_remaining != 0) --st->ramp_remaining;
+                float s[2], f;
                 if (st->dry_wet != st->dry_wet_target) {
                     st->dry_wet += st->mix_step * (st->dry_wet_target - st->dry_wet);
                     if (fabs(st->dry_wet_target - st->dry_wet)
@@ -720,42 +842,40 @@ static void md_render(void *me, const agm_io *io)
                 }
                 md_ladder_update(&st->lp);
                 md_ladder_update(&st->hp);
-                if (st->kind == 6) {
-                    md_tube_process(st, st->input_gain * up_l[j],
-                                    st->input_gain * up_r[j], st->drive);
-                    shaped_l = st->tube.output[0];
-                    shaped_r = st->tube.output[1];
-                } else {
-                    shaped_l = md_shape(st, st->input_gain * up_l[j], st->drive);
-                    shaped_r = md_shape(st, st->input_gain * up_r[j], st->drive);
+                md_voice_run(st, v, st->input_gain * up_l[j], st->input_gain * up_r[j], s);
+                now_l += 0.25f * s[0];
+                now_r += 0.25f * s[1];
+                if (fade > 0.0f) {
+                    float o[2];
+                    md_voice_run(st, old, st->input_gain * up_l[j], st->input_gain * up_r[j], o);
+                    old_l += 0.25f * o[0];
+                    old_r += 0.25f * o[1];
+                    s[0] += fade * (o[0] - s[0]);
+                    s[1] += fade * (o[1] - s[1]);
                 }
-                shaped_l -= st->dc;
-                st->dc += st->dc_coeff * shaped_l;
-                shaped_r -= st->dc;
-                st->dc += st->dc_coeff * shaped_r;
-                if (st->kind == 24) {
-                    st->reduce_counter += 0.01f + 0.99f * powf(1.0f - st->drive, 3.0f);
-                    if (st->reduce_counter >= 1.0f) {
-                        st->reduce_counter -= 1.0f;
-                        st->held[0] = shaped_l;
-                        st->held[1] = shaped_r;
+                for (int ch = 0; ch < 2; ++ch) {
+                    const float up = ch ? up_r[j] : up_l[j];
+                    if (st->lp_on > 1.0e-6f || st->lp_want > 0.0f) {
+                        f = md_ladder_sample(st, &st->lp, s[ch], ch);
+                        s[ch] += st->lp_on * (f - s[ch]);
                     }
-                    shaped_l = st->held[0];
-                    shaped_r = st->held[1];
+                    if (st->hp_on > 1.0e-6f || st->hp_want > 0.0f) {
+                        f = md_ladder_sample(st, &st->hp, s[ch], ch);
+                        s[ch] += st->hp_on * (f - s[ch]);
+                    }
+                    s[ch] = md_finite_sample((1.0 - st->dry_wet) * (double)up + st->dry_wet * (double)s[ch]);
                 }
-                lp_l = md_ladder_sample(st, &st->lp, shaped_l, 0);
-                lp_r = md_ladder_sample(st, &st->lp, shaped_r, 1);
-                hp_l = md_ladder_sample(st, &st->hp, lp_l, 0);
-                hp_r = md_ladder_sample(st, &st->hp, lp_r, 1);
-                wet_l = st->output_gain * hp_l;
-                wet_r = st->output_gain * hp_r;
-                mix_l = md_finite_sample((1.0 - st->dry_wet) * (double)up_l[j]
-                                         + st->dry_wet * (double)wet_l);
-                mix_r = md_finite_sample((1.0 - st->dry_wet) * (double)up_r[j]
-                                         + st->dry_wet * (double)wet_r);
-                mixed_l[j] = mix_l;
-                mixed_r[j] = mix_r;
+                mixed_l[j] = s[0];
+                mixed_r[j] = s[1];
             }
+            {
+                const float p = md_hear(st->dry_ear, st->ear_k, dry_l, dry_r);
+                const float k = v->young > 0 ? st->quick_k : p > st->dry_power ? st->up_k : st->down_k;
+                if (p < 1.0e12f) st->dry_power += k * (p - st->dry_power);
+                md_voice_follow(st, v, now_l, now_r);
+                if (fade > 0.0f) md_voice_follow(st, old, old_l, old_r);
+            }
+            if (st->fade_left > 0) --st->fade_left;
             result_l = md_downsample(st, 0, mixed_l);
             result_r = md_downsample(st, 1, mixed_r);
             {
@@ -771,6 +891,10 @@ static void md_render(void *me, const agm_io *io)
                         (raw_l == raw_l && fabsf(raw_l) <= MD_LIMIT) ? (double)raw_l : (double)dry_l));
                     yr = md_limit(md_finite_sample(
                         (raw_r == raw_r && fabsf(raw_r) <= MD_LIMIT) ? (double)raw_r : (double)dry_r));
+                }
+                if (st->output_gain != 1.0f) {
+                    yl = md_limit(yl * st->output_gain);
+                    yr = md_limit(yr * st->output_gain);
                 }
                 out_l[i] = yl;
                 out_r[i] = yr;

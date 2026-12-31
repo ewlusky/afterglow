@@ -1,4 +1,4 @@
-# atelier.eff.model-dist - Model Dist (module spec, version 1)
+# atelier.eff.model-dist - Drive Lab (module spec, version 1; sent in as Model Dist)
 
 - **Kind:** effect (sound input -> sound output), family `dirt`.
 - **Folder:** `modules/atelier.eff.model-dist/` (`module.json`, `sounds.json`, `SPEC.md`,
@@ -13,13 +13,26 @@
 
 | key | index | name | unit | range | curve | default | meaning |
 |---|---|---|---|---|---|---|---|
-| `drive` | 0 | Drive | `percent` | 0..100 | lin | 20 | `drive = pct/100` (source driveControl). |
-| `kind` | 1 | Kind | `enum` | 0..24 | lin | 2 | Choices Model 0 .. Model 24. Models 1..5 use the 2049-entry source tables; 6 is the tube solver/table; 7..24 source formulas. |
-| `lowCut` | 2 | Low Cut | `hz` | 20..22000 | log | 22000 | Low-pass ladder cutoff. Source normalized `((hz-20)/21980)^(1/4)`, passed back through `20+21980*v^4`. |
-| `highCut` | 3 | High Cut | `hz` | 20..22000 | log | 20 | High-pass ladder cutoff, same mapping. |
-| `inputGain` | 4 | In Gain | `norm` | 0..1 | lin | 0.3 | Source `gainValue(v)=2*(1.5835*v)^3` (0.214411 at default). |
-| `outputGain` | 5 | Out Gain | `norm` | 0..1 | lin | 0.9 | Same `gainValue` (5.789109 at default). |
-| `mix` | 6 | Mix | `norm` | 0..1 | lin | 1 | Dry/wet; mix 0 returns finite raw input under ±15.999 bit for bit while state runs. |
+| `drive` | 0 | Drive | `percent` | 0..100 | lin | 35 | How hard the chosen kind works. |
+| `kind` | 1 | Kind | `enum` | 0..24 | | 2 | 25 ways to bend a wave, from Soft Clip and Tube to Splinter and Rate Step. |
+| `lowCut` | 2 | Highs | `hz` | 500..22000 | log | 14000 | Low-pass, 24 dB an octave. Out of the way at 22000. |
+| `highCut` | 3 | Lows | `hz` | 20..1000 | log | 20 | High-pass, 24 dB an octave. Out of the way at 20. |
+| `inputGain` | 4 | Push | `db` | -12..36 | lin | 10 | Level into the kind. |
+| `level` | 5 | Level | `db` | -24..12 | lin | 0 | The very last gain, over dry and wet. |
+| `mix` | 6 | Mix | `norm` | 0..1 | lin | 1 | At 0 (and Level 0) the input passes bit for bit. |
+
+## Changes before its first release, 31 Dec 2026
+
+What follows here wins over the older text under "Laws" and "Probe and kit result", which describes the module as it was sent in. Its exact
+match with TROPIC's engine was measured on that version, and no longer holds.
+
+- **Loudness.** Each kind has a make-up gain that brings it to the level of the dry sound. It follows the powers of both, with a little less
+  bass (150 ms up, 400 ms down, at most +30 dB). It starts from a guess made with a sine through the kind, so nothing starts loud, and rests in silence.
+- **Changing the kind** runs the old and the new one side by side for 25 ms and fades over.
+- **Left and right** have a DC filter and a tube servo each. They shared one, so each side leaked into the other.
+- **Push, Drive, Level and the two filters' on and off** glide over about 3 ms on top of the rows' 20 ms. The start ramp from drive 0 is gone.
+- Gains that depend on the drive alone are worked out only when it moves.
+- New names for the kinds, and 14 new sounds in place of the five.
 
 ## Laws
 
