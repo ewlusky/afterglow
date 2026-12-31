@@ -1607,7 +1607,9 @@ final class DeskTests: XCTestCase {
     put(.out(.effect(tag), module: punch.id, port: "lean"), key, 0.25)
     put(.out(.player(0), module: synth.id, port: "loud"), key, 1)
     put(.wave(.sine, 1), "gone", 1)
-    let lean = Int(GLOW_SOCKETS) * (Int(GLOW_SEAT_PLACE) + 5) + 1, player = Int(GLOW_SOCKETS) * (Int(GLOW_SEAT_PLACE) + Int(GLOW_FX_PLACES)), wave = player + 16
+    let lean = Int(GLOW_SOCKETS) * (Int(GLOW_SEAT_PLACE) + 5) + 1, player = Int(GLOW_SOCKETS) * (Int(GLOW_SEAT_PLACE) + Int(GLOW_FX_PLACES)), wave = Int(GLOW_LANE_WAVE_AT)
+    XCTAssertEqual(Int(GLOW_LANE_HAND_AT), player + 16)
+    XCTAssertEqual(wave, Int(GLOW_LANE_HAND_AT) + 3 * GlowSteer.hands)
     let want = [GlowWire(lane: player + 9, row: row, depth: 0.5), GlowWire(lane: wave + 6 + 3, row: row, depth: -1), GlowWire(lane: lean, row: row, depth: 0.25)]
     XCTAssertEqual(c.wires(into: [.player(1)], of: synth, stands), want, "what is not there now, and a knob there is not, are left out")
     XCTAssertEqual(c.wires(into: [.player(1)], of: punch, stands), [], "they wait while another module is there")
@@ -1626,6 +1628,53 @@ final class DeskTests: XCTestCase {
     XCTAssertEqual(c.all.count, 4, "to it and from it: both are gone with it")
     while c.put(Cables.One(from: .wave(.sine, 1), to: .player(1), module: synth.id, row: key, depth: 0)) {}
     XCTAssertEqual(c.into(.player(1), synth.id).count, Cables.most)
+  }
+
+  /// A pad that steers: its cables, whose words are in songs, and a finger that moves what they come from.
+  func testAPadSteers() throws {
+    XCTAssertEqual(GlowSteer.hands, GlowStage.tracks + 1)
+    for h in 0..<GlowSteer.hands { for p in Cables.Push.allCases {
+      let f = Cables.From.steer(h, p)
+      XCTAssertEqual(Cables.From(f.word), f)
+    } }
+    XCTAssertEqual(Cables.From.steer(2, .up).word, "steer/2/up")
+    XCTAssertEqual(Cables.lane(.steer(2, .up)) { _, _ in nil }, Int(GLOW_LANE_HAND_AT) + 7)
+    for odd in ["steer/5/up", "steer/-1/up", "steer/0/down", "steer/0"] { XCTAssertNil(Cables.From(odd), odd) }
+
+    let engine = try XCTUnwrap(GlowEngine())
+    XCTAssertNil(GlowSteer(engine: engine, hand: GlowSteer.hands, runs: false))
+    let s = try XCTUnwrap(GlowSteer(engine: engine, hand: 0, runs: false))
+    var told = 0
+    s.onChange = { told += 1 }
+    s.finger(.down, 1, x: 1000, y: 1000, z: 0.2, ms: 100)
+    s.finger(.moved, 1, x: 1500, y: 0, z: 0.5, ms: 110)
+    XCTAssertEqual([s.state.across, s.state.up, s.state.press], [0.5, 1, 0.5])
+    XCTAssertEqual([s.state.x, s.state.y, s.state.x0, s.state.y0], [0.75, 0, 0.5, 0.5])
+    XCTAssertEqual(told, 2)
+    s.hold = true
+    XCTAssertFalse(s.state.holds, "the finger is there")
+    s.finger(.up, 1, x: 1500, y: 0, z: 0, ms: 120)
+    s.tick(ms: 400)
+    XCTAssertTrue(s.state.holds)
+    XCTAssertEqual([s.state.across, s.state.up, s.state.press], [0.5, 1, 0])
+    s.letGo()
+    XCTAssertFalse(s.state.holds)
+    XCTAssertTrue(s.hold, "the next push is held again")
+  }
+
+  /// A song says which pads have Steer behind their notes; one from before has the chord pad behind all.
+  func testASongKnowsWhichPadsSteer() throws {
+    let engine = try XCTUnwrap(GlowEngine()), stage = GlowStage(engine: engine, keep: nil)
+    let song = SongBody(stage: stage.kept, dials: Dials(reading: engine), book: ChordBook(), steers: [-1, 2])
+    XCTAssertEqual(try JSONDecoder().decode(SongBody.self, from: JSONEncoder().encode(song)), song)
+    var o = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(song)) as? [String: Any]), want = song
+    want.steers = []
+    o["steers"] = nil
+    XCTAssertEqual(try JSONDecoder().decode(SongBody.self, from: JSONSerialization.data(withJSONObject: o)), want)
+    o["steers"] = "x"
+    XCTAssertEqual(try JSONDecoder().decode(SongBody.self, from: JSONSerialization.data(withJSONObject: o)), want)
+    o["steers"] = [0, 9, -7]
+    XCTAssertEqual(try JSONDecoder().decode(SongBody.self, from: JSONSerialization.data(withJSONObject: o)).steers, [0])
   }
 
   /// A song from before there were cables opens as it was, with none; and one whose cables make no sense still opens.

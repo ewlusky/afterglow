@@ -140,6 +140,7 @@ final class StageDesk: ObservableObject {
     }.store(in: &watching)
     model.$returning.receive(on: DispatchQueue.main).sink { [weak self] _ in self?.look() }.store(in: &watching)
     model.$packs.receive(on: DispatchQueue.main).sink { [weak self] _ in self?.wantFaces() }.store(in: &watching)
+    model.steered = { [weak self] in self?.wake() }
     model.$turned.removeDuplicates().sink { [weak self] now in self?.turned(from: model.turned, to: now) }.store(in: &watching)
     pictures.objectWillChange.receive(on: DispatchQueue.main).sink { [weak self] in self?.wake() }.store(in: &watching)
     pictures.start()
@@ -257,6 +258,12 @@ final class StageDesk: ObservableObject {
     cables = song.cables
     cables.stay(with: chains)
     cables.keep(in: .standard)
+    // (what a pad held was the other song's)
+    for s in model?.steers ?? [] {
+      s.hold = false
+      s.letGo()
+    }
+    model?.put(steers: Set(song.steers))
     chainBefore = nil
     chains.keep(in: .standard)
     model?.wear(chains)
@@ -432,11 +439,14 @@ final class StageDesk: ObservableObject {
   /// The end whose face is open.
   var endOpen: Cables.End { placeOpen.flatMap { chains[$0] }.map { .effect($0.tag) } ?? .player(front) }
   /// Every module that gives something, where it stands.
-  var givers: [(key: String, end: Cables.End, of: GlowInstrument)] {
+  var givers: [(key: String, end: Cables.End, of: GlowInstrument)] { standing { !$0.gives.isEmpty } }
+  /// Every module that has a knob a cable can move.
+  var takers: [(key: String, end: Cables.End, of: GlowInstrument)] { standing { $0.rows.contains { !$0.steps } } }
+  private func standing(_ fits: (GlowInstrument) -> Bool) -> [(key: String, end: Cables.End, of: GlowInstrument)] {
     let ends = (0..<GlowStage.tracks).map { Cables.End.player($0) } + chains.of.sorted { $0.key < $1.key }.map { .effect($0.value.tag) }
     var give: [(key: String, end: Cables.End, of: GlowInstrument)] = []
     for e in ends {
-      for s in all(at: e) where !s.of.gives.isEmpty {
+      for s in all(at: e) where fits(s.of) {
         let key = e.word + "/" + s.of.id
         if !give.contains(where: { $0.key == key }) { give.append((key: key, end: e, of: s.of)) }
       }
@@ -453,6 +463,7 @@ final class StageDesk: ObservableObject {
   func says(_ from: Cables.From) -> String {
     switch from {
     case .player(let t, let d): return "\(Seats.name(t)): \(d.title.prefix(1).lowercased() + d.title.dropFirst())"
+    case .steer(let h, let p): return "\(StageDesk.pad(h)) steers: \(p.title.prefix(1).lowercased() + p.title.dropFirst())"
     case .wave(let w, let b): return "\(w.title), \(b == 1 ? "1 beat" : "\(b) beats")"
     case .out(let e, let m, let p):
       guard let s = stands(e, m), let g = s.of.gives.first(where: { $0.key == p }) else { return "\(says(e)): not there now" }
@@ -586,7 +597,7 @@ final class StageDesk: ObservableObject {
 
   /// It came up somewhere, on the glass or on a Lightpad: the keys play chords from now on, or there would be nothing to alter.
   private func turned(from old: Set<Int>, to new: Set<Int>) {
-    guard ready, new.count > old.count else { return }
+    guard ready, !new.subtracting(old).subtracting(model?.steering ?? []).isEmpty else { return }
     let t = StageDesk.chordTrack
     if strip(t)?.kit ?? false {
       model?.note = "The chord pad alters the keys’ chords: give the keys a sound with notes"
@@ -594,6 +605,34 @@ final class StageDesk: ObservableObject {
       turn { $0.tracks[t].chords = true }
       if isSingle(t) { model?.note = "The keys’ sound plays one note at a time: pick another to hear chords" }
     }
+  }
+
+  /// What lies behind a pad's notes; and the pad shows it.
+  func puts(steer: Bool, behind place: Int) {
+    guard let model = model else { return }
+    if model.steering.contains(place) != steer {
+      model.put(steers: steer ? model.steering.union([place]) : model.steering.subtracting([place]))
+      if !steer, model.turned.contains(place) { turned(from: [], to: [place]) }
+      keepSoon()
+    }
+    if !model.turned.contains(place) { model.turnOver(place) }
+  }
+  /// "Left pad"; one that sits nowhere has no name.
+  static func pad(_ hand: Int) -> String { hand < GlowStage.tracks ? Seats.name(hand) : "Loose pad" }
+  /// The cables that come from a pad that steers, by their places among all.
+  func steered(_ hand: Int, _ way: Cables.Push? = nil) -> [Int] {
+    cables.all.indices.filter { if case .steer(hand, let p) = cables.all[$0].from { return way == nil || p == way } else { return false } }
+  }
+  /// The knob a cable moves, as its module calls it.
+  func knob(_ i: Int) -> String {
+    guard cables.all.indices.contains(i) else { return "" }
+    let c = cables.all[i]
+    return all(at: c.to).first { $0.of.id == c.module }?.of.rows.first { $0.key == c.row }?.name ?? "Not here now"
+  }
+  func steers(_ hand: Int, _ way: Cables.Push, _ end: Cables.End, _ of: GlowInstrument, _ row: String) {
+    var fits = true
+    cable { fits = $0.put(Cables.One(from: .steer(hand, way), to: end, module: of.id, row: row, depth: 0.5)) }
+    if !fits { model?.note = "\(of.name) has \(Cables.most) cables already. Pull one out first." }
   }
 
   var chordPadSlot: Int { model?.quads?.slot ?? 0 }
@@ -1539,7 +1578,7 @@ extension StageDesk: SongHome {
     guard ready, let stage = model?.stageNow else { return nil }
     var d = keptDials
     for t in model?.freshSoon ?? [] { d.tracks[t].knobs = [0.5, 0.5, 0.5] }
-    return SongBody(stage: stage, dials: d, book: book, turned: synthKnobs, jams: model?.soon(jam.book) ?? jam.book, chains: chains, cables: cables)
+    return SongBody(stage: stage, dials: d, book: book, turned: synthKnobs, jams: model?.soon(jam.book) ?? jam.book, chains: chains, cables: cables, steers: model?.steering.sorted() ?? [])
   }
   func songNew() -> SongBody? {
     guard ready, let stage = model?.stageNew else { return nil }

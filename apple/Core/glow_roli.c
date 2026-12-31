@@ -319,7 +319,8 @@ void glow_pad_quads(glow_pad *p, glow_quads *q)
 void glow_pad_steer(glow_pad *p, glow_steer *s)
 {
   if (s == p->steer) return;
-  pad_fingers_gone(p);                              /* (those that are down have to land again) */
+  pad_fingers_gone(p);                              /* (those that are down have to land again; and nobody ticks that one now) */
+  if (p->steer) glow_steer_tick(p->steer, p->last + 1000);
   p->steer = s;
 }
 void glow_pad_turn(glow_pad *p, int on) { p->turned = on && p->quads; }

@@ -36,6 +36,8 @@ public final class GlowMIDI {
   public var quads: GlowQuads? {
     didSet { for pad in pads { glow_pad_quads(pad, quads?.raw) } }
   }
+  /// What Lightpads move knobs with (`steer`): kept as long as the pads are.
+  public var steers: [GlowSteer] = []
   /// (with nil for a pad that has not told which one it is)
   public var onHoldOf: ((Source?) -> Void)?
   /// How many tracks the app has (a new track sweeps onto the Lightpad from the side it came from).
@@ -313,6 +315,7 @@ public final class GlowMIDI {
       }
     }
     quads?.look()                                      // (fingers on a Lightpad may have altered it)
+    for s in steers { s.look() }
     if changed || ms &- published >= 1000 { publish() }
   }
 
@@ -377,6 +380,11 @@ public final class GlowMIDI {
   /// A Lightpad shows the chord pad (`quads`) in place of its grid, or its grid again.
   public func turn(_ source: Source, on: Bool) {
     GlowSource.turn(source, on: on, cable: links.first { $0.from == source.port }?.cable)
+  }
+
+  /// Behind a Lightpad's grid lies one of `steers`, or the chord pad again.
+  public func steer(_ source: Source, by steer: GlowSteer?) {
+    GlowSource.steer(source, by: steer?.raw, cable: links.first { $0.from == source.port }?.cable)
   }
 
   /// An instrument plays `track` from now on, whichever track is selected, and shows it on its own lights; nil: the

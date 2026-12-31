@@ -129,6 +129,16 @@ final class AtelierModel: ObservableObject {
   let quadWords = QuadWords()
   @Published private(set) var turned: Set<Int> = []
   private static let quadsKept = "stage.chordpad.v1"
+  /// What moves knobs in place of playing notes: one for each player's pad, and one for those that sit nowhere.
+  private(set) var steers: [GlowSteer] = []
+  /// The places that have Steer behind their notes and not the chord pad (the song's).
+  @Published private(set) var steering: Set<Int> = []
+  /// Whose HOLD is on; and who keeps knobs away from where they stand with nobody touching it.
+  @Published private(set) var steerKeeps: Set<Int> = []
+  @Published private(set) var steerHolds: Set<Int> = []
+  /// A finger moved on one of them (the desk wakes its pictures).
+  var steered: (() -> Void)?
+  private static let steersKept = "stage.steer.v1"
 
   private let host = GlowHost()
   /// What is heard, as a sound file (Look/TakeViews.swift).
@@ -249,20 +259,22 @@ final class AtelierModel: ObservableObject {
     midi?.tracks = AtelierModel.tracks
     beginQuads(engine)
     midi?.quads = quads
+    beginSteer(engine)
+    midi?.steers = steers
     // what the stage decides an instrument plays goes to the instrument's port and to its own lights
     stage.seat = { [weak self] source, track, selected in
       self?.midi?.play(source, track: track, selected: selected)
-      self?.midi?.turn(source, on: self?.turned.contains(track ?? -1) ?? false)
+      self?.lay(source, at: track ?? -1)
     }
     midi?.onChange = { [weak self] in self?.readSources() }
     // (a tap ends its take; else it goes to the player's other sound, or, without one, to the chord pad; from the chord pad always
-    // back. Held, it is REC. One that has not told which it is can only record)
+    // back. A pad that has Steer goes there and back: the sounds change on the glass then. Held, it is REC. One that has not told which it is can only record)
     midi?.onSideOf = { [weak self] source in
       guard let self = self, let stage = self.stage else { return }
       let place = self.place(of: source)
-      guard stage.sideTap(source, turned: self.turned.contains(place)) else { return }
+      guard stage.sideTap(source, turned: self.alters(place)) else { return }
       let t = place >= 0 ? place : stage.selected
-      if stage.hasSecond(t), !self.turned.contains(place) { self.flip(track: t) } else { self.turnOver(place) }
+      if stage.hasSecond(t), !self.turned.contains(place), !self.steering.contains(place) { self.flip(track: t) } else { self.turnOver(place) }
     }
     midi?.onSide = { [weak self] in
       guard let self = self, let stage = self.stage, stage.laying >= 0 else { return }
@@ -270,7 +282,7 @@ final class AtelierModel: ObservableObject {
     }
     midi?.onHoldOf = { [weak self] source in
       guard let self = self, let stage = self.stage else { return }
-      if let s = source { stage.sideButton(s, turned: self.turned.contains(self.place(of: s))) } else { stage.record(track: stage.selected) }
+      if let s = source { stage.sideButton(s, turned: self.alters(self.place(of: s))) } else { stage.record(track: stage.selected) }
     }
     self.midi = midi
     readSources()
@@ -372,10 +384,19 @@ final class AtelierModel: ObservableObject {
   /// Where an instrument is turned over: its seat, or -1 for those that sit in none.
   private func place(of source: GlowSource) -> Int { stage?.seats[source.id]?.rawValue ?? -1 }
 
-  /// The pad at a seat shows the chord pad in place of its own, or its own again: a Lightpad, and the glass.
+  /// It shows the chord pad, which alters what the keys play.
+  private func alters(_ place: Int) -> Bool { turned.contains(place) && !steering.contains(place) }
+  /// What a Lightpad has behind its notes, and which of the two it shows.
+  private func lay(_ source: GlowSource, at place: Int) {
+    let hand = AtelierModel.hand(of: place)
+    midi?.steer(source, by: steering.contains(place) && steers.indices.contains(hand) ? steers[hand] : nil)
+    midi?.turn(source, on: turned.contains(place))
+  }
+
+  /// The pad at a seat shows the chord pad (or Steer) in place of its own, or its own again: a Lightpad, and the glass.
   func turnOver(_ place: Int) {
     turned.formSymmetricDifference([place])
-    for s in sources where self.place(of: s) == place { midi?.turn(s, on: turned.contains(place)) }
+    for s in sources where self.place(of: s) == place { lay(s, at: place) }
     // (a chord that was held would ring on with nothing in sight to end it)
     endHold()
     keepQuads()
@@ -384,8 +405,35 @@ final class AtelierModel: ObservableObject {
   /// HOLD is over when the chord pad is nowhere to be seen: not on the glass, and on no Lightpad (it was unplugged).
   private func endHold() {
     guard let q = quads, q.hold else { return }
-    let glass = turned.contains { $0 >= 0 && $0 != GlowStage.Seat.keys.rawValue }
-    if !glass, !sources.contains(where: { $0.kind == .lightpad && turned.contains(place(of: $0)) }) { q.hold = false }
+    let glass = turned.contains { $0 >= 0 && $0 != GlowStage.Seat.keys.rawValue && alters($0) }
+    if !glass, !sources.contains(where: { $0.kind == .lightpad && alters(place(of: $0)) }) { q.hold = false }
+  }
+
+  // MARK: Steer
+
+  static func hand(of place: Int) -> Int { place < 0 ? GlowSteer.hands - 1 : place }
+
+  private func beginSteer(_ engine: GlowEngine) {
+    steers = (0..<GlowSteer.hands).compactMap { GlowSteer(engine: engine, hand: $0) }
+    for s in steers { s.onChange = { [weak self] in self?.readSteers() } }
+    steering = Set((UserDefaults.standard.array(forKey: AtelierModel.steersKept) as? [Int] ?? []).filter { $0 >= -1 && $0 < AtelierModel.tracks })
+  }
+  private func readSteers() {
+    let keeps = Set(steers.indices.filter { steers[$0].hold }), holds = Set(steers.indices.filter { steers[$0].state.holds })
+    if keeps != steerKeeps { steerKeeps = keeps }
+    if holds != steerHolds { steerHolds = holds }
+    steered?()
+  }
+  func letSteerGo() { for s in steers { s.letGo() } }
+
+  /// These places have Steer behind their notes, the others the chord pad.
+  func put(steers places: Set<Int>) {
+    let old = steering
+    steering = places
+    UserDefaults.standard.set(places.sorted(), forKey: AtelierModel.steersKept)
+    for p in old.subtracting(places) where steers.indices.contains(AtelierModel.hand(of: p)) { steers[AtelierModel.hand(of: p)].letGo() }
+    for s in sources where old.contains(place(of: s)) != places.contains(place(of: s)) { lay(s, at: place(of: s)) }
+    endHold()
   }
 
   // MARK: the stage

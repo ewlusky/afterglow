@@ -3,6 +3,7 @@
  *   with -DTHE_MODULE, round one of modules/ (gen.h is what modules/kit/check.py --header writes of its JSON): every sound of it
  * SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky). */
 #include "glow_agm.h"
+#include "glow_engine.h"
 #include "ag_play.h"
 #include <math.h>
 #include <stdio.h>
@@ -253,6 +254,22 @@ static void cables(void)
   float most = 0, was = newest_fx->level; for (int i = 0; i < 12000; i++) { listen(stage, 128); float d = fabsf(newest_fx->level - was); if (d > most) most = d; was = newest_fx->level; }
   OK(most < 0.75f, "and never at once: by %.3f at most in 128 frames", most);
   glow_agm_uncable(hands[0], 1);
+  /* pads that steer: two of them push one knob past its end and come back, a report every 10 ms */
+  glow_agm_knob(hands[0], K_LEVEL, 0.5f); glow_agm_cable(hands[0], 0, GLOW_LANE_HAND, K_LEVEL, 1); glow_agm_cable(hands[0], 1, GLOW_LANE_HAND + 3, K_LEVEL, 1); listen(stage, 9600);
+  most = 0; was = newest_fx->level; hi = 0; low = 9; int off = 0;
+  for (int i = 0; i <= 800; i++) {
+    const float at = i < 800 ? sinf((float)i * 0.0314159f) : 0, v[3] = { at, 0, 0 };        /* (0.5 + 2 * at: far past both ends) */
+    glow_hand_say(glow_lanes_of(stage), 0, v); glow_hand_say(glow_lanes_of(stage), 1, v);
+    for (int k = 0; k < 4; k++) {
+      listen(stage, 128);
+      const float d = fabsf(newest_fx->level - was), sum = 0.5f + glow_lane_at(stage, GLOW_LANE_HAND) + glow_lane_at(stage, GLOW_LANE_HAND + 3), want = sum < 0 ? 0 : sum > 1 ? 1 : sum;
+      if (d > most) most = d;
+      was = newest_fx->level; hi = fmaxf(hi, was); low = fminf(low, was); off += fabsf(was - want) > 0.05f;
+    }
+  }
+  OK(hi == 1 && low == 0 && !off && most < 0.03f, "two pads steer one knob past its ends: it stops there, comes back with them, and never at once (%.4f at most in 128 frames)", most);
+  listen(stage, 24064); OK(fabsf(newest_fx->level - 0.5f) < 1e-3f && glow_agm_knob_at(hands[0], K_LEVEL) == 0.5f, "let go it stands where the hand left it (%.4f)", newest_fx->level);
+  glow_agm_uncable(hands[0], 0); glow_agm_uncable(hands[0], 1); glow_agm_knob(hands[0], K_LEVEL, 0.25f);
   /* another module's control output */
   glow_agm_sound s = { "Probe", 0, { K_LEVEL, K_HZ, K_KIND }, { 0, 0, 0 }, 1, { 0, 0 } }; glow_agm *h = 0;
   glow_sound *a = glow_agm_prepare(&KIND, &s, 0, 48000, &h, 0, why, sizeof why);

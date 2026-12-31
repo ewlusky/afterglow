@@ -135,7 +135,7 @@ static void lightpad(const uint8_t *program, int program_n)
   const float at = lane(0); glow_pad_detach(lp, ms); driven = 0; run_ms(400);
   OK(near(at, -0.8f) && all(0, 0, 0), "plugged in again it steers; unplugged with the finger down: all is back (%.3f)", at);
   fp_init(&p, program, program_n); driven = 1; glow_pad_attach(lp, ms); RUN(8000); fp_touch(&p, 1, 0, 1000, 1000, 300); RUN(30); fp_touch(&p, 2, 0, 1700, 1000, 300); RUN(100);
-  glow_pad_steer(lp, 0); driven = 0; RUN(300); glow_quads_lights(q, ms, want);
+  glow_pad_steer(lp, 0); RUN(300); glow_quads_lights(q, ms, want);
   same = 1; for (int i = 0; i < 25; i++) same &= fp_word(&p, i) == (0x80000000u | want[i]);
   OK(all(0, 0, 0) && same, "the chord pad again in its place: what was steered is back, and its lights are there");
   OK(!p.bad[0], "nothing the pad could not read (%s)", p.bad[0] ? p.bad : "none");

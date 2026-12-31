@@ -6,6 +6,7 @@ import SwiftUI
 import GlowKit
 
 struct SynthBack: View {
+  @EnvironmentObject private var model: AtelierModel
   @EnvironmentObject private var desk: StageDesk
   let end: Cables.End
   let of: GlowInstrument
@@ -75,6 +76,14 @@ struct SynthBack: View {
     Section("In time with the song") {
       ForEach(Cables.Wave.allCases, id: \.self) { w in
         Menu(w.title) { ForEach(Cables.beats, id: \.self) { b in from(i, .wave(w, b), b == 1 ? "1 beat" : "\(b) beats", now) } }
+      }
+    }
+    let hands = Set(model.steering.map { AtelierModel.hand(of: $0) }).sorted()
+    if !hands.isEmpty {
+      Section("A pad that steers") {
+        ForEach(hands, id: \.self) { h in
+          Menu(StageDesk.pad(h)) { ForEach(Cables.Push.allCases, id: \.self) { p in from(i, .steer(h, p), p.title, now) } }
+        }
       }
     }
     let givers = desk.givers

@@ -28,12 +28,14 @@ enum StagePage: Int, CaseIterable {
 /// What lies over a page until it is put away.
 enum StagePanel: Equatable {
   case sounds, layouts(GlowStage.Seat), song, songs, instruments
+  /// The knobs of a pad that steers, by its seat (-1: it sits nowhere).
+  case steer(Int)
 
   /// It is one player's.
   var isPlayers: Bool {
     switch self {
     case .sounds, .layouts: return true
-    case .song, .songs, .instruments: return false
+    case .song, .songs, .instruments, .steer: return false
     }
   }
 }

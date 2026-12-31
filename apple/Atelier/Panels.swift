@@ -275,9 +275,11 @@ struct InstrumentsPanel: View {
       Spacer(minLength: 8)
       // (one that sits nowhere has no words of its own on the stage: its chord pad is here too)
       if s.kind == .lightpad, model.stage?.seats[s.id] == nil {
-        Button { model.turnOver(-1) } label: { Text("Chord pad") }
-          .buttonStyle(Chip(on: model.turned.contains(-1), size: 14.5, wide: false, padding: 14)).fixedSize()
-          .accessibilityAddTraits(model.turned.contains(-1) ? .isSelected : [])
+        behind("Chord pad", steer: false)
+        behind("Steer", steer: true)
+        if model.steering.contains(-1) {
+          Button { desk.panel = .steer(-1) } label: { Text("Knobs") }.buttonStyle(Chip(size: 14.5, wide: false, padding: 14)).fixedSize()
+        }
       }
       HStack(spacing: 6) {
         ForEach(0..<GlowStage.tracks, id: \.self) { t in
@@ -291,6 +293,14 @@ struct InstrumentsPanel: View {
     .padding(.horizontal, 18)
     .padding(.vertical, 12)
     .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Ink.board.mix(Ink.raised, 0.5).color))
+  }
+
+  /// It shows this in place of its notes, or its notes again.
+  private func behind(_ words: String, steer: Bool) -> some View {
+    let on = model.turned.contains(-1) && model.steering.contains(-1) == steer
+    return Button { if on { model.turnOver(-1) } else { desk.puts(steer: steer, behind: -1) } } label: { Text(words) }
+      .buttonStyle(Chip(on: on, size: 14.5, wide: false, padding: 14)).fixedSize()
+      .accessibilityAddTraits(on ? .isSelected : [])
   }
 
   /// What it is, and whose its lights are.

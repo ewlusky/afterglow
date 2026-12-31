@@ -35,8 +35,11 @@ struct SongBody: Codable, Equatable {
   var jams: JamBook?
   var chains = EffectChains()
   var cables = Cables()
+  /// The pads that have Steer behind their notes, by their seats (-1: those that sit nowhere); the others have the chord pad.
+  var steers: [Int] = []
 
-  init(stage: GlowStage.Kept, dials: Dials, book: ChordBook, turned: SynthKnobs = SynthKnobs(), jams: JamBook? = nil, chains: EffectChains = EffectChains(), cables: Cables = Cables()) {
+  init(stage: GlowStage.Kept, dials: Dials, book: ChordBook, turned: SynthKnobs = SynthKnobs(), jams: JamBook? = nil, chains: EffectChains = EffectChains(), cables: Cables = Cables(), steers: [Int] = []) {
+    self.steers = steers
     (self.stage, self.dials, self.book, self.turned, self.jams, self.chains, self.cables) = (stage, dials, book, turned, jams, chains, cables)
   }
 
@@ -51,7 +54,8 @@ struct SongBody: Codable, Equatable {
     jams = try? c.decode(JamBook.self, forKey: .jams)
     chains = (try? c.decode(EffectChains.self, forKey: .chains)) ?? EffectChains()
     cables = (try? c.decode(Cables.self, forKey: .cables)) ?? Cables()
+    steers = ((try? c.decode([Int].self, forKey: .steers)) ?? []).filter { $0 >= -1 && $0 < GlowStage.tracks }
   }
 
-  private enum CodingKeys: String, CodingKey { case stage, dials, book, turned, jams, chains, cables }
+  private enum CodingKeys: String, CodingKey { case stage, dials, book, turned, jams, chains, cables, steers }
 }
