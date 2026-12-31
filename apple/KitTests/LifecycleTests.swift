@@ -225,6 +225,91 @@ final class LifecycleTests: XCTestCase {
     }
   }
 
+  /// iOS refuses the sound at first, as in a call: it is tried again until it works, and a person is told once.
+  func testTheSoundIsTriedAgainUntilItStarts() throws {
+    try autoreleasepool {
+      let host = GlowHost()
+      host.manualFrames = 512
+      host.triesEvery = 0.05
+      var asked = 0, told = 0
+      host.opens = {
+        asked += 1
+        if asked < 4 { throw NSError(domain: "a test", code: 2003329396) }
+      }
+      let started = expectation(description: "the sound starts")
+      host.start { result in
+        switch result {
+        case .success: started.fulfill()
+        case .failure: told += 1
+        }
+      }
+      XCTAssertEqual(told, 0, "the first try fails without a word")
+      host.resume()                                    // (what the app does when it comes to the front)
+      host.rebuild()
+      wait(for: [started], timeout: 30)
+      XCTAssertEqual(asked, 4)
+      XCTAssertEqual(told, 1)
+      let engine = try XCTUnwrap(host.engine)
+      XCTAssertEqual(engine.get(GS_VOICE_SPARE, 0), GlowHost.voicesKeptBack)
+      engine.midi(.screen, pad: true, 0x91, 60, 110)
+      XCTAssertGreaterThan(try hear(host, frames: 24_000), 0.01)
+    }
+  }
+
+  /// A person leaves the app while the sound is still being tried: nothing is tried until they are back, then at once.
+  /// And one that starts after they left goes to sleep like any other.
+  func testNothingIsTriedInTheBackground() throws {
+    try autoreleasepool {
+      let host = GlowHost()
+      host.manualFrames = 512
+      host.triesEvery = 0.05
+      host.sleepAfter = 0
+      var asked = 0, times = 0
+      host.opens = {
+        asked += 1
+        if asked < 4 { throw NSError(domain: "a test", code: 2003329396) }
+      }
+      let app = UIApplication.shared, center = NotificationCenter.default
+      host.start { if case .success = $0 { times += 1 } }
+      center.post(name: UIApplication.didEnterBackgroundNotification, object: app)
+      spin(1.5)
+      XCTAssertEqual(asked, 1, "the app is away")
+      center.post(name: UIApplication.didBecomeActiveNotification, object: app)
+      XCTAssertEqual(asked, 2, "and is back")
+      let end = Date().addingTimeInterval(30)
+      while asked < 4 && Date() < end { spin(0.01) }
+      center.post(name: UIApplication.didEnterBackgroundNotification, object: app)   // (the unit is being made)
+      while (times == 0 || !host.asleep) && Date() < end { spin(0.1) }
+      XCTAssertEqual(times, 1)
+      XCTAssertTrue(host.asleep, "nobody is there to hear it")
+      center.post(name: UIApplication.didBecomeActiveNotification, object: app)
+      spin(0.2)
+      XCTAssertTrue(host.report.running, "it wakes with the app")
+      XCTAssertEqual(asked, 4, "and is not tried any more")
+    }
+  }
+
+  func testAskedTwiceItStartsOnce() throws {
+    try autoreleasepool {
+      let host = GlowHost()
+      host.manualFrames = 512
+      host.triesEvery = 0.05
+      var asked = 0, times = 0
+      host.opens = {
+        asked += 1
+        if asked < 4 { throw NSError(domain: "a test", code: 2003329396) }
+      }
+      for _ in 0..<2 { host.start { if case .success = $0 { times += 1 } } }
+      let end = Date().addingTimeInterval(30)
+      while times == 0 && Date() < end { spin(0.05) }
+      host.start { _ in times += 1 }
+      spin(1)
+      XCTAssertEqual(asked, 4)
+      XCTAssertEqual(times, 1)
+      XCTAssertGreaterThanOrEqual(try XCTUnwrap(host.engine).get(GS_VOICE_SPARE, 0), GlowHost.voicesKeptBack)
+    }
+  }
+
   /// The app's own way of holding the unit, through a reset of iOS's media services, asleep and awake.
   func testTheHostBuildsTheSoundAgainAroundTheSameEngine() throws {
     try autoreleasepool {

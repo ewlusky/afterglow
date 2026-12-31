@@ -150,3 +150,7 @@ OK: 0 problems, 0 warnings
 
 Timing noise may change the named sound and percent slightly between runs. `test/check_files.py`:
 5 sounds, 0 problem(s). Module-factory checker: 13 modules, 0 problems.
+
+## Moved by something else
+
+A cable can swing a knob over its whole travel many times a second. Mix and Level walk frame by frame. Time moves only the grains still to come: a grain that sounds keeps its own place and its pitch.

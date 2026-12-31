@@ -22,7 +22,7 @@ typedef struct {
     double attack_coeff;
     double release_coeff;
     double threshold;
-    double ratio_exp;
+    double ratio_exp, ratio_step;
     double gain, gain_now;
     double mix;
     double env;
@@ -246,10 +246,12 @@ static void cp_render(void *me, const agm_io *io)
             double w = 1.0 - exp(-(double)n / (0.020 * st->rate));
             for (int k = 0; k < CP_ROWS; ++k)
                 st->rows_s[k] = (float)(st->rows_s[k] + w * ((double)st->rows[k] - (double)st->rows_s[k]));
-            double thr = st->thr_db, low = st->floor_level;
+            double thr = st->thr_db, low = st->floor_level, ratio = st->ratio_exp;
             cp_recompute(st);
             st->thr_step = (st->thr_db - thr) / (double)n;
             st->floor_step = (st->floor_level - low) / (double)n;
+            st->ratio_step = (st->ratio_exp - ratio) / (double)n;
+            st->ratio_exp = ratio;
             st->thr_db = thr;
             st->floor_level = low;
         }
@@ -268,6 +270,7 @@ static void cp_render(void *me, const agm_io *io)
                 hr = r + st->listen_w * (hr - r);
             }
             st->thr_db += st->thr_step;
+            st->ratio_exp += st->ratio_step;
             st->floor_level += st->floor_step;
             level = fabs(hl) > fabs(hr) ? fabs(hl) : fabs(hr);
             st->fast += (level - st->fast) * (level > st->fast ? st->fast_a : st->fast_r);

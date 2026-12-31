@@ -215,3 +215,7 @@ Rows 0 to 9 follow source config order; new rows go at the end.
 - The loudness notes (each sound +0.1 to +4 dB over what comes in) are the room blooming on
   the check's own material - the wet level this task asks for. The app's script sets `level`
   per sound afterwards, so they stand.
+
+## Moved by something else
+
+A cable can swing a knob over its whole travel many times a second. Mix, Level, Decay, Density and the other gains walk frame by frame, and Size moves every place in the lines by half a frame a frame at most: turned fast it swoops, as a tape does, and never crackles.

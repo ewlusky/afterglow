@@ -3,7 +3,7 @@
   "kind": "effect",
   "family": "echo",
   "name": "Grain Delay",
-  "version": 2,
+  "version": 3,
   "about": "A stereo granular delay with backwards pitched grain clouds, spread, detune, feedback and sync.",
   "tags": ["grain", "delay", "granular", "echo", "texture"],
   "caps": { "abi": 1, "loadQ8": 16, "loadFrom": "guess" },

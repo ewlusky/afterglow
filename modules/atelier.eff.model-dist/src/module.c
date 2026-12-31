@@ -821,7 +821,11 @@ static void md_render(void *me, const agm_io *io)
             md_voice *v = &st->voice[st->now], *old = &st->voice[!st->now];
             const int moved = fabsf(st->input_gain - st->seen_push) > 1.0e-4f * st->seen_push || st->drive != st->seen_drive;
             v->lead = old->lead = 1.0f;
-            if (moved && st->fade_left == 0 && v->gain > 0.0f) md_voice_foresee(st, v, st->seen_push, st->seen_drive, n);
+            if (moved && st->fade_left == 0 && v->gain > 0.0f) {
+                const int soon = (int)(0.02 * st->sr);
+                md_voice_foresee(st, v, st->seen_push, st->seen_drive, n);
+                if (v->young < soon) v->young = soon;       /* and the ear is quick while they move, for what the guess missed */
+            }
             st->seen_push = st->input_gain;
             st->seen_drive = st->drive;
         }

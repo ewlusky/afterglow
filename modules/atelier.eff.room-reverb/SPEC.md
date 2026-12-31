@@ -149,3 +149,7 @@ smoothing) and effect, rough handling at 44.1/48/96 kHz and hidden includes. Loc
 impulse with mix 1 first returns at 1935 and 1960 frames after the dry impulse (pre-delay 721
 frames); `mix = 0` copies finite input bit for bit; `AGM_QUIET` + NaN/Inf input stays finite.
 Local load is about 0.62 % of one core (not the iPad); `loadQ8 = 38` is a provisional guess.
+
+## Moved by something else
+
+A cable can swing a knob over its whole travel many times a second. Mix and Level walk frame by frame.
