@@ -385,7 +385,7 @@ struct SynthFacePage: View {
           way("xmark", "Close") { desk.synthFace = false }
         }
         .foregroundColor(words.color)
-        if desk.faceBack { SynthBack(end: desk.endOpen, of: s.of, ink: ink, words: words) } else { SynthFace(s: s, face: face, ink: ink, words: words) }
+        if desk.faceBack { ModuleBack(end: desk.endOpen, of: s.of, ink: ink, words: words).id(desk.endOpen.word + s.of.id) } else { SynthFace(s: s, face: face, ink: ink, words: words) }
       }
       .padding(16)
       .background(ink.panel.color.ignoresSafeArea())
