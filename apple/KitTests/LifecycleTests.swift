@@ -185,7 +185,14 @@ final class LifecycleTests: XCTestCase {
       XCTAssertNil(host.take)
       let again = folder.appendingPathComponent("Again")
       XCTAssertEqual(CutTake.rescue(from: takes, to: again), 1, "a recording is lost")
-      XCTAssertGreaterThan(try AVAudioFile(forReading: again.appendingPathComponent(part.lastPathComponent)).length, 24_000)
+      let mended = try AVAudioFile(forReading: again.appendingPathComponent(part.lastPathComponent))
+      XCTAssertGreaterThan(mended.length, 24_000)
+      // (this one was ended while the sound went on, as it is most of the time)
+      let whole = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: mended.processingFormat, frameCapacity: AVAudioFrameCount(mended.length)))
+      try mended.read(into: whole)
+      let wave = try XCTUnwrap(whole.floatChannelData)[0], end = Int(whole.frameLength)
+      XCTAssertLessThan(abs(wave[end - 1]), 0.0001, "it ends in nothing, with sound still coming too")
+      XCTAssertGreaterThan((0..<end).reduce(0.0) { max($0, Double(abs(wave[$1]))) }, 0.02, "and is not empty")
     }
   }
 
