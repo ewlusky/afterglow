@@ -3,7 +3,7 @@
   "kind": "sound",
   "family": "winds",
   "name": "Bellows",
-  "version": 2,
+  "version": 3,
   "about": "A polyphonic breath and reed instrument that overblows under your fingers.",
   "tags": ["wind", "reed", "brass", "mpe", "expressive"],
   "caps": { "abi": 1, "loadQ8": 24, "loadFrom": "guess" },

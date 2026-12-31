@@ -3,7 +3,7 @@
   "kind": "sound",
   "family": "keys",
   "name": "Knell",
-  "version": 2,
+  "version": 3,
   "about": "A struck and bowed modal body that rings like wood, glass or bronze under your fingers.",
   "tags": ["modal", "mallet", "bell", "resonator", "mpe"],
   "caps": { "abi": 1, "loadQ8": 24, "loadFrom": "guess" },

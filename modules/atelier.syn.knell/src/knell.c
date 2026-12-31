@@ -24,6 +24,7 @@ typedef struct {
     float mc[KL_MODES], ms[KL_MODES], dec[KL_MODES], inj[KL_MODES];
     float hl[KL_MODES], hr[KL_MODES], dl[KL_MODES], dr[KL_MODES];   /* how loud each is heard left and right, and its step */
     float beat_ph[KL_MODES], beat_inc[KL_MODES];
+    float hit[KL_MODES], tone_was;              /* how the strike woke them, and the Tone the loudness was made for */
     float norm, last_l, last_r;
     kl_ramp gain, bow, hiss, bow_a;
     uint32_t rng;
@@ -296,14 +297,23 @@ static void kl_control(struct knell_state *st, knell_voice *v)
             const float where = m == 0 ? 1.0f : 0.35f + 0.65f * fabsf(kl_sine(fmodf(0.5f * v->point * (float)(m + 2), 1.0f)));
             a = where / (1.0f + f * f);
             v->re[m] = 0.0f;
-            v->im[m] = a;
+            v->im[m] = v->hit[m] = a;
             v->beat_ph[m] = 0.5f + 0.5f * kl_random(&v->rng);
             v->beat_inc[m] = (0.35f + 0.6f * (float)m / KL_MODES + 0.25f * kl_random(&v->rng)) * (float)KL_STEP / sr;
             a *= st->weight[m] * powf(st->ratio[m], 1.6f * tone - 0.85f);
             energy += a * a;
         }
         v->norm = 1.0f / sqrtf(energy + 0.02f);
+        v->tone_was = tone;
         v->knock_a = 1.0f - expf(-KL_TWO_PI * kl_clamp(1.5f * reach, 200.0f, 0.3f * sr) / sr);
+    }
+    if (tone != v->tone_was) {          /* Tone turned while it rings: as loud as if it had been struck so */
+        for (m = 0; m < KL_MODES; ++m) {
+            a = v->hit[m] * st->weight[m] * powf(st->ratio[m], 1.6f * tone - 0.85f);
+            energy += a * a;
+        }
+        v->norm = 1.0f / sqrtf(energy + 0.02f);
+        v->tone_was = tone;
     }
     for (m = 0; m < KL_MODES; ++m) {
         const float ratio = st->ratio[m], f = freq * ratio;

@@ -3,7 +3,7 @@
   "kind": "effect",
   "family": "dynamics",
   "name": "Compressor",
-  "version": 2,
+  "version": 3,
   "about": "A stereo-linked compressor with make-up gain, soft clip and mix.",
   "tags": ["compressor", "dynamics", "glue", "softclip"],
   "caps": { "abi": 1, "loadQ8": 8, "loadFrom": "guess" },
