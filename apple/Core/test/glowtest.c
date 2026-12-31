@@ -1252,7 +1252,7 @@ static void song(void)
 }
 
 /* ---- threads: a screen and a MIDI thread play while the audio thread makes the sound ------------------------------- */
-static glow *TG; static _Atomic int stop_all; static _Atomic uint64_t sent_n;
+static glow *TG; static _Atomic int stop_all, stop_midi; static _Atomic uint64_t sent_n;
 /* ---- all that is heard, for a sound file (glow_heard): with the click in the player's ears and not in the file --------- */
 /* A loop recorded as the app does it, with the click as `click` has it, and a note after a bar and a half. What the host
    gets goes to `out`, what the file gets to `file` (none: not asked for), `n` frames of the left channel. -> what the
@@ -1321,7 +1321,7 @@ static void *audio_main(void *x)
 static void *midi_main(void *x)
 {
   uint32_t s = 7; (void)x;
-  while (!atomic_load(&stop_all)) {
+  while (!atomic_load(&stop_midi)) {
     s = s * 1664525u + 1013904223u; int n = 48 + (int)((s >> 8) % 24u);
     atomic_fetch_add(&sent_n, (uint64_t)glow_midi(TG, GLOW_PORT_MIDI, 0, 0, 0x90, n, 100));
     nap(300000);
@@ -1374,9 +1374,11 @@ static void threads(double secs, const char *golden_dir)
     clock_gettime(CLOCK_MONOTONIC, &t1);
     if ((double)(t1.tv_sec - t0.tv_sec) + (double)(t1.tv_nsec - t0.tv_nsec) * 1e-9 > secs) break;
   }
-  atomic_store(&stop_all, 1);
+  /* (the one who sends goes first, and who plays only when all is played: on a slow machine a last note came after the last block) */
+  atomic_store(&stop_midi, 1);
   pthread_join(m, 0);
-  for (int k = 0; k < 200 && !glow_idle(TG); k++) { glow_pump(TG); nap(1000000); }
+  for (int k = 0; k < 5000 && !glow_idle(TG); k++) { glow_pump(TG); nap(1000000); }
+  atomic_store(&stop_all, 1);
   pthread_join(a, 0);
   glow_stats st; glow_stats_read(TG, &st);
   OK(st.events + st.dropped == mine + atomic_load(&sent_n) + st.dropped && st.events == mine + atomic_load(&sent_n),

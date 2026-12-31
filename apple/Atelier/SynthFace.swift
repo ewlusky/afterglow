@@ -401,7 +401,7 @@ struct SynthFacePage: View {
         }
         .foregroundColor(words.color)
         if side == .knobs { SynthKnobPages(s: s, ink: ink, words: words).id(s.of.id) }
-        if desk.faceBack { SynthBack(end: desk.endOpen, of: s.of, ink: ink, words: words) } else if side == .face, let face { SynthFace(s: s, face: face, ink: ink, words: words) }
+        if desk.faceBack { ModuleBack(end: desk.endOpen, of: s.of, ink: ink, words: words).id(desk.endOpen.word + s.of.id) } else if side == .face, let face { SynthFace(s: s, face: face, ink: ink, words: words) }
       }
       .padding(16)
       .background(ink.panel.color.ignoresSafeArea())

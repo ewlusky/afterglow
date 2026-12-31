@@ -134,8 +134,12 @@ public struct GlowInstrument {
     public let knobs: [Double]
   }
   /// Something it gives that can move a knob elsewhere, in the order the engine has them.
-  public struct Gives: Equatable { public let key: String, name: String }
-  private struct Port: Decodable { let key: String?, name: String?, kind: String, dir: String }
+  public struct Gives: Equatable {
+    public let key: String, name: String
+    /// It goes from -1 to 1, not from 0.
+    public let both: Bool
+  }
+  private struct Port: Decodable { let key: String?, name: String?, kind: String, dir: String, min: Double? }
   private struct Look: Decodable { let colors: [String: String]?, knob: String?, letters: String?, face: Drawn? }
   private struct Drawn: Decodable {
     struct One: Decodable {
@@ -197,7 +201,7 @@ public struct GlowInstrument {
     isEffect = m.kind == "effect"
     (id, name, about, rows) = (m.id, m.name, m.about, m.rows)
     (soundIn, soundOut) = (ports("sound", "in"), ports("sound", "out"))
-    gives = m.ports.filter { $0.kind == "control" && $0.dir == "out" }.map { Gives(key: $0.key ?? "", name: $0.name ?? $0.key ?? "") }
+    gives = m.ports.filter { $0.kind == "control" && $0.dir == "out" }.map { Gives(key: $0.key ?? "", name: $0.name ?? $0.key ?? "", both: ($0.min ?? 0) < 0) }
     sounds = l.sounds.map { s in
       Sound(name: s.name, family: s.family ?? m.family, tags: s.tags ?? [], knobs: m.rows.map { s.knobs?[$0.key] ?? $0.def })
     }

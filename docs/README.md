@@ -12,6 +12,7 @@ stands. These notes were written while the work was done, in December 2026; wher
 | [the module kit](../modules/README.md) | writing a module (an instrument, effect, control or generator), or the app side that loads one |
 | [look.md](look.md) | drawing a screen: the rules, the colours, what was drawn and not built |
 | [steer/](steer/README.md) | drawing Steer: the pad on the glass, the 25 lights, choosing the knobs |
+| [back/](back/README.md) | drawing the back of a module, or the whole rack from behind |
 | [touch-layouts.md](touch-layouts.md) | working on the seven layouts, tunings, or what a Lightpad shows |
 | [hardware-trials.md](hardware-trials.md) | anything that depends on a real Lightpad or LUMI: what is known, which trials wait |
 | [synth-notes.md](synth-notes.md) | changing ATELIER Synth |
