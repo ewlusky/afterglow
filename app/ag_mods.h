@@ -914,7 +914,8 @@ static void mods_track_off(int t)                    /* track t's sound changed:
   atrack *a = &AT[t & 3];
   for (int l = 0; l < AGA_LAYERS; l++)
 #ifdef AG_TWO
-    if (a->cur_two[l] == (t >> 2 & 1))
+    if (a->cur_two[l] == 1 && t & 4) arp_note_off(a, l);   /* (by its name: begun while there was no second sound, it is the first one's) */
+    else if (a->cur_two[l] == (t >> 2 & 1))
 #endif
     { a->cur[l] = 0; a->cur_src[l] = -1; a->off_left[l] = 0; }   /* (ag_track_off lets them go) */
   SL[t & 3][0].n = SL[t & 3][1].n = 0; SL[t & 3][0].held = SL[t & 3][1].held = 0;
@@ -923,6 +924,10 @@ static void mods_track_off(int t)                    /* track t's sound changed:
     if (m->mode == MD_FREE || m->track != (t & 3)) continue;
 #ifdef AG_TWO
     if (m->two != (t >> 2 & 1)) continue;            /* (t | 4: the second sound changed) */
+    if (t & 4) {                                     /* (so are its notes: one may have begun in the first sound, the second taken out) */
+      if (m->mode == MD_DIRECT) ag_note_off(id_of(s), 0.5f);
+      else if (m->mode == MD_CHORD) for (int j = 0; j < m->n; j++) if (m->started >> j & 1u) ag_note_off(ch_id(s, j), 0.5f);
+    }
 #endif
     if (m->mode == MD_ARP) arp_let_go(t & 3, s);
     m->mode = MD_FREE; m->n = 0; m->started = 0;

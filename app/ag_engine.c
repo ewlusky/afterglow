@@ -1220,7 +1220,14 @@ void ag_note_off(uint32_t id, float lift)
   if (held_find(id, &t)) held_drop(t, id);
   voice *v = voice_of(id);
   if (!v) return;
-  if (v->mono && held_n[KN(v)] > 0) {                   /* back to the note held before, legato */
+  /* back to the note held before, legato: unless that one has a voice of its own still, begun in the sound the track had then
+     (a letter's sound comes under held fingers). Two voices of one name, and its finger would let only one of them go */
+#ifdef AG_LOOP_SLOTS
+  const int apart = held_n[KN(v)] > 0 && voice_of(HELD[KN(v)][held_n[KN(v)] - 1].id) != 0;
+#else
+  enum { apart = 0 };                                      /* (no letters) */
+#endif
+  if (v->mono && held_n[KN(v)] > 0 && !apart) {
     held_t *h = &HELD[KN(v)][held_n[KN(v)] - 1];
     v->id = h->id; v->note = h->note; v->target = (float)(h->note + v->s->oct);
     v->press_t = h->press; touch_at(v, h->bend, h->slide);
