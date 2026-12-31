@@ -38,6 +38,14 @@ names may still change.
 
 A copy is one use of the module. The same module in two slots is two copies, which know nothing of each other.
 
+A player can have two sounds and go from one to the other in the middle of a phrase. Nothing asks you to know which is up. For your copy it means:
+
+- It is rendered while the other sound is up too, and may still get notes then: a note ends in the copy it began in, and a loop plays on with the
+  sound it was played with. So don't take a pause in the notes for the end of the song.
+- Both sounds may be yours. Two copies then run side by side on one player, each with its own knobs, and count double for the load.
+- A cable stays in its module when the player flips. What a player does (loud, press, slide, pitch) is the same lane for both sounds.
+- An effect goes only into a player's first place, or into the places for effects.
+
 | Call | When | Rule |
 |---|---|---|
 | `size` | first | Bytes one copy needs, up to 32 MB. 0: it can't run. Files of a pack don't count |

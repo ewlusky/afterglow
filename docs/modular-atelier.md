@@ -83,7 +83,7 @@ minutes of playing, a slow-motion clip from touch to sound and the load in Ateli
 
 ## Slice 2: a sound in every slot, without 16 tracks
 
-*Planned and written on 31 December 2026. The engine's part is on main (#288); the loops (#290) and Atelier's screens (#292) are pull requests.* The first idea was a track for each slot, 16 in place of 4. That
+*Planned and written on 31 December 2026. All of it is on main: the engine (#288), the loops (#290) and Atelier's screens (#292).* The first idea was a track for each slot, 16 in place of 4. That
 touches about 60 places and every saved song. This gets the same result for the player and leaves the four tracks alone.
 
 **What one hears:** an instrument plays slot 1. One flips, and new notes sound as slot 2. Notes that are held finish as they began, and the loop laid in slot 1
