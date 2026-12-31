@@ -331,7 +331,8 @@ private struct JamLookIn: View {
         Button { jam.change { $0.remove(b.id) } } label: { Text("Take out") }.buttonStyle(Chip())
       }
       small("Who plays, and from which jam")
-      ForEach(0..<GlowStage.tracks, id: \.self) { t in player(b, t, jams) }
+      // (who has no loop in any jam is left out: on an iPad mini the effects come into view that way)
+      ForEach(jams.who, id: \.self) { t in player(b, t, jams) }
       effect(b)
       rest(b, i)
     }

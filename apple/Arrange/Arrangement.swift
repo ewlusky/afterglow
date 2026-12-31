@@ -116,6 +116,8 @@ struct Jams: Equatable {
   func beats(_ letter: Int) -> Int { 4 * ((0..<bars.count).map { bar($0, letter) }.max() ?? 0) }
   /// The letters with a loop.
   var letters: [Int] { (0..<GlowLetters.most).filter { beats($0) > 0 } }
+  /// The players with a loop in any of them.
+  var who: [Int] { (0..<bars.count).filter { t in bars[t].contains { $0 > 0 } } }
   func players(_ letter: Int) -> [Int?] { (0..<GlowStage.tracks).map { has($0, letter) ? letter : nil } }
 }
 

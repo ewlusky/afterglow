@@ -52,6 +52,8 @@ final class ArrangeTests: XCTestCase {
   func testASongIsBuilt() {
     var s = Arrangement()
     XCTAssertNil(s.add(2, jams), "there is no jam C")
+    XCTAssertEqual(jams.who, [0, 1, 2, 3])
+    XCTAssertEqual(Jams(sets([[0], [2, 0], [0, 0], [0, 3]])).who, [1, 3])
     let a = s.add(0, jams)!, b = s.add(1, jams)!, c = s.add(0, jams, at: 0)!
     XCTAssertEqual(s.blocks.map { $0.id }, [c, a, b])
     XCTAssertEqual(s.blocks[1].beats, 16, "as long as its longest loop")
