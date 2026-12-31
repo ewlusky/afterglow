@@ -16,6 +16,7 @@ int ag_pcm_slot(int slot, const agb_sound *b, const agb_zone *z, int nz, const a
 int ag_pcm_slot_synth(int slot, const agb_sound *b, const agb_synth *o);
 int ag_pcm_slot_host(int slot, const agb_sound *b, const ag_host *h);
 int ag_fx_place(int place, const ag_host *h);
+void ag_says(float *to);
 void ag_click_to(float *to);
 
 #define GLOW_VALUE(r, n, p) n,
@@ -33,6 +34,7 @@ const glow_engine GLOW_NS(table) = {
   ag_pcm_slot_synth,
   ag_pcm_slot_host,
   ag_fx_place,
+  ag_says,
   ag_click_to,
   GLOW_BSS_A, GLOW_BSS_Z, GLOW_DATA_A, GLOW_DATA_Z
 };

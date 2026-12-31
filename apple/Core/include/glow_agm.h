@@ -10,7 +10,7 @@
  *
  * A copy is told the song's place, its key and the chord that is held (ag_engine.h AGH_SONG and on).
  *
- * Not yet: cables, notes out, effects, save. */
+ * Not yet: notes out, save. */
 #ifndef GLOW_AGM_H
 #define GLOW_AGM_H
 #include "glowcore.h"
@@ -57,6 +57,16 @@ glow_sound *GLOW_NULLABLE glow_agm_prepare_effect(const glow_agm_kind *k, const 
 void glow_agm_drop(glow_agm *GLOW_NULLABLE a);
 void glow_agm_knob(glow_agm *a, int row, float v);       /* turned: the copy hears of it before its next 32 frames or so */
 float glow_agm_knob_at(const glow_agm *a, int row);      /* where the hand left it (a track's knob does not show here) */
+/* ---- cables: a lane (glowcore.h GLOW_LANE_*) moves a knob of this copy for as long as the cable is there, and the knob springs back
+   when it is pulled out. Where the knob is turned to is the middle of it, or the bottom: depth 0.5 with a lane from 0 to 1 moves it
+   up by half of its travel at most, -0.5 down, and what would be past an end stays at the end. Several into one knob are added. */
+#define GLOW_AGM_CABLES 16
+/* Where the copy sits (a slot, or GLOW_SEAT_PLACE + a place), before it is put there: its control outputs are that seat's lanes, and its
+   cables come from that engine's. A copy that was never told has no cables. */
+void glow_agm_sit(glow_agm *a, glow_lanes *b, int seat);
+/* cable i of the copy, any time: 1; 0 when there is no such cable, lane or row, or the row goes in steps (they would jump) */
+int glow_agm_cable(glow_agm *a, int i, int lane, int row, float depth);
+void glow_agm_uncable(glow_agm *a, int i);
 /* what the module draws: 25 squares (it lights only the ones of its own notes, 0..1), and AGM_VIEW numbers for its face */
 void glow_agm_light(const glow_agm *a, float *GLOW_NONNULL light);
 void glow_agm_view(const glow_agm *a, float *GLOW_NONNULL view);

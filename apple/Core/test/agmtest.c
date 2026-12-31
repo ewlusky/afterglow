@@ -177,6 +177,7 @@ static int into(int place, float level, float kind)
   char why[200]; const float K[K_N] = { level, 1000, kind }; glow_agm_sound s = { "Bender", K, { -1, -1, -1 }, { 0, 0, 0 }, 1, { 0, 0 } };
   glow_agm_drop(hands[place]);
   glow_sound *a = glow_agm_prepare_effect(&BKIND, &s, 0, 48000, &hands[place], 0, why, sizeof why);
+  if (a) glow_agm_sit(hands[place], glow_lanes_of(stage), GLOW_SEAT_PLACE + place);
   return a && glow_fx_put(stage, place, a);
 }
 static void stage_open(void) { glow_config cfg = { 48000, 0, 0 }; stage = glow_open(&cfg); glow_set(stage, GS_SPACE, 0, 1); for (int t = 0; t < 4; t++) glow_set(stage, GS_LEVEL, t, 0.25f); listen(stage, 4736); }
@@ -213,9 +214,63 @@ static void places(void)
   OK(opened == closed, "no copy is left");
 }
 static const glow_agm_kind KIND = { &PROBE, ROWS, K_N, 1, 2, 1 };
+/* ---- cables: an effect that makes everything `level` times as loud, its level moved by what a cable brings ---- */
+static float swing(int blocks, float *low)        /* the level the effect hears of, highest and lowest */
+{
+  float hi = -1; *low = 9;
+  for (int i = 0; i < blocks; i++) { listen(stage, 128); if (newest_fx->level > hi) hi = newest_fx->level; if (newest_fx->level < *low) *low = newest_fx->level; }
+  return hi;
+}
+static int bend_at(int place, float level) { char why[200]; const float K[K_N] = { level, 1000, 3 }; glow_agm_sound s = { "Bender", K, { -1, -1, -1 }, { 0, 0, 0 }, 1, { 0, 0 } };
+  glow_sound *a = glow_agm_prepare_effect(&BKIND, &s, 0, 48000, &hands[place], 0, why, sizeof why);
+  glow_agm_sit(hands[place], glow_lanes_of(stage), GLOW_SEAT_PLACE + place);
+  return a && glow_fx_put(stage, place, a); }
+static void cables(void)
+{
+  float low, hi; char why[200];
+  stage_open(); OK(bend_at(0, 0.5f), "an effect that knows where it sits"); listen(stage, 1280);
+  OK(newest_fx->level == 0.5f, "stands where it was turned to");
+  OK(!glow_agm_cable(hands[0], 0, GLOW_LANE_PLAYER, K_KIND, 1) && !glow_agm_cable(hands[0], 0, GLOW_LANE_END, K_LEVEL, 1) && !glow_agm_cable(hands[0], GLOW_AGM_CABLES, 0, K_LEVEL, 1)
+     && !glow_agm_cable(hands[0], 0, -1, K_LEVEL, 1) && !glow_agm_cable(hands[0], 0, 0, K_N, 1), "a cable that cannot be is refused");
+  /* a player's loudness */
+  OK(glow_agm_cable(hands[0], 0, GLOW_LANE_PLAYER + 4 * 2, K_LEVEL, -1), "a cable from the third player"); listen(stage, 1280);
+  OK(newest_fx->level == 0.5f && glow_lane_at(stage, GLOW_LANE_PLAYER + 8) == 0, "who is silent: nothing moves");
+  chord(2); float loudness = glow_lane_at(stage, GLOW_LANE_PLAYER + 8);
+  OK(loudness > 0.01f && fabsf(newest_fx->level - fmaxf(0, 0.5f - loudness)) < 0.05f, "and plays: loud %.3f, the knob goes down to %.3f", loudness, newest_fx->level);
+  OK(glow_agm_knob_at(hands[0], K_LEVEL) == 0.5f, "the hand's own place stays");
+  OK(fabsf(glow_lane_at(stage, GLOW_LANE_PLAYER + 11) - (64 - 24) / 84.0f) < 0.01f && glow_lane_at(stage, GLOW_LANE_PLAYER) == 0, "how high it plays: %.3f", glow_lane_at(stage, GLOW_LANE_PLAYER + 11));
+  at_track(stage, 2, 0x94, 57, 100); listen(stage, 4800); at_track(stage, 2, 0xD4, 127, 0); listen(stage, 4800);
+  OK(glow_lane_at(stage, GLOW_LANE_PLAYER + 9) > 0.9f, "how hard it presses: %.3f", glow_lane_at(stage, GLOW_LANE_PLAYER + 9));
+  glow_agm_uncable(hands[0], 0); listen(stage, 9600); OK(newest_fx->level == 0.5f, "pulled out: the knob is back, to the last bit");
+  /* waves */
+  glow_agm_cable(hands[0], 1, GLOW_LANE_WAVE, K_LEVEL, 0.25f); hi = swing(400, &low);
+  OK(fabsf(hi - 0.75f) < 0.02f && fabsf(low - 0.25f) < 0.02f, "a wave swings it round where it stands: %.3f to %.3f", low, hi);
+  glow_agm_cable(hands[0], 2, GLOW_LANE_WAVE, K_LEVEL, -0.25f); listen(stage, 4800); hi = swing(400, &low);
+  OK(hi - low < 0.001f, "two into one knob are added: %.3f to %.3f", low, hi);
+  glow_agm_knob(hands[0], K_LEVEL, 0.25f); listen(stage, 1280); OK(fabsf(newest_fx->level - 0.25f) < 0.001f, "a hand still turns it");
+  glow_agm_uncable(hands[0], 2); glow_agm_cable(hands[0], 1, GLOW_LANE_WAVE + 2 * GLOW_WAVES, K_LEVEL, 1); hi = swing(3000, &low);
+  OK(hi > 0.5f && hi <= 1 && low == 0, "chance throws it about, and it stays in its range: %.3f to %.3f", low, hi);
+  float most = 0, was = newest_fx->level; for (int i = 0; i < 12000; i++) { listen(stage, 128); float d = fabsf(newest_fx->level - was); if (d > most) most = d; was = newest_fx->level; }
+  OK(most < 0.75f, "and never at once: by %.3f at most in 128 frames", most);
+  glow_agm_uncable(hands[0], 1);
+  /* another module's control output */
+  glow_agm_sound s = { "Probe", 0, { K_LEVEL, K_HZ, K_KIND }, { 0, 0, 0 }, 1, { 0, 0 } }; glow_agm *h = 0;
+  glow_sound *a = glow_agm_prepare(&KIND, &s, 0, 48000, &h, 0, why, sizeof why);
+  glow_agm_sit(h, glow_lanes_of(stage), 0); OK(a && glow_put(stage, 0, a), "an instrument with a control output");
+  glow_set(stage, GS_SOUND, 0, (float)glow_names_of(stage)->g_builtin_count()); listen(stage, 4736);
+  glow_agm_cable(hands[0], 0, GLOW_LANE_OF(0, 0), K_LEVEL, 0.5f); chord(0);
+  OK(glow_lane_at(stage, GLOW_LANE_OF(0, 0)) == 1 && fabsf(newest_fx->level - 0.75f) < 0.001f, "its output moves the effect's knob: %.3f", newest_fx->level);
+  OK(glow_lane_at(stage, GLOW_LANE_OF(0, 1)) == 0, "a socket it has not says nothing");
+  bend_t *before = newest_fx; glow_agm_drop(hands[0]); hands[0] = 0; OK(bend_at(0, 0.5f), "the effect exchanged"); glow_agm_cable(hands[0], 0, GLOW_LANE_OF(0, 0), K_LEVEL, 0.25f); listen(stage, 4800);
+  OK(newest_fx != before && fabsf(newest_fx->level - 0.75f) < 0.001f, "the new one has its cable from the start: %.3f", newest_fx->level);
+  glow_config cfg = { 48000, 0, 0 }; OK(glow_reopen(stage, &cfg), "opened again"); listen(stage, 4800);
+  glow_clear(stage, 0); listen(stage, 9600); OK(newest_fx->level == 0.5f && glow_lane_at(stage, GLOW_LANE_OF(0, 0)) == 0, "the instrument taken out: the knob is back (%.3f)", newest_fx->level);
+  glow_agm_drop(h); stage_close();
+}
 
 int main(void)
 {
+  cables();
   char why[200]; glow_tropic_made made; glow_agm *h1 = 0, *h2 = 0;
   glow_agm_sound s = { "Probe", 0, { K_LEVEL, K_HZ, K_KIND }, { "Loudness of it", 0, 0 }, 1, { 0xff0000, 0x00ff00 } };
   glow *g = player();

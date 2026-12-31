@@ -18,6 +18,7 @@
 #define POSTS 120                       /* the player's events the engine takes before a block (ag_play.c holds 128 and
                                            drops the rest without a word): more wait for the next 32 frames */
 
+_Static_assert(GLOW_SEAT_PLACE == AGB_SOUNDS && AG_TRACKS * AG_SAYS == 16, "a lane for every slot, place and player");
 _Static_assert(GLOW_FX_PLACES == AG_FX_PLACES && GLOW_CHAIN == AG_CHAIN, "the effects' places are the engine's");
 #define SLOTS AGB_SOUNDS                /* a person's own sounds in the engine (glow_build.h) */
 #define HOLDS (SLOTS + AG_FX_PLACES)    /* the slots, and after them the effects' own places (ag_engine.h ag_fx_place) */
@@ -129,6 +130,8 @@ struct glow {
   uint8_t cur;                          /* and that of the message on its way to the engine (midi_in) */
   uint8_t focus, focus_next;            /* the track the engine has selected; the one it will have once it has taken
                                            the events it was posted (it takes them with its next frames) */
+
+  _Alignas(CACHE) glow_lanes lanes;     /* where cables come from: the audio thread writes, anyone reads v */
 
   /* ---- both: what the audio thread has let go of (it puts, the screens' thread takes and frees) ---- */
   _Alignas(CACHE) _Atomic uint32_t ack_tail;
@@ -1117,6 +1120,38 @@ static void heard_put(glow *g, float *l, float *r, int n)
   for (int i = 0; i < n; i++) { l[i] = to_full(l[i] + g->click[i]); r[i] = to_full(r[i] + g->click[i]); }
 }
 
+/* ---- cables' lanes ---- */
+glow_lanes *glow_lanes_of(glow *g) { return &g->lanes; }
+float glow_lane_at(glow *g, int lane) { return lane < 0 || lane >= GLOW_LANES ? 0 : atomic_load_explicit(&g->lanes.v[lane], memory_order_relaxed); }
+void glow_lane_say(glow_lanes *b, int seat, const float *v, int n)
+{
+  b->when[seat] = b->now;
+  for (int i = 0; i < n && i < GLOW_SOCKETS; i++) {
+    float x = v[i] > -1.0f ? v[i] : -1.0f;             /* (and what is no number) */
+    atomic_store_explicit(&b->v[GLOW_LANE_OF(seat, i)], x < 1.0f ? x : 1.0f, memory_order_relaxed);
+  }
+}
+/* after each block: what the players did, evened out, and the lanes of the seats that said nothing */
+static void lanes_step(glow *g)
+{
+  glow_lanes *b = &g->lanes;
+  float says[AG_TRACKS * AG_SAYS];
+  const float dt = (float)g->q / g->sr, up = dt / (dt + 0.004f), down = dt / (dt + 0.12f), even = dt / (dt + 0.008f);
+  g->rt->says(says);
+  for (int t = 0; t < AG_TRACKS; t++) {
+    const float *s = says + AG_SAYS * t; float *a = b->at + 4 * t;
+    const float high = s[3] < 0 ? a[3] : (s[3] - 24.0f) / 84.0f;
+    a[0] += ((s[0] > 1.0f ? 1.0f : s[0]) - a[0]) * (s[0] > a[0] ? up : down);
+    a[1] += (s[1] - a[1]) * even; a[2] += (s[2] - a[2]) * even; a[3] = high < 0 ? 0 : high > 1.0f ? 1.0f : high;
+    for (int i = 0; i < 4; i++) {
+      if (a[i] < 1e-5f && a[i] > -1e-5f) a[i] = 0;
+      atomic_store_explicit(&b->v[GLOW_LANE_PLAYER + 4 * t + i], a[i] > 1.0f ? 1.0f : a[i], memory_order_relaxed);
+    }
+  }
+  b->now++;
+  for (int s = 0; s < GLOW_SEATS; s++) if (b->now - b->when[s] == 3) for (int i = 0; i < GLOW_SOCKETS; i++) atomic_store_explicit(&b->v[GLOW_LANE_OF(s, i)], 0.0f, memory_order_relaxed);
+}
+
 void glow_render(glow *g, float *l, float *r, int32_t frames, uint64_t now_ns)
 {
   const glow_engine *e = g->rt;
@@ -1167,6 +1202,7 @@ void glow_render(glow *g, float *l, float *r, int32_t frames, uint64_t now_ns)
     }
 #endif
     if (apart) heard_put(g, L, R, q);
+    lanes_step(g);
     g->focus = g->focus_next;                         /* (the engine took its events before it made these frames) */
     song_step(g);
     int k = frames - done < q ? frames - done : q;

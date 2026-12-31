@@ -105,6 +105,11 @@ int ag_pcm_slot_host(int slot, const agb_sound *b, const ag_host *h);
 #define AG_CHAIN 4
 #define AG_FX_PLACES (AG_CHAIN * (AG_TRACKS + 1))
 int ag_fx_place(int place, const ag_host *h);
+/* What the players do in the block just made, for whoever moves knobs by it: AG_SAYS numbers for each, one player after the
+   other: how loud it is (its peak), how hard its hardest finger presses, 0 .. 1, where its furthest finger is slid to,
+   -1 .. 1, and its highest note, -1 when it plays none. */
+#define AG_SAYS 4
+void ag_says(float *to);
 #endif
 void ag_pcm_clear(int slot);
 #endif

@@ -379,11 +379,13 @@ struct SynthFacePage: View {
           Text(s.of.sounds[s.sound].name).font(.look(17)).lineLimit(1).minimumScaleFactor(0.7).frame(width: 190)
           way("chevron.right", "The next sound") { desk.next(s, 1) }
           Spacer(minLength: 0)
+          way("cable.connector", desk.faceBack ? "To its front" : "To the cables at its back") { desk.faceBack.toggle() }
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(desk.faceBack ? ink.button.color : .clear))
           way("arrow.uturn.backward", "Every knob as the sound came") { desk.reset(s) }.disabled(desk.synthKnobs.of[s.id] == nil).opacity(desk.synthKnobs.of[s.id] == nil ? 0.35 : 1)
           way("xmark", "Close") { desk.synthFace = false }
         }
         .foregroundColor(words.color)
-        SynthFace(s: s, face: face, ink: ink, words: words)
+        if desk.faceBack { SynthBack(end: desk.endOpen, of: s.of, ink: ink, words: words) } else { SynthFace(s: s, face: face, ink: ink, words: words) }
       }
       .padding(16)
       .background(ink.panel.color.ignoresSafeArea())
