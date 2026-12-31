@@ -14,7 +14,7 @@
 
 struct glow_steer {
   glow *g;
-  int hand, hold, rev;
+  int hand, hold, rev, sides;
   int on, who, lifted; uint32_t lift_t;  /* lifted: it left just now, and may be back */
   int x0, y0, x, y;
   float from[2], v[3];                   /* where ACROSS and UP stood when it landed; what is asked of the lanes */
@@ -81,6 +81,7 @@ void glow_steer_let_go(glow_steer *s)
 
 void glow_steer_set(glow_steer *s, int what, int v)
 {
+  if (what == GLOW_STEER_SIDES && v != s->sides) { s->sides = v; s->rev++; }
   if (what != GLOW_STEER_HOLD || !v == !s->hold) return;
   s->hold = !!v; s->rev++;
   if (!s->hold && !s->on) gone(s);
@@ -96,33 +97,45 @@ int glow_steer_get(const glow_steer *s, int what)
   case GLOW_STEER_X0: return s->x0;
   case GLOW_STEER_Y0: return s->y0;
   case GLOW_STEER_REV: return s->rev;
+  case GLOW_STEER_SIDES: return s->sides;
   }
   return 0;
 }
 
-/* at rest a dim cross, the two ways one can go; under a finger, or where HOLD left it, a bright spot */
-static uint32_t lit(uint32_t rgb, float a, float white)
+/* Each way has its colour, the same as on the glass (Look/SteerLight.swift). Light adds up. */
+static const uint32_t ACROSS_RGB = 0x4FD8FF, UP_RGB = 0xFF6FB0, PRESS_RGB = 0xFFD27A, HOLD_RGB = 0xF0A030;
+static void add(float o[3], uint32_t rgb, float a) { for (int k = 0; k < 3; k++) o[k] += a * (float)(rgb >> (16 - 8 * k) & 255); }
+static uint32_t word(const float o[3], int look)
 {
-  uint32_t o = 0;
-  for (int k = 16; k >= 0; k -= 8) {
-    float c = (float)(rgb >> k & 255);
-    c = (c + (255.0f - c) * white) * a;
-    o |= (uint32_t)lim((int)lrintf(c), 0, 255) << k;
-  }
-  return o;
+  uint32_t w = AGRID_LOOK(look);
+  for (int k = 0; k < 3; k++) w |= (uint32_t)lim((int)lrintf(o[k]), 0, 255) << (16 - 8 * k);
+  return w;
 }
+/* how bright the light on a side is that has knobs of its own, or only the way back of those across from it */
+static float side(int sides, int here, int across) { return sides & here ? 0.62f : sides & across ? 0.2f : 0; }
 void glow_steer_lights(const glow_steer *s, uint32_t rgb, uint32_t w[25])
 {
-  const int kept = !s->on && (s->v[0] != 0 || s->v[1] != 0), spot = s->on || kept;
-  const float x = s->on ? (float)s->x / 400.0f - 0.5f : 2 + 2 * s->v[0], y = s->on ? (float)s->y / 400.0f - 0.5f : 2 - 2 * s->v[1];
+  const int spot = s->on || s->v[0] != 0 || s->v[1] != 0;
+  const float x = s->on ? (float)s->x / 400.0f - 0.5f : 2 + 2 * s->v[0], y = s->on ? (float)s->y / 400.0f - 0.5f : 2 - 2 * s->v[1], press = s->v[2];
   for (int i = 0; i < 25; i++) {
     const int c = i % 5, r = i / 5;
-    float a = c == 2 || r == 2 ? 0.22f : 0.04f, white = 0;
+    float o[3] = { 0, 0, 0 }; int look = AGRID_SOLID;
     if (spot) {
-      const float d = hypotf((float)c - x, (float)r - y), near = d >= 1.5f ? 0 : 1 - d / 1.5f;
-      a += (1 - a) * near * (s->on ? 0.75f + 0.25f * s->v[2] : 0.7f);
-      white = near * near * (s->on ? 0.35f + 0.65f * s->v[2] : 0.2f);
+      const float a = 0.5f * (float)(c - 2) * s->v[0], u = 0.5f * (float)(2 - r) * s->v[1];
+      const float d = hypotf((float)c - x, (float)r - y) / (1.25f + 0.75f * press), near = d >= 1 ? 0 : 1 - d;
+      if (a > 0) add(o, ACROSS_RGB, a * (0.25f + 0.85f * fabsf(s->v[0])));
+      if (u > 0) add(o, UP_RGB, u * (0.25f + 0.85f * fabsf(s->v[1])));
+      add(o, rgb, 0.55f * near);
+      add(o, 0xFFFFFF, near * near * (0.45f + 0.55f * press));
+      add(o, PRESS_RGB, 0.8f * press * near);
+    } else {
+      if (i == 12) { add(o, s->sides & GLOW_STEER_DEEP ? PRESS_RGB : rgb, 0.5f); look = AGRID_PULSE; }
+      if (i == 14) add(o, ACROSS_RGB, side(s->sides, GLOW_STEER_RIGHT, GLOW_STEER_LEFT));
+      if (i == 10) add(o, ACROSS_RGB, side(s->sides, GLOW_STEER_LEFT, GLOW_STEER_RIGHT));
+      if (i == 2) add(o, UP_RGB, side(s->sides, GLOW_STEER_TOP, GLOW_STEER_FOOT));
+      if (i == 22) add(o, UP_RGB, side(s->sides, GLOW_STEER_FOOT, GLOW_STEER_TOP));
     }
-    w[i] = AGRID_LOOK(AGRID_SOLID) | lit(rgb, a, white);
+    if (s->hold && c % 4 == 0 && r % 4 == 0) { add(o, HOLD_RGB, 0.75f); look = AGRID_PULSE; }
+    w[i] = word(o, look);
   }
 }

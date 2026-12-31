@@ -182,6 +182,24 @@ extension StageDesk {
             self.faceBack = true
           }
         }
+      case "steer", "steers":
+        // (the left pad steers a module's knobs, and a finger has slid on it: held, so that it is seen; and where they are chosen)
+        after(3.6) {
+          let t = GlowStage.Seat.left.rawValue
+          guard let model = self.model, let s = GlowLibrary.instruments.lazy.compactMap({ $0.sounds.first }).first(where: { !$0.isEffect && $0.instrument?.of.face != nil }) else { return }
+          self.step(to: t)
+          self.choose(s)
+          self.puts(steer: true, behind: t)
+          after(1.4) {
+            guard let s = self.synth(t) else { return }
+            let ways: [(Cables.Push, Double)] = [(.across, 0.45), (.across, -0.5), (.up, 0.5), (.up, 0.35), (.press, 0.6)]
+            self.cable { c in for ((p, d), r) in zip(ways, s.of.rows.filter { !$0.steps }) { c.put(Cables.One(from: .steer(t, p), to: .player(t), module: s.of.id, row: r.key, depth: d)) } }
+            model.steers[t].hold = true
+            model.steers[t].finger(.down, 200, x: 800, y: 1200, z: 0.3)
+            model.steers[t].finger(.moved, 200, x: 1500, y: 600, z: 0.3)
+            if w == "steers" { self.panel = .steer(t) }
+          }
+        }
       case "sounds", "found": after(3.6) { self.panel = .sounds }
       case "module":
         // (a sound of a module that is built in: a debug build has the example)
