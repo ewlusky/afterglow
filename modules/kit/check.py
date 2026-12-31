@@ -5,6 +5,7 @@
     python modules/kit/check.py modules/<id> --wav OUT                  and writes each sound's phrase as a wav file
     python modules/kit/check.py modules/<id> --pack FOLDER              with the files of its pack from a folder
     python modules/kit/check.py modules/<id> --report PAGE.md           and writes the page that goes with the module
+    python modules/kit/check.py modules/<id> --numbers NUMBERS.md       only measures it: loudness, brightness, each knob at five places
     python modules/kit/check.py modules/<id> --asan                     memory checks too (clang or gcc on Linux or a Mac)
     python modules/kit/check.py --all                                   every module in the folder
 
@@ -422,6 +423,12 @@ def build_and_play(folder, main, d, sounds, a, p):
                   run(cc + ['-std=c11'] + flags + san + ['-I', tmp, '-w', '-c', os.path.join(HERE, 'host.c'), '-o', o2]),
                   run(cc + san + [o1, o2, '-o', exe] + ([] if os.name == 'nt' else ['-lm']))):
             if r.returncode: print(r.stdout); p.fail('the test program did not build'); return
+        if a.numbers:
+            try: r = run([exe, '-', a.pack or '-', 'numbers'], timeout=a.timeout)
+            except subprocess.TimeoutExpired: p.fail(f'not measured after {a.timeout} s'); return
+            if r.returncode: print(r.stdout[-2000:]); p.fail('it could not be measured: run the check without --numbers first'); return
+            with open(a.numbers, 'w', encoding='utf-8') as f: f.write(f'# {d["m"].get("name")}, measured\n\n{r.stdout}')
+            print(f'wrote {a.numbers}'); return
         if a.wav: os.makedirs(a.wav, exist_ok=True)
         try: r = run([exe, a.wav or '-', a.pack or '-'], timeout=a.timeout)
         except subprocess.TimeoutExpired as e:
@@ -529,8 +536,10 @@ if __name__ == '__main__':
     ap.add_argument('module', nargs='*'); ap.add_argument('--all', action='store_true'); ap.add_argument('--wav'); ap.add_argument('--pack')
     ap.add_argument('--header', help='only write what the JSON says as a C header, for the app\'s own tests')
     ap.add_argument('--report', help='write the page that goes with the module: one module, never --all')
+    ap.add_argument('--numbers', help='only measure one module, and write the tables here')
     ap.add_argument('--asan', action='store_true'); ap.add_argument('--timeout', type=int, default=600)
     a = ap.parse_args()
+    if a.numbers and (a.report or a.all or len(a.module) != 1): sys.exit('check.py: --numbers measures one module, and goes without --all and --report')
     if a.report and (a.all or len(a.module) != 1):
         sys.exit('check.py: --report writes one page about one module. Name one module\'s folder, and leave --all out')
     todo = a.module + ([os.path.join(MODULES, x) for x in sorted(os.listdir(MODULES)) if os.path.isfile(os.path.join(MODULES, x, 'module.json'))] if a.all else [])
