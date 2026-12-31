@@ -1544,6 +1544,7 @@ final class StageDesk: ObservableObject {
             guard let s = self.synth(self.front) else { return }
             let rows = s.of.rows.filter { !$0.steps }.prefix(2).map { $0.key }, all: [Cables.From] = [.wave(.sine, 4), .player(self.front, .press)]
             self.cable { c in for (f, r) in zip(all, rows) { c.put(Cables.One(from: f, to: .player(self.front), module: s.of.id, row: r, depth: 0.4)) } }
+            self.page = .hub          // (a face opens over the Modules page or the Bench)
             self.synthFace = true
             self.faceBack = true
           }
