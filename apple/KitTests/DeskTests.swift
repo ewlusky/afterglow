@@ -1630,6 +1630,10 @@ final class DeskTests: XCTestCase {
     let synth = try read("atelier.syn.example"), punch = try read("atelier.eff.punch")
     XCTAssertEqual(synth.gives.map { $0.key }, ["loud"])
     XCTAssertEqual(punch.gives.map { $0.name }, ["Each cut", "Lean"])
+    XCTAssertFalse(synth.gives.contains { $0.both })
+    let at = modules.appendingPathComponent("atelier.syn.example"), text = try String(contentsOf: at.appendingPathComponent("module.json"), encoding: .utf8).replacingOccurrences(of: "\"dir\": \"out\", \"min\": 0", with: "\"dir\": \"out\", \"min\": -1")
+    let swings = try XCTUnwrap(GlowInstrument(module: Data(text.utf8), sounds: Data(contentsOf: at.appendingPathComponent("sounds.json"))))
+    XCTAssertEqual(swings.gives.map { $0.both }, [true], "what goes from -1 to 1 moves a knob to both sides")
     let row = try XCTUnwrap(synth.rows.firstIndex { !$0.steps }), key = synth.rows[row].key
     var chains = EffectChains()
     chains.put("a", at: 5)
@@ -1697,6 +1701,159 @@ final class DeskTests: XCTestCase {
     XCTAssertTrue(s.hold, "the next push is held again")
     s.sides = [.right, .deep]
     XCTAssertEqual(s.sides.rawValue, 17)
+  }
+
+  private func backGroups(modules: Int, pads: Int = 1) -> [BackGroup] {
+    let ink = RGB(0xF7A92B)
+    return BackGroup.players(["Left pad", "Keys", "Right pad", "Fourth"], [ink, ink, ink, ink]) + [.waves(ink)] + (0..<pads).map { .steers($0, "Left pad steers") } + (0..<modules).map { m in
+      BackGroup(name: "Chops", letter: "B", ink: ink, sources: (0...(m % 3)).map { BackSource(from: .out(.player(0), module: "m\(m)", port: "\($0)"), name: "Out", sign: .letter("B"), ink: ink) })
+    }
+  }
+  /// The back of a module: every socket and knob is there, a finger's size apart, on each iPad and both ways up.
+  func testTheBackOfAModuleFits() {
+    for (w, h) in [(1101.0, 650.0), (712.0, 1030.0), (1334, 930), (992, 1260)] {
+      for (modules, pads) in [(0, 0), (1, 1), (4, 1), (4, 5), (12, 2)] {
+        let groups = backGroups(modules: modules, pads: pads), at = "\(w)x\(h), \(modules), \(pads)"
+        var seen = Set<Int>(), pages = 1, page = 0
+        while page < pages {
+          let p = BackPlan(width: w, height: h, groups: groups, knobs: 40, page: page)
+          pages = p.sourcePages
+          let all = p.rows.flatMap { $0.sockets }
+          for (i, a) in all.enumerated() {
+            XCTAssertTrue(a.x > 40 && a.y > 40 && a.x < w - 36 && a.y < h - 36, at)
+            for b in all[(i + 1)...] { XCTAssertGreaterThanOrEqual(hypot(a.x - b.x, a.y - b.y), 44, at) }
+            for c in p.cells { XCTAssertGreaterThan(hypot(a.x - c.x, a.y - c.y), 60, at) }
+          }
+          XCTAssertGreaterThanOrEqual(p.cells.count, 8, at)
+          for (i, a) in p.cells.enumerated() {
+            XCTAssertTrue(a.x > 70 && a.x < w - 70 && a.y > 60 && a.y + 90 <= p.foot.y + 6, at)
+            for b in p.cells[(i + 1)...] { XCTAssertTrue(abs(a.x - b.x) >= 116 || abs(a.y - b.y) >= 146, at) }
+            XCTAssertEqual(p.under(BackPlan.Spot(x: a.x + 36, y: a.y + 10), plugs: []), .knob(i), at)
+            XCTAssertEqual(p.drop(a), i, at)
+          }
+          for (r, row) in p.rows.enumerated() { for (n, s) in row.sockets.enumerated() { XCTAssertEqual(p.under(s, plugs: []), .source(row: r, n: n), at) } }
+          XCTAssertTrue(p.foot.x > 20 && p.foot.x + p.foot.width < w - 16 && p.foot.y + p.foot.height < h - 16, at)
+          seen.formUnion(p.rows.map { $0.group })
+          page += 1
+        }
+        XCTAssertEqual(seen.count, groups.count, "every source is on some page: " + at)
+      }
+    }
+  }
+
+  /// What a hand does there: pull a cable in, turn its ring, pull it out, and nothing is lost when the touch is taken away.
+  func testAHandAtTheBackOfAModule() {
+    var hand = BackHand(end: .player(0), module: "m"), c = Cables()
+    let rows = ["a", "b"], source: (Int, Int) -> Cables.From = { _, n in .player(1, Cables.Does.allCases[n]) }
+    func spot(_ x: Double, _ y: Double) -> BackPlan.Spot { BackPlan.Spot(x: x, y: y) }
+    @discardableResult func down(_ u: BackPlan.Under?, _ x: Double, _ y: Double) -> Bool { hand.down(u, spot(x, y), source: source, row: { rows.indices.contains($0) ? rows[$0] : nil }, &c) }
+    down(.source(row: 0, n: 1), 100, 100)
+    hand.move(spot(300, 200), &c)
+    XCTAssertTrue(c.isEmpty, "it hangs from the hand")
+    XCTAssertTrue(hand.up(onto: "a", &c))
+    XCTAssertEqual(c.all, [Cables.One(from: .player(1, .press), to: .player(0), module: "m", row: "a", depth: 0.4)])
+    XCTAssertEqual(hand.picked, 0)
+    down(.knob(0), 100, 100)
+    hand.move(spot(100, 25), &c)
+    XCTAssertTrue(hand.up(onto: nil, &c))
+    XCTAssertEqual(c.all[0].depth, 0.9, accuracy: 0.001)
+    down(.knob(0), 100, 100)
+    hand.move(spot(100, 900), &c)
+    XCTAssertTrue(hand.up(onto: nil, &c))
+    XCTAssertEqual(c.all[0].depth, -1)
+    down(.plug(0), 100, 100)
+    hand.move(spot(200, 100), &c)
+    XCTAssertTrue(c.isEmpty)
+    XCTAssertTrue(hand.up(onto: nil, lost: true, &c))
+    XCTAssertEqual(c.all.map { $0.row }, ["a"], "the touch was taken away: it is in as before")
+    down(.plug(0), 100, 100)
+    hand.move(spot(200, 100), &c)
+    XCTAssertTrue(hand.up(onto: "b", &c))
+    XCTAssertEqual(c.all.map { [$0.row, "\($0.depth)"] }, [["b", "-1.0"]], "in another knob, and as far as before")
+    down(.source(row: 0, n: 0), 10, 10)
+    XCTAssertTrue(hand.up(onto: nil, &c))
+    XCTAssertEqual(hand.armed, .player(1, .loud))
+    down(.knob(0), 100, 100)
+    XCTAssertTrue(hand.up(onto: nil, &c))
+    XCTAssertEqual(c.all.count, 2, "a socket and a knob tapped: it is in without a drag")
+    XCTAssertNil(hand.armed)
+    down(.source(row: 0, n: 2), 10, 10)
+    XCTAssertTrue(hand.up(onto: nil, &c))
+    down(.plug(1), 100, 100)
+    XCTAssertTrue(hand.up(onto: nil, &c))
+    XCTAssertEqual(c.all.map { $0.row }, ["b", "a", "a"], "and beside a cable that the knob has already, though the finger lands on its plug")
+    XCTAssertNil(hand.armed)
+    XCTAssertEqual(hand.picked, 2)
+    hand.pullOut(&c)
+    down(.source(row: 0, n: 2), 10, 10)
+    XCTAssertTrue(hand.up(onto: nil, &c))
+    down(.source(row: 0, n: 3), 10, 10)
+    hand.move(spot(200, 100), &c)
+    XCTAssertTrue(hand.up(onto: "b", &c))
+    XCTAssertNil(hand.armed, "a cable that is pulled in takes the place of a socket that was tapped before")
+    hand.pullOut(&c)
+    down(.plug(1), 1, 1)
+    XCTAssertTrue(hand.up(onto: nil, &c))
+    hand.pullOut(&c)
+    XCTAssertEqual(c.all.map { $0.row }, ["b"])
+    down(.plug(0), 1, 1)
+    XCTAssertTrue(hand.up(onto: nil, &c))
+    XCTAssertEqual(hand.picked, 0, "a tap on a plug picks it")
+    while c.put(Cables.One(from: .wave(.sine, 1), to: .player(0), module: "m", row: "a", depth: 0)) {}
+    down(.source(row: 0, n: 0), 10, 10)
+    hand.move(spot(200, 100), &c)
+    XCTAssertFalse(hand.up(onto: "a", &c), "there is room for no more")
+    XCTAssertFalse(hand.busy)
+    XCTAssertTrue(hand.full, "and the page can say so")
+    down(nil, 1, 1)
+    XCTAssertTrue(hand.up(onto: nil, &c))
+    XCTAssertFalse(hand.full)
+  }
+
+  /// A finger that moves does what it does without a tapped socket; and what a touch did that is taken away is undone.
+  func testATappedSocketWaitsOnlyForATap() {
+    var hand = BackHand(end: .player(0), module: "m"), c = Cables()
+    let rows = ["a", "b"]
+    func spot(_ x: Double, _ y: Double) -> BackPlan.Spot { BackPlan.Spot(x: x, y: y) }
+    func down(_ u: BackPlan.Under?, _ x: Double, _ y: Double) { XCTAssertTrue(hand.down(u, spot(x, y), source: { _, n in .player(1, Cables.Does.allCases[n]) }, row: { rows.indices.contains($0) ? rows[$0] : nil }, &c)) }
+    func tap(_ u: BackPlan.Under) {
+      down(u, 100, 100)
+      XCTAssertTrue(hand.up(onto: nil, &c))
+    }
+    c.put(Cables.One(from: .wave(.sine, 4), to: .player(0), module: "m", row: "a", depth: 0.2))
+    tap(.source(row: 0, n: 1))
+    down(.knob(0), 100, 100)
+    hand.move(spot(100, 25), &c)
+    XCTAssertTrue(hand.up(onto: nil, &c))
+    XCTAssertEqual(c.all.map { $0.depth }, [0.7], "a ring turns, and no cable goes in")
+    XCTAssertNil(hand.armed)
+    down(.knob(0), 100, 100)
+    hand.move(spot(100, 175), &c)
+    XCTAssertEqual(c.all[0].depth, 0.2, accuracy: 0.001)
+    XCTAssertTrue(hand.up(onto: nil, lost: true, &c))
+    XCTAssertEqual(c.all[0].depth, 0.7, "the touch was taken away: the ring stands as before")
+    tap(.source(row: 0, n: 1))
+    down(.plug(0), 100, 100)
+    hand.move(spot(200, 100), &c)
+    XCTAssertTrue(c.isEmpty, "a plug that is pulled comes out")
+    XCTAssertTrue(hand.up(onto: "b", &c))
+    XCTAssertEqual(c.all.map { $0.row }, ["b"])
+    XCTAssertNil(hand.armed)
+    tap(.source(row: 0, n: 1))
+    down(.knob(0), 100, 100)
+    XCTAssertTrue(hand.up(onto: nil, lost: true, &c))
+    XCTAssertEqual(c.all.count, 1, "a tap that was taken away puts nothing in")
+    XCTAssertNotNil(hand.armed)
+    hand.otherKnobs()
+    XCTAssertNotNil(hand.armed, "it waits for a knob of another page too")
+    tap(.knob(0))
+    XCTAssertEqual(c.all.map { $0.row }, ["b", "a"])
+    tap(.source(row: 0, n: 1))
+    hand.otherSources()
+    XCTAssertNil(hand.armed, "its socket is out of sight")
+    down(.knob(1), 100, 100)
+    XCTAssertTrue(hand.up(onto: nil, &c))
+    XCTAssertEqual(c.all.count, 2)
   }
 
   /// Steer's weave: a finger that lands moves nothing, sliding takes the threads along, and let go it swings back and rests.

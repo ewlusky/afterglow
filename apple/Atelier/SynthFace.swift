@@ -382,26 +382,32 @@ struct SynthFacePage: View {
       let face = s.of.face, side = OpenSide.shown(face: face != nil, knobs: desk.faceKnobs, back: desk.faceBack)
       let own = s.of.look, ink = own.map { Ink($0) } ?? Ink.track(desk.front), words = own.map { RGB($0.ink) } ?? Ink.cream
       VStack(spacing: 8) {
-        HStack(spacing: 10) {
-          Text(s.of.name).font(.look(20, .title)).lineLimit(1).accessibilityAddTraits(.isHeader)
-          if let p = place { stands(p, ink, words) } else if s.of.isEffect { EffectAim(track: desk.front, ink: ink, words: words) }
-          Spacer(minLength: 0)
-          way("chevron.left", "The sound before") { desk.next(s, -1) }
-          Text(s.of.sounds[s.sound].name).font(.look(17)).lineLimit(1).minimumScaleFactor(0.7).frame(minWidth: 60, idealWidth: 190, maxWidth: 190)
-          way("chevron.right", "The next sound") { desk.next(s, 1) }
-          Spacer(minLength: 0)
-          if face != nil || side == .back {
-            way("slider.horizontal.3", side == .knobs ? "To its face" : "All its knobs") { if side == .knobs { desk.faceKnobs = false } else { desk.faceKnobs = true } }
-              .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(side == .knobs ? ink.button.color : .clear))
+        // (in one line where all of it has room; on an iPad mini held upright the names would be cut, so there it has two)
+        ViewThatFits(in: .horizontal) {
+          HStack(spacing: 10) {
+            title(s.of)
+            standing(place, s.of, ink, words)
+            Spacer(minLength: 0)
+            sounds(s, wide: 190)
+            Spacer(minLength: 0)
+            ways(s, side, ink)
           }
-          way("cable.connector", desk.faceBack ? "To its front" : "To the cables at its back") { desk.faceBack.toggle() }
-            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(desk.faceBack ? ink.button.color : .clear))
-          way("arrow.uturn.backward", "Every knob as the sound came") { desk.reset(s) }.disabled(desk.synthKnobs.of[s.id] == nil).opacity(desk.synthKnobs.of[s.id] == nil ? 0.35 : 1)
-          way("xmark", "Close") { desk.synthFace = false }
+          VStack(spacing: 6) {
+            HStack(spacing: 10) {
+              title(s.of)
+              Spacer(minLength: 0)
+              ways(s, side, ink)
+            }
+            HStack(spacing: 10) {
+              standing(place, s.of, ink, words)
+              Spacer(minLength: 0)
+              sounds(s, wide: 260)
+            }
+          }
         }
         .foregroundColor(words.color)
         if side == .knobs { SynthKnobPages(s: s, ink: ink, words: words).id(s.of.id) }
-        if desk.faceBack { SynthBack(end: desk.endOpen, of: s.of, ink: ink, words: words) } else if side == .face, let face { SynthFace(s: s, face: face, ink: ink, words: words) }
+        if desk.faceBack { ModuleBack(end: desk.endOpen, of: s.of, ink: ink, words: words).id(desk.endOpen.word + s.of.id) } else if side == .face, let face { SynthFace(s: s, face: face, ink: ink, words: words) }
       }
       .padding(16)
       .background(ink.panel.color.ignoresSafeArea())
@@ -409,6 +415,31 @@ struct SynthFacePage: View {
       // (the player in front plays another sound now)
       Ink.board.color.ignoresSafeArea().onAppear { desk.synthFace = false }
     }
+  }
+
+  private func title(_ of: GlowInstrument) -> some View { Text(of.name).font(.look(20, .title)).lineLimit(1).accessibilityAddTraits(.isHeader) }
+
+  @ViewBuilder private func standing(_ place: Int?, _ of: GlowInstrument, _ ink: Ink, _ words: RGB) -> some View {
+    if let p = place { stands(p, ink, words) } else if of.isEffect { EffectAim(track: desk.front, ink: ink, words: words) }
+  }
+
+  /// Its sounds, back and next.
+  @ViewBuilder private func sounds(_ s: (id: String, of: GlowInstrument, sound: Int), wide: Double) -> some View {
+    way("chevron.left", "The sound before") { desk.next(s, -1) }
+    Text(s.of.sounds[s.sound].name).font(.look(17)).lineLimit(1).minimumScaleFactor(0.7).frame(minWidth: 60, idealWidth: wide, maxWidth: wide)
+    way("chevron.right", "The next sound") { desk.next(s, 1) }
+  }
+
+  /// All its knobs, its back, as it came, and the way out.
+  @ViewBuilder private func ways(_ s: (id: String, of: GlowInstrument, sound: Int), _ side: OpenSide, _ ink: Ink) -> some View {
+    if s.of.face != nil || side == .back {
+      way("slider.horizontal.3", side == .knobs ? "To its face" : "All its knobs") { if side == .knobs { desk.faceKnobs = false } else { desk.faceKnobs = true } }
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(side == .knobs ? ink.button.color : .clear))
+    }
+    way("cable.connector", desk.faceBack ? "To its front" : "To the cables at its back") { desk.faceBack.toggle() }
+      .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(desk.faceBack ? ink.button.color : .clear))
+    way("arrow.uturn.backward", "Every knob as the sound came") { desk.reset(s) }.disabled(desk.synthKnobs.of[s.id] == nil).opacity(desk.synthKnobs.of[s.id] == nil ? 0.35 : 1)
+    way("xmark", "Close") { desk.synthFace = false }
   }
 
   /// Where the effect stands in its chain, and what can be done about it.
