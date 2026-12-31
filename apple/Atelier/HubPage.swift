@@ -292,10 +292,33 @@ private struct HubArt: View {
   let ink: Ink
   var body: some View {
     if let i = of, let f = i.face, let art = f.art {
-      Color.clear.overlay { SynthArt(module: i.id, file: art).aspectRatio(CGFloat(1000 / f.height), contentMode: .fill) }.clipped()
+      GeometryReader { geo in
+        let k = max(Double(geo.size.width) / 1000, Double(geo.size.height) / f.height), still = HubArt.still(i, f)
+        ZStack(alignment: .topLeading) {
+          SynthArt(module: i.id, file: art).frame(width: 1000 * k, height: f.height * k)
+          ForEach(still.indices, id: \.self) { n in
+            let p = still[n].item
+            SynthArt(module: i.id, file: p.file).frame(width: p.w * k, height: p.h * k).offset(x: p.x * k, y: p.y * k).opacity(still[n].seen).blendMode(p.adds ? .plusLighter : .normal)
+          }
+        }
+        .compositingGroup()
+        .frame(width: 1000 * k, height: f.height * k, alignment: .topLeading)
+        .position(x: geo.size.width / 2, y: geo.size.height / 2)
+      }
+      .clipped()
     } else {
       LinearGradient(colors: [ink.rest.color, ink.deep.color], startPoint: .topLeading, endPoint: .bottomTrailing)
         .overlay { Image(systemName: sign).font(.system(size: 30, weight: .light)).foregroundColor(ink.high.color.opacity(0.8)) }
+    }
+  }
+
+  /// The pictures that lie on the drawing before anything sounds, as its first sound has its knobs: some faces are mostly those.
+  private static func still(_ i: GlowInstrument, _ f: GlowInstrument.Face) -> [(item: GlowInstrument.Item, seen: Double)] {
+    guard let knobs = i.sounds.first?.knobs else { return [] }
+    return f.items.compactMap { p in
+      guard p.what == .picture, p.by == nil, ["", "show", "fade"].contains(p.move) else { return nil }
+      let seen = p.rows.first.map { r in p.seen(p.moved(i.rows[r], knobs[r])) } ?? 1
+      return seen > 0.02 ? (item: p, seen: seen) : nil
     }
   }
 }
@@ -332,7 +355,7 @@ private struct RackPlayer: View {
       }
       .overlay(alignment: .topLeading) {
         Text(Seats.name(track)).font(.look(12)).foregroundColor(ink.main.light ? RGB.black.color : Color.white).lineLimit(1).minimumScaleFactor(0.7)
-          .padding(.horizontal, 8).frame(height: 19).background(Capsule().fill(ink.main.color)).padding(12)
+          .padding(.horizontal, 8).frame(height: 18).background(Capsule().fill(ink.main.color)).padding(.horizontal, 12).padding(.vertical, 9)
       }
       .overlay(alignment: .bottomLeading) {
         VStack(alignment: .leading, spacing: 0) {
