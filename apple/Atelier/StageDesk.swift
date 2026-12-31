@@ -340,10 +340,24 @@ final class StageDesk: ObservableObject {
     change { $0 = now }
     chainBefore = (chain: c, id: ready.id, all: all, knobs: knobs.of.filter { k, _ in old.contains { $0.key == k } }, cables: strung)
   }
+  /// An effect in place of the one that is there, which can come back with its knobs and cables for as long.
+  func replace(_ place: Int, with sound: String) {
+    guard let old = chains[place], old.sound != sound else { return }
+    let knobs = synthKnobs, all = chains, strung = cables
+    synthKnobs.reset(old.key)
+    synthKnobs.keep(in: .standard)
+    change {
+      $0.clear(place)
+      $0.put(sound, at: place)
+    }
+    chainBefore = (chain: EffectChains.chain(of: place), id: sound, all: all, knobs: knobs.of.filter { k, _ in k == old.key }, cables: strung)
+  }
   func unwear() {
     guard let b = chainBefore else { return }
-    for o in chains.inChain(b.chain) { if let o = o { synthKnobs.reset(o.key) } }
-    for (key, of) in b.knobs { for (k, v) in of { synthKnobs.set(key, k, v) } }
+    // (an effect that stayed keeps what was turned on it since)
+    let now = Set(chains.of.values.map { $0.key }), then = Set(b.all.of.values.map { $0.key })
+    for key in now.subtracting(then) { synthKnobs.reset(key) }
+    for (key, of) in b.knobs where !now.contains(key) { for (k, v) in of { synthKnobs.set(key, k, v) } }
     synthKnobs.keep(in: .standard)
     change { $0 = b.all }
     cable { $0 = b.cables }

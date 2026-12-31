@@ -1734,6 +1734,10 @@ final class DeskTests: XCTestCase {
     XCTAssertEqual(Strand.Turn(name: "Zog", about: "Repeats, like an echo in a valley."), .echo)
     func line(_ s: Strand) -> [Double] { s.threads.flatMap { one in (0..<200).map { one.y(Double($0) / 180, 3.1) } } }
     let plain = Strand.sound(1, loud: 1)
+    let gaps = line(plain.through(.grain)).map { $0.isNaN }
+    for t in [Strand.Turn.bite, .gate, .squeeze, .hills, .gain, .bend] {
+      XCTAssertEqual(line(plain.through([.grain, t])).map { $0.isNaN }, gaps, "\(t) leaves the grain's gaps open")
+    }
     for t in Strand.Turn.allCases {
       let s = plain.through(t), y = line(s)
       XCTAssertTrue(s.threads.count != 1 || zip(y, line(plain)).contains { abs($0 - $1) > 0.05 }, "\(t) is seen")
