@@ -53,9 +53,9 @@ static glow_sound *make(const load_kind *k, int sound, int fx)
   if (!a) { printf("%s, \"%s\": %s\n", k->id, k->name[sound], why); exit(1); }
   hands[nhands++] = h; bytes += made.bytes; return a;
 }
-static void seat(glow *g, int t, const load_kind *k, int sound)
+static void seat(glow *g, int t, const load_kind *k, int sound)   /* (an effect that takes notes, too: it is then played) */
 {
-  if (!glow_put(g, t, make(k, sound, 0))) { puts("a slot refused it"); exit(1); }
+  if (!glow_put(g, t, make(k, sound, k->kind.sound_in && k->kind.sound_out))) { puts("a slot refused it"); exit(1); }
   glow_set(g, GS_SOUND, t, (float)(glow_names_of(g)->g_builtin_count() + t)); run(g, 20);
 }
 static void effect(glow *g, int place, const load_kind *k, int sound) { if (!glow_fx_put(g, place, make(k, sound, 1))) { puts("a place refused it"); exit(1); } run(g, 4); }
@@ -72,12 +72,18 @@ typedef struct { const load_kind *k; int sound; double cost; } dear;
 static int by_cost(const void *a, const void *b) { double x = ((const dear *)a)->cost, y = ((const dear *)b)->cost; return (x < y) - (x > y); }
 static dear syn[256], fx[256]; static int nsyn, nfx;
 
-static void song(const char *what, int players, int notes, int chain, int all, int nth)
+/* the usual song: always the same modules, so that two runs can be compared */
+static const char *const PLAYS = "atelier.syn.bellows", *const CHAIN[4] = { "atelier.eff.compressor", "atelier.eff.chorus", "atelier.eff.simple-delay", "atelier.eff.room-reverb" };
+static dear named(const char *id)
 {
-  glow *g = stage();
-  for (int t = 0; t < players; t++) { seat(g, t, syn[nth ? nsyn / 2 : 0].k, syn[nth ? nsyn / 2 : 0].sound); }
-  for (int t = 0; t < players; t++) for (int i = 0; i < chain; i++) { int n = nth ? nfx / 2 - 2 + i : 0; effect(g, 4 * t + i, fx[n].k, fx[n].sound); }
-  for (int i = 0; i < all; i++) { int n = nth ? nfx / 2 - 2 + i : 0; effect(g, 16 + i, fx[n].k, fx[n].sound); }
+  for (int i = 0; i < nkinds; i++) if (!strcmp(kinds[i]->id, id)) return (dear){ kinds[i], 0, 0 };
+  printf("%s is not there any more: loadtest.c wants another\n", id); exit(1);
+}
+static void song(const char *what, int players, int notes, int chain, int all, int usual)
+{
+  glow *g = stage(); dear d = usual ? named(PLAYS) : syn[0];
+  for (int t = 0; t < players; t++) seat(g, t, d.k, d.sound);
+  for (int t = 0; t < 5; t++) for (int i = 0; i < (t == 4 ? all : t < players ? chain : 0); i++) { d = usual ? named(CHAIN[i]) : fx[0]; effect(g, 4 * t + i, d.k, d.sound); }
   for (int t = 0; t < players; t++) hold(g, t, notes, 36 + 7 * t);
   run(g, 375); cost c = timed(g, 4);
   int broken = 0; for (int i = 0; i < nhands; i++) broken += glow_agm_failed(hands[i]);
@@ -95,14 +101,15 @@ int main(void)
   glow *g = stage(); double idle = timed(g, 2).mean; done(g);
   g = stage(); hold(g, 0, 8, 40); double own = timed(g, 2).mean; done(g);
   printf("the engine with nothing playing %.1f %%, with eight notes of a built-in sound %.1f %%\n\n", idle, own);
-  printf("each module, its dearest sound (what it adds to the engine; an instrument with eight notes held, an effect with sound going in)\n");
+  printf("each module, its dearest sound (what it adds to the engine; an instrument with eight notes held, an effect with sound\n  going in, and one of its pads held if it has any)\n");
   g = stage(); hold(g, 0, 2, 45); double under = timed(g, 2).mean; done(g);
   for (int i = 0; i < nkinds; i++) {
     const load_kind *k = kinds[i]; int e = is_fx(k); dear most = { k, 0, -1 }; double worst = 0; size_t big = 0;
     if (!e && !k->notes) continue;
     for (int s = 0; s < k->sounds; s++) {
       g = stage();
-      if (e) { effect(g, 0, k, s); hold(g, 0, 2, 45); } else { seat(g, 0, k, s); hold(g, 0, 8, 40); }
+      if (e && k->notes) { glow_set(g, GS_FX_AIM, 3, 0); seat(g, 3, k, s); hold(g, 3, 1, 36 + s % 16); hold(g, 0, 2, 45); }
+      else if (e) { effect(g, 0, k, s); hold(g, 0, 2, 45); } else { seat(g, 0, k, s); hold(g, 0, 8, 40); }
       run(g, 100); cost c = timed(g, 0.7); c.mean -= e ? under : idle;
       if (c.mean > most.cost) { most.sound = s; most.cost = c.mean; } if (c.worst > worst) worst = c.worst;
       if (bytes > big) big = bytes;
@@ -112,11 +119,11 @@ int main(void)
     if (e) fx[nfx++] = most; else syn[nsyn++] = most;
   }
   qsort(syn, (size_t)nsyn, sizeof *syn, by_cost); qsort(fx, (size_t)nfx, sizeof *fx, by_cost);
-  printf("\nwhole songs (dearest: %s and %s; middling: %s and the four effects round %s)\n", syn[0].k->id, fx[0].k->id, syn[nsyn / 2].k->id, fx[nfx / 2].k->id);
-  song("one player, 8 notes, two middling effects", 1, 8, 2, 0, 1);
-  song("four players, 5 notes each, no effects, middling", 4, 5, 0, 0, 1);
-  song("four players, 5 notes each, two effects each, middling", 4, 5, 2, 0, 1);
-  song("four players, 5 notes each, all 20 places, middling", 4, 5, 4, 4, 1);
+  printf("\nwhole songs (usual: %s, with compressor, chorus, delay and room; dearest: %s and %s)\n", PLAYS, syn[0].k->id, fx[0].k->id);
+  song("one player, 8 notes, two usual effects", 1, 8, 2, 0, 1);
+  song("four players, 5 notes each, no effects, usual", 4, 5, 0, 0, 1);
+  song("four players, 5 notes each, two effects each, usual", 4, 5, 2, 0, 1);
+  song("four players, 5 notes each, all 20 places, usual", 4, 5, 4, 4, 1);
   song("four players, 5 notes each, no effects, dearest", 4, 5, 0, 0, 0);
   song("four players, 5 notes each, two effects each, dearest", 4, 5, 2, 0, 0);
   song("four players, 5 notes each, all 20 places, dearest", 4, 5, 4, 4, 0);
