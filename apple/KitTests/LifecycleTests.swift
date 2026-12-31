@@ -225,6 +225,37 @@ final class LifecycleTests: XCTestCase {
     }
   }
 
+  /// iOS refuses the sound at first, as in a call: it is tried again until it works, and a person is told once.
+  func testTheSoundIsTriedAgainUntilItStarts() throws {
+    try autoreleasepool {
+      let host = GlowHost()
+      host.manualFrames = 512
+      host.triesEvery = 0.05
+      var asked = 0, told = 0
+      host.opens = {
+        asked += 1
+        if asked < 4 { throw NSError(domain: "a test", code: 2003329396) }
+      }
+      let started = expectation(description: "the sound starts")
+      host.start { result in
+        switch result {
+        case .success: started.fulfill()
+        case .failure: told += 1
+        }
+      }
+      XCTAssertEqual(told, 0, "the first try fails without a word")
+      host.resume()                                    // (what the app does when it comes to the front)
+      host.rebuild()
+      wait(for: [started], timeout: 30)
+      XCTAssertEqual(asked, 4)
+      XCTAssertEqual(told, 1)
+      let engine = try XCTUnwrap(host.engine)
+      XCTAssertEqual(engine.get(GS_VOICE_SPARE, 0), GlowHost.voicesKeptBack)
+      engine.midi(.screen, pad: true, 0x91, 60, 110)
+      XCTAssertGreaterThan(try hear(host, frames: 24_000), 0.01)
+    }
+  }
+
   /// The app's own way of holding the unit, through a reset of iOS's media services, asleep and awake.
   func testTheHostBuildsTheSoundAgainAroundTheSameEngine() throws {
     try autoreleasepool {

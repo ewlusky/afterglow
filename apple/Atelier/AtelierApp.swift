@@ -192,7 +192,7 @@ final class AtelierModel: ObservableObject {
       guard let self = self else { return }
       switch result {
       case .failure(let error):
-        self.status = "No sound: \(error.localizedDescription)"
+        self.status = "No sound yet. Trying again. (\(error.localizedDescription))"
       case .success(let engine):
         self.begin(engine)
       }
