@@ -158,6 +158,39 @@ final class ArrangeTests: XCTestCase {
     XCTAssertEqual(try JSONDecoder().decode(SongBody.self, from: JSONSerialization.data(withJSONObject: old)), before, "what makes no sense takes nothing with it")
   }
 
+  /// Jams and cables in one song: saved on the shelf and opened from it, both are there, and either is without the other.
+  func testASongKeepsItsJamsAndItsCables() throws {
+    let stage = try JSONDecoder().decode(GlowStage.Kept.self, from: Data(#"{"sounds": [3, 1, 2, 0]}"#.utf8))
+    var s = Arrangement()
+    let a = s.add(0, jams)!
+    s.change(a) { ($0.effect, $0.blend) = (.gate, .riser) }
+    var chains = EffectChains()
+    chains.put("a", at: 5)
+    let tag = try XCTUnwrap(chains[5]).tag
+    var cables = Cables()
+    for f in [Cables.From.wave(.sine, 4), .player(2, .press), .out(.effect(tag), module: "e", port: "lean")] {
+      XCTAssertTrue(cables.put(Cables.One(from: f, to: .player(1), module: "m", row: "r", depth: -0.5)))
+    }
+    let song = SongBody(stage: stage, dials: .plain, book: ChordBook(), jams: JamBook(arrangement: s, sounds: nil), chains: chains, cables: cables)
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent("jams-and-cables-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let one = SavedSong(id: UUID(), name: "Both", body: song, loops: Data())
+    try SongShelf(folder: folder).write(one)
+    let back = try XCTUnwrap(SongShelf(folder: folder).all().first { $0.id == one.id }).body
+    XCTAssertEqual(back, song)
+    XCTAssertEqual(back.jams?.arrangement, s)
+    XCTAssertEqual(back.cables.all, cables.all)
+
+    let file = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(song)) as? [String: Any])
+    func without(_ key: String) throws -> SongBody { try JSONDecoder().decode(SongBody.self, from: JSONSerialization.data(withJSONObject: file.filter { $0.key != key })) }
+    var plain = song
+    plain.jams = nil
+    XCTAssertEqual(try without("jams"), plain)
+    plain = song
+    plain.cables = Cables()
+    XCTAssertEqual(try without("cables"), plain)
+  }
+
   func testWhatTheEngineIsTold() {
     var b = JamBlock(id: 7, beats: 2, from: [0, nil, 1, 0])
     b.effect = .half

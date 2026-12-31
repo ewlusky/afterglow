@@ -29,9 +29,12 @@ final class StageDesk: ObservableObject {
   /// The effects that stand in places of their own.
   @Published private(set) var chains = EffectChains.kept(in: .standard) ?? EffectChains()
   /// What stood there before a ready-made chain was put on: all chains as they were, and what the effects of that one were turned to.
-  @Published private(set) var chainBefore: (chain: Int, id: String, all: EffectChains, knobs: [String: [String: Double]])?
+  @Published private(set) var chainBefore: (chain: Int, id: String, all: EffectChains, knobs: [String: [String: Double]], cables: Cables)?
+  @Published private(set) var cables = Cables.kept(in: .standard) ?? Cables()
+  /// The open face is turned over, to where the cables go in.
+  @Published var faceBack = false
   /// The synth's own face lies over all.
-  @Published var synthFace = false { didSet { if !synthFace, placeOpen != nil { placeOpen = nil } } }
+  @Published var synthFace = false { didSet { if !synthFace { (placeOpen, faceBack) = (nil, false) } } }
   /// The face that is open is that of the effect in this place; nil: of the sound of the player in front.
   @Published private(set) var placeOpen: Int?
   /// What a new song has of them.
@@ -78,6 +81,8 @@ final class StageDesk: ObservableObject {
   private(set) weak var model: AtelierModel?
   private var watching: Set<AnyCancellable> = []
   private var kept: DispatchWorkItem?
+  /// The engine was given cables.
+  private var strung = false
   /// The surfaces that are on the screen: woken when something sounds.
   private struct Weak { weak var it: LightSurface? }
   private var surfaces: [Weak] = []
@@ -107,6 +112,7 @@ final class StageDesk: ObservableObject {
     guard self.model == nil else { return }
     self.model = model
     model.synthKnobs = { [weak self] id in self?.synthKnobs.of[id] ?? [:] }
+    model.wired = { [weak self] key in self?.wires(into: key) ?? [] }
     band.now = { [weak self] in self?.now() ?? [] }
     band.pictures = { [weak self] in self?.faces() ?? [] }
     band.sets = { [weak model] in model?.picture.sets ?? [] }
@@ -153,6 +159,7 @@ final class StageDesk: ObservableObject {
   private func look() {
     guard ready else { return }
     read()
+    wire()
     layoutsFollow()
     wantFaces()
     speak()
@@ -197,6 +204,7 @@ final class StageDesk: ObservableObject {
     let w = DispatchWorkItem { [weak self] in
       self?.dials.keep(in: .standard)
       self?.synthKnobs.keep(in: .standard)
+      self?.cables.keep(in: .standard)
     }
     kept = w
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.6, execute: w)
@@ -208,6 +216,7 @@ final class StageDesk: ObservableObject {
     if ready {
       dials.keep(in: .standard)
       synthKnobs.keep(in: .standard)
+      cables.keep(in: .standard)
       jam.keep()
     }
     quiet()
@@ -226,9 +235,13 @@ final class StageDesk: ObservableObject {
     synthKnobs.keep(in: .standard)
     model?.wearSynthKnobs()
     chains = song.chains
+    cables = song.cables
+    cables.stay(with: chains)
+    cables.keep(in: .standard)
     chainBefore = nil
     chains.keep(in: .standard)
     model?.wear(chains)
+    wire()
     book = song.book
     book.keep(in: .standard)
     chosen = nil
@@ -299,14 +312,14 @@ final class StageDesk: ObservableObject {
   }
   /// A ready-made chain in place of what a chain had, which can come back until something else is changed there.
   func wear(_ ready: ReadyChain, on c: Int) {
-    let old = chains.inChain(c).compactMap { $0 }, knobs = synthKnobs, all = chains
+    let old = chains.inChain(c).compactMap { $0 }, knobs = synthKnobs, all = chains, strung = cables
     var now = chains
     let keys = now.fill(c, with: ready.effects.map { $0.id })
     for o in old { synthKnobs.reset(o.key) }
     for (key, e) in zip(keys, ready.effects) { for (k, v) in e.knobs ?? [:] { synthKnobs.set(key, k, v) } }
     synthKnobs.keep(in: .standard)
     change { $0 = now }
-    chainBefore = (chain: c, id: ready.id, all: all, knobs: knobs.of.filter { k, _ in old.contains { $0.key == k } })
+    chainBefore = (chain: c, id: ready.id, all: all, knobs: knobs.of.filter { k, _ in old.contains { $0.key == k } }, cables: strung)
   }
   func unwear() {
     guard let b = chainBefore else { return }
@@ -314,6 +327,7 @@ final class StageDesk: ObservableObject {
     for (key, of) in b.knobs { for (k, v) in of { synthKnobs.set(key, k, v) } }
     synthKnobs.keep(in: .standard)
     change { $0 = b.all }
+    cable { $0 = b.cables }
   }
   func exchange(_ place: Int, for sound: String) {
     if let o = chains[place], o.sound != sound { synthKnobs.reset(o.key) }
@@ -331,7 +345,70 @@ final class StageDesk: ObservableObject {
     chainBefore = nil
     chains.keep(in: .standard)
     model?.wear(chains)
+    cables.stay(with: chains)
+    cables.keep(in: .standard)
+    wire()
     keepSoon()
+  }
+
+  // MARK: the cables (Cables.swift)
+
+  func cable(_ how: (inout Cables) -> Void) {
+    var c = cables
+    how(&c)
+    c.stay(with: chains)
+    guard c != cables else { return }
+    cables = c
+    chainBefore = nil
+    wire()
+    keepSoon()
+  }
+  /// The module at an end of a cable, as it stands now, and its seat in the engine.
+  func stands(_ end: Cables.End) -> Cables.Stands? {
+    switch end {
+    case .player(let t): return synth(t).flatMap { s in model?.slot(of: s.id).map { (of: s.of, seat: $0) } }
+    case .effect(let tag): return chains.of.first { $0.value.tag == tag }.flatMap { p, _ in effect(at: p).map { (of: $0.of, seat: Int(GLOW_SEAT_PLACE) + p) } }
+    }
+  }
+  /// The ends that a module's copy is, by its name: the players that play that sound, or an effect.
+  private func ends(_ key: String) -> [Cables.End] {
+    if let e = chains.of.values.first(where: { $0.key == key }) { return [.effect(e.tag)] }
+    return (0..<GlowStage.tracks).filter { model?.packSound(track: $0) == key }.map { .player($0) }
+  }
+  private func wires(into key: String) -> [GlowWire] {
+    guard !cables.isEmpty else { return [] }
+    let at = ends(key)
+    guard let of = at.lazy.compactMap({ self.stands($0)?.of }).first else { return [] }
+    return cables.wires(into: at, of: of) { self.stands($0) }
+  }
+  /// (a sound may have come into another slot, or an effect into its place)
+  private func wire() {
+    guard !cables.isEmpty || strung else { return }
+    strung = !cables.isEmpty
+    model?.wire()
+  }
+  /// The end whose face is open.
+  var endOpen: Cables.End { placeOpen.flatMap { chains[$0] }.map { .effect($0.tag) } ?? .player(front) }
+  /// Every module that gives something, where it stands.
+  var givers: [(end: Cables.End, of: GlowInstrument)] {
+    let all = (0..<GlowStage.tracks).map { Cables.End.player($0) } + chains.of.sorted { $0.key < $1.key }.map { .effect($0.value.tag) }
+    return all.compactMap { e in stands(e).flatMap { $0.of.gives.isEmpty ? nil : (end: e, of: $0.of) } }
+  }
+  /// "Left pad"; "Keys, effect 2".
+  func says(_ end: Cables.End) -> String {
+    switch end {
+    case .player(let t): return Seats.name(t)
+    case .effect(let tag): return chains.of.first { $0.value.tag == tag }.map { "\(Seats.whole(EffectChains.chain(of: $0.key))), effect \($0.key % EffectChains.long + 1)" } ?? "Taken out"
+    }
+  }
+  func says(_ from: Cables.From) -> String {
+    switch from {
+    case .player(let t, let d): return "\(Seats.name(t)): \(d.title.prefix(1).lowercased() + d.title.dropFirst())"
+    case .wave(let w, let b): return "\(w.title), \(b == 1 ? "1 beat" : "\(b) beats")"
+    case .out(let e, let m, let p):
+      guard let s = stands(e), s.of.id == m, let g = s.of.gives.first(where: { $0.key == p }) else { return "\(says(e)): not there now" }
+      return "\(s.of.name) (\(says(e))): \(g.name)"
+    }
   }
   /// The effect in the open place goes one further along its chain, and the page with it.
   func moveOpen(by n: Int) {
@@ -1307,6 +1384,19 @@ final class StageDesk: ObservableObject {
           self.page = .hub
           if w == "chained" { self.open(place: self.front * EffectChains.long) }
         }
+      case "cables":
+        // (the back of a module that a player has, with two cables in it)
+        after(3.6) {
+          guard let s = GlowLibrary.instruments.lazy.compactMap({ $0.sounds.first }).first(where: { !$0.isEffect && $0.instrument?.of.face != nil }) else { return }
+          self.choose(s)
+          after(1.4) {
+            guard let s = self.synth(self.front) else { return }
+            let rows = s.of.rows.filter { !$0.steps }.prefix(2).map { $0.key }, all: [Cables.From] = [.wave(.sine, 4), .player(self.front, .press)]
+            self.cable { c in for (f, r) in zip(all, rows) { c.put(Cables.One(from: f, to: .player(self.front), module: s.of.id, row: r, depth: 0.4)) } }
+            self.synthFace = true
+            self.faceBack = true
+          }
+        }
       case "sounds", "found": after(3.6) { self.panel = .sounds }
       case "module":
         // (a sound of a module that is built in: a debug build has the example)
@@ -1341,7 +1431,7 @@ extension StageDesk: SongHome {
     guard ready, let stage = model?.stageNow else { return nil }
     var d = dials
     for t in model?.freshSoon ?? [] { d.tracks[t].knobs = [0.5, 0.5, 0.5] }
-    return SongBody(stage: stage, dials: d, book: book, turned: synthKnobs, jams: jam.book, chains: chains)
+    return SongBody(stage: stage, dials: d, book: book, turned: synthKnobs, jams: jam.book, chains: chains, cables: cables)
   }
   func songNew() -> SongBody? {
     guard ready, let stage = model?.stageNew else { return nil }

@@ -5,6 +5,9 @@
 #include "glow_build.h"
 #include <stdint.h>
 #include <stddef.h>
+#ifndef __cplusplus
+#include <stdatomic.h>
+#endif
 #include "ag_engine.h"
 #include "include/glowcore.h"                 /* (glue.h's lists and numbers, and glow_names: the table's first part) */
 
@@ -30,6 +33,7 @@ typedef struct glow_engine {
   /* and an instrument of the host's (ag_engine.h ag_pcm_slot_host) */
   int (*pcm_host)(int slot, const agb_sound *b, const ag_host *GLOW_NULLABLE h);
   int (*fx_place)(int place, const ag_host *GLOW_NULLABLE h);   /* (ag_engine.h ag_fx_place) */
+  void (*says)(float *to);                            /* (ag_engine.h ag_says) */
   void (*click_to)(float *GLOW_NULLABLE to);          /* the click apart from the mix (ag_engine.h ag_click_to) */
   /* everything the copy may change: what starts at zero [bss, bss_end) and what starts with a value [data, data_end).
      glowcore.c puts a copy back as the program found it before it is opened again. */
@@ -45,6 +49,13 @@ typedef struct glow_engine {
    while it plays; 0: it cannot); gone frees it. From here on the sound's: gone is called when it is freed, on the screens' thread. */
 glow_sound *GLOW_NULLABLE glow_sound_host(const uint8_t *GLOW_NONNULL sound, const ag_host *GLOW_NONNULL h, size_t bytes,
                                           int (*GLOW_NULLABLE rate)(void *GLOW_NULLABLE ctx, float sr), void (*GLOW_NULLABLE gone)(void *GLOW_NULLABLE ctx));
+
+/* Where cables come from (glowcore.h, GLOW_LANE_*), as the audio thread leaves it: for glow_agm.c. A seat's lanes are its module's to
+   write, each block (glow_lane_say); when it doesn't, because it is gone or passed by, they are 0 again two blocks later. */
+#ifndef __cplusplus
+struct glow_lanes { _Atomic float v[GLOW_LANES]; uint32_t when[GLOW_SEATS], now; float at[16]; };
+#endif
+void glow_lane_say(glow_lanes *GLOW_NONNULL b, int seat, const float *GLOW_NONNULL v, int n);
 
 extern const glow_engine *GLOW_NONNULL const glow_copies[];   /* copies/glow_copies.c */
 extern const int glow_copies_n;                  /* (two for each engine of one view: 2 * glow_engines()) */

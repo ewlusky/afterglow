@@ -153,6 +153,14 @@ final class AtelierModel: ObservableObject {
       chains[p].flatMap { o in GlowLibrary.sound(o.sound, of: [], []).map { GlowPlaces.Want(key: o.key, sound: $0, on: !o.off) } }
     })
   }
+  /// The cables that go into a module's copy, by its name: a sound's id, or an effect's key (the desk keeps them).
+  var wired: ((String) -> [GlowWire])?
+  func wire() {
+    for case let h? in slots?.held ?? [] { h.hand?.wire(wired?(h.id) ?? []) }
+    places?.wire()
+  }
+  /// The slot that has a sound.
+  func slot(of sound: String) -> Int? { (slots?.held ?? []).firstIndex { $0?.id == sound } }
   private var builtIn: [Choice] = []
   private var watching: [NSObjectProtocol] = []
   /// The output and buffer length the notes' waits are being counted for (`readFacts`).
@@ -217,6 +225,7 @@ final class AtelierModel: ObservableObject {
     self.slots = slots
     let places = GlowPlaces(engine: engine)
     places.turned = { [weak self] key in self?.synthKnobs?(key) ?? [:] }
+    places.wired = { [weak self] key in self?.wired?(key) ?? [] }
     places.onFailure = { [weak self] name, error in self?.note = "\(name): \(error.localizedDescription)" }
     self.places = places
     // (the app was ended while one was being made. What the loops have to say comes after it, and stays)

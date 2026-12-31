@@ -22,6 +22,8 @@ public final class GlowPlaces {
   public let engine: GlowEngine
   /// What a person turned on it, by its key: put on before it is heard.
   public var turned: ((String) -> [String: Double])?
+  /// The cables that go into it, by its key: in before it is heard too.
+  public var wired: ((String) -> [GlowWire])?
   /// One could not be made: its name and why.
   public var onFailure: ((String, Error) -> Void)?
 
@@ -52,6 +54,8 @@ public final class GlowPlaces {
   public func hand(_ key: String) -> GlowHand? { held.lazy.compactMap { $0 }.first { $0.key == key }?.hand }
   /// Every one's knobs as `turned` says now.
   public func wearKnobs() { for case let h? in held { h.hand?.wear(turned?(h.key) ?? [:]) } }
+  /// Every one's cables as `wired` says now.
+  public func wire() { for case let h? in held { h.hand?.wire(wired?(h.key) ?? []) } }
 
   private func step(_ p: Int) {
     guard !busy[p] else { return }
@@ -88,6 +92,7 @@ public final class GlowPlaces {
     do {
       let ready = try made.get(), hand = ready.hand
       hand?.wear(turned?(w.key) ?? [:])
+      hand?.wire(wired?(w.key) ?? [])
       guard engine.put(ready, place: p) else {
         refused[p] += 1
         guard refused[p] < 5 else { throw GlowLibrary.Failure("the engine did not take it") }

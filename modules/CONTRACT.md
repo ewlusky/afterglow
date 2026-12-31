@@ -4,7 +4,8 @@ Every rule of a module. [README.md](README.md) shows the way through them, [agm.
 [kit/check.py](kit/check.py) tests nearly all of this. "The app" is Atelier, "Evan" its owner.
 
 **State on 30 December 2026: a draft.** The kit works, and instruments play in the app, with the song's place, key and chord, their knobs kept with
-the song, and their own faces. Effects are chosen like a sound, under "Effect modules", and work on one player or on everything. Not there yet: cables,
+the song, and their own faces. Effects are chosen like a sound, under "Effect modules", and work on one player or on everything. Cables move knobs:
+"A cable" below. Not there yet:
 a module's light on a Lightpad, `faces.pencil`. Until the first module is in the app,
 names may still change.
 
@@ -69,6 +70,7 @@ A copy is one use of the module. The same module in two slots is two copies, whi
 - **Beat.** While the song plays, `AGM_BEAT` comes before every `render`. The song can jump, so take it as it comes. With
   `AGM_STOP` the beats stop, and held notes stay held.
 - **Key and chord** are a root and a set of notes. Bit 0 is the root, bit 7 the fifth: C major is `0xAB5`, a minor chord `0x89`.
+  A set may hold three notes or a whole scale, and may lack its root: take the bits that are there.
   The chord is the one that Atelier's chords make, on any instrument, for as long as it is held or an arp plays it.
 - **A copy made while the song plays** hears `AGM_PLAY` and then `AGM_BEAT` before its first `render`, with the song's place at that moment. So don't wait
   for beat 0 to begin.
@@ -110,7 +112,8 @@ The example's file shows every part. Unknown fields are ignored.
 - `unit`: `norm` (0 to 1), `pan` (-1 to 1), `gain`, `s`, `ms`, `hz`, `db`, `ratio`, `semis`, `deg`, `beats`, `percent`, `bool` (0 or 1),
   `enum` (0 to max in whole numbers, with `choices`, a name for each), `count` (whole numbers from `min` to `max`, shown as they are).
 - `curve`: `lin`, or `log` for times and frequencies (then `min` is above 0). It says how the knob's travel maps to its range.
-- `main`: one to eight, the best ones to play with first. They get the best places on the devices.
+- `main`: one to eight, the best ones to play with first. They get the best places on the devices. The first
+  three that turn smoothly are the three knobs every player has at hand, so put those first.
 - A touch or a cable **moves a knob for a moment** and lets it spring back. You just get the sum as `AGM_KNOB`, often many times a
   second. So every knob except `bool`, `enum` and `count` has to move without clicks.
 - A knob normally changes the notes already sounding. Where that makes no sense, such as the material of a struck bar, it may count
@@ -148,7 +151,9 @@ all the time, with that sound in `in[0]` and `in[1]`, whether or not a note is h
   pre-delay) must fade over to the new place, about 20 ms, one move at a time, and not jump; an effect must **start at the level it goes on
   with**; and what a distortion pushes **to one side** has to be taken out again, or it thumps.
 - It **fades away** once nothing comes in, with every knob at either end: feedback at its top has to lose a little on every round, or the
-  effect goes on after the song. One that is meant to ring on needs a switch for it, and `AGM_QUIET` ends it.
+  effect goes on after the song. It may take long, as strings that ring for 20 s do: what counts is that it gets quieter all the time. One that is
+  meant to go on for ever needs a switch for it, and `AGM_QUIET` ends it.
+- It needs no `phrase`: the check sends sound through it. `faces.pencil` may stand in an effect too, and there it leans on knobs only.
 - It adds no delay of its own to what it passes on. If it fails, the app lets the sound through as it came.
 - Useful extras: an envelope, an LFO, how loud it is, the notes of its own sequencer.
 - The order in this list is the order in `agm_io` and in `emit`, counted for each kind and direction by itself.
@@ -156,6 +161,11 @@ all the time, with that sound in `in[0]` and `in[1]`, whether or not a note is h
 - **Notes out:** call `emit` during `render`, with `at` as the frame in this block. Give each note an id of your own, and end every
   note you start, also at `AGM_STOP` and `AGM_QUIET`.
 - Control outputs: write one value per `render`.
+- **A cable** goes from a lane to a knob, with a depth from -1 to 1 of the knob's travel. Lanes are every control output of every module, what
+  each player does (how loud it is, press, slide, how high it plays) and waves in time with the song (a swing, a rise, chance; 1 to 32 beats). One
+  module takes 16. The app follows a lane over about 5 ms, so your output may jump, as an envelope's start does; its knob's place stays yours.
+  Only knobs that turn smoothly take one, not `bool`, `enum` or `count`. Players see a control output by its `name`, so say what it follows:
+  "Loudness", "Each cut". `"min": 0` or `-1` tells them which way it goes. Cables between sound sockets are not there yet.
 
 ### Faces: `faces`
 
@@ -219,7 +229,7 @@ Optional, and wanted: every module may have an art style of its own.
 | `text` | `text`, `size` (16 or more), `color`, `align` (`left center right`), `letters` (other than the look's) |
 | `value` | `row`: what the knob says now ("240 ms", "Tape"), with the same fields as `text` |
 | `picture` | `file`. With `by` (a number in `view`) or `row` (a knob, from its lowest to its highest), `move` (`turn fade right up grow`) and `to` it moves: at 0 it is as drawn, at 1 it has moved by `to` (degrees, opacity, units, units, or times its size). `show` is `fade` the other way: hidden at 0, and at 1 its opacity is `to`. Opacity stops at 0 and 1, so a `fade` with `to` -1 is gone halfway, and a `show` with `to` 2 is whole halfway |
-| `curve` | `view`: `[first, count]`, and `color`. `draw`: `line`, `fill`, `mirror`, `bars`, `dots`, or `ring` (0 at half the way out, 1 at the edge). `line`: how thick (4). `glow`: true |
+| `curve` | `view`: `[first, count]`, and `color`. `draw`: `line`, `fill`, `mirror`, `bars`, `dots`, or `ring`. `line`, `fill`, `bars` and `dots` have 0 at the bottom and 1 at the top; `bars` share the width evenly, each 0.7 of its share, in its middle; `mirror` grows from the middle line both ways; `ring` has 0 at half the way out, 1 at the edge. `line`: how thick (4). `glow`: true |
 
 - **Controls that look like yours.** The app's own knobs and boxes are plain, and look the same in every module. For a face with a character of its own,
   draw them: a picture with `"row": "drive", "move": "turn", "to": 270`, a knob of style `none` over it, and a `value` where you want it.
@@ -247,6 +257,7 @@ Optional, and wanted: every module may have an art style of its own.
 
 A few notes that show it off, played when someone presses "listen" and by the check: up to 64 of
 `{ "at": 0, "len": 1, "note": 60, "strike": 0.8, "press": 0.5, "slide": 0 }`, in beats, at 120 beats a minute. It ends within 32 beats.
+Only for modules that take notes.
 
 ## Sounds: `sounds.json`
 
@@ -311,6 +322,16 @@ rates, each knob jumping from end to end, saving, and damaged saves. It also mea
   right for an attack or a release; for a tone or a filter it's a mistake.
 
 Sounds of the families `drums`, `loops` and `texture` are measured for strike only, and effects not at all.
+
+**An effect** gets the same tests with sound in place of notes. What comes in is a bright saw that peaks at 0.35, 110 Hz on the left and 165 Hz
+on the right, half a second long, every 0.75 s. After `AGM_STOP` nothing comes in. Then:
+
+- **after `AGM_QUIET`** it renders 960 frames, and from there on, for 9,600 frames, every sample has to be under -60 dB, at 48,000 and at 96,000.
+- **ringing on:** after the stop it may ring for 30 s if it gets quieter all the time, with each knob at either end.
+- **on a plain sine** of 110 Hz at 0.1, which hides nothing: it should not start much louder than it goes on, nor lean to one side, and a knob or the
+  tempo that moves should add no edge.
+
+Every knob is turned to its ends in a new copy, and again in one that already runs: both should be heard.
 
 With many sounds, the longest tests run on the first 24 only,
 and saving on the first three. The rules count for all of them.

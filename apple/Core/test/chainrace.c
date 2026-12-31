@@ -27,17 +27,20 @@ static uint32_t rnd = 7; static int upto(int n) { rnd = rnd * 1664525u + 1013904
 int main(int argc, char **argv)
 {
   double secs = argc > 1 ? atof(argv[1]) : 20; long puts_ = 0, no = 0, clears = 0, flips = 0, turns = 0, plays = 0, steps = 0;
+  long strung = 0;
   stage_open();
   pthread_t t; pthread_create(&t, 0, audio, 0);
   struct timespec a, b; clock_gettime(CLOCK_MONOTONIC, &a);
   do {
     int p = upto(GLOW_FX_PLACES);
-    switch (upto(8)) {
+    switch (upto(11)) {
     case 0: case 1: if (into(p, 0.3f + 0.1f * (float)upto(6), (float)(upto(2) ? 3 : 1))) puts_++; else no++; break;
     case 2: if (glow_fx_clear(stage, p)) clears++; else no++; break;
     case 3: glow_set(stage, GS_FX_OFF, p, (float)upto(2)); flips++; break;
     case 4: if (hands[p]) { glow_agm_knob(hands[p], K_LEVEL, (float)upto(100) / 100); (void)glow_agm_knob_at(hands[p], K_LEVEL); (void)glow_agm_failed(hands[p]); turns++; } break;
-    case 5: say3(stage, 0x90 + upto(4), 50 + upto(20), upto(2) ? 100 : 0); break;
+    case 8: if (hands[p]) strung += glow_agm_cable(hands[p], upto(GLOW_AGM_CABLES), upto(GLOW_LANE_END), K_LEVEL, (float)upto(200) / 100 - 1); break;
+  case 9: if (hands[p]) glow_agm_uncable(hands[p], upto(GLOW_AGM_CABLES)); (void)glow_lane_at(stage, upto(GLOW_LANES)); break;
+  case 5: say3(stage, 0x90 + upto(4), 50 + upto(20), upto(2) ? 100 : 0); break;
     case 6: if (glow_fx_place(stage, p) == GLOW_SLOT_PLAYS) plays++; break;
     default: glow_pump(stage); (void)glow_idle(stage); { struct timespec w = { 0, 300000 }; nanosleep(&w, 0); }
     }
@@ -45,7 +48,7 @@ int main(int argc, char **argv)
   } while ((double)(b.tv_sec - a.tv_sec) + (double)(b.tv_nsec - a.tv_nsec) * 1e-9 < secs);
   atomic_store(&stop_it, 1); pthread_join(t, 0);
   stage_close();
-  printf("steps %ld, put %ld, cleared %ld, refused (queue full) %ld, switched %ld, turned %ld, seen playing %ld, audio blocks %ld; wild samples %s\n",
-    steps, puts_, clears, no, flips, turns, plays, atomic_load(&blocks), atomic_load(&wild) ? "YES" : "no");
+  printf("steps %ld, put %ld, cleared %ld, refused (queue full) %ld, switched %ld, turned %ld, seen playing %ld, cables %ld, audio blocks %ld; wild samples %s\n",
+    steps, puts_, clears, no, flips, turns, plays, strung, atomic_load(&blocks), atomic_load(&wild) ? "YES" : "no");
   return atomic_load(&wild) || !plays;
 }

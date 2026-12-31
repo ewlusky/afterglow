@@ -2199,6 +2199,18 @@ int ag_pcm_slot_host(int slot, const agb_sound *b, const ag_host *h)
 }
 #endif
 #ifdef AG_HOST_SLOTS
+void ag_says(float *to)
+{
+  for (int t = 0; t < AG_TRACKS; t++) { float *p = to + AG_SAYS * t; p[0] = ag_st.peak[t]; p[1] = p[2] = 0; p[3] = -1; }
+  for (int i = 0; i < AG_VOICES; i++) {
+    int t = ag_st.v_track[i];
+    if (t < 0 || t >= AG_TRACKS) continue;
+    float *p = to + AG_SAYS * t, note = (float)ag_st.v_note[i];
+    if (ag_st.v_press[i] > p[1]) p[1] = ag_st.v_press[i];
+    if (f_abs(ag_st.v_slide[i]) > f_abs(p[2])) p[2] = ag_st.v_slide[i];
+    if (note > p[3]) p[3] = note;
+  }
+}
 int ag_fx_place(int place, const ag_host *h)
 {
   if (place < 0 || place >= AG_FX_PLACES) return 0;
