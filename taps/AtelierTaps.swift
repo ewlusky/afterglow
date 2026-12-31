@@ -151,6 +151,31 @@ final class AtelierTaps: Taps {
     XCTAssertTrue(until(10) { look().contains { $0.label.hasPrefix("Block ") && $0.value.contains("plays") } }, "it does not play again")
   }
 
+  /// A menu keeps still while a loop goes round. (The pages were made again with every bar and whenever a sound had died away, an open
+  /// menu with them, and a tap that met that did nothing.)
+  func testALoopIsClearedWhileItGoes() throws {
+    try open()
+    try lay(0)
+    let tile = "\(parts(0).name), \(AtelierTaps.seats[0])"
+    try tap("Loops")
+    let menu = { self.look().contains { $0.label == tile } }
+    let rounds = 12
+    var lost = 0
+    for i in 0..<rounds {
+      XCTAssertTrue(until(10, menu), "round \(i): there is no loop")
+      try tap(tile)
+      try tap("Clear this loop")
+      if !until(4, { !menu() && !sees("Clear this loop") }) {
+        lost += 1
+        note("round \(i): nothing was cleared, and the menu is \(sees("Clear this loop") ? "still open" : "closed")")
+        if sees("Clear this loop") { try tap("Clear this loop") }
+      }
+      try tap("Undo")
+    }
+    note("cleared by the first tap: \(rounds - lost) times of \(rounds)")
+    XCTAssertEqual(lost, 0, "a tap on “Clear this loop” did nothing")
+  }
+
   func testUndoAndRedo() throws {
     try open()
     try lay(0)

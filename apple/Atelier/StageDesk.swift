@@ -19,7 +19,8 @@ final class StageDesk: ObservableObject {
   /// The way back, while the line tells of a change to the loops.
   @Published private(set) var offer: LineOffer?
   /// What each player does, under its name.
-  @Published private(set) var states = ["", "", "", ""]
+  var states: [String] { moves.states }
+  let moves = StageMoves()
   @Published private(set) var dials = Dials()
   /// The knobs of modules' sounds that a person turned.
   @Published private(set) var synthKnobs = SynthKnobs.kept(in: .standard) ?? SynthKnobs()
@@ -66,7 +67,7 @@ final class StageDesk: ObservableObject {
   /// Beats of count-in still to go before the loop of `recordTrack`.
   @Published private(set) var count = 0
   /// Something is heard.
-  @Published private(set) var sounds = false
+  var sounds: Bool { moves.sounds }
 
   let pictures = SoundPictures()
   /// Plays a touch away from the instruments, for the page that shows what it adds.
@@ -176,7 +177,7 @@ final class StageDesk: ObservableObject {
     jam.follow()
     let live = model.live.now, some = live.peaks.contains { $0 > 0.0004 }
     if live.countIn != count { count = live.countIn }
-    if some != sounds { sounds = some }
+    if some != sounds { moves.sounds = some }
     read()
     speak()
     wake()
@@ -1126,7 +1127,7 @@ final class StageDesk: ObservableObject {
     let back = showLine == nil ? StageGuide.offer(m) : nil
     if back != offer { offer = back }
     let s = (0..<GlowStage.tracks).map { StageGuide.state($0, m, chords: dials.tracks[$0].chords, arp: dials.tracks[$0].arp) }
-    if s != states { states = s }
+    if s != states { moves.states = s }
   }
 
   private func left(_ old: StagePage) {

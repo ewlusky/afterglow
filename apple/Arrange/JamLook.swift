@@ -227,8 +227,8 @@ struct LetterFoot: View {
             .disabled(!Parts.any(model.picture.sets, in: row))
         } label: {
           LetterFace(letter: row, plays: plays, comes: comes)
-            .overlay(alignment: .bottom) { if plays && l.beats > 0 { LetterHand(live: model.live).padding(.horizontal, 12).padding(.bottom, 5) } }
         } primaryAction: { desk.bring(letter: row) }
+          .overlay(alignment: .bottom) { if plays && l.beats > 0 { LetterHand(live: model.live).padding(.horizontal, 12).padding(.bottom, 5) } }
           .accessibilityHint(says.hint)
           .accessibilityAddTraits(plays ? .isSelected : [])
       case .begin(let copy):

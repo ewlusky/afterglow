@@ -141,12 +141,13 @@ private struct LoopRowsPage: View {
     let p = Parts.place(sets, t, row), bars = t < sets.count ? sets[t].bars[row] : 0
     return Group {
       switch p {
-      case .waits, .comes(lays: false): WaitingLoop(tap: { desk.bring(t, row) }, clear: { model.clear(track: t, slot: row) })
-      default: Button { desk.bring(t, row) } label: { Color.clear }.buttonStyle(Pressed())
+      case .waits, .comes(lays: false): WaitingLoop(tap: { desk.bring(t, row) }, clear: { model.clear(track: t, slot: row) }).accessibilityValue(LoopTalk.place(p, bars: bars, now: ""))
+      case .at:
+        Moving(moves: desk.moves) { Button { desk.bring(t, row) } label: { Color.clear }.buttonStyle(Pressed()).accessibilityValue(LoopTalk.place(p, bars: bars, now: desk.states[t])) }
+      default: Button { desk.bring(t, row) } label: { Color.clear }.buttonStyle(Pressed()).accessibilityValue(LoopTalk.place(p, bars: bars, now: ""))
       }
     }
       .accessibilityLabel("\(desk.names[t]), loop \(GlowLetters.name(row))")
-      .accessibilityValue(LoopTalk.place(p, bars: bars, now: desk.states[t]))
       .accessibilityHint(LoopTalk.hint(p, bars: bars))
   }
 
@@ -157,14 +158,22 @@ private struct LoopRowsPage: View {
     let offers = !empty && model.picture.recording < 0
     return Group {
       if offers {
-        Menu { can(t, others: !l.tiles) } label: { words(t, l, many: many) }
+        // (the words count the bars: they lie over the menu and are not in it)
+        Menu { can(t, others: !l.tiles) } label: { Color.clear.contentShape(Rectangle()) }
+          .menuStyle(.button)
+          .buttonStyle(Pressed())
+          .accessibilityLabel("\(desk.names[t]), \(Seats.name(t))")
+          .accessibilityHint("What can be done with this loop")
+          .overlay { Moving(moves: desk.moves) { words(t, l, many: many).accessibilityElement(children: .ignore).accessibilityLabel(desk.states[t]) }.allowsHitTesting(false) }
       } else {
-        Button { desk.record(t) } label: { words(t, l, many: many) }
+        Moving(moves: desk.moves) {
+          Button { desk.record(t) } label: { words(t, l, many: many) }
+            .buttonStyle(Dims())
+            .accessibilityLabel("\(desk.names[t]), \(Seats.name(t)). \(next ? "Records next" : desk.states[t])")
+            .accessibilityHint(lays ? "Ends the recording" : next ? "Calls it off" : model.picture.recording >= 0 ? "Records when the one being recorded loops" : "Records a loop")
+        }
       }
     }
-    .buttonStyle(Dims())
-    .accessibilityLabel("\(desk.names[t]), \(Seats.name(t)). \(next ? "Records next" : desk.states[t])")
-    .accessibilityHint(lays ? "Ends the recording" : next ? "Calls it off" : offers ? "What can be done with this loop" : model.picture.recording >= 0 ? "Records when the one being recorded loops" : "Records a loop")
   }
 
   /// What a tap on a loop in the menu does, short enough for one line whatever the loop does: no line under it moves.
@@ -249,10 +258,10 @@ private struct LoopRowsPage: View {
         .accessibilityLabel("More for \(desk.names[t])")
       }
       if wide {
-        DotFader(label: "How loud \(desk.names[t]) is", value: Double(s?.level ?? 0.8), ink: ink, reset: Double(GlowStage.start[t]), live: { [weak desk] in
+        Moving(moves: desk.moves) { DotFader(label: "How loud \(desk.names[t]) is", value: Double(s?.level ?? 0.8), ink: ink, reset: Double(GlowStage.start[t]), live: { [weak desk] in
           let live = desk?.model?.live.now.peaks ?? []
           return t < live.count ? min(1, Double(live[t]).squareRoot()) : 0
-        }, rests: !desk.sounds, quiet: muted) { model.setLevel($0, track: t) }
+        }, rests: !desk.sounds, quiet: muted) { model.setLevel($0, track: t) } }
           .frame(height: 44)
       }
       Spacer(minLength: 0)

@@ -291,7 +291,7 @@ struct Rail: View {
 
   private func player(_ t: Int, _ top: CGFloat) -> some View {
     let on = desk.front == t
-    return Button { desk.step(to: t) } label: {
+    return Moving(moves: desk.moves) { Button { desk.step(to: t) } label: {
       VStack(spacing: 0) {
         Spacer().frame(height: top)
         Text(desk.names[t]).font(.look(14.5)).foregroundColor((on ? Ink.cream : Ink.quiet).color).lineLimit(1).minimumScaleFactor(0.7)
@@ -304,7 +304,7 @@ struct Rail: View {
     }
     .buttonStyle(Dims())
     .accessibilityLabel("\(desk.names[t]), \(Seats.name(t)), \(desk.states[t])")
-    .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
+    .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton) }
   }
 }
 
