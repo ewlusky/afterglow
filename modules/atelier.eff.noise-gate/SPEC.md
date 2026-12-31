@@ -1,4 +1,4 @@
-# atelier.eff.noise-gate - Noise Gate (module spec, version 1)
+# atelier.eff.noise-gate - Noise Gate (module spec, version 2)
 
 - **Kind:** effect (sound input -> sound output), family `dynamics`.
 - **Folder:** `modules/atelier.eff.noise-gate/` (`module.json`, `sounds.json`, `SPEC.md`,
@@ -26,8 +26,23 @@ It is not transparent at defaults (mix 0.5, threshold -30 dB); `mix = 0` is an e
 | 5 | `mix` | Mix | `norm` 0..1 | lin | 0.5 | Output `in * (1 + mix*(gain - 1))`; 0 = dry, 1 = fully gated. |
 | 6 | `lowpass` | Low Pass | `hz` 20..20000 | log | 20000 | Detector side-chain low-pass pole `-expm1(-2*pi*hz / sr)` (no `max(1,...)` guard). |
 | 7 | `highpass` | High Pass | `hz` 20..20000 | log | 20 | Detector side-chain high-pass after the low-pass, same pole law. |
+| 8 | `chop` | Chop | `norm` 0..1 | lin | 0 | Depth of the rhythm that opens and shuts the sound. |
+| 9 | `pattern` | Pattern | `enum` 0..7 | | 0 | Eighths, Sixteenths, Triplets, Offbeat, Gallop, Dotted, Three Three Two, Stutter; a bar is four beats. |
+| 10 | `length` | Length | `norm` 0.05..1 | lin | 0.6 | How much of the way to the next hit each hit stays open. |
+| 11 | `soft` | Soft | `ms` 0.5..80 | log | 3 | How long the rhythm takes to open and to shut. |
+| 12 | `range` | Range | `db` -90..0 | lin | -90 | How far down the shut gate and the shut rhythm go; -90 is silence. |
+| 13 | `wide` | Wide | `norm` 0..1 | lin | 0 | The hits take turns, left and right. |
+| 14 | `level` | Level | `db` -24..12 | lin | 0 | The very last gain. |
 
-Main rows (5): `attack`, `release`, `threshold`, `hysteresis`, `mix`.
+Main rows (7): `release`, `threshold`, `mix`, `chop`, `pattern`, `length`, `attack`.
+
+## Changes, 31 Dec 2026 (version 2)
+
+- Rows 8 to 14. At their defaults the module computes what it did before. Ten new sounds; the older five got a Level of at most 0.7 dB.
+- The rhythm is a smooth function of the place in the song, so it is the same for any block size. While the song stands still it runs on at the
+  tempo. A jump of the place, or another pattern, fades over in 12 ms.
+- The Lightpad plays Length and Chop (it was Threshold and Mix).
+- `view[65]` is the gate, 66 and 67 the rhythm on the left and right, all 1 when open.
 
 These ranges preserve the audited normalized laws at the defaults: time(v)=0.0001+4.9999*v^2 gave
 attack 0.0102248 s (v=0.045), hold 0.0001 s (v=0), release 0.496215 s (v=0.315); threshold

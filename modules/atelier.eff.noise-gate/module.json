@@ -3,19 +3,26 @@
   "kind": "effect",
   "family": "dynamics",
   "name": "Noise Gate",
-  "version": 1,
-  "about": "A stereo-linked noise gate with side-chain filters and a dry/wet mix.",
-  "tags": ["gate", "dynamics", "noise", "sidechain"],
+  "version": 2,
+  "about": "A noise gate that also chops the sound in the song's time, in eight rhythms.",
+  "tags": ["gate", "rhythm", "trance gate", "dynamics", "noise", "sidechain"],
   "caps": { "abi": 1, "loadQ8": 4, "loadFrom": "guess" },
   "rows": [
     { "key": "attack", "index": 0, "name": "Attack", "def": 0.0102248, "min": 0.0001, "max": 5, "unit": "s", "curve": "log", "main": true },
     { "key": "hold", "index": 1, "name": "Hold", "def": 0.0001, "min": 0.0001, "max": 5, "unit": "s", "curve": "log", "main": false },
     { "key": "release", "index": 2, "name": "Release", "def": 0.496215, "min": 0.0001, "max": 5, "unit": "s", "curve": "log", "main": true },
     { "key": "threshold", "index": 3, "name": "Threshold", "def": -30, "min": -60, "max": 0, "unit": "db", "curve": "lin", "main": true },
-    { "key": "hysteresis", "index": 4, "name": "Hysteresis", "def": -12, "min": -12, "max": 0, "unit": "db", "curve": "lin", "main": true },
+    { "key": "hysteresis", "index": 4, "name": "Hysteresis", "def": -12, "min": -12, "max": 0, "unit": "db", "curve": "lin", "main": false },
     { "key": "mix", "index": 5, "name": "Mix", "def": 0.5, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
     { "key": "lowpass", "index": 6, "name": "Low Pass", "def": 20000, "min": 20, "max": 20000, "unit": "hz", "curve": "log", "main": false },
-    { "key": "highpass", "index": 7, "name": "High Pass", "def": 20, "min": 20, "max": 20000, "unit": "hz", "curve": "log", "main": false }
+    { "key": "highpass", "index": 7, "name": "High Pass", "def": 20, "min": 20, "max": 20000, "unit": "hz", "curve": "log", "main": false },
+    { "key": "chop", "index": 8, "name": "Chop", "def": 0, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
+    { "key": "pattern", "index": 9, "name": "Pattern", "def": 0, "min": 0, "max": 7, "unit": "enum", "choices": ["Eighths", "Sixteenths", "Triplets", "Offbeat", "Gallop", "Dotted", "Three Three Two", "Stutter"], "main": true },
+    { "key": "length", "index": 10, "name": "Length", "def": 0.6, "min": 0.05, "max": 1, "unit": "norm", "curve": "lin", "main": true },
+    { "key": "soft", "index": 11, "name": "Soft", "def": 3, "min": 0.5, "max": 80, "unit": "ms", "curve": "log", "main": false },
+    { "key": "range", "index": 12, "name": "Range", "def": -90, "min": -90, "max": 0, "unit": "db", "curve": "lin", "main": false },
+    { "key": "wide", "index": 13, "name": "Wide", "def": 0, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": false },
+    { "key": "level", "index": 14, "name": "Level", "def": 0, "min": -24, "max": 12, "unit": "db", "curve": "lin", "main": false }
   ],
   "ports": [
     { "key": "in", "name": "In", "kind": "sound", "dir": "in" },
@@ -39,9 +46,25 @@
             { "as": "knob", "row": "mix" }
           ] }
         ]
+      },
+      {
+        "name": "Rhythm",
+        "sections": [
+          { "name": "Chop", "items": [
+            { "as": "choice", "row": "pattern" },
+            { "as": "knob", "row": "chop" },
+            { "as": "knob", "row": "length" },
+            { "as": "knob", "row": "soft" }
+          ] },
+          { "name": "Out", "items": [
+            { "as": "knob", "row": "wide" },
+            { "as": "knob", "row": "range" },
+            { "as": "knob", "row": "level" }
+          ] }
+        ]
       }
     ],
-    "lightpad": { "as": "field", "x": "threshold", "y": "mix" }
+    "lightpad": { "as": "field", "x": "length", "y": "chop" }
   },
   "look": {
     "colors": {

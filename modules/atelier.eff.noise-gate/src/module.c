@@ -8,12 +8,26 @@
 
 #define NG_PI 3.14159265358979323846
 #define NG_TWO_PI 6.28318530717958647692
-#define NG_ROWS 8
+#define NG_ROWS 15
 #define NG_LIMIT 15.999f
 #define NG_SCOPE_KEPT 256
 
 enum { NG_ATTACK = 0, NG_HOLD = 1, NG_RELEASE = 2, NG_THRESHOLD = 3,
-       NG_HYSTERESIS = 4, NG_MIX = 5, NG_LOWPASS = 6, NG_HIGHPASS = 7 };
+       NG_HYSTERESIS = 4, NG_MIX = 5, NG_LOWPASS = 6, NG_HIGHPASS = 7,
+       NG_CHOP = 8, NG_PATTERN = 9, NG_LENGTH = 10, NG_SOFT = 11, NG_RANGE = 12, NG_WIDE = 13, NG_LEVEL = 14 };
+
+/* The rhythms: where the hits of a bar of four beats fall, in steps of a sixteenth, or of an eighth triplet */
+typedef struct { signed char grid, n, at[16]; } ng_pattern;
+static const ng_pattern ng_patterns[8] = {
+    { 16, 8, { 0, 2, 4, 6, 8, 10, 12, 14 } },
+    { 16, 16, { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15 } },
+    { 12, 12, { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 } },
+    { 16, 4, { 2, 6, 10, 14 } },
+    { 16, 12, { 0, 2, 3, 4, 6, 7, 8, 10, 11, 12, 14, 15 } },
+    { 16, 5, { 0, 3, 6, 9, 12 } },
+    { 16, 6, { 0, 3, 6, 8, 11, 14 } },
+    { 16, 11, { 0, 1, 2, 4, 6, 7, 8, 10, 12, 13, 14 } },
+};
 
 typedef struct {
     double rate;
@@ -33,13 +47,23 @@ typedef struct {
     double peak;
     double gain;
     long long counter;
+    double beat, tempo, beat_step;      /* the place in the song, and what one sample adds to it */
+    int pattern;                        /* the rhythm that sounds */
+    double chop[2], kept[2];            /* how far open the rhythm holds each side; what a jump left behind */
+    int blend, blend_len;               /* samples left of the fade from kept */
+    double glide, edge, slow;           /* poles of 3 ms, 0.7 ms and 10 ms */
+    double depth, floor_now, wide, level;   /* knobs, glided */
+    double level_want, floor_want;
     float scope_x[NG_SCOPE_KEPT];
     int scope_at;
 } ng_state;
 
-static const float ng_defaults[NG_ROWS] = { 0.0102248f, 0.0001f, 0.496215f, -30.0f, -12.0f, 0.5f, 20000.0f, 20.0f };
-static const float ng_min[NG_ROWS] = { 0.0001f, 0.0001f, 0.0001f, -60.0f, -12.0f, 0.0f, 20.0f, 20.0f };
-static const float ng_max[NG_ROWS] = { 5.0f, 5.0f, 5.0f, 0.0f, 0.0f, 1.0f, 20000.0f, 20000.0f };
+static const float ng_defaults[NG_ROWS] = { 0.0102248f, 0.0001f, 0.496215f, -30.0f, -12.0f, 0.5f, 20000.0f, 20.0f,
+                                              0.0f, 0.0f, 0.6f, 3.0f, -90.0f, 0.0f, 0.0f };
+static const float ng_min[NG_ROWS] = { 0.0001f, 0.0001f, 0.0001f, -60.0f, -12.0f, 0.0f, 20.0f, 20.0f,
+                                         0.0f, 0.0f, 0.05f, 0.5f, -90.0f, 0.0f, -24.0f };
+static const float ng_max[NG_ROWS] = { 5.0f, 5.0f, 5.0f, 0.0f, 0.0f, 1.0f, 20000.0f, 20000.0f,
+                                         1.0f, 7.0f, 1.0f, 80.0f, 0.0f, 1.0f, 12.0f };
 
 static float ng_clamp(float v, float lo, float hi)
 {
@@ -107,6 +131,60 @@ static void ng_recompute(ng_state *st)
     st->mix = (double)st->rows_s[NG_MIX];
     st->lowpass_coeff = ng_filter_hertz(st->rows_s[NG_LOWPASS], sr);
     st->highpass_coeff = ng_filter_hertz(st->rows_s[NG_HIGHPASS], sr);
+    st->level_want = fabsf(st->rows_s[NG_LEVEL]) < 1.0e-3f ? 1.0 : pow(10.0, st->rows_s[NG_LEVEL] / 20.0);
+    st->floor_want = st->rows_s[NG_RANGE] < -89.9f ? 0.0 : pow(10.0, st->rows_s[NG_RANGE] / 20.0);
+}
+
+static double ng_ease(double x) { return x <= 0.0 ? 0.0 : x >= 1.0 ? 1.0 : x * x * (3.0 - 2.0 * x); }
+
+/* How far open the rhythm is at this place, left and right. It is a smooth function of the place alone, so that a place a hair off
+ * makes a difference of a hair. */
+static void ng_rhythm(const ng_state *st, double beat, double *to)
+{
+    const ng_pattern *p = &ng_patterns[st->pattern];
+    const double step = 4.0 / p->grid, len = st->rows_s[NG_LENGTH], wide = st->wide;
+    const double soft = (double)st->rows_s[NG_SOFT] * st->tempo / 60000.0;
+    const double bar = floor(beat * 0.25), at = beat - 4.0 * bar;
+    int k = p->n - 1, before;
+    double t, gap, gap0, s, s0, body, tail;
+    long long count = (long long)bar * p->n;
+    while (k >= 0 && p->at[k] * step > at) --k;
+    count += k;
+    if (k < 0) { k = p->n - 1; t = at + 4.0 - p->at[k] * step; }
+    else t = at - p->at[k] * step;
+    before = (k + p->n - 1) % p->n;
+    gap = (p->at[(k + 1) % p->n] - p->at[k] + (k + 1 == p->n ? p->grid : 0)) * step;
+    gap0 = (p->at[k] - p->at[before] + (k == 0 ? p->grid : 0)) * step;
+    s = soft < gap ? soft : gap;
+    s0 = soft < gap0 ? soft : gap0;
+    body = ng_ease(t / s) * (1.0 - ng_ease((t - len * gap) / s));
+    tail = 1.0 - ng_ease((t + gap0 - len * gap0) / s0);     /* the hit before may still be closing */
+    for (int c = 0; c < 2; ++c) {
+        const double now = ((count & 1) != 0) == (c == 1) ? 1.0 : 1.0 - wide;
+        const double was = ((count & 1) != 0) == (c == 1) ? 1.0 - wide : 1.0;
+        const double v = body * now + tail * was;
+        to[c] = v > 1.0 ? 1.0 : v;
+    }
+}
+
+/* The rhythm jumps to another place or pattern: 12 ms from what is heard to the new one */
+static void ng_jump(ng_state *st)
+{
+    if (!st->started) return;
+    st->kept[0] = st->chop[0];
+    st->kept[1] = st->chop[1];
+    st->blend = st->blend_len;
+}
+
+static void ng_settle(ng_state *st)
+{
+    st->pattern = (int)(st->rows[NG_PATTERN] + 0.5f);
+    st->depth = st->rows_s[NG_CHOP];
+    st->wide = st->rows_s[NG_WIDE];
+    st->floor_now = st->floor_want;
+    st->level = st->level_want;
+    st->blend = 0;
+    ng_rhythm(st, st->beat, st->chop);
 }
 
 static void ng_reset_state(ng_state *st)
@@ -137,8 +215,15 @@ static int ng_open(void *me, float rate, const agm_files *files)
         st->rows[i] = ng_defaults[i];
         st->rows_s[i] = ng_defaults[i];
     }
+    st->tempo = 120.0;
+    st->beat_step = st->tempo / (60.0 * st->rate);
+    st->glide = -expm1(-1.0 / (0.003 * st->rate));
+    st->slow = -expm1(-1.0 / (0.010 * st->rate));
+    st->edge = -expm1(-1.0 / (0.0007 * st->rate));
+    st->blend_len = (int)(0.012 * st->rate);
     ng_reset_state(st);
     ng_recompute(st);
+    ng_settle(st);
     return 1;
 }
 
@@ -153,10 +238,23 @@ static void ng_say(void *me, const agm_event *e)
             if (!st->started) st->rows_s[e->index] = st->rows[e->index];
         }
         break;
+    case AGM_TEMPO:
+        if (e->v > 1.0f && e->v < 1000.0f) {
+            st->tempo = (double)e->v;
+            st->beat_step = st->tempo / (60.0 * st->rate);
+        }
+        break;
+    case AGM_BEAT:
+        if (e->v == e->v && fabsf(e->v) < 1.0e9f) {
+            if (fabs((double)e->v - st->beat) > 0.01) ng_jump(st);
+            st->beat = (double)e->v;
+        }
+        break;
     case AGM_QUIET:
         ng_reset_state(st);
         for (int i = 0; i < NG_ROWS; ++i) st->rows_s[i] = st->rows[i];
         ng_recompute(st);
+        ng_settle(st);
         break;
     default:
         break;
@@ -201,6 +299,8 @@ static void ng_render(void *me, const agm_io *io)
     out_r = io->out[1];
     if (!st->started) {
         for (int k = 0; k < NG_ROWS; ++k) st->rows_s[k] = st->rows[k];
+        ng_recompute(st);
+        ng_settle(st);
         st->started = 1;
     }
 
@@ -213,12 +313,16 @@ static void ng_render(void *me, const agm_io *io)
             for (int k = 0; k < NG_ROWS; ++k)
                 st->rows_s[k] = (float)(st->rows_s[k] + w * ((double)st->rows[k] - (double)st->rows_s[k]));
             ng_recompute(st);
+            if (st->pattern != (int)(st->rows[NG_PATTERN] + 0.5f)) {
+                ng_jump(st);
+                st->pattern = (int)(st->rows[NG_PATTERN] + 0.5f);
+            }
         }
         for (s = 0; s < n; ++s) {
             int i = done + s;
             double in0 = ng_finite_value(in_l[i]);
             double in1 = ng_finite_value(in_r[i]);
-            double detector = 0.0, factor;
+            double detector = 0.0, gate, factor[2] = { 1.0, 1.0 };
             long long previous;
 
             for (int c = 0; c < 2; ++c) {
@@ -244,21 +348,43 @@ static void ng_render(void *me, const agm_io *io)
             else
                 st->gain *= 1.0 - st->release_coeff;
 
-            factor = 1.0 + st->mix * (st->gain - 1.0);
-            if (st->mix == 0.0 && in_l[i] == in_l[i] && fabsf(in_l[i]) <= NG_LIMIT)
+            st->depth += st->glide * ((double)st->rows_s[NG_CHOP] - st->depth);
+            st->wide += st->glide * ((double)st->rows_s[NG_WIDE] - st->wide);
+            st->floor_now += st->glide * (st->floor_want - st->floor_now);
+            st->level += st->slow * (st->level_want - st->level);
+            if (fabs(st->level - st->level_want) < 1.0e-6) st->level = st->level_want;
+            gate = st->floor_now + (1.0 - st->floor_now) * st->gain;
+            {
+                double to[2] = { 1.0, 1.0 };
+                const double b = ng_ease((double)st->blend / (double)st->blend_len);
+                if (st->depth > 1.0e-6 || st->rows[NG_CHOP] > 0.0f) ng_rhythm(st, st->beat, to);
+                for (int c = 0; c < 2; ++c) {
+                    st->chop[c] += st->edge * (to[c] + b * (st->kept[c] - to[c]) - st->chop[c]);
+                    factor[c] = gate * (1.0 - st->depth * (1.0 - st->floor_now) * (1.0 - st->chop[c]));
+                    factor[c] = (1.0 + st->mix * (factor[c] - 1.0)) * st->level;
+                }
+                if (st->blend > 0) --st->blend;
+                st->beat += st->beat_step;
+            }
+            if (st->mix == 0.0 && st->level == 1.0 && in_l[i] == in_l[i] && fabsf(in_l[i]) <= NG_LIMIT)
                 out_l[i] = in_l[i];
             else
-                out_l[i] = ng_limit(ng_finite_sample(in0 * factor));
-            if (st->mix == 0.0 && in_r[i] == in_r[i] && fabsf(in_r[i]) <= NG_LIMIT)
+                out_l[i] = ng_limit(ng_finite_sample(in0 * factor[0]));
+            if (st->mix == 0.0 && st->level == 1.0 && in_r[i] == in_r[i] && fabsf(in_r[i]) <= NG_LIMIT)
                 out_r[i] = in_r[i];
             else
-                out_r[i] = ng_limit(ng_finite_sample(in1 * factor));
+                out_r[i] = ng_limit(ng_finite_sample(in1 * factor[1]));
         }
         done += n;
     }
 
     if (io->light) for (int i = 0; i < AGM_SQUARES; ++i) io->light[i] = 0.0f;
     if (io->view) ng_scope(st, out_l, out_r, frames, io->view);
+    if (io->view) {
+        io->view[65] = (float)st->gain;                             /* the gate */
+        io->view[66] = (float)(1.0 - st->depth * (1.0 - st->chop[0]));   /* the rhythm, left and right */
+        io->view[67] = (float)(1.0 - st->depth * (1.0 - st->chop[1]));
+    }
 }
 
 AGM_EXPORT(atelier_eff_noise_gate) = {
