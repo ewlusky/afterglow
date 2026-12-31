@@ -101,6 +101,7 @@ enum { AGL_CLICK_REC, AGL_CLICK_ON, AGL_CLICK_COUNT, AGL_CLICK_OFF, AGL_CLICKS }
    line). REC lays into the slot that plays. REC for another track while one is being laid hands over: the take closes
    as REC would close it (a first take on its bar, a layer on the next bar line) and the other track's begins there. */
 #define AGL_SLOTS 12
+#include "ag_letters.h"
 #endif
 extern const char *const AGL_CLICK_NAME[AGL_CLICKS];
 
@@ -142,6 +143,8 @@ typedef struct {
                                          in a loop goes on when its sound changes, and the loops go with the key (not a
                                          kit's). 2: the same, but a key that comes now moves nothing: it is that of the
                                          song whose loops were just put in. 0: as the pages' loops do */
+  volatile int32_t lp_letters;        /* (native) 1: the columns of loops are letters, each loop has its own length, and there is
+                                         an arrangement (ag_letters.h) */
 #endif
 #ifdef AG_GROOVE
   agp_groove_t gv;                    /* (the iPad's ATELIER Drums) the groove */
@@ -219,6 +222,7 @@ enum { PE_KEY = 1,                    /* a = key 0..26 (0 = F3), b = velocity 1.
                                          that string of the last chord played there, as PE_SCR_ON's strings (PE_SCR_GAP,
                                          PE_SCR_EXPR and PE_SCR_OFF go for it too) */
 #endif
+       PE_LOOPS,                      /* (native) the letters and the arrangement: a = AGLT_*, b (ag_letters.h) */
        PE_END_, PE_LAST = PE_END_ - 1 };
 #else
        PE_LAST = PE_FILL };

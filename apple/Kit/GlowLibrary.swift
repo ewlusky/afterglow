@@ -840,6 +840,8 @@ public final class GlowSlots {
   public var limit = GlowSlots.room()
   /// How many tracks the app has: what their GS_SOUND says is never taken away.
   public var tracks = 4
+  /// Sounds that must stay though no track plays them now, by the engine's numbers (GlowJams.sounds).
+  public var also: (() -> Set<Int>)?
   /// What a person turned on a module's sound, by its id: put on as it goes into a slot, before a note of it is heard.
   public var turned: ((String) -> [String: Double])?
   /// Called when sounds left their slots without being asked to (`shed`).
@@ -900,6 +902,7 @@ public final class GlowSlots {
     let base = engine.builtinCount
     var busy = Set<Int>()
     for t in 0..<tracks { busy.insert(Int(engine.get(GS_SOUND, t)) - base) }
+    for n in also?() ?? [] { busy.insert(n - base) }
     return busy
   }
 

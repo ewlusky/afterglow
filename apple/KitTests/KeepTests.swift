@@ -214,6 +214,19 @@ final class KeepTests: XCTestCase {
     XCTAssertEqual(said, [], "so it is said once")
   }
 
+  func testAMissingFileIsNotCalledDamaged() throws {
+    try autoreleasepool {
+      let life = try open()
+      life.lay(track: 0, note: 48)
+      XCTAssertTrue(written(life, 1))
+      life.lay(track: 0, note: 60)
+      XCTAssertTrue(written(life, 2))
+    }
+    try FileManager.default.removeItem(at: file)
+    XCTAssertEqual(try open().count, 1, "the song before the last change")
+    XCTAssertEqual(said, ["Your last save is not there: these are the loops from before it."])
+  }
+
   func testAFileOfANewerVersionIsPutAside() throws {
     // whole, by its sums, and no song this engine knows
     try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)

@@ -52,7 +52,7 @@ static void mod_offsets(void)
   if (!g) { OK(0, "engine opens"); return; }
   const int sl = glow_snap_len(g), HB = sl - HUB_FLOATS;
   static float s[512];
-  OK(sl == 16 + (int)glow_get(g, GS_N_VOICES, 0) * 8 + (int)glow_get(g, GS_N_FX_SLOTS, 0) * 2 + 52 + 4 * 14 + 9 + 4 + HUB_FLOATS,
+  OK(sl == 16 + (int)glow_get(g, GS_N_VOICES, 0) * 8 + (int)glow_get(g, GS_N_FX_SLOTS, 0) * 2 + 52 + 4 * 14 + 9 + 4 + AGL_SNAP + HUB_FLOATS,
      "the picture is %d floats; the hub's %d are last", sl, HUB_FLOATS);
 
   glow_post(g, GLOW_PORT_SCREEN, 0, PE_MOD, AGM_LEVEL + 0, 49151);

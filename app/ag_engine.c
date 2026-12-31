@@ -269,6 +269,9 @@ const char *ag_kit_pad(int s, int pad)
 #ifdef AG_PUNCH
 #include "ag_punch.h"                                       /* the punch-ins: sixteen pads on all that plays */
 #endif
+#ifdef AG_LOOP_SLOTS
+#include "ag_ride.h"
+#endif
 
 /* ================================================================ the voices ===================================== */
 typedef struct {
@@ -2047,6 +2050,11 @@ void ag_engine_init(float sr)
   pn_reset();
   for (int i = 0; i < 3; i++) ag_prm.punch[i] = 0.5f;
 #endif
+#ifdef AG_LOOP_SLOTS
+  ride_reset();
+  memset(&ag_prm.ride, 0, sizeof ag_prm.ride);
+  for (int t = 0; t < AG_TRACKS; t++) ag_prm.ride.part[t] = 1.0f;
+#endif
 }
 
 /* ================================================================ a bank, attached ============================== */
@@ -2280,6 +2288,9 @@ void ag_block_begin(int frames)
 #else
     for (int m = 0; m < 3; m++) { float want = (f_clamp(p->m[m], 0.0f, 1.0f) - 0.5f) * 2.0f; q->mb[m] += (want - q->mb[m]) * BLK_GLIDE; q->mb[m] = snap0(q->mb[m]); }
     float lv = p->mute ? 0.0f : f_clamp(p->level, 0.0f, 1.0f);
+#endif
+#ifdef AG_LOOP_SLOTS
+    lv *= ag_prm.ride.part[t];                             /* (how loud its block of the arrangement has it) */
 #endif
     q->lvl += (lv - q->lvl) * BLK_GLIDE; q->lvl = snap0(q->lvl);
     q->gain = q->lvl * q->lvl * 1.5625f;                   /* (0.8, the default, is unity) */
@@ -2666,6 +2677,9 @@ void ag_block_end(float *out_l, float *out_r)
 #endif
 #ifdef AG_PUNCH
     pn_sub(dl, dr, s);                                     /* the punch-ins, on all that plays (ag_punch.h) */
+#endif
+#ifdef AG_LOOP_SLOTS
+    ride_sub(dl, dr);                                      /* the arrangement's filter, echo and the rest, and the bend (ag_ride.h) */
 #endif
     fx_sub(dl, dr);                                        /* the FX pad: its drive, filter, moving delays and delay */
 #ifdef AG_HUB

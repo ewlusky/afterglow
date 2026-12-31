@@ -150,8 +150,8 @@ targets:
     platform: iOS
     sources:
       - path: KitTests
-        # (linux.sh runs what it can where there is no Mac; DeskTests are ATELIER's, and these tests live in AFTERGLOW)
-        excludes: ["*.sh", DeskTests.swift]
+        # (linux.sh runs what it can where there is no Mac; DeskTests and ArrangeTests are ATELIER's, and these tests live in AFTERGLOW)
+        excludes: ["*.sh", DeskTests.swift, ArrangeTests.swift]
       - path: Core/test/golden
         buildPhase: resources
       # the pack reader's own C test, run in the simulator (KitTests/LibraryTests.swift), over made-up packs that are
@@ -201,6 +201,7 @@ targets:
     templates: [GlowApp]
     sources:
       - path: Atelier
+      - path: Arrange         # (the letters and the arrangement on the loops' page)
       - path: Look            # (the same look as AFTERGLOW's, with its type)
       - path: App/PrivacyInfo.xcprivacy       # (one manifest: both apps are the same Kit and Core)
     postCompileScripts:

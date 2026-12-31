@@ -159,7 +159,7 @@ final class AtelierModel: ObservableObject {
   private var countedOver = ""
   private var midi: GlowMIDI?
   private(set) var engine: GlowEngine?
-  private var stage: GlowStage?
+  private(set) var stage: GlowStage?
   private var frames: Timer?
   private var slow: Timer?
   private var seen = true
@@ -212,6 +212,8 @@ final class AtelierModel: ObservableObject {
       self?.note = "Memory was short: the sounds no track plays were let go"
     }
     slots.turned = { [weak self] id in self?.synthKnobs?(id) ?? [:] }
+    // (a sound that some letter of the loops has stays, though nobody plays it now)
+    slots.also = { [weak self] in self?.stage.map { $0.jams.sounds($0) } ?? [] }
     self.slots = slots
     let places = GlowPlaces(engine: engine)
     places.turned = { [weak self] key in self?.synthKnobs?(key) ?? [:] }
@@ -513,7 +515,10 @@ final class AtelierModel: ObservableObject {
     guard let stage = stage else { return }
     let all = stage.picture()
     let still = all.still
-    if still != picture { picture = still }
+    if still != picture {
+      picture = still
+      fetchJams()
+    }
     let now = all.live
     if now != live.now { live.now = now }
   }
@@ -617,6 +622,8 @@ final class AtelierModel: ObservableObject {
     modules = library.modules
     libraryRead = true
     restore()
+    jamsAsked = []
+    fetchJams()
   }
 
   /// The pack sounds the tracks had when the app was last open are decoded again and put back, each onto its track
@@ -650,6 +657,22 @@ final class AtelierModel: ObservableObject {
       note = gone == 1 ? "A sound’s pack is gone. A built-in one plays instead." : "The packs of \(gone) sounds are gone. Built-in ones play instead."
     }
   }
+
+  /// The pack sounds that players have in letters of the loops (GlowJams): decoded once each, and there when their letter comes in.
+  func fetchJams() {
+    guard libraryRead, let slots = slots, let stage = stage else { return }
+    for id in stage.jams.packs(stage) where !jamsAsked.contains(id) {
+      jamsAsked.insert(id)
+      guard let sound = library.sound(id) else { continue }
+      slots.load(sound) { [weak self] result in
+        guard let self = self, case .success(let number) = result else { return }
+        self.jamsAsked.remove(id)
+        self.readHeld()
+        stage.jams.arrived(id, as: number, stage)
+      }
+    }
+  }
+  private var jamsAsked: Set<String> = []
 
   /// What the slots hold, for the sound pickers and the library's ticks.
   private func readHeld() {

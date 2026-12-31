@@ -114,9 +114,10 @@ static void pn_on(uint32_t id, int track, int pad)
   if (t->pad >= PU_FX) pn_fx(t->pad);
 }
 #define PN_OWN 0x50554E00u                                 /* (the ids of the page's own touches: no note has them) */
-void ag_punch(int pad, int on, float lean)
+void ag_punch(int pad, int on, float lean) { ag_punch_as(0, pad, on, lean); }
+void ag_punch_as(int who, int pad, int on, float lean)     /* (who: each has fingers of its own. 0 the page's, 1 the arrangement's) */
 {
-  uint32_t id = PN_OWN + (uint32_t)(pad & 15);
+  uint32_t id = PN_OWN + (uint32_t)(pad & 15) + 16u * (uint32_t)(who & 1);
   pn_touch *t = pn_find(id);
   if (!on) { if (t) pn_drop(t); return; }
   if (!t) { pn_on(id, -1, pad); t = pn_find(id); }

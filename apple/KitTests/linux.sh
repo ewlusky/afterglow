@@ -91,12 +91,12 @@ run() {
     echo "linux.sh: FAILED"; tail -n 30 "$out/$name/tests.log"; exit 1
   fi
 }
-TESTS="StageTests TouchTests KeepTests HubTests HubDrumsTests HubControlTests InstrumentTests"
+TESTS="StageTests TouchTests KeepTests LettersTests HubTests HubDrumsTests HubControlTests InstrumentTests"
 # shellcheck disable=SC2086
 run kit none $TESTS
 # shellcheck disable=SC2086
 plain Afterglow $LOOK App/Guide.swift App/Parts.swift App/Snap.swift App/Beat.swift App/Extras.swift App/Song.swift App/SongBody.swift
 run look Afterglow LookTests
 # shellcheck disable=SC2086
-plain Atelier $LOOK Atelier/StageGuide.swift Atelier/Dials.swift Atelier/Chains.swift Atelier/Layouts.swift Atelier/Bench.swift Atelier/Hub.swift Atelier/SynthPages.swift Atelier/SongBody.swift
-run desk Atelier DeskTests
+plain Atelier $LOOK Arrange/Arrangement.swift Arrange/Arranging.swift Atelier/StageGuide.swift Atelier/Dials.swift Atelier/Chains.swift Atelier/Layouts.swift Atelier/Bench.swift Atelier/Hub.swift Atelier/SynthPages.swift Atelier/SongBody.swift
+run desk Atelier DeskTests ArrangeTests
