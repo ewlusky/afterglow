@@ -1,0 +1,9 @@
+{
+  "sounds": [
+    { "name": "Echo 500" },
+    { "name": "Short Slap", "knobs": { "lengthL": 120, "lengthR": 120, "feedbackL": 0.15, "feedbackR": 0.15, "wetL": 0.35, "wetR": 0.35 } },
+    { "name": "Stereo Spread", "knobs": { "link": 0, "lengthL": 320, "lengthR": 480, "feedbackL": 0.3, "feedbackR": 0.25, "wetL": 0.45, "wetR": 0.45 } },
+    { "name": "Dub Echo", "knobs": { "lengthR": 750, "feedbackR": 0.55, "wetR": 0.5 } },
+    { "name": "Long Sync Tail", "knobs": { "sync": 1, "lengthL": 2000, "lengthR": 2000, "feedbackL": 0.35, "feedbackR": 0.35, "wetL": 0.4, "wetR": 0.4 } }
+  ]
+}

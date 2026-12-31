@@ -1,0 +1,67 @@
+{
+  "id": "atelier.eff.compressor",
+  "kind": "effect",
+  "family": "dynamics",
+  "name": "Compressor",
+  "version": 1,
+  "about": "A stereo-linked compressor with make-up gain, soft clip and mix.",
+  "tags": ["compressor", "dynamics", "glue", "softclip"],
+  "caps": { "abi": 1, "loadQ8": 8, "loadFrom": "guess" },
+  "rows": [
+    { "key": "attack", "index": 0, "name": "Attack", "def": 0.9, "min": 0.1, "max": 100, "unit": "ms", "curve": "log", "main": true },
+    { "key": "release", "index": 1, "name": "Release", "def": 680, "min": 10, "max": 2000, "unit": "ms", "curve": "log", "main": true },
+    { "key": "threshold", "index": 2, "name": "Threshold", "def": -12, "min": -60, "max": 0, "unit": "db", "curve": "lin", "main": true },
+    { "key": "ratio", "index": 3, "name": "Ratio", "def": 3.33617, "min": 2, "max": 51, "unit": "ratio", "curve": "log", "main": true },
+    { "key": "makeup", "index": 4, "name": "Makeup", "def": 0, "min": -40, "max": 24, "unit": "db", "curve": "lin", "main": true },
+    { "key": "mix", "index": 5, "name": "Mix", "def": 1, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true }
+  ],
+  "ports": [
+    { "key": "in", "name": "In", "kind": "sound", "dir": "in" },
+    { "key": "out", "name": "Out", "kind": "sound", "dir": "out" }
+  ],
+  "faces": {
+    "panel": [
+      {
+        "name": "Comp",
+        "sections": [
+          { "name": "Level", "items": [
+            { "as": "knob", "row": "threshold" },
+            { "as": "knob", "row": "ratio" },
+            { "as": "knob", "row": "makeup" }
+          ] },
+          { "name": "Time", "items": [
+            { "as": "knob", "row": "attack" },
+            { "as": "knob", "row": "release" },
+            { "as": "knob", "row": "mix" }
+          ] }
+        ]
+      }
+    ],
+    "lightpad": { "as": "field", "x": "threshold", "y": "ratio" }
+  },
+  "look": {
+    "colors": {
+      "back": "#17110d",
+      "panel": "#2a1d14",
+      "ink": "#f7eee6",
+      "accent": "#ff8a4c",
+      "glow": "#ffc79e"
+    },
+    "knob": "cap",
+    "letters": "mono",
+    "face": {
+      "height": 440,
+      "art": "art/face.svg",
+      "items": [
+        { "as": "curve", "view": [0, 64], "x": 40, "y": 35, "w": 540, "h": 175, "color": "#ffc79e" },
+        { "as": "picture", "file": "art/emblem.svg", "x": 720, "y": 25, "w": 210, "h": 210, "by": 64, "move": "fade", "to": 1.0 },
+        { "as": "knob", "row": "attack", "x": 60, "y": 290, "w": 110, "h": 110 },
+        { "as": "knob", "row": "release", "x": 210, "y": 290, "w": 110, "h": 110 },
+        { "as": "knob", "row": "threshold", "x": 360, "y": 290, "w": 110, "h": 110 },
+        { "as": "knob", "row": "ratio", "x": 510, "y": 290, "w": 110, "h": 110 },
+        { "as": "knob", "row": "makeup", "x": 660, "y": 290, "w": 110, "h": 110 },
+        { "as": "knob", "row": "mix", "x": 810, "y": 290, "w": 110, "h": 110 }
+      ]
+    }
+  }
+}

@@ -1,0 +1,265 @@
+{
+  "sounds": [
+    {
+      "name": "Rosewood Mallet",
+      "knobs": {
+        "material": 0.05,
+        "damp": 0.68,
+        "tone": 0.35,
+        "bow": 0.02,
+        "attack": 0.05,
+        "release": 0.25,
+        "vibrato": 0.05,
+        "spread": 0.3,
+        "drive": 0.15,
+        "glide": 0.1,
+        "level": 0.74
+      }
+    },
+    {
+      "name": "Glass Marimba",
+      "knobs": {
+        "material": 0.75,
+        "damp": 0.67,
+        "tone": 0.7,
+        "bow": 0.02,
+        "noise": 0.12,
+        "attack": 0.03,
+        "release": 0.3,
+        "vibrato": 0.08,
+        "spread": 0.55,
+        "drive": 0.2,
+        "glide": 0.1,
+        "level": 0.63
+      }
+    },
+    {
+      "name": "Steel Tongue",
+      "knobs": {
+        "material": 0.55,
+        "bow": 0.05,
+        "noise": 0.15,
+        "attack": 0.06,
+        "vibrato": 0.12,
+        "spread": 0.4,
+        "drive": 0.35,
+        "glide": 0.12,
+        "damp": 0.56,
+        "level": 0.54
+      }
+    },
+    {
+      "name": "Temple Bell",
+      "knobs": {
+        "material": 0.9,
+        "damp": 0.26,
+        "tone": 0.65,
+        "bow": 0.08,
+        "noise": 0.1,
+        "attack": 0.04,
+        "release": 0.4,
+        "vibrato": 0.1,
+        "spread": 0.7,
+        "drive": 0.3,
+        "glide": 0.1,
+        "level": 0.4
+      }
+    },
+    {
+      "name": "Bronze Bowl",
+      "knobs": {
+        "material": 0.85,
+        "damp": 0.32,
+        "bow": 0.12,
+        "noise": 0.18,
+        "attack": 0.1,
+        "release": 0.45,
+        "spread": 0.75,
+        "level": 0.45
+      }
+    },
+    {
+      "name": "Kalimba",
+      "knobs": {
+        "material": 0.15,
+        "damp": 0.66,
+        "tone": 0.45,
+        "bow": 0.02,
+        "noise": 0.2,
+        "attack": 0.02,
+        "release": 0.2,
+        "vibrato": 0.08,
+        "spread": 0.35,
+        "glide": 0.08,
+        "level": 0.7
+      }
+    },
+    {
+      "name": "Music Box",
+      "knobs": {
+        "material": 0.65,
+        "damp": 0.6,
+        "tone": 0.78,
+        "bow": 0.0,
+        "noise": 0.1,
+        "attack": 0.02,
+        "release": 0.25,
+        "vibrato": 0.1,
+        "spread": 0.5,
+        "drive": 0.15,
+        "glide": 0.08,
+        "level": 0.51
+      }
+    },
+    {
+      "name": "Woodblock",
+      "knobs": {
+        "material": 0.02,
+        "damp": 0.82,
+        "tone": 0.3,
+        "bow": 0.0,
+        "noise": 0.3,
+        "attack": 0.02,
+        "release": 0.12,
+        "vibrato": 0.05,
+        "spread": 0.25,
+        "drive": 0.2,
+        "glide": 0.08,
+        "level": 0.8
+      }
+    },
+    {
+      "name": "Glass Harp",
+      "knobs": {
+        "material": 0.95,
+        "damp": 0.36,
+        "tone": 0.75,
+        "bow": 0.45,
+        "noise": 0.2,
+        "attack": 0.18,
+        "release": 0.5,
+        "vibrato": 0.2,
+        "spread": 0.7,
+        "drive": 0.18,
+        "glide": 0.2,
+        "level": 0.41
+      }
+    },
+    {
+      "name": "Bowed Cymbal",
+      "knobs": {
+        "material": 0.8,
+        "damp": 0.43,
+        "tone": 0.82,
+        "bow": 0.65,
+        "noise": 0.35,
+        "attack": 0.25,
+        "release": 0.55,
+        "vibrato": 0.18,
+        "spread": 0.8,
+        "drive": 0.35,
+        "glide": 0.22,
+        "level": 0.34
+      }
+    },
+    {
+      "name": "Frozen Chimes",
+      "knobs": {
+        "material": 0.88,
+        "damp": 0.56,
+        "tone": 0.72,
+        "bow": 0.12,
+        "noise": 0.08,
+        "attack": 0.1,
+        "release": 0.45,
+        "vibrato": 0.22,
+        "spread": 0.7,
+        "drive": 0.2,
+        "glide": 0.18,
+        "level": 0.49
+      }
+    },
+    {
+      "name": "Clay Drum",
+      "knobs": {
+        "material": 0.02,
+        "damp": 0.78,
+        "tone": 0.25,
+        "bow": 0.0,
+        "noise": 0.45,
+        "attack": 0.02,
+        "release": 0.15,
+        "vibrato": 0.04,
+        "spread": 0.3,
+        "drive": 0.35,
+        "glide": 0.08,
+        "level": 0.78
+      }
+    },
+    {
+      "name": "Slate Bar",
+      "knobs": {
+        "material": 0.12,
+        "damp": 0.68,
+        "tone": 0.4,
+        "bow": 0.03,
+        "attack": 0.04,
+        "release": 0.28,
+        "vibrato": 0.06,
+        "spread": 0.4,
+        "drive": 0.45,
+        "glide": 0.1
+      }
+    },
+    {
+      "name": "Silver Bell",
+      "knobs": {
+        "material": 0.92,
+        "damp": 0.3,
+        "tone": 0.78,
+        "bow": 0.04,
+        "noise": 0.08,
+        "attack": 0.02,
+        "vibrato": 0.12,
+        "spread": 0.65,
+        "drive": 0.28,
+        "glide": 0.09,
+        "level": 0.36
+      }
+    },
+    {
+      "name": "Bowed Glass",
+      "knobs": {
+        "material": 0.9,
+        "damp": 0.36,
+        "tone": 0.6,
+        "bow": 0.55,
+        "noise": 0.3,
+        "attack": 0.22,
+        "release": 0.5,
+        "vibrato": 0.25,
+        "spread": 0.65,
+        "drive": 0.2,
+        "glide": 0.22,
+        "level": 0.45
+      }
+    },
+    {
+      "name": "Gong Shimmer",
+      "knobs": {
+        "material": 0.78,
+        "damp": 0.16,
+        "tone": 0.6,
+        "bow": 0.2,
+        "noise": 0.2,
+        "attack": 0.2,
+        "release": 0.55,
+        "vibrato": 0.12,
+        "spread": 0.85,
+        "drive": 0.4,
+        "glide": 0.2,
+        "level": 0.4
+      }
+    }
+  ]
+}
