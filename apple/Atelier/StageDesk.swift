@@ -692,6 +692,7 @@ final class StageDesk: ObservableObject {
     step(to: t)
     stopShowing()
     model?.flip(track: t, toSecond: toSecond)
+    read()      // (the knobs are the other sound's now)
     shown = ""
   }
   /// Nothing was picked for the second place: back to the first.
@@ -733,6 +734,7 @@ final class StageDesk: ObservableObject {
       for i in 0..<3 { engine.set(second ? GS_TWO_MACRO : GS_MACRO, t | i << 2, 0.5) }
       return keepSoon()
     }
+    read()
     // (an arp would hold the punch-ins after the finger, and a kit's page has no switch for it)
     let punches = model?.engine.map { Int($0.get(GS_NOW_SOUND, t)) == GlowEngine.punchIns } ?? false
     turn {
