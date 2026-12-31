@@ -105,7 +105,7 @@ struct SynthFace: View {
       .accessibilityAddTraits(.allowsDirectInteraction)
     case .field:
       let x = row(i, 0), y = row(i, 1)
-      FaceField(names: (x.of.name, y.of.name), at: (x.of.travel(x.value), y.of.travel(y.value)), k: k, ink: ink, words: words, font: font(18 * k)) { p, q in
+      FaceField(bare: i.style == "none", names: (x.of.name, y.of.name), at: (x.of.travel(x.value), y.of.travel(y.value)), k: k, ink: ink, words: words, font: font(18 * k)) { p, q in
         desk.turn(s, i.rows[0], to: x.of.value(at: p))
         desk.turn(s, i.rows[1], to: y.of.value(at: q))
       }
@@ -328,8 +328,9 @@ private struct PadHost: UIViewRepresentable {
   }
 }
 
-/// Two knobs under one finger.
+/// Two knobs under one finger. Bare: the artwork shows where they stand, and only the finger is taken.
 private struct FaceField: View {
+  let bare: Bool
   let names: (String, String)
   let at: (Double, Double)
   let k: Double
@@ -342,10 +343,12 @@ private struct FaceField: View {
     GeometryReader { geo in
       let w = Double(geo.size.width), h = Double(geo.size.height), d = max(18, 34 * k)
       ZStack(alignment: .bottom) {
-        RoundedRectangle(cornerRadius: 14 * k, style: .continuous).fill(ink.button.color.opacity(0.85))
-          .overlay(RoundedRectangle(cornerRadius: 14 * k, style: .continuous).stroke(ink.main.color, lineWidth: max(1, 2 * k)))
-        Text("\(names.0) / \(names.1)").font(font).foregroundColor(words.color).lineLimit(1).minimumScaleFactor(0.6).padding(6 * k)
-        Circle().fill(ink.high.color).frame(width: d, height: d).position(x: at.0 * w, y: (1 - at.1) * h)
+        if bare { Color.clear } else {
+          RoundedRectangle(cornerRadius: 14 * k, style: .continuous).fill(ink.button.color.opacity(0.85))
+            .overlay(RoundedRectangle(cornerRadius: 14 * k, style: .continuous).stroke(ink.main.color, lineWidth: max(1, 2 * k)))
+          Text("\(names.0) / \(names.1)").font(font).foregroundColor(words.color).lineLimit(1).minimumScaleFactor(0.6).padding(6 * k)
+          Circle().fill(ink.high.color).frame(width: d, height: d).position(x: at.0 * w, y: (1 - at.1) * h)
+        }
       }
       .contentShape(Rectangle())
       .gesture(DragGesture(minimumDistance: 0).onChanged { g in

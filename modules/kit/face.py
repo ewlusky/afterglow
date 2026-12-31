@@ -45,7 +45,7 @@ def main(folder, out):
         if kind in ('switch', 'choice'):
             t = r.get('name', k) if kind == 'switch' else r['choices'][int(r['def'])]
             return f'<rect x="{x}" y="{y}" width="{w}" height="{h - 24}" rx="12" fill="{c["accent"] if kind == "switch" and r["def"] else c["panel"]}" stroke="{c["accent"]}"/>' + words(x + w / 2, y + (h - 24) / 2 + 6, t, 18) + (words(x + w / 2, y + h - 6, r.get('name', k), 16) if kind == 'choice' else '')
-        if kind == 'field': return f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="14" fill="{c["panel"]}" stroke="{c["accent"]}"/>' + words(x + w / 2, y + h - 10, f'{rows[it["x_row"]]["name"]} / {rows[it["y_row"]]["name"]}', 18)
+        if kind == 'field': return '' if it.get('style') == 'none' else f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="14" fill="{c["panel"]}" stroke="{c["accent"]}"/>' + words(x + w / 2, y + h - 10, f'{rows[it["x_row"]]["name"]} / {rows[it["y_row"]]["name"]}', 18)
         rs = it['rows']; q = w / len(rs)          # envelope, steps: bars
         return ''.join(f'<rect x="{x + i * q + 3}" y="{y}" width="{q - 6}" height="{h - 24}" rx="5" fill="{c["panel"]}"/><rect x="{x + i * q + 3}" y="{y + (h - 24) * (1 - travel(rows[k]))}" width="{q - 6}" height="{(h - 24) * travel(rows[k])}" rx="5" fill="{c["accent"]}"/>' for i, k in enumerate(rs)) + words(x + w / 2, y + h - 6, kind, 16)
 
