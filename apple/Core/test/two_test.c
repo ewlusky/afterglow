@@ -68,7 +68,7 @@ static void alike(int sound, int note, int arp, const char *name)
     sel(g, 0); hear(g, 800);
     on(g, 1, note); hear(g, 60);
     if (arp <= 0) { on(g, 2, note + 3); hear(g, 60); off(g, 2, note + 3); }   /* (one note at a time: back to the first) */
-    if (arp >= 0) { glow_post(g, GLOW_PORT_SCREEN, 0, PE_STYLE, 0, 1); hear(g, 100); glow_post(g, GLOW_PORT_SCREEN, 0, PE_STYLE, 0, 2); }   /* (the chord changes its colour as it sounds) */
+    if (arp >= 0) { glow_post(g, GLOW_PORT_SCREEN, 0, PE_STYLE, 0, AGQ_MORE); hear(g, 100); glow_post(g, GLOW_PORT_SCREEN, 0, PE_STYLE, 0, AGQ_DOM7); }   /* (the chord changes its colour as it sounds) */
     a[k] = hear(g, arp > 0 ? 1500 : 200); glow_close(g);
   }
   OK(a[0].e > 1e-4 && a[0].h == a[1].h, "%s sounds the same in the second place as in the first (%08x)", name, a[1].h);
