@@ -209,6 +209,58 @@ final class LettersTests: XCTestCase {
     XCTAssertEqual(stage.jams.packs(stage), [])
   }
 
+  /// And its own second sound, which another letter may not have.
+  func testEveryLetterHasItsOwnSecondSound() throws {
+    guard let (engine, stage) = made() else { return XCTFail("no engine of three views opened") }
+    play(engine, stage, 0.1)
+    lay(engine, stage, .keys, bars: 1)
+    stage.newLetter(1)
+    var p = play(engine, stage, 1.3)
+    let first = p.strips[keys].sound
+    stage.flip(track: keys)
+    stage.setSound(4, track: keys, second: true)
+    stage.setLevel(0.3, track: keys)
+    p = play(engine, stage, 0.1)
+    XCTAssertEqual(p.strips[keys].sound, 4)
+    stage.bring(letter: 0)
+    p = play(engine, stage, 1.2)
+    XCTAssertEqual(p.letters.now, 0)
+    XCTAssertFalse(p.strips[keys].hasSecond)
+    XCTAssertEqual(p.strips[keys].sound, first, "no second one here: the fingers play the first")
+    let kept = stage.jams.kept(stage)
+    XCTAssertNil(kept[0][keys]?.second)
+    XCTAssertEqual(kept[1][keys]?.second, GlowStage.Second(sound: 4, level: 0.3))
+    XCTAssertTrue(stage.jams.sounds(stage).contains(4))
+    XCTAssertEqual(try JSONDecoder().decode(GlowJams.Kept.self, from: JSONEncoder().encode(kept)), kept)
+    stage.jams.wear(nil, stage)
+    p = play(engine, stage, 0.1)
+    stage.jams.wear(kept, stage)
+    p = play(engine, stage, 0.1)
+    XCTAssertEqual(stage.jams.kept(stage), kept)
+    stage.bring(letter: 1)
+    p = play(engine, stage, 1.2)
+    XCTAssertEqual(p.strips[keys].sound, 4)
+    XCTAssertEqual(p.strips[keys].level, 0.3, accuracy: 0.001)
+    // a sound picked in A that comes while the player is at B is A's, and B keeps what it has
+    let b = stage.jams.kept(stage)[1][keys]
+    stage.jams.give(5, pack: "p:late", keys, in: 0, second: true, fresh: true, stage)
+    var now = stage.jams.kept(stage)
+    XCTAssertEqual(now[1][keys], b)
+    XCTAssertEqual(now[0][keys]?.second?.pack, "p:late")
+    XCTAssertEqual(now[0][keys]?.second?.knobs, [0.5, 0.5, 0.5])
+    XCTAssertEqual(now[0][keys]?.second?.level, now[0][keys]?.values[GJ_LEVEL - 1], "as loud as the first one there")
+    p = play(engine, stage, 0.1)
+    XCTAssertEqual(p.strips[keys].sound, 4)
+    stage.bring(letter: 0)
+    p = play(engine, stage, 1.2)
+    XCTAssertEqual(p.strips[keys].sound, 5)
+    // and one that has not come yet is in what the song keeps
+    now = GlowJams.coming("p:soon", keys, in: 1, second: true, fresh: true, now)
+    XCTAssertEqual(now[1][keys]?.second?.pack, "p:soon")
+    XCTAssertEqual(now[1][keys]?.second?.level, 0.3)
+    XCTAssertEqual(now[0][keys]?.second?.pack, "p:late")
+  }
+
   func testWithoutLettersNothingIsOneByItself() {
     guard let engine = made()?.0 else { return XCTFail("no engine of three views opened") }
     engine.set(GS_LOOPS_LETTERS, 0, 0)

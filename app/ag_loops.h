@@ -2184,7 +2184,8 @@ static void lp_rekey(void)                           /* the key moved: the loops
       const int own = s != lk_slot[t] && LETTERS && agp_part_kit ? agp_part_kit(t, s) : -1;   /* (each letter has sounds of its own) */
       if (own < 0 ? kit : own) for (int i = 0; i < k->nl; i++) k->tr0[i] = (int16_t)(k->tr0[i] + by);   /* (drums stay as they are) */
 #ifdef AG_TWO
-      if (kit2) for (int i = 0; i < k->nl; i++) k->tr2[i] = (int16_t)(k->tr2[i] + by);
+      const int own2 = s != lk_slot[t] && LETTERS && agp_part_kit ? agp_part_kit(t | 4, s) : -1;
+      if (own2 < 0 ? kit2 : own2) for (int i = 0; i < k->nl; i++) k->tr2[i] = (int16_t)(k->tr2[i] + by);
 #endif
     }
     if (kit) for (int i = 0; i < hi_n; i++) if (HI[ho[i]].t == t) for (int l = 0; l < AGL_LAYERS; l++) HI[ho[i]].k.tr0[l] = (int16_t)(HI[ho[i]].k.tr0[l] + by);
@@ -2205,7 +2206,7 @@ static void lp_rekey(void)                           /* the key moved: the loops
 #ifdef AG_LOOP_SLOTS
 /* ================================================================ the letters (ag_letters.h) ======================= */
 void (*agp_part_in)(int track, int letter);          /* (the host's: a track is at another letter now, before anything of it is heard) */
-int (*agp_part_kit)(int track, int letter);          /* its sound there is a kit; -1: it has none of its own there */
+int (*agp_part_kit)(int track, int letter);          /* its sound there is a kit (| 4: its second); -1: it has none of its own there */
 #define LT_MOD(a, L) (((a) % (L) + (L)) % (L))
 static int32_t lt_len(void)                          /* how long what goes round is, in units: the block, or the letter's longest loop; 0: nothing does */
 {

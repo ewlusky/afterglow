@@ -273,6 +273,12 @@ struct InstrumentsPanel: View {
         Text(InstrumentsPanel.says(s)).font(.look(14.5, .medium)).foregroundColor(Ink.quiet.color).lineLimit(2)
       }
       Spacer(minLength: 8)
+      // (one that sits nowhere has no words of its own on the stage: its chord pad is here too)
+      if s.kind == .lightpad, model.stage?.seats[s.id] == nil {
+        Button { model.turnOver(-1) } label: { Text("Chord pad") }
+          .buttonStyle(Chip(on: model.turned.contains(-1), size: 14.5, wide: false, padding: 14)).fixedSize()
+          .accessibilityAddTraits(model.turned.contains(-1) ? .isSelected : [])
+      }
       HStack(spacing: 6) {
         ForEach(0..<GlowStage.tracks, id: \.self) { t in
           Button { model.move(s, to: GlowStage.Seat(rawValue: t)) } label: { Text(Seats.name(t)) }

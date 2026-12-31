@@ -104,7 +104,7 @@ static uint32_t mixed(uint32_t a, uint32_t b, double k)   /* k of the way from a
 int glow_grid_at(const glow *g, int view, uint32_t *fill, int *kit)
 {
   const glow_engine *e = glow_vw_(g, view);
-  const int t = glow_view_of_(g, view), n = e->names.g_grid_n(), s = (int)e->g_get(GS_SOUND, t), key = (int)e->g_get(GS_KEY, 0);
+  const int t = glow_view_of_(g, view), n = e->names.g_grid_n(), s = (int)e->g_get(GS_NOW_SOUND, t), key = (int)e->g_get(GS_KEY, 0);
   const int is_kit = n == 4;                          /* (a kit's grid is the engine's 4 x 4, as it plays it) */
   const uint32_t a = e->names.g_sound_col(s, 0), b = e->names.g_sound_col(s, 1);
   for (int y = 0; y < n; y++) for (int x = 0; x < n; x++) {
@@ -266,7 +266,7 @@ static void pad_paint(glow_pad *p, int tracks)
   for (int i = 0; i < 25; i++) w[i] = 0;
   for (int r = 0; r < n; r++) for (int c = 0; c < n; c++) w[(n - 1 - r) * n + c] = AGRID_OWN | fill[r * n + c];
   if (!kit) {
-    uint32_t col = p->e->names.g_sound_col((int)p->e->g_get(GS_SOUND, t), 0) & 0xFFFFFFu;
+    uint32_t col = p->e->names.g_sound_col((int)p->e->g_get(GS_NOW_SOUND, t), 0) & 0xFFFFFFu;
     p->e->g_pad_colours(GLOW_GRID_ROOT, col ? col : 0xFFBA41u, GLOW_GRID_OUT);
   }
   p->e->g_pad_screen(n * n, sweep);
@@ -827,7 +827,7 @@ static void lights_paint(glow_keys *k, int t, int s, int kit, int key)
     pal[1] = GLOW_GRID_ROOT;
     for (int i = 1; i < 12; i++) pal[1 + i] = mixed(a, b, (double)i / 12.0);   /* (as the grid: glow_grid) */
   }
-  for (int i = 0; i < 4; i++) pal[KL_TRACK + i] = mixed(e->names.g_sound_col((int)e->g_get(GS_SOUND, i), 0), 0xFFFFFFu, 0.25);
+  for (int i = 0; i < 4; i++) pal[KL_TRACK + i] = mixed(e->names.g_sound_col((int)e->g_get(GS_NOW_SOUND, i), 0), 0xFFFFFFu, 0.25);
   for (int n = 0; n < 128; n++) {
     if (kit) rest[n] = (uint8_t)(1 + ((n - 36) & 15));
     else if (e->names.g_in_scale(n)) rest[n] = (uint8_t)(1 + ((n - key) % 12 + 12) % 12);
@@ -837,7 +837,7 @@ static void lights_paint(glow_keys *k, int t, int s, int kit, int key)
   for (int i = 0; i < voices; i++, v += GLOW_SNAP_VOICE) {
     const int vt = (int)v[0], level = lit(v[5]);
     if (vt < 0 || vt > 3 || !level) continue;
-    if (kit != e->names.g_sound_is_kit((int)e->g_get(GS_SOUND, vt)) || (kit && vt != t)) continue;   /* (drums say nothing on
+    if (kit != e->names.g_sound_is_kit((int)e->g_get(GS_NOW_SOUND, vt)) || (kit && vt != t)) continue;   /* (drums say nothing on
                                                                                                           a scale's keys) */
     const int note = (int)v[1] - (kit ? 0 : 12 * glow_oct_(k->g, vt));   /* (the key that plays it: its own track's octave
                                                                             is added to a key, as agp_note_pos takes it off) */
@@ -936,7 +936,7 @@ int glow_keys_tick(glow_keys *k, uint32_t ms)
     static const uint8_t SCALE[19] = { 0, 1, 7, 8, 10, 2, 4, 5, 6, 18, 9, 11, 12, 3, 13, 14, 15, 16, 17 }, BEND[6] = { 48, 2, 12, 24, 48, 96 };
     keys_awake(k, ms);
     const glow_engine *e = k->e;
-    const int t = k->track >= 0 ? k->track : glow_view_(k->g), s = (int)e->g_get(GS_SOUND, t), kit = e->names.g_sound_is_kit(s);
+    const int t = k->track >= 0 ? k->track : glow_view_(k->g), s = (int)e->g_get(GS_NOW_SOUND, t), kit = e->names.g_sound_is_kit(s);
     const int sc = (int)e->g_get(GS_SCALE, 0), key = (int)e->g_get(GS_KEY, 0), b = glow_bend_(k->g);
     keys_want(k, K_MIDI, glow_mpe_(k->g) == 2 ? 2 : 1, ms);
     keys_want(k, K_BEND, BEND[b >= 0 && b < 6 ? b : 0], ms);

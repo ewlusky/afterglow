@@ -193,6 +193,11 @@ public final class GlowStage {
     /// The touch layout its surface on the screen shows (GlowTouch's number: `GlowTouch.name`); -1 until that
     /// surface has been asked for (`surface(of:)`), and for the fourth track.
     public var layout = -1
+    /// It has a second sound; the fingers play that one now, and `sound`, `name`, `kit`, `colour`, `level` and `pan` are its.
+    public var hasSecond = false
+    public var second = false
+    /// A person is at the second place, which is empty yet when `hasSecond` is not so.
+    public var atSecond = false
   }
 
   public struct Picture: Equatable {
@@ -351,6 +356,27 @@ public final class GlowStage {
   /// that has the library decodes these after a launch and gives each to `setSound` again.
   public private(set) var packSounds: [String]
 
+  /// A player's second sound, beside its first: with knobs, a level and a place between the speakers of its own. What the fingers
+  /// hold and what the loops play stays with the sound it began in.
+  public struct Second: Codable, Equatable {
+    /// A built-in sound's number; -1: it is a pack's, by its id.
+    public var sound: Int
+    public var pack: String
+    public var level: Float
+    public var pan: Float
+    public var knobs: [Float]
+    public init(sound: Int, pack: String = "", level: Float = 0.8, pan: Float = 0, knobs: [Float] = [0.5, 0.5, 0.5]) {
+      (self.sound, self.pack, self.level, self.pan, self.knobs) = (sound, pack, level, pan, knobs)
+    }
+    func sane(_ engine: GlowEngine) -> Bool {
+      (pack.isEmpty ? engine.isOwn(sound: sound) : sound == -1) && knobs.count == 3 && (knobs + [level, pan]).allSatisfy { $0.isFinite && abs($0) <= 1 }
+    }
+  }
+  /// Each player's second sound by its number or its pack's id; the engine has the rest of it.
+  private var seconds = [(sound: Int, pack: String)?](repeating: nil, count: GlowStage.tracks)
+  /// The place each player is at: true, the second.
+  public private(set) var atSecond = [Bool](repeating: false, count: GlowStage.tracks)
+
   /// What each player has in each letter of the loops (GlowLoops.swift).
   public let jams = GlowJams()
 
@@ -387,6 +413,7 @@ public final class GlowStage {
     static let muted = "stage.muted.v1"
     static let sounds = "stage.sounds.v1"
     static let packs = "stage.packs.v1"
+    static let seconds = "stage.seconds.v1"
   }
 
   /// The player's events (app/ag_play.h PE_*): the numbers are generated (apple/tools/hubgen.py -> GlowHub.gen.swift).
@@ -436,6 +463,8 @@ public final class GlowStage {
       engine.set(GS_PAN, track, pans[track])
       engine.set(GS_MUTE, track, muted[track] ? 1 : 0)
     }
+    let keptSeconds = keep?.data(forKey: Keys.seconds).flatMap { try? JSONDecoder().decode([Second?].self, from: $0) } ?? []
+    for track in 0..<n { put(second: track < keptSeconds.count ? keptSeconds[track] : nil, track: track) }
     for seat in Seat.allCases { engine.source(GlowStage.surface(seat), track: seat.rawValue) }
     engine.select(track: selected)
   }
@@ -590,16 +619,25 @@ public final class GlowStage {
 
   // MARK: the mixer and the sounds
 
-  public func setLevel(_ level: Float, track: Int) {
+  /// `second`: of its second sound, or of its first; nil: of the one that is up.
+  public func setLevel(_ level: Float, track: Int, second: Bool? = nil) {
     guard track >= 0 && track < GlowStage.tracks else { return }
+    if second ?? isUp(track) {
+      engine.set(GS_TWO_LEVEL, track, max(0, min(1, level)))
+      return keepSeconds()
+    }
     levels[track] = max(0, min(1, level))
     engine.set(GS_LEVEL, track, levels[track])
     keep?.set(levels.map { Double($0) }, forKey: Keys.levels)
   }
 
   /// A track between the two speakers: -1 left, 0 the middle, 1 right.
-  public func setPan(_ pan: Float, track: Int) {
+  public func setPan(_ pan: Float, track: Int, second: Bool? = nil) {
     guard track >= 0 && track < GlowStage.tracks else { return }
+    if second ?? isUp(track) {
+      engine.set(GS_TWO_PAN, track, max(-1, min(1, pan)))
+      return keepSeconds()
+    }
     pans[track] = max(-1, min(1, pan))
     engine.set(GS_PAN, track, pans[track])
     keep?.set(pans.map { Double($0) }, forKey: Keys.pans)
@@ -613,9 +651,21 @@ public final class GlowStage {
   }
 
   /// A sound onto a track (the engine's number for it); the notes the track holds let go, as on the pages. `pack`:
-  /// the pack sound's id when it is a person's own, so that it can be found again after a launch.
-  public func setSound(_ sound: Int, track: Int, pack: String = "") {
+  /// the pack sound's id when it is a person's own, so that it can be found again after a launch. `second`: in its second place,
+  /// where one that comes new is as loud as the first and stands where that does.
+  public func setSound(_ sound: Int, track: Int, pack: String = "", second: Bool = false) {
     guard track >= 0 && track < GlowStage.tracks else { return }
+    if second {
+      if seconds[track] == nil {
+        engine.set(GS_TWO_LEVEL, track, levels[track])
+        engine.set(GS_TWO_PAN, track, pans[track])
+        for i in 0..<3 { engine.set(GS_TWO_MACRO, track | i << 2, 0.5) }
+      }
+      seconds[track] = engine.isOwn(sound: sound) ? (sound: sound, pack: "") : (sound: -1, pack: pack)
+      engine.set(GS_TWO_SOUND, track, Float(sound))
+      engine.post(.screen, Event.trackOff, track | 4, 0)
+      return keepSeconds()
+    }
     engine.set(GS_SOUND, track, Float(sound))
     engine.post(.screen, Event.trackOff, track, 0)
     if engine.isOwn(sound: sound) {
@@ -629,6 +679,61 @@ public final class GlowStage {
     keepSounds()
   }
 
+  // MARK: a player's second sound
+
+  /// The fingers play its second sound now. (Not while that is a pack's which is still on its way.)
+  public func isUp(_ track: Int) -> Bool { atSecond[track] && engine.get(GS_TWO_SOUND, track) >= 0 }
+  /// It has one, though it may be on its way.
+  public func hasSecond(_ track: Int) -> Bool { track >= 0 && track < GlowStage.tracks && seconds[track] != nil }
+  /// The id of the pack sound in one of its places, "" for none.
+  public func pack(_ track: Int, second: Bool) -> String { second ? seconds[track]?.pack ?? "" : packSounds[track] }
+  public func second(_ t: Int) -> Second? {
+    seconds[t].map { s in
+      Second(sound: s.sound, pack: s.pack, level: engine.get(GS_TWO_LEVEL, t), pan: engine.get(GS_TWO_PAN, t), knobs: (0..<3).map { engine.get(GS_TWO_MACRO, t | $0 << 2) })
+    }
+  }
+
+  /// To its other place, or to the one that is said. Notes that are held, and what the loops play, go on as they are.
+  public func flip(track: Int, toSecond: Bool? = nil) {
+    guard track >= 0 && track < GlowStage.tracks else { return }
+    atSecond[track] = toSecond ?? !atSecond[track]
+    engine.set(GS_TWO, track, atSecond[track] ? 1 : 0)
+  }
+
+  /// One that was taken out, back into the place it left (a pack's: its slot is the app's to fill, as after a launch).
+  public func putBack(_ s: Second, track: Int) {
+    guard track >= 0 && track < GlowStage.tracks, !hasSecond(track) else { return }
+    put(second: s, track: track)
+    keepSeconds()
+  }
+  /// Its second place is empty again. What its loops had there plays in the first sound.
+  public func takeOutSecond(track: Int) {
+    guard hasSecond(track) else { return }
+    flip(track: track, toSecond: false)
+    put(second: nil, track: track)
+    keepSeconds()
+  }
+
+  /// A pack's plays once the app gives it to `setSound`.
+  private func put(second s: Second?, track t: Int) {
+    let s = s.flatMap { $0.sane(engine) ? $0 : nil }
+    seconds[t] = s.map { (sound: $0.sound, pack: $0.pack) }
+    if let s = s {
+      engine.set(GS_TWO_LEVEL, t, max(0, s.level))
+      engine.set(GS_TWO_PAN, t, s.pan)
+      for i in 0..<3 { engine.set(GS_TWO_MACRO, t | i << 2, max(0, s.knobs[i])) }
+    }
+    engine.set(GS_TWO_SOUND, t, Float(s?.sound ?? -1))
+    engine.post(.screen, Event.trackOff, t | 4, 0)
+  }
+
+  /// What the second sounds are like is kept: also for whoever turned one's knobs on the engine.
+  public func keepSeconds() {
+    guard let keep = keep else { return }
+    let all = (0..<GlowStage.tracks).map { second($0) }
+    if all.allSatisfy({ $0 == nil }) { keep.removeObject(forKey: Keys.seconds) } else if let data = try? JSONEncoder().encode(all) { keep.set(data, forKey: Keys.seconds) }
+  }
+
   // MARK: a song's players
 
   /// What a song keeps of a stage: each track's sound and its place in the mixer. (Who sits where is not the song's.)
@@ -639,9 +744,11 @@ public final class GlowStage {
     public var levels: [Float]
     public var pans: [Float]
     public var muted: [Bool]
+    /// The second sounds; nil: no player has one, as in a song from before there were any.
+    public var seconds: [Second?]?
 
-    init(sounds: [Int], packs: [String], levels: [Float], pans: [Float], muted: [Bool]) {
-      (self.sounds, self.packs, self.levels, self.pans, self.muted) = (sounds, packs, levels, pans, muted)
+    init(sounds: [Int], packs: [String], levels: [Float], pans: [Float], muted: [Bool], seconds: [Second?]? = nil) {
+      (self.sounds, self.packs, self.levels, self.pans, self.muted, self.seconds) = (sounds, packs, levels, pans, muted, seconds)
     }
 
     /// (without its sounds it is none; anything else that is missing is as in a new song: `wear`)
@@ -652,13 +759,17 @@ public final class GlowStage {
       levels = try c.decodeIfPresent([Float].self, forKey: .levels) ?? []
       pans = try c.decodeIfPresent([Float].self, forKey: .pans) ?? []
       muted = try c.decodeIfPresent([Bool].self, forKey: .muted) ?? []
+      seconds = try? c.decodeIfPresent([Second?].self, forKey: .seconds)
     }
 
-    private enum CodingKeys: String, CodingKey { case sounds, packs, levels, pans, muted }
+    private enum CodingKeys: String, CodingKey { case sounds, packs, levels, pans, muted, seconds }
   }
 
   /// What a song has of this stage now.
-  public var kept: Kept { Kept(sounds: builtIn, packs: packSounds, levels: levels, pans: pans, muted: muted) }
+  public var kept: Kept {
+    let two = (0..<GlowStage.tracks).map { second($0) }
+    return Kept(sounds: builtIn, packs: packSounds, levels: levels, pans: pans, muted: muted, seconds: two.allSatisfy { $0 == nil } ? nil : two)
+  }
 
   /// What a new song has: a stage as it comes.
   public var fresh: Kept {
@@ -678,22 +789,27 @@ public final class GlowStage {
     for track in 0..<n {
       engine.set(GS_SOUND, track, Float(builtIn[track]))
       engine.post(.screen, Event.trackOff, track, 0)
+      // (it opens at the first)
+      flip(track: track, toSecond: false)
+      put(second: song.seconds.flatMap { track < $0.count ? $0[track] : nil }, track: track)
     }
     keepSounds()
-    for (track, level) in each(song.levels, new.levels, { $0.isFinite }).enumerated() { setLevel(level, track: track) }
-    for (track, pan) in each(song.pans, new.pans, { $0.isFinite }).enumerated() { setPan(pan, track: track) }
+    keepSeconds()
+    for (track, level) in each(song.levels, new.levels, { $0.isFinite }).enumerated() { setLevel(level, track: track, second: false) }
+    for (track, pan) in each(song.pans, new.pans, { $0.isFinite }).enumerated() { setPan(pan, track: track, second: false) }
     for (track, on) in each(song.muted, new.muted).enumerated() { setMuted(on, track: track) }
   }
 
   /// A player is at another letter of the loops: its sound and its place in the mixer are what it has there. (The engine has them
   /// already: GlowJams.)
-  func wears(_ t: Int, sound: Int, pack: String, level: Float, pan: Float) {
-    (builtIn[t], packSounds[t], levels[t], pans[t]) = (sound, pack, level, pan)
+  func wears(_ t: Int, sound: Int, pack: String, level: Float, pan: Float, second: (sound: Int, pack: String)?) {
+    (builtIn[t], packSounds[t], levels[t], pans[t], seconds[t]) = (sound, pack, level, pan, second)
     keepSounds()
+    keepSeconds()
     keep?.set(levels.map { Double($0) }, forKey: Keys.levels)
     keep?.set(pans.map { Double($0) }, forKey: Keys.pans)
   }
-  func has(_ t: Int) -> (sound: Int, pack: String) { (builtIn[t], packSounds[t]) }
+  func has(_ t: Int) -> (sound: Int, pack: String, second: (sound: Int, pack: String)?) { (builtIn[t], packSounds[t], seconds[t]) }
 
   private func keepSounds() {
     keep?.set(builtIn, forKey: Keys.sounds)
@@ -896,15 +1012,16 @@ public final class GlowStage {
     let n = GlowStage.tracks
     var strips = (0..<n).map { Strip(track: $0) }
     for t in 0..<n {
-      let sound = Int(engine.get(GS_SOUND, t))
+      let sound = Int(engine.get(GS_NOW_SOUND, t)), up = isUp(t)
       let grid = engine.grid(track: t)
       strips[t].title = Seat(rawValue: t)?.title ?? GlowStage.extra
       strips[t].sound = sound
       strips[t].name = engine.soundName(sound)
       strips[t].kit = grid.kit
       strips[t].colour = engine.soundColour(sound, 0)
-      strips[t].level = levels[t]
-      strips[t].pan = pans[t]
+      strips[t].level = up ? engine.get(GS_TWO_LEVEL, t) : levels[t]
+      strips[t].pan = up ? engine.get(GS_TWO_PAN, t) : pans[t]
+      (strips[t].hasSecond, strips[t].second, strips[t].atSecond) = (hasSecond(t), up, atSecond[t])
       strips[t].muted = muted[t]
       strips[t].side = grid.side
       strips[t].fills = grid.fills
