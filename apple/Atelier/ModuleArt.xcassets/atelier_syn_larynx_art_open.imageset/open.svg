@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="140 225 380 195">
+  <defs>
+    <radialGradient id="cavity" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#050203"/>
+      <stop offset="1" stop-color="#170a10"/>
+    </radialGradient>
+  </defs>
+  <ellipse cx="330" cy="320" rx="180" ry="75" fill="url(#cavity)" stroke="#6e2a38" stroke-width="3"/>
+  <path d="M196 306 Q212 298 228 303" fill="none" stroke="#e8c9ad" stroke-width="3" stroke-linecap="round" opacity="0.6"/>
+  <path d="M464 306 Q448 298 432 303" fill="none" stroke="#e8c9ad" stroke-width="3" stroke-linecap="round" opacity="0.6"/>
+  <path d="M152 314 Q245 238 330 236 Q415 238 508 314" fill="none" stroke="#7d3341" stroke-width="11" stroke-linecap="round"/>
+  <path d="M170 332 Q255 404 330 406 Q405 404 490 332" fill="none" stroke="#6e2a38" stroke-width="12" stroke-linecap="round"/>
+</svg>

@@ -1,4 +1,4 @@
-# atelier.eff.model-delay - Echo Machine (module spec, version 1)
+# atelier.eff.model-delay - Echo Machine (module spec, version 2)
 
 Effect, family `echo`. MIT, Copyright (c) 2026 Evan (ewlusky). C11 with the standard library only; no samples, no
 presets of anyone's. It grew out of the effect rack of TROPIC, part of Solstice (MIT, Copyright (c) 2026 Ahmed Sabbour).
@@ -41,6 +41,22 @@ slower clock and fewer bits, Tape has emphasis, a soft tape and a few cents of w
 - Swoop: the place moves by `far / (sr 0.02 60^slew)` a frame, at most 0.6.
 - Rows walk to their new value in about 20 ms, worked out once in 32 frames. Output is held within 15.999; what is not a number counts as 0.
 - AGM_QUIET empties everything.
+
+## Face
+
+A corridor of ten gates. The first lights with what you play, each next one with the echo after it, so the light walks away as long as an echo takes and
+gets dimmer as the echoes do. Left and right halves light by themselves: Ping Pong goes from side to side. Each machine has a corridor of its own.
+A finger in the corridor sets Length L (across) and Feedback (up). What `src/face.h` writes into `io->view`, after the wave (0 to 63) and the loudness (64):
+
+| view | what |
+|---|---|
+| 65 to 74, 75 to 84 | gates 1 to 10, left half and right half, while the machine is Clean |
+| 85 to 104, 105 to 124 | the same for Digital and for Tape |
+
+It follows the loudness only (steps of 5 ms, 36 KB of memory), with the lengths, Feedback, Crossover, Mix and Step Back as they stand; Tone and the tape's
+curve do not dim it.
+
+The pictures were modelled and rendered for this module (Blender). Nothing in `src/face.h` is read by the sound: the output of every sound is the same, sample for sample, as in version 1.
 
 ## Changes
 

@@ -1,4 +1,4 @@
-# atelier.eff.bitcrusher — Bitcrusher (module spec, version 2)
+# atelier.eff.bitcrusher — Bitcrusher (module spec, version 3)
 
 - **Kind:** effect (sound input -> sound output), family `dirt`.
 - **Folder:** `modules/atelier.eff.bitcrusher/` (`module.json`, `sounds.json`, `SPEC.md`,
@@ -82,6 +82,20 @@ Notes:
 - **Look:** dark green/charcoal with lime accent; own `art/face.svg` and `art/emblem.svg`. The four
   new knobs are on the panel page "Grain", not on the drawn face.
 - `loadQ8 = 12` is a guess: the tone filter and the clocks now run every frame. Measure on the iPad.
+
+## Face
+
+A cat on a roof at night. Reduce makes the picture out of bigger and bigger blocks and Crush out of fewer and fewer colours, as they do with the sound, and
+Mix brings the clear picture back. The windows of the town light up with what comes out, the lowest tones on the left. A finger on the picture sets Reduce
+(across) and Crush (up). What `src/face.h` writes into `io->view`, after the wave (0 to 63) and the loudness (64):
+
+| view | what |
+|---|---|
+| 65 to 88 | the picture in six sizes of blocks by four depths of colour (sizes run slower): how much of each is seen. They add up to 1, so at most four are |
+| 89 to 97 | nine parts of the town: how brightly their windows burn |
+
+The pictures were made for this module (drawn by a program; dials and frames modelled and rendered in Blender). Nothing in `src/face.h` is read by the sound:
+the output of every sound is the same, sample for sample, as in version 2.
 
 ## Changes, 31 Dec 2026
 

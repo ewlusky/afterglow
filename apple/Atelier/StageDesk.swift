@@ -38,9 +38,11 @@ final class StageDesk: ObservableObject {
   @Published private(set) var chainBefore: (chain: Int, id: String, all: EffectChains, knobs: [String: [String: Double]], cables: Cables)?
   @Published private(set) var cables = Cables.kept(in: .standard) ?? Cables()
   /// The open face is turned over, to where the cables go in.
-  @Published var faceBack = false
+  @Published var faceBack = false { didSet { if faceBack { faceKnobs = false } } }
+  /// The open face makes room for the pages with every knob.
+  @Published var faceKnobs = false { didSet { if faceKnobs { faceBack = false } } }
   /// The synth's own face lies over all.
-  @Published var synthFace = false { didSet { if !synthFace { (placeOpen, faceBack) = (nil, false) } } }
+  @Published var synthFace = false { didSet { if !synthFace { (placeOpen, faceBack, faceKnobs) = (nil, false, false) } } }
   /// The face that is open is that of the effect in this place; nil: of the sound of the player in front.
   @Published private(set) var placeOpen: Int?
   /// What a new song has of them.

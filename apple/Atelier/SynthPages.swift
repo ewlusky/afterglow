@@ -10,6 +10,8 @@ import GlowKit
 struct SynthScreen: Equatable {
   /// The least room of a knob with its words.
   static let cell = (width: 104.0, height: 134.0)
+  /// The height of the pages' names over them, with the gap below.
+  static let tabs = 50.0
 
   let title: String
   /// What stands beside each other, line by line. Steps have a line to themselves.
@@ -27,4 +29,12 @@ struct SynthScreen: Equatable {
       }
     }
   }
+}
+
+/// What an open module shows (SynthFacePage): the face its maker drew, all its knobs, or its back with the cables.
+enum OpenSide: Equatable {
+  case face, knobs, back
+
+  /// A module without a face shows its knobs.
+  static func shown(face: Bool, knobs: Bool, back: Bool) -> OpenSide { back ? .back : knobs || !face ? .knobs : .face }
 }
