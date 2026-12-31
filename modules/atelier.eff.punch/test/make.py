@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Writes module.json, sounds.json and art/ of the punch-ins: the sixteen pads stand in one list here, and the Lightpad's squares, the
-drawing and the picture that lights each pad are made from it. Run it after a change; `make.py --check` says whether the files are its own."""
+"""Writes module.json and sounds.json of the punch-ins: the sixteen pads stand in one list here, and the Lightpad's squares and what lies on
+the face are made from it. (The shapes carved in the pads are the list's last column; the pictures in art/ were rendered from it.) Run it after a change; `make.py --check` says whether the files are its own."""
 import json, math, os, sys
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -32,9 +32,6 @@ SOUNDS = [
     ('Dub Hands', dict(flick=1, again=0.8, time=2, edge=0.6, grit=0.25)), ('Broken Radio', dict(grit=0.7, crush=1, edge=0.75, dice=6)),
     ('Underneath', dict(mix=0.55, tight=0.4, flick=0.3)), ('Loose Dice', dict(dice=10, touch=0.7, tight=0.2)), ('On the Bar', dict(stay=2)), ('Leave It On', dict(stay=3, mix=0.8)),
 ]
-W, H, X, Y, C, R, G = 1000, 620, 24, 24, 146, 137, 8        # the drawing: the pads' corner, one pad's size, the gap
-
-
 def square(i):
     r, c = divmod(i, 5)
     if r == 0: return [dict(row='dice', **{'as': 'knob'}), dict(row='tight', **{'as': 'knob'}), dict(row='climb', **{'as': 'knob'}), dict(row='grit', **{'as': 'knob'}), dict(row='mix', **{'as': 'knob'})][c]
@@ -43,21 +40,33 @@ def square(i):
     return {'as': 'note', 'note': 36 + p, 'name': PADS[p][0]}
 
 
-def place(p): return X + (p % 4) * (C + G), Y + (3 - p // 4) * (R + G)
+def place(p): return 30 + 150 * (p % 4), 28 + 148 * (3 - p // 4)              # a pad's corner on the drawing, 142 by 140
+
+
+def face():
+    """Everything that moves on art/slab.jpg. The pictures were rendered elsewhere; this only places them."""
+    items = []; put = items.append
+    def pic(f, x, y, w, h, **k): put({'as': 'picture', 'file': f'art/{f}.png', 'x': x, 'y': y, 'w': w, 'h': h, **k})
+    def num(row, x, y, w, h, size, color): put({'as': 'value', 'row': row, 'x': x, 'y': y, 'w': w, 'h': h, 'size': size, 'align': 'center', 'color': color})
+    lit = {'move': 'show', 'to': 1, 'blend': 'add'}
+    for p in range(16): x, y = place(p); pic(f'pad-{p + 1:02d}', x - 30, y - 28, 202, 196, by=p, **lit)
+    for p in range(16): pic(f'glow-{p + 1:02d}', 686, 27, 250, 250, by=p, **lit)
+    pic('heart', 711, 52, 200, 200, by=81, **lit)
+    put({'as': 'curve', 'view': [16, 64], 'x': 693, 'y': 34, 'w': 236, 'h': 236, 'color': '#ffc23d', 'draw': 'ring', 'line': 3, 'glow': True, 'blend': 'add'})
+    pic('hand', 686, 27, 250, 250, by=80, move='turn', to=360, blend='add')
+    caps = [('tight', 701, 452), ('climb', 811, 452), ('touch', 921, 452), ('grit', 701, 563), ('flick', 811, 563), ('mix', 921, 563)]
+    for r, x, y in caps:
+        pic('cap-' + r, x - 55, y - 55, 110, 110, row=r, **lit); pic('notch', x - 50, y - 50, 100, 100, row=r, move='turn', to=270); num(r, x - 34, y - 15, 68, 30, 18, '#fffaf0')
+    for r, x, size in (('stay', 646, 17), ('dice', 816, 24)): num(r, x, 312, 160, 32, size, '#ffd27a'); put({'as': 'choice', 'row': r, 'x': x, 'y': 296, 'w': 160, 'h': 88, 'style': 'none'})
+    for r, x, y in caps: put({'as': 'knob', 'row': r, 'x': x - 55, 'y': y - (52 if y < 500 else 47), 'w': 110, 'h': 111, 'style': 'none'})
+    for p in range(16): x, y = place(p); put({'as': 'pad', 'note': 36 + p, 'name': PADS[p][0], 'style': 'none', 'x': x - 3, 'y': y - 3, 'w': 148, 'h': 146})
+    return items
 
 
 def module():
-    k = lambda row, x, y, s=100: {'as': 'knob', 'row': row, 'x': x, 'y': y, 'w': s, 'h': s}
-    items = [{'as': 'picture', 'file': 'art/veil.svg', 'x': place(p)[0], 'y': place(p)[1], 'w': C, 'h': R, 'by': p, 'move': 'fade', 'to': 0} for p in range(16)]
-    for p in range(16):
-        x, y = place(p); items += [{'as': 'pad', 'note': 36 + p, 'name': PADS[p][0], 'style': 'none', 'x': x, 'y': y, 'w': C, 'h': R},
-                                   {'as': 'text', 'text': PADS[p][0], 'size': 20, 'color': '#fff8ea', 'x': x + 14, 'y': y + R - 36, 'w': C - 20, 'h': 28}]
-    items += [{'as': 'curve', 'view': [16, 64], 'x': 668, 'y': 40, 'w': 308, 'h': 90, 'color': '#ffd04a'},
-              {'as': 'choice', 'row': 'stay', 'x': 668, 'y': 160, 'w': 308, 'h': 62}, {'as': 'choice', 'row': 'dice', 'x': 668, 'y': 238, 'w': 308, 'h': 62},
-              k('tight', 668, 326), k('climb', 772, 326), k('touch', 876, 326), k('grit', 668, 466), k('flick', 772, 466), k('mix', 876, 466)]
     K = lambda *r: [{'as': 'choice' if x in ('stay', 'dice', 'time') else 'knob', 'row': x} for x in r]
     return {
-        'id': 'atelier.eff.punch', 'kind': 'effect', 'family': 'motion', 'name': 'Punch-ins', 'version': 1,
+        'id': 'atelier.eff.punch', 'kind': 'effect', 'family': 'motion', 'name': 'Punch-ins', 'version': 2,
         'about': 'Sixteen pads that roll, stop, turn and scatter whatever is playing, and let go in time.',
         'tags': ['live', 'performance', 'stutter', 'tape', 'glitch', 'remix'], 'caps': {'abi': 1, 'loadQ8': 14, 'loadFrom': 'guess'}, 'rows': ROWS,
         'ports': [{'key': 'in', 'name': 'In', 'kind': 'sound', 'dir': 'in'}, {'key': 'pads', 'name': 'Pads', 'kind': 'notes', 'dir': 'in'}, {'key': 'out', 'name': 'Out', 'kind': 'sound', 'dir': 'out'},
@@ -67,24 +76,10 @@ def module():
             {'name': 'Echo', 'sections': [{'name': 'Echo', 'items': K('time', 'again')}, {'name': 'Filter and Crush', 'items': K('edge', 'crush')}]}],
             'lightpad': {'as': 'squares', 'squares': [square(i) for i in range(25)]},
             'pencil': {'tilt': {'row': 'grit', 'amount': 0.6}, 'roll': {'row': 'climb', 'amount': 0.5}, 'assign': True}},
-        'look': {'colors': {'back': '#100b20', 'panel': '#1e1636', 'ink': '#fff3df', 'accent': '#ff6f7d', 'glow': '#ffd04a'}, 'knob': 'arc', 'letters': 'round',
-                 'face': {'height': H, 'art': 'art/face.svg', 'items': items}},
+        'look': {'colors': {'back': '#0b0816', 'panel': '#1c1530', 'ink': '#fff3df', 'accent': '#ff6f7d', 'glow': '#ffc23d'}, 'knob': 'dot', 'letters': 'round',
+                 'face': {'height': 640, 'art': 'art/slab.jpg', 'items': face()}},
         'phrase': [{'at': a, 'len': n, 'note': 36 + p, 'strike': 0.7, 'press': f} for a, n, p, f in
                    [(1, 1, 0, 0.1), (2, 1, 0, 0.6), (3.5, 0.5, 5, 0), (4, 1, 9, 0.4), (5, 1, 8, 0.5), (6, 2, 3, 0), (8.5, 1.5, 10, 0.4), (10, 1, 13, 0.8), (11, 1, 14, 0.7), (12, 1, 15, 0.8), (14, 2, 4, 0)]]}
-
-
-def art():
-    d, s = [], []
-    for p, (name, foot, head, f) in enumerate(PADS):
-        x, y = place(p)
-        d.append(f'<linearGradient id="g{p}" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="{foot}"/><stop offset="1" stop-color="{head}"/></linearGradient>')
-        s.append(f'<rect x="{x}" y="{y}" width="{C}" height="{R}" rx="16" fill="url(#g{p})"/><path d="M{x} {y + R - 40}c{C * .3:.0f} -16 {C * .6:.0f} 14 {C} -4v28q0 16 -16 16h{-(C - 32)}q-16 0 -16 -16z" fill="#100b20" opacity=".34"/>')   # (a hill of paper to stand the name on)
-        for k in range(4):                                   # four strings, each a little calmer than the one in front
-            pts = ' '.join(f'{x + 12 + (C - 24) * i / 48:.1f},{y + 42 + k * 16 - (28 - 6 * k) * f(min(.9999, i / 48)):.1f}' for i in range(49))
-            s.append(f'<polyline points="{pts}" fill="none" stroke="#fff8ea" stroke-width="{2.4 - .4 * k:.1f}" stroke-linejoin="round" opacity="{.95 - .2 * k:.2f}"/>')
-    face = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}"><defs><radialGradient id="b" cx=".3" cy="0" r="1.2"><stop offset="0" stop-color="#2b1c4d"/><stop offset="1" stop-color="#100b20"/></radialGradient>' + ''.join(d) + \
-        f'</defs><rect width="{W}" height="{H}" fill="url(#b)"/>' + ''.join(s) + '<rect x="656" y="24" width="332" height="118" rx="16" fill="#1e1636"/><rect x="656" y="150" width="332" height="160" rx="16" fill="#1e1636"/><rect x="656" y="318" width="332" height="278" rx="16" fill="#1e1636"/></svg>\n'
-    return {'art/face.svg': face, 'art/veil.svg': f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {C} {R}"><rect width="{C}" height="{R}" rx="16" fill="#100b20" opacity=".45"/></svg>\n'}
 
 
 def neat(m):                                                 # one row, item or square to a line
@@ -100,7 +95,7 @@ def neat(m):                                                 # one row, item or 
     return w(flat, 0) + '\n'
 
 
-files = {'module.json': neat(module()), 'sounds.json': neat({'sounds': [{'name': n, 'family': 'motion', 'knobs': k} for n, k in SOUNDS]}), **art()}
+files = {'module.json': neat(module()), 'sounds.json': neat({'sounds': [{'name': n, 'family': 'motion', 'knobs': k} for n, k in SOUNDS]})}
 bad = 0
 for name, text in files.items():
     path = os.path.join(HERE, name)
