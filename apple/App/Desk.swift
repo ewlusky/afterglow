@@ -101,6 +101,8 @@ final class Desk: ObservableObject {
       self?.pads?.wake()
       self?.strip?.wake()
     }
+    // (the lit surfaces, and the line's words, go by the clock; the screens round them do not)
+    app.live.onBeat = { [weak self] in self?.speak() }
     app.onRelease = { [weak self] in
       self?.stopShowing()
       self?.pads?.releaseAll()

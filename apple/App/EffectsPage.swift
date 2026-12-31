@@ -43,22 +43,24 @@ struct EffectsHead: View {
   var body: some View {
     let i = desk.card
     HStack(spacing: 4) {
-      Menu {
-        if let engine = app.engine {
-          ForEach(0..<Effects.count, id: \.self) { k in
-            Way(words: "\(Said.name(Effects.name(k, engine))): \(Effects.says(k).lowercased())", on: desk.extras.cards[i].kind == k) { desk.change(card: i, to: k) }
+      Steady(key: [i, desk.extras.cards[i].kind, app.engine == nil ? 0 : 1]) {
+        Menu {
+          if let engine = app.engine {
+            ForEach(0..<Effects.count, id: \.self) { k in
+              Way(words: "\(Said.name(Effects.name(k, engine))): \(Effects.says(k).lowercased())", on: desk.extras.cards[i].kind == k) { desk.change(card: i, to: k) }
+            }
           }
+        } label: {
+          HStack(alignment: .firstTextBaseline, spacing: 7) {
+            Text(desk.effect(i)).font(.look(30, .title)).tracking(-0.4).minimumScaleFactor(0.55).foregroundColor(Ink.cream.color)
+            Image(systemName: "chevron.down").font(.system(size: 15, weight: .bold)).foregroundColor(Ink.quiet.color)
+            Text("on the whole mix").font(.look(14.5, .medium)).foregroundColor(Ink.quiet.color).minimumScaleFactor(0.8)
+          }
+          .lineLimit(1)
+          .frame(height: 48)
         }
-      } label: {
-        HStack(alignment: .firstTextBaseline, spacing: 7) {
-          Text(desk.effect(i)).font(.look(30, .title)).tracking(-0.4).minimumScaleFactor(0.55).foregroundColor(Ink.cream.color)
-          Image(systemName: "chevron.down").font(.system(size: 15, weight: .bold)).foregroundColor(Ink.quiet.color)
-          Text("on the whole mix").font(.look(14.5, .medium)).foregroundColor(Ink.quiet.color).minimumScaleFactor(0.8)
-        }
-        .lineLimit(1)
-        .frame(height: 48)
+        .accessibilityLabel("\(desk.effect(i)), on the whole mix. All effects")
       }
-      .accessibilityLabel("\(desk.effect(i)), on the whole mix. All effects")
       Spacer(minLength: 4)
       arrow("chevron.left", -1, "The effect before")
       arrow("chevron.right", 1, "The next effect")

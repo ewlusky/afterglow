@@ -163,10 +163,13 @@ struct Transport: Equatable {
   var running = false
   var groove = false
   var phrase = false
-  var beat = 1
   var count = 0
+  /// The bar that is being recorded. (The beat, and the bar while nothing is recorded, are not here: every screen would be
+  /// made again on every beat, for nothing it shows. Who moves with them reads the picture: Live.)
   var bar = 1
   var recording = -1
+  /// The track that is recorded after this one (-1: none).
+  var next = -1
   var target = 0
   var memory = 0
   var sustain = false
@@ -182,10 +185,10 @@ struct Transport: Equatable {
     running = s.running
     groove = s.groove
     phrase = s.phrase
-    beat = s.beat
     count = s.count
-    bar = s.bar
+    bar = s.recording >= 0 ? s.bar : 1
     recording = s.recording
+    next = s.next
     target = s.target
     memory = s.memory
     sustain = s.sustain
@@ -199,11 +202,6 @@ struct Transport: Equatable {
   /// The state of the loop being laid, if any.
   var recState: LoopState {
     recording >= 0 && recording < loops.count ? loops[recording].state : .empty
-  }
-
-  var position: String {
-    if count > 0 { return "COUNT-IN \(count)" }
-    return running ? "BAR \(bar) · \(beat)" : "STOPPED"
   }
 
   /// A track's loop in words, as the iPad page says it.
