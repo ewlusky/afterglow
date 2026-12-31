@@ -1,0 +1,8 @@
+{ "sounds": [
+  { "name": "Nylon Night", "family": "pluck", "knobs": { "pick": 0.3, "tone": 0.35, "ring": 2.0, "stiff": 0.05 } },
+  { "name": "Steel Wire", "family": "pluck", "knobs": { "pick": 0.2, "tone": 0.8, "ring": 3.0, "stiff": 0.6 } },
+  { "name": "Low Harp", "family": "pluck", "knobs": { "pick": 0.45, "tone": 0.2, "ring": 3.5, "stiff": 0.1 } },
+  { "name": "Muted Plink", "family": "pluck", "knobs": { "pick": 0.15, "tone": 0.9, "ring": 0.18, "stiff": 0.1 } },
+  { "name": "Crystal String", "family": "pluck", "knobs": { "pick": 0.5, "tone": 1.0, "ring": 4.0, "stiff": 0.95 } },
+  { "name": "Breath Harp", "family": "pad", "knobs": { "pick": 0.12, "tone": 0.55, "ring": 4.0, "stiff": 0.0, "width": 1.0 } }
+] }

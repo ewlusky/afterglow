@@ -1,0 +1,58 @@
+{
+  "id": "atelier.syn.pluckwire",
+  "kind": "sound",
+  "family": "strings",
+  "name": "Pluck Wire",
+  "version": 1,
+  "about": "A plucked steel wire: strike makes it bright and loud, press damps it, slide moves the pluck along it.",
+  "tags": ["pluck", "string", "wire", "harp", "plucked", "touch"],
+  "caps": { "abi": 1, "loadQ8": 9, "loadFrom": "guess" },
+  "rows": [
+    { "key": "pick",    "index": 0, "name": "Pick",    "def": 0.3,  "min": 0, "max": 1, "unit": "norm", "main": true },
+    { "key": "tone",    "index": 1, "name": "Tone",    "def": 0.5,  "min": 0, "max": 1, "unit": "norm", "main": true },
+    { "key": "ring",    "index": 2, "name": "Ring",    "def": 1.2,  "min": 0.05, "max": 4, "unit": "s", "curve": "log", "main": true },
+    { "key": "stiff",   "index": 3, "name": "Stiff",   "def": 0.2,  "min": 0, "max": 1, "unit": "norm" },
+    { "key": "width",   "index": 4, "name": "Width",   "def": 0.5,  "min": 0, "max": 1, "unit": "norm" },
+    { "key": "level",   "index": 5, "name": "Level",   "def": 0.7,  "min": 0, "max": 1, "unit": "norm" }
+  ],
+  "ports": [
+    { "key": "notes", "name": "Notes", "kind": "notes", "dir": "in" },
+    { "key": "out", "name": "Out", "kind": "sound", "dir": "out" },
+    { "key": "loud", "name": "Loudness", "kind": "control", "dir": "out", "min": 0 }
+  ],
+  "faces": {
+    "panel": [
+      { "name": "Wire", "sections": [
+        { "name": "Touch", "items": [ { "as": "knob", "row": "pick" }, { "as": "knob", "row": "tone" } ] },
+        { "name": "Body", "items": [ { "as": "knob", "row": "ring" }, { "as": "knob", "row": "stiff" } ] },
+        { "name": "Out", "items": [ { "as": "knob", "row": "width" }, { "as": "knob", "row": "level" } ] } ] }
+    ],
+    "lightpad": { "as": "field", "x": "pick", "y": "tone" }
+  },
+  "look": {
+    "colors": { "back": "#0f1a17", "panel": "#17261f", "ink": "#e9f3ec", "accent": "#c9a46a", "glow": "#9ee3c2" },
+    "knob": "bar", "letters": "mono",
+    "face": { "height": 420, "art": "art/face.svg", "items": [
+      { "as": "curve", "view": [0, 64], "x": 60, "y": 60, "w": 520, "h": 180, "color": "#9ee3c2" },
+      { "as": "picture", "file": "art/sun.svg", "x": 700, "y": 30, "w": 220, "h": 220, "by": 64, "move": "grow", "to": 1.15 },
+      { "as": "knob", "row": "pick",  "x": 60,  "y": 270, "w": 130, "h": 130 },
+      { "as": "knob", "row": "tone",  "x": 230, "y": 270, "w": 130, "h": 130 },
+      { "as": "knob", "row": "ring",  "x": 400, "y": 270, "w": 130, "h": 130 },
+      { "as": "knob", "row": "stiff", "x": 570, "y": 270, "w": 130, "h": 130 },
+      { "as": "picture", "file": "art/dial.svg", "x": 740, "y": 270, "w": 90, "h": 90, "row": "width", "move": "turn", "to": 270 },
+      { "as": "knob", "row": "width", "x": 740, "y": 270, "w": 90, "h": 90, "style": "none" },
+      { "as": "value", "row": "width", "x": 740, "y": 362, "w": 90, "h": 22, "size": 18, "align": "center" },
+      { "as": "text", "text": "Width", "x": 740, "y": 386, "w": 90, "h": 22, "size": 18, "align": "center" },
+      { "as": "picture", "file": "art/dial.svg", "x": 860, "y": 270, "w": 90, "h": 90, "row": "level", "move": "turn", "to": 270 },
+      { "as": "knob", "row": "level", "x": 860, "y": 270, "w": 90, "h": 90, "style": "none" },
+      { "as": "value", "row": "level", "x": 860, "y": 362, "w": 90, "h": 22, "size": 18, "align": "center" },
+      { "as": "text", "text": "Level", "x": 860, "y": 386, "w": 90, "h": 22, "size": 18, "align": "center" } ] }
+  },
+  "phrase": [
+    { "at": 0,   "len": 1.0, "note": 57, "strike": 0.8 },
+    { "at": 0.5, "len": 1.0, "note": 60, "strike": 0.6 },
+    { "at": 1,   "len": 1.0, "note": 64, "strike": 0.9, "press": 0.3 },
+    { "at": 1.5, "len": 1.0, "note": 67, "strike": 0.7, "slide": 0.4 },
+    { "at": 2.5, "len": 2.0, "note": 69, "strike": 0.9 }
+  ]
+}
