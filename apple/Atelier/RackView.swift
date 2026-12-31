@@ -137,9 +137,9 @@ private final class StrandLoudness {
   /// The light's own time, in seconds: it stands while the light rests, so that the strands go on where they were.
   private(set) var time = 0.0
   func follow(_ now: [Double], _ time: Double) -> [Double] {
-    let gone = min(0.2, max(0, time - last)), k = exp(-gone * 3.2)
+    let gone = max(0, time - last), k = exp(-min(0.2, gone) * 3.2)
     last = time
-    self.time = (self.time + gone).truncatingRemainder(dividingBy: 3600)
+    self.time = (self.time + (gone > 0.2 ? 0 : gone)).truncatingRemainder(dividingBy: 3600)
     for t in at.indices { at[t] = max(t < now.count ? now[t] : 0, at[t] * k) }
     return at
   }

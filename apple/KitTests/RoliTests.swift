@@ -77,6 +77,11 @@ final class RoliTests: XCTestCase {
     UInt32(truncatingIfNeeded: clock_gettime_nsec_np(CLOCK_MONOTONIC) / 1_000_000)
   }
 
+  /// The longest the main thread was away from the instruments, in ms: after 3 s the app's drivers take the pads for
+  /// new ones and set them up again.
+  private var longest: UInt32 = 0
+  private var stepped = RoliTests.nowMs()
+
   /// The main thread's own work goes on (GlowMIDI's timer, Core MIDI's notices) while the pretend instruments are
   /// stepped, until `done` or `seconds` have passed.
   @discardableResult
@@ -87,6 +92,8 @@ final class RoliTests: XCTestCase {
       _ = RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.004))
       let ms = RoliTests.nowMs()
       for p in ports { p.step(ms: ms) }
+      longest = max(longest, ms &- stepped)
+      stepped = ms
     }
     return done()
   }
@@ -308,10 +315,15 @@ final class RoliTests: XCTestCase {
     stage.undo(track: seatB.rawValue)
     _ = played()
 
-    // the pads change places: each shows the other's track
+    // the pads change places: each shows the other's track. (On a Mac that is busy what is rendered above can keep the
+    // main thread for so long that the pads are being set up again now, and every message takes longer.)
+    XCTAssertTrue(spin(60, ports) { mine().allSatisfy { $0.shows == .lit } }, "all three lit before the swap: \(mine().map { $0.name + ": " + $0.detail })")
+    longest = 0
     stage.swapPads()
-    XCTAssertTrue(spin(5, ports) { holds(first.it, track: seatB.rawValue) && holds(second.it, track: seatA.rawValue) },
-                  "after the swap each Lightpad shows the other's track")
+    let from = RoliTests.nowMs()
+    XCTAssertTrue(spin(20, ports) { holds(first.it, track: seatB.rawValue) && holds(second.it, track: seatA.rawValue) },
+                  "after the swap each Lightpad shows the other's track: \(mine().map { $0.name + ": " + $0.detail }), seats \(stage.seats), the main thread away for \(longest) ms at the most")
+    print("the swap took \(RoliTests.nowMs() &- from) ms, the main thread was away for \(longest) ms at the most")
     for port in ports { XCTAssertEqual(String(cString: pretend_bad(port.it)), "", "nothing an instrument must never get") }
   }
 
