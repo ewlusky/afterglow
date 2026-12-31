@@ -21,7 +21,7 @@ Drawn as a page that is played with a finger (27 touch tests on it, with Prism's
 | | |
 |---|---|
 | Pull from a socket to a knob | It is in, at +40 % |
-| Tap a socket, then a knob | The same without a drag |
+| Tap a socket, then a knob | The same without a drag, also when the knob stands on another page. A finger that moves turns or pulls as always, and the socket is forgotten |
 | Turn a ring (drag up or down beside the plug) | How far, past the middle also the other way round |
 | Pull a plug out | Onto another knob, where it goes as far as before; or beside, and it is out |
 | Tap a plug | Its line at the foot: how many beats for a wave, "Go to B, Chops" for a module, "Pull it out" |

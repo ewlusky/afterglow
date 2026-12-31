@@ -1804,6 +1804,56 @@ final class DeskTests: XCTestCase {
     hand.move(spot(200, 100), &c)
     XCTAssertFalse(hand.up(onto: "a", &c), "there is room for no more")
     XCTAssertFalse(hand.busy)
+    XCTAssertTrue(hand.full, "and the page can say so")
+    down(nil, 1, 1)
+    XCTAssertTrue(hand.up(onto: nil, &c))
+    XCTAssertFalse(hand.full)
+  }
+
+  /// A finger that moves does what it does without a tapped socket; and what a touch did that is taken away is undone.
+  func testATappedSocketWaitsOnlyForATap() {
+    var hand = BackHand(end: .player(0), module: "m"), c = Cables()
+    let rows = ["a", "b"]
+    func spot(_ x: Double, _ y: Double) -> BackPlan.Spot { BackPlan.Spot(x: x, y: y) }
+    func down(_ u: BackPlan.Under?, _ x: Double, _ y: Double) { XCTAssertTrue(hand.down(u, spot(x, y), source: { _, n in .player(1, Cables.Does.allCases[n]) }, row: { rows.indices.contains($0) ? rows[$0] : nil }, &c)) }
+    func tap(_ u: BackPlan.Under) {
+      down(u, 100, 100)
+      XCTAssertTrue(hand.up(onto: nil, &c))
+    }
+    c.put(Cables.One(from: .wave(.sine, 4), to: .player(0), module: "m", row: "a", depth: 0.2))
+    tap(.source(row: 0, n: 1))
+    down(.knob(0), 100, 100)
+    hand.move(spot(100, 25), &c)
+    XCTAssertTrue(hand.up(onto: nil, &c))
+    XCTAssertEqual(c.all.map { $0.depth }, [0.7], "a ring turns, and no cable goes in")
+    XCTAssertNil(hand.armed)
+    down(.knob(0), 100, 100)
+    hand.move(spot(100, 175), &c)
+    XCTAssertEqual(c.all[0].depth, 0.2, accuracy: 0.001)
+    XCTAssertTrue(hand.up(onto: nil, lost: true, &c))
+    XCTAssertEqual(c.all[0].depth, 0.7, "the touch was taken away: the ring stands as before")
+    tap(.source(row: 0, n: 1))
+    down(.plug(0), 100, 100)
+    hand.move(spot(200, 100), &c)
+    XCTAssertTrue(c.isEmpty, "a plug that is pulled comes out")
+    XCTAssertTrue(hand.up(onto: "b", &c))
+    XCTAssertEqual(c.all.map { $0.row }, ["b"])
+    XCTAssertNil(hand.armed)
+    tap(.source(row: 0, n: 1))
+    down(.knob(0), 100, 100)
+    XCTAssertTrue(hand.up(onto: nil, lost: true, &c))
+    XCTAssertEqual(c.all.count, 1, "a tap that was taken away puts nothing in")
+    XCTAssertNotNil(hand.armed)
+    hand.otherKnobs()
+    XCTAssertNotNil(hand.armed, "it waits for a knob of another page too")
+    tap(.knob(0))
+    XCTAssertEqual(c.all.map { $0.row }, ["b", "a"])
+    tap(.source(row: 0, n: 1))
+    hand.otherSources()
+    XCTAssertNil(hand.armed, "its socket is out of sight")
+    down(.knob(1), 100, 100)
+    XCTAssertTrue(hand.up(onto: nil, &c))
+    XCTAssertEqual(c.all.count, 2)
   }
 
   /// Steer's weave: a finger that lands moves nothing, sliding takes the threads along, and let go it swings back and rests.

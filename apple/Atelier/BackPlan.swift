@@ -179,34 +179,37 @@ struct BackHand {
   private(set) var pull: Pull?
   private var turning: (cable: Int, from: Double, y: Double, moved: Bool)?
   private var held: (cable: Int, at: BackPlan.Spot)?
+  /// A knob that was touched while a socket waits. A tap puts the cable in; a finger that moves does what it always does.
+  private var landed: (row: String, at: BackPlan.Spot)?
+  /// The last cable found no room, until the next touch.
+  private(set) var full = false
 
   init(end: Cables.End, module: String) { (self.end, self.module) = (end, module) }
 
-  var busy: Bool { pull != nil || turning != nil || held != nil }
+  var busy: Bool { pull != nil || turning != nil || held != nil || landed != nil }
   /// The cable whose ring is being turned.
   var turns: Int? { turning.map { $0.cable } }
   mutating func forget() { (picked, armed) = (nil, nil) }
+  /// Other knobs are shown: the picked cable is out of sight, and a socket that was tapped waits on, for one of them.
+  mutating func otherKnobs() { picked = nil }
+  /// Other sockets are shown: the one that was tapped is not meant any more.
+  mutating func otherSources() { forget() }
 
   /// `source`: what a socket gives. `at`: the cables of a knob, by its row. False: there was no room for one more.
   mutating func down(_ u: BackPlan.Under?, _ p: BackPlan.Spot, source: (Int, Int) -> Cables.From, row: (Int) -> String?, _ c: inout Cables) -> Bool {
     guard !busy else { return true }
+    full = false
     switch u {
     case .plug(let i):
       // (while a tapped socket waits, a plug is its knob: a second cable goes in beside the first)
-      if let f = armed, c.all.indices.contains(i) {
-        armed = nil
-        return put(f, c.all[i].row, 0.4, &c)
-      }
+      if armed != nil, c.all.indices.contains(i) { landed = (c.all[i].row, p) }
       held = (i, p)
     case .source(let r, let n):
       forget()
       pull = Pull(from: source(r, n), depth: 0.4, at: p, old: nil)
     case .knob(let n):
       guard let key = row(n) else { break }
-      if let f = armed {
-        armed = nil
-        return put(f, key, 0.4, &c)
-      }
+      if armed != nil { landed = (key, p) }
       let mine = c.into(end, module).filter { c.all[$0].row == key }
       guard let i = mine.first(where: { $0 == picked }) ?? mine.first else {
         picked = nil
@@ -218,10 +221,12 @@ struct BackHand {
     return true
   }
   mutating func move(_ p: BackPlan.Spot, _ c: inout Cables) {
+    if let l = landed, hypot(p.x - l.at.x, p.y - l.at.y) > 12 { landed = nil }
     if let h = held, hypot(p.x - h.at.x, p.y - h.at.y) > 14, c.all.indices.contains(h.cable) {
       let old = c.all[h.cable]
       c.pull(h.cable)
-      (held, picked) = (nil, nil)
+      (held, landed) = (nil, nil)
+      forget()
       pull = Pull(from: old.from, depth: old.depth, at: p, old: old, moved: true)
     } else if var q = pull {
       if hypot(p.x - q.at.x, p.y - q.at.y) > 12 { q.moved = true }
@@ -231,15 +236,21 @@ struct BackHand {
       if !t.moved, abs(t.y - p.y) > 5 { t.moved = true }
       turning = t
       guard t.moved else { return }
-      picked = t.cable
+      (picked, armed, landed) = (t.cable, nil, nil)
       let v = t.from + (t.y - p.y) / 150
       c.change(t.cable) { $0.depth = abs(v) < 0.03 ? 0 : min(1, max(-1, v)) }
     }
   }
   /// `onto`: the row of the knob under the finger. `lost`: the touch was taken away, so all is as it was. False: there was no room.
   mutating func up(onto: String?, lost: Bool = false, _ c: inout Cables) -> Bool {
-    defer { (pull, turning, held) = (nil, nil, nil) }
-    if let q = pull {
+    defer { (pull, turning, held, landed) = (nil, nil, nil, nil) }
+    if let l = landed, let f = armed {
+      guard !lost else { return true }
+      armed = nil
+      return put(f, l.row, 0.4, &c)
+    } else if lost, let t = turning, t.moved {
+      c.change(t.cable) { $0.depth = t.from }
+    } else if let q = pull {
       if lost {
         if let o = q.old { c.put(o) }
       } else if let key = onto, q.moved {
@@ -249,7 +260,10 @@ struct BackHand {
     return true
   }
   private mutating func put(_ f: Cables.From, _ row: String, _ depth: Double, _ c: inout Cables) -> Bool {
-    guard c.put(Cables.One(from: f, to: end, module: module, row: row, depth: depth)) else { return false }
+    guard c.put(Cables.One(from: f, to: end, module: module, row: row, depth: depth)) else {
+      full = true
+      return false
+    }
     picked = c.all.count - 1
     return true
   }
