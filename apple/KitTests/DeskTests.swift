@@ -1520,7 +1520,7 @@ final class DeskTests: XCTestCase {
 
   func testEffectsStandInChainsOfTheirOwn() throws {
     var c = EffectChains()
-    XCTAssertTrue(c.isEmpty)
+    XCTAssertTrue(c.of.isEmpty)
     for i in 0..<EffectChains.long {
       XCTAssertEqual(c.room(in: 1), 4 + i)
       c.put("fx\(i)", at: 4 + i)
@@ -1585,7 +1585,6 @@ final class DeskTests: XCTestCase {
     XCTAssertTrue(l.chains(with: try XCTUnwrap(l.item("s")), c).isEmpty)
   }
 
-  /// A cable is of the seat: it waits while another module is there, and goes with an effect that is taken out.
   func testACablesDepthIsSetAndSaid() {
     var c = Cables.One(from: .player(0, .press), to: .player(0), module: "m", row: "r", depth: 0.4)
     XCTAssertEqual(c.far, "+40 %")
@@ -1596,6 +1595,8 @@ final class DeskTests: XCTestCase {
     XCTAssertEqual(c.depth, 0)
     XCTAssertEqual(c.far, "0 %")
   }
+
+  /// A cable is of the seat: it waits while another module is there, and goes with an effect that is taken out.
   func testCablesAreKeptAndFindTheirEnds() throws {
     let modules = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("modules")
     func read(_ id: String) throws -> GlowInstrument {
