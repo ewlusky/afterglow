@@ -683,6 +683,16 @@ final class StageDesk: ObservableObject {
     return SoundShelf.own(model?.engine?.soundName(strip(t)?.sound ?? 0) ?? "")
   }
 
+  /// The same for the place it is at: "" while nothing in that place can be heard.
+  func placeName(_ t: Int) -> String { isSilent(t) ? "" : shelfName(t) }
+  /// And for the place it is not at. Nil: that one is empty.
+  func otherName(_ t: Int) -> String? {
+    guard let stage = model?.stage, let engine = model?.engine, atSecond(t) || stage.hasSecond(t) else { return nil }
+    let second = !atSecond(t), n = Int(engine.get(second ? GS_TWO_SOUND : GS_SOUND, t)), id = stage.pack(t, second: second)
+    if n < 0 { return nil }
+    return engine.isOwn(sound: n) || id.isEmpty ? SoundShelf.own(engine.soundName(n)) : SoundShelf.mine(GlowPackSound.base(of: id))
+  }
+
   /// What each player had before the sound it has now, in its first place and then in its second.
   @Published private var before = [SoundKey?](repeating: nil, count: 2 * GlowStage.tracks)
   private var place: Int { front | (atSecond(front) ? 4 : 0) }
@@ -728,7 +738,7 @@ final class StageDesk: ObservableObject {
   /// one that came to a letter where it has only one sound).
   private func leaveEmpties() {
     guard let model = model else { return }
-    let picks = panel == .sounds || page == .bench && !folded && bench.now.has(.sounds)
+    let picks = panel == .sounds || page == .hub || page == .bench && !folded && bench.now.has(.sounds)
     for t in 0..<GlowStage.tracks where isEmpty(t) && !(t == front && picks) && !model.isComingSecond(t) { model.flip(track: t, toSecond: false) }
   }
 

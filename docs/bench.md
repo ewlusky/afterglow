@@ -76,6 +76,10 @@ empty place that is tapped waits, and the next effect goes there. A module that 
 the rack to another place: the two change sides. `Atelier/Rack.swift` says where everything stands, `RackView.swift` draws it. The parts in
 `Assets.xcassets/Rack` were modelled and rendered for the page; their corners stay as they are at any size.
 
+A player with two sounds has a **1 2** on its cartridge, which shows the one that is up; a tap goes to the other, and the hand then holds that one's
+module. Over the sounds of a module stand the two places of the player in front: what is picked, or carried to a player, goes to the place that is lit.
+A module on a shelf has the lamp of every player that has it in either place. Both sounds run through the player's one chain.
+
 ## Ready-made chains
 
 `modules/chains.json` has chains of one to four effects that go together: for each effect its module, one of its sounds and what differs from that

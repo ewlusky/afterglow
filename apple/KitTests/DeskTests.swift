@@ -1675,6 +1675,7 @@ final class DeskTests: XCTestCase {
     let l = modules(), now = ["mine/bell", "own/PIANO", "mine/gong", "mine/slap"]
     XCTAssertEqual(l.players(with: l.item("s")!, now), [0, 2])
     XCTAssertEqual(l.players(with: l.item("p")!, now), [])
+    XCTAssertEqual(l.players(with: l.item("s")!, now, [nil, now[0], now[1], "nobody"]), [0, 1, 2], "in either of its places, and once")
     XCTAssertEqual(l.item(with: "mine/slap")?.id, "e")
     XCTAssertNil(l.item(with: "own/PIANO"))
     XCTAssertEqual(l.item("s")?.first(loved: ["mine/gong"])?.name, "Gong")
