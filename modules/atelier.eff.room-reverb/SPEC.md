@@ -1,4 +1,4 @@
-# atelier.eff.room-reverb — Room Reverb (clean-room module, version 3)
+# atelier.eff.room-reverb — Room Reverb (clean-room module, version 2)
 
 - **Kind:** effect (whole-mix or per-seat target).
 - **Descriptor:** `module.json` (9 rows).

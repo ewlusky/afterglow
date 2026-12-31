@@ -3,7 +3,7 @@
   "kind": "effect",
   "family": "space",
   "name": "Big Reverb",
-  "version": 4,
+  "version": 2,
   "about": "A lush stereo reverb: halls to cathedrals, early reflections, damping, ducking, shimmer and width.",
   "tags": ["reverb", "space", "hall", "diffusion", "stereo"],
   "caps": { "abi": 1, "loadQ8": 32, "loadFrom": "guess" },

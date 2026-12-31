@@ -1,4 +1,4 @@
-# atelier.eff.big-reverb - Big Reverb (module spec, version 4)
+# atelier.eff.big-reverb - Big Reverb (module spec, version 2)
 
 - **Kind:** effect (sound input -> sound output), family `space`.
 - **Folder:** `modules/atelier.eff.big-reverb/` (`module.json`, `sounds.json`, `SPEC.md`,
@@ -182,7 +182,7 @@ Rows 0 to 9 follow source config order; new rows go at the end.
 - AGM_QUIET now fades the wet over ten milliseconds before it clears, instead of cutting it.
 - Fourteen sounds (nine new); the first keeps a single knob. Version 2.
 
-### Version 3, same day
+### Found by the check afterwards
 
 - The gate refused version 2: Infinite Bloom and Cavern Deep still sounded 30 s after the notes
   were let go. The decay law counted the loop's round trip as the four output taps alone
@@ -200,7 +200,7 @@ Rows 0 to 9 follow source config order; new rows go at the end.
   setting, and is still a touch stronger than version 2 at every normal room, because the
   loop it rides is tamer now. It still fades away.
 
-### Version 4, same day
+### Found by the check afterwards
 
 - The gate refused version 3 on Damp Gain alone: a quarter of the knob moved the check's mix
   by -40 dB, a hair under what it wants. The shelf had been made honest - it shapes the whole
