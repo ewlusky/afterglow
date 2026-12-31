@@ -4,13 +4,14 @@
     python modules/kit/check.py modules/atelier.syn.example             everything
     python modules/kit/check.py modules/<id> --wav OUT                  and writes each sound's phrase as a wav file
     python modules/kit/check.py modules/<id> --pack FOLDER              with the files of its pack from a folder
+    python modules/kit/check.py modules/<id> --report PAGE.md           and writes the page that goes with the module
     python modules/kit/check.py modules/<id> --asan                     memory checks too (clang or gcc on Linux or a Mac)
     python modules/kit/check.py --all                                   every module in the folder
 
 It needs Python 3.9 and a C compiler: clang or gcc, or on any computer `python -m pip install ziglang`. CC=... chooses one.
 SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky).
 """
-import argparse, json, math, os, re, shutil, struct, subprocess, sys, tempfile
+import argparse, io, json, math, os, platform, re, shutil, struct, subprocess, sys, tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MODULES = os.path.dirname(HERE)
@@ -430,26 +431,108 @@ def build_and_play(folder, main, d, sounds, a, p):
         if r.returncode and not re.search(r'^FAILED:', r.stdout, re.M): p.fail(f'the module crashed the test (exit {r.returncode})')
 
 
-def check(folder, a):
+def plain(t):
+    """No absolute path, and no user name inside one: the page has to travel."""
+    return re.sub(r'(?<![.\w:])/[^\s"\'`,)]+|[A-Za-z]:[/\\][^\s"\'`,)]+',
+                  lambda m: os.path.basename(m.group(0).replace('\\', '/').rstrip('/')) or '?', t)
+
+
+def kit_date():
+    try:
+        with open(os.path.join(MODULES, 'CHANGES.md'), encoding='utf-8') as f:
+            for line in f:
+                m = re.match(r'##\s+(.+)', line)
+                if m: return m.group(1).strip()
+    except OSError: pass
+    return 'an unknown date'
+
+
+def cc_says(cc):
+    if not cc: return 'no compiler found'
+    try:
+        line = run(cc + ['--version']).stdout.strip().splitlines()
+        if line: return line[0]
+    except (OSError, ValueError): pass
+    return ' '.join(os.path.basename(x) for x in cc)
+
+
+def write_report(path, folder, d, sounds, p, ok, said):
+    """The page a maker sends with a module: what it is, everything the check said and measured, and the lists to fill in."""
+    m = d['m'] if d else {}
+    mid = m.get('id') or os.path.basename(os.path.normpath(folder))
+    one = re.search(r'one copy: (.+)', said); load = re.search(r'load: (.+)', said)
+    more = (f', one copy {one.group(1)}' if one else '') + (f', load {load.group(1)}' if load else '')
+    counts = f'{len(sounds)} sounds, {len(d["rows"])} knobs' if d else 'sounds and knobs not known: module.json did not read'
+    page = f'''# {m.get('name') or mid}
+
+`{mid}`, version {m.get('version', '?')}, kind {m.get('kind', '?')}, family {m.get('family', '?')}.
+
+The check **{'passed' if ok else 'did not pass'}**: {len(p.fails)} problems, {len(p.warns)} warnings, with the kit of {kit_date()},
+on {platform.platform()}, with {cc_says(compiler()[0])}.
+
+{counts}{more}.
+
+## What the check said, in full
+
+```text
+{plain(said).rstrip()}
+```
+
+## What each warning that stays means, and why it stays
+
+-
+
+## What I could not test
+
+-
+
+## What slowed me down in the kit
+
+-
+'''
+    with open(path, 'w', encoding='utf-8') as f: f.write(page)
+    print(f'wrote {path}')
+
+
+def check_module(folder, a):
     print(f'== {os.path.basename(os.path.normpath(folder))}'); p = Problems()
-    if not os.path.isdir(folder): p.fail('no such folder'); return False
+    if not os.path.isdir(folder): p.fail('no such folder'); return False, p, None, []
     main = check_files(folder, p)
     d = check_module_json(folder, p)
     sounds = check_sounds(folder, d, p) if d else []
     if a.header and d and sounds:
         with open(a.header, 'w', encoding='utf-8') as f: f.write(gen_h(d, sounds))
-        return not p.fails
+        return not p.fails, p, d, sounds
     if main and d and sounds: build_and_play(folder, main, d, sounds, a, p)
     ok = not p.fails
-    print(f'{"OK" if ok else "NOT OK"}: {len(p.fails)} problems, {len(p.warns)} warnings\n'); return ok
+    print(f'{"OK" if ok else "NOT OK"}: {len(p.fails)} problems, {len(p.warns)} warnings\n')
+    return ok, p, d, sounds
+
+
+def check(folder, a):
+    real, buf = sys.stdout, (io.StringIO() if a.report else sys.stdout)
+    try:
+        sys.stdout = buf
+        ok, p, d, sounds = check_module(folder, a)
+        said = buf.getvalue() if a.report else ''
+    finally:
+        sys.stdout = real
+    if a.report:
+        real.write(said)
+        try: write_report(a.report, folder, d, sounds, p, ok, said)
+        except OSError as e: print(f'could not write the report: {e}')
+    return ok
 
 
 if __name__ == '__main__':
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('module', nargs='*'); ap.add_argument('--all', action='store_true'); ap.add_argument('--wav'); ap.add_argument('--pack')
     ap.add_argument('--header', help='only write what the JSON says as a C header, for the app\'s own tests')
+    ap.add_argument('--report', help='write the page that goes with the module: one module, never --all')
     ap.add_argument('--asan', action='store_true'); ap.add_argument('--timeout', type=int, default=600)
     a = ap.parse_args()
+    if a.report and (a.all or len(a.module) != 1):
+        sys.exit('check.py: --report writes one page about one module. Name one module\'s folder, and leave --all out')
     todo = a.module + ([os.path.join(MODULES, x) for x in sorted(os.listdir(MODULES)) if os.path.isfile(os.path.join(MODULES, x, 'module.json'))] if a.all else [])
     if not todo: ap.error('name a module\'s folder, or --all')
     sys.exit(0 if all([check(x, a) for x in todo]) else 1)
