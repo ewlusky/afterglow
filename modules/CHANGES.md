@@ -3,7 +3,14 @@
 ## 31 December 2026
 
 - `kit/new.py` makes a new module's folder from a small finished one, under your id and name. It passes the check at once.
+- An effect now starts from an echo built of `parts.h`: knobs that walk, delay lines whose place can move, switches that don't click, a mix,
+  a picture. The copy in your folder is yours, so a finished module never changes because the kit did. Nothing asks you to use it.
+- `kit/check.py ... --numbers FILE.md` measures a module: loudness and brightness of each sound, an effect at ten frequencies, each knob at
+  five places. No test program of your own is needed for that.
 - `kit/check.py ... --report FILE.md` writes the page to send along: everything the check said and measured, and three lists to fill in.
+- On a Mac the check now looks inside the object file too: a call that is not allowed, a global that changes and a name visible outside are found there
+  without anything to install.
+- `kit/check.py --all` checks a few modules at the same time.
 - The check switches choices, switches and counts while a sound plays, and warns when that clicks.
 - Effects have places of their own in Atelier: a chain of four for each player and one for everything. No player is given up for one any more.
   A module needs no change for it. In such a place it gets no notes (CONTRACT.md, "An effect").

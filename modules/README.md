@@ -15,6 +15,7 @@ app does the rest: it plays the module from any device, saves it in songs, loops
 | [agm.h](agm.h) | the interface: the only header of ours that you include |
 | [atelier.syn.example](atelier.syn.example) | a small finished module that passes every check. Copy its shape |
 | [kit/new.py](kit/new.py) | makes your folder, ready to be changed |
+| [parts.h](kit/start/atelier.eff.start/src/parts.h) | small parts for an effect: knobs that walk, delay lines, switches that don't click, a mix, a picture. An effect's folder starts with a copy, which is yours; an instrument may copy it too |
 | [kit/check.py](kit/check.py) | tests a module the way we do, and writes its sounds as wav files |
 | [kit/face.py](kit/face.py) | draws its faces into a web page, so that you can look at them |
 | [CHANGES.md](CHANGES.md) | what is new in the kit |
@@ -50,6 +51,11 @@ computer, and the check finds it by itself.
 
        python modules/kit/check.py modules/atelier.syn.<name>
 
+   To see what it does in numbers, and to compare it with something else, measure it. This writes tables of the loudness and
+   brightness of every sound, the effect at ten frequencies, and each knob at five places:
+
+       python modules/kit/check.py modules/<id> --numbers numbers.md
+
 5. **Make the sounds** in `sounds.json`, and listen. `--wav OUT` writes the phrase of each sound as a wav file. If you
    can't listen, look at the numbers: loudness, spectrum over time, and how both change with press and strike.
 6. **Draw it.** `python modules/kit/face.py modules/<id> face.html` makes a page to look at.
@@ -57,6 +63,9 @@ computer, and the check finds it by itself.
 7. **Send it** when the check says `OK`. See below.
 
 ## Things that go wrong the first time
+
+Read this list before you write the sound: every line has cost somebody a day. For an effect, parts.h already has the answer to
+the clicks, the crackle, the lean and the sound that never ends.
 
 | The check says | What it usually is |
 |---|---|

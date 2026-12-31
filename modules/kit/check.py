@@ -5,13 +5,14 @@
     python modules/kit/check.py modules/<id> --wav OUT                  and writes each sound's phrase as a wav file
     python modules/kit/check.py modules/<id> --pack FOLDER              with the files of its pack from a folder
     python modules/kit/check.py modules/<id> --report PAGE.md           and writes the page that goes with the module
+    python modules/kit/check.py modules/<id> --numbers NUMBERS.md       only measures it: loudness, brightness, each knob at five places
     python modules/kit/check.py modules/<id> --asan                     memory checks too (clang or gcc on Linux or a Mac)
-    python modules/kit/check.py --all                                   every module in the folder
+    python modules/kit/check.py --all                                   every module in the folder, a few at a time (--part 2/3: a third)
 
 It needs Python 3.9 and a C compiler: clang or gcc, or on any computer `python -m pip install ziglang`. CC=... chooses one.
 SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky).
 """
-import argparse, io, json, math, os, platform, re, shutil, struct, subprocess, sys, tempfile
+import argparse, concurrent.futures, io, json, math, os, platform, re, shutil, struct, subprocess, sys, tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MODULES = os.path.dirname(HERE)
@@ -29,7 +30,8 @@ MATHS = ('sin cos tan asin acos atan atan2 sinh cosh tanh asinh acosh atanh exp 
          'fma fdim erf erfc sincos').split()
 ALLOWED = {m + s for m in MATHS for s in ('', 'f')} | set(
     'memcpy memmove memset memcmp strlen strcmp strncmp strchr strncpy __memcpy_chk __memset_chk __memmove_chk '
-    '__stack_chk_fail __stack_chk_guard _GLOBAL_OFFSET_TABLE_ __assert_fail __muldc3 __mulsc3 __divdc3 __divsc3'.split())
+    '__stack_chk_fail __stack_chk_guard _GLOBAL_OFFSET_TABLE_ __assert_fail __muldc3 __mulsc3 __divdc3 __divsc3 '
+    'bzero __bzero memset_pattern4 memset_pattern8 memset_pattern16 __sincos_stret __sincosf_stret __exp10 __exp10f'.split())   # (the last line: what a Mac's compiler makes of the ones above)
 TEXT = {'.json', '.md', '.c', '.h', '.cpp', '.hpp', '.py', '.txt'}
 ART = {'.svg': b'', '.png': b'\x89PNG\r\n\x1a\n', '.jpg': b'\xff\xd8\xff'}
 CONTROLS = ('knob', 'switch', 'choice', 'envelope', 'steps', 'field', 'pad')
@@ -375,9 +377,31 @@ def compiler():
     return None, False
 
 
+def mach_symbols(b):
+    """The same for an object of a Mac, where every name of the C code has a _ in front."""
+    sec, out, at = [], [], 32
+    for _ in range(struct.unpack_from('<I', b, 16)[0]):
+        cmd, size = struct.unpack_from('<II', b, at)
+        if cmd == 0x19:                                             # a segment, with its sections
+            for i in range(struct.unpack_from('<I', b, at + 64)[0]):
+                name, seg = (x.rstrip(b'\0').decode('latin1') for x in struct.unpack_from('<16s16s', b, at + 72 + 80 * i))
+                sec.append(seg.startswith('__DATA') and name not in ('__const', '__mod_init_func', '__cfstring'))
+        if cmd == 2:                                                # the names
+            first, count, names, _ = struct.unpack_from('<IIII', b, at + 8)
+            for i in range(count):
+                nm, kind, s, _, value = struct.unpack_from('<IBBHQ', b, first + 16 * i)
+                name = b[names + nm:b.index(b'\0', names + nm)].decode('latin1')
+                if kind & 0xe0 or not name.startswith('_'): continue      # for a debugger, or a mark of the compiler's own
+                here = kind & 0x0e != 0 or value > 0
+                out.append((name[1:], here, bool(kind & 1), here and (kind & 0x0e == 0 or (kind & 0x0e == 0x0e and 0 < s <= len(sec) and sec[s - 1]))))
+        at += size
+    return out
+
+
 def symbols(path):
     """The names in an ELF object: (name, defined here, shared, its section can be written)."""
     b = open(path, 'rb').read()
+    if b[:4] == b'\xcf\xfa\xed\xfe': return mach_symbols(b)
     if b[:6] != b'\x7fELF\x02\x01': return None
     off, = struct.unpack_from('<Q', b, 40); size, num = struct.unpack_from('<HH', b, 58)
     sec = [struct.unpack_from('<IIQQQQIIQQ', b, off + i * size) for i in range(num)]
@@ -422,6 +446,12 @@ def build_and_play(folder, main, d, sounds, a, p):
                   run(cc + ['-std=c11'] + flags + san + ['-I', tmp, '-w', '-c', os.path.join(HERE, 'host.c'), '-o', o2]),
                   run(cc + san + [o1, o2, '-o', exe] + ([] if os.name == 'nt' else ['-lm']))):
             if r.returncode: print(r.stdout); p.fail('the test program did not build'); return
+        if a.numbers:
+            try: r = run([exe, '-', a.pack or '-', 'numbers'], timeout=a.timeout)
+            except subprocess.TimeoutExpired: p.fail(f'not measured after {a.timeout} s'); return
+            if r.returncode: print(r.stdout[-2000:]); p.fail('it could not be measured: run the check without --numbers first'); return
+            with open(a.numbers, 'w', encoding='utf-8') as f: f.write(f'# {d["m"].get("name")}, measured\n\n{r.stdout}')
+            print(f'wrote {a.numbers}'); return
         if a.wav: os.makedirs(a.wav, exist_ok=True)
         try: r = run([exe, a.wav or '-', a.pack or '-'], timeout=a.timeout)
         except subprocess.TimeoutExpired as e:
@@ -524,15 +554,35 @@ def check(folder, a):
     return ok
 
 
+def several(todo, a):
+    """Many modules: each in a process of its own, a few at a time. What they say comes in the order of the folder."""
+    more = [x for n in ('wav', 'pack') if getattr(a, n) for x in ('--' + n, getattr(a, n))] + ['--timeout', str(a.timeout)] + (['--asan'] if a.asan else [])
+    ok = []
+    with concurrent.futures.ThreadPoolExecutor(min(8, os.cpu_count() or 1)) as ex:
+        for x, r in zip(todo, ex.map(lambda x: run([sys.executable, os.path.abspath(__file__), x] + more), todo)):
+            print(r.stdout.rstrip() + '\n', flush=True); ok.append(r.returncode == 0)
+            if r.returncode and 'NOT OK' not in r.stdout: print(f'NOT OK: the check of {os.path.basename(x)} did not finish\n')
+    bad = [os.path.basename(os.path.normpath(x)) for x, o in zip(todo, ok) if not o]
+    print(f'{len(todo) - len(bad)} of {len(todo)} modules pass' + (': not ' + ', '.join(bad) if bad else '')); return not bad
+
+
 if __name__ == '__main__':
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('module', nargs='*'); ap.add_argument('--all', action='store_true'); ap.add_argument('--wav'); ap.add_argument('--pack')
     ap.add_argument('--header', help='only write what the JSON says as a C header, for the app\'s own tests')
     ap.add_argument('--report', help='write the page that goes with the module: one module, never --all')
+    ap.add_argument('--numbers', help='only measure one module, and write the tables here')
+    ap.add_argument('--part', metavar='K/N', help='only every Nth module, from the Kth on')
     ap.add_argument('--asan', action='store_true'); ap.add_argument('--timeout', type=int, default=600)
     a = ap.parse_args()
+    if a.numbers and (a.report or a.all or len(a.module) != 1): sys.exit('check.py: --numbers measures one module, and goes without --all and --report')
     if a.report and (a.all or len(a.module) != 1):
         sys.exit('check.py: --report writes one page about one module. Name one module\'s folder, and leave --all out')
     todo = a.module + ([os.path.join(MODULES, x) for x in sorted(os.listdir(MODULES)) if os.path.isfile(os.path.join(MODULES, x, 'module.json'))] if a.all else [])
     if not todo: ap.error('name a module\'s folder, or --all')
+    if a.part:
+        m = re.fullmatch(r'([1-9]\d*)/([1-9]\d*)', a.part)
+        if not m or int(m[1]) > int(m[2]): sys.exit('check.py: --part is K/N, like 1/3')
+        todo = todo[int(m[1]) - 1::int(m[2])]
+    if len(todo) > 1 and not a.header: sys.exit(0 if several(todo, a) else 1)
     sys.exit(0 if all([check(x, a) for x in todo]) else 1)
