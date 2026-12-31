@@ -1488,6 +1488,51 @@ final class DeskTests: XCTestCase {
     XCTAssertEqual(later().down, 0)
   }
 
+  // MARK: the modules
+
+  private func modules() -> HubList {
+    func sound(_ id: String, _ words: String) -> HubItem.Sound { HubItem.Sound(id: "mine/" + id, name: id.capitalized, words: words) }
+    return HubList(items: [
+      HubItem(id: "p", shelf: .packs, name: "Tape Box", about: "A pack of your own.", sounds: [sound("hiss", "pad"), sound("warble", "keys")]),
+      HubItem(id: "e", shelf: .effects, name: "Long Echo", about: "Repeats that fade.", sounds: [sound("slap", "echo")]),
+      HubItem(id: "s", shelf: .synths, name: "Knock", about: "Struck metal.", sounds: [sound("bell", "pluck"), sound("gong", "bass low")])
+    ] + HubItem.tools(BenchModule.allCases))
+  }
+
+  func testModulesStandOnTheirShelves() {
+    let l = modules()
+    XCTAssertEqual(l.shelves, [.synths, .effects, .packs, .tools], "an empty shelf is not there")
+    XCTAssertEqual(l.shown().prefix(3).map { $0.id }, ["s", "e", "p"])
+    XCTAssertEqual(l.shown().count, l.items.count, "every module is listed")
+    XCTAssertEqual(l.shown(on: .effects).map { $0.id }, ["e"])
+    XCTAssertEqual(l.shown(on: .tools).count, BenchModule.allCases.count)
+    XCTAssertEqual(Set(l.items.map { $0.id }).count, l.items.count)
+    XCTAssertEqual(l.shown(loved: ["mine/warble"]).map { $0.id }, ["p"])
+    XCTAssertTrue(l.shown(loved: []).isEmpty)
+  }
+
+  func testAModuleIsFoundByItsNameItsKindAndItsSounds() {
+    let l = modules()
+    XCTAssertEqual(l.shown(typed: "kno").first?.id, "s")
+    XCTAssertEqual(l.shown(typed: "echo").map { $0.id }, ["e"])
+    XCTAssertEqual(l.shown(typed: "bass").map { $0.id }, ["s"], "one of its sounds is one")
+    XCTAssertEqual(l.item("s")?.sounds(for: "bass").map { $0.name }, ["Gong"])
+    XCTAssertEqual(l.item("s")?.sounds(for: "knock").count, 2, "the module was meant: all it has")
+    XCTAssertTrue(l.shown(typed: "zither").isEmpty)
+    XCTAssertEqual(l.shown(typed: "  ").count, l.items.count)
+  }
+
+  func testWhoHasAModule() {
+    let l = modules(), now = ["mine/bell", "own/PIANO", "mine/gong", "mine/slap"]
+    XCTAssertEqual(l.players(with: l.item("s")!, now), [0, 2])
+    XCTAssertEqual(l.players(with: l.item("p")!, now), [])
+    XCTAssertEqual(l.item(with: "mine/slap")?.id, "e")
+    XCTAssertNil(l.item(with: "own/PIANO"))
+    XCTAssertEqual(l.item("s")?.first(loved: ["mine/gong"])?.name, "Gong")
+    XCTAssertEqual(l.item("s")?.first(loved: [])?.name, "Bell")
+    XCTAssertEqual(SoundShelf.id(SoundShelf.mine("a/b")), "a/b")
+  }
+
   // MARK: the keys
 
   func testTheKeysFollowTheHand() {

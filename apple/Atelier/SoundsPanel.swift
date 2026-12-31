@@ -134,7 +134,8 @@ struct SoundsPanel: View {
   // MARK: what there is
 
   private static let words = ["KEYS": "Keys", "PLUCK": "Plucks", "BASS": "Bass", "LEAD": "Leads", "PAD": "Pads", "FX": "Effects", "DRUMS": "Drums"]
-  private func word(_ c: Int) -> String { model.engine.map { let n = $0.categoryName(c); return SoundsPanel.words[n] ?? Said.name(n) } ?? "" }
+  static func word(_ category: String) -> String { words[category] ?? Said.name(category) }
+  private func word(_ c: Int) -> String { model.engine.map { SoundsPanel.word($0.categoryName(c)) } ?? "" }
   private func builtIns(_ c: Int? = nil) -> [Int] {
     guard let engine = model.engine else { return [] }
     return engine.ownSounds.filter { c == nil || engine.soundCategory($0) == c }
