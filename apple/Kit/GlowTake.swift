@@ -30,6 +30,9 @@ public final class GlowTake {
 
   /// How often what was heard is fetched (the engine keeps 2.7 seconds of it).
   static let every = 0.05
+  /// So many frames are kept back until more has come: when the sound stops before the file does, there is still an end to
+  /// fade out (20 ms).
+  static let tail = 960
 
   private let engine: GlowEngine
   private let file: URL
@@ -45,7 +48,11 @@ public final class GlowTake {
   // (the queue's)
   private let files = DispatchQueue(label: "glow.take", qos: .userInitiated)
   private let clock: DispatchSourceTimer
-  private let piece = AVAudioPCMBuffer(pcmFormat: GlowAudioUnit.format, frameCapacity: 1 << 17)!   // (as much as the engine keeps)
+  private let piece = AVAudioPCMBuffer(pcmFormat: GlowAudioUnit.format, frameCapacity: 1 << 17 + 1 << 10)!   // (as much as the engine keeps, and the tail)
+  /// Frames at the start of `piece` that wait to be written.
+  private var kept = 0
+  /// The first sound was there.
+  private var begun = false
   private var out: AVAudioFile?
 
   init(engine: GlowEngine, file: URL, part: URL, _ done: @escaping (Result<Made, Error>) -> Void) throws {
@@ -79,7 +86,7 @@ public final class GlowTake {
     return Double(written) / GlowAudioUnit.format.sampleRate
   }
 
-  /// A tenth of a second more, faded out. (No more sound comes when it was stopped meanwhile: then the file ends where it is.)
+  /// A tenth of a second more, faded out. (No more sound comes when it was stopped meanwhile: then the tail is what fades.)
   func end() {
     files.async {
       self.clock.cancel()
@@ -92,11 +99,16 @@ public final class GlowTake {
     guard let out = out else { return }
     var failed: Error?
     do {
-      if read() {
+      let all = read(), now = last ? all : max(0, all - GlowTake.tail)
+      kept = all
+      if now > 0 {
+        piece.frameLength = AVAudioFrameCount(now)
         if last { GlowTake.fade(piece) }
         try out.write(from: piece)
+        kept = all - now
+        for c in 0..<2 { memmove(piece.floatChannelData![c], piece.floatChannelData![c] + now, kept * MemoryLayout<Float>.size) }
         lock.lock()
-        written += AVAudioFramePosition(piece.frameLength)
+        written += AVAudioFramePosition(now)
         lock.unlock()
       }
     } catch { failed = error }
@@ -122,17 +134,18 @@ public final class GlowTake {
     }
   }
 
-  /// All that waits to be read, into `piece`; at the start of the file without the silence before the first sound.
-  private func read() -> Bool {
+  /// All that waits to be read, into `piece` behind the tail; at the start of the file without the silence before the first
+  /// sound. How many frames `piece` has then.
+  private func read() -> Int {
     let d = piece.floatChannelData!
-    var n = engine.heard(d[0], d[1], Int(piece.frameCapacity))
-    if written == 0 {
+    var n = engine.heard(d[0] + kept, d[1] + kept, Int(piece.frameCapacity) - kept)
+    if !begun {
       let first = (0..<n).first { max(abs(d[0][$0]), abs(d[1][$0])) > GlowTake.silence } ?? n
       n -= first
       for c in 0..<2 { memmove(d[c], d[c] + first, n * MemoryLayout<Float>.size) }
+      begun = n > 0
     }
-    piece.frameLength = AVAudioFrameCount(n)
-    return n > 0
+    return kept + n
   }
 
   /// Down to nothing by its end.
