@@ -1,0 +1,92 @@
+{
+  "id": "atelier.syn.tine",
+  "kind": "sound",
+  "family": "pluck",
+  "name": "Tine",
+  "version": 2,
+  "about": "Struck and plucked metal: thumb pianos, music boxes and small gongs under ten expressive fingers.",
+  "tags": ["metal", "pluck", "kalimba", "gong", "music box", "mpe"],
+  "caps": { "abi": 1, "loadQ8": 18, "loadFrom": "guess" },
+  "rows": [
+    { "key": "metal",   "index": 0,  "name": "Metal",   "def": 0,    "min": 0,    "max": 7,    "unit": "enum",
+      "choices": ["Kalimba", "Music Box", "Gong", "Chime", "Plate", "Toy Piano", "Bowl", "Bell"], "main": true },
+    { "key": "tone",    "index": 1,  "name": "Tone",    "def": 0.5,  "min": 0,    "max": 1,    "unit": "norm", "main": true },
+    { "key": "ring",    "index": 2,  "name": "Ring",    "def": 1,    "min": 0.15, "max": 6,    "unit": "ratio", "curve": "log", "main": true },
+    { "key": "shimmer", "index": 3,  "name": "Shimmer", "def": 0.25, "min": 0,    "max": 1,    "unit": "norm", "main": true },
+    { "key": "attack",  "index": 4,  "name": "Attack",  "def": 1.5,  "min": 0.2,  "max": 60,   "unit": "ms", "curve": "log" },
+    { "key": "catch",   "index": 5,  "name": "Catch",   "def": 0.3,  "min": 0,    "max": 1,    "unit": "norm" },
+    { "key": "body",    "index": 6,  "name": "Body",    "def": 0.4,  "min": 0,    "max": 1,    "unit": "norm" },
+    { "key": "pitch",   "index": 7,  "name": "Pitch",   "def": 0,    "min": -24,  "max": 24,   "unit": "semis" },
+    { "key": "space",   "index": 8,  "name": "Space",   "def": 0.6,  "min": 0,    "max": 1,    "unit": "norm" },
+    { "key": "level",   "index": 9,  "name": "Level",   "def": 0.75, "min": 0,    "max": 1,    "unit": "norm" },
+    { "key": "wobble",  "index": 10, "name": "Wobble",  "def": 0,    "min": 0,    "max": 1,    "unit": "norm" },
+    { "key": "buzz",    "index": 11, "name": "Rings",   "def": 0,    "min": 0,    "max": 1,    "unit": "norm" }
+  ],
+  "ports": [
+    { "key": "notes", "name": "Notes",    "kind": "notes",   "dir": "in" },
+    { "key": "out",   "name": "Out",      "kind": "sound",   "dir": "out" },
+    { "key": "loud",  "name": "Loudness", "kind": "control", "dir": "out", "min": 0 }
+  ],
+  "faces": {
+    "panel": [
+      { "name": "Metal", "sections": [
+        { "name": "Voice",  "items": [ { "as": "choice", "row": "metal" }, { "as": "knob", "row": "tone" }, { "as": "knob", "row": "ring" } ] },
+        { "name": "Motion", "items": [ { "as": "knob", "row": "shimmer" }, { "as": "knob", "row": "wobble" }, { "as": "knob", "row": "buzz" } ] } ] },
+      { "name": "Touch", "sections": [
+        { "name": "Strike", "items": [ { "as": "knob", "row": "attack" }, { "as": "knob", "row": "body" } ] },
+        { "name": "Let Go", "items": [ { "as": "knob", "row": "catch" } ] } ] },
+      { "name": "Out", "sections": [
+        { "name": "Place", "items": [ { "as": "knob", "row": "pitch" }, { "as": "knob", "row": "space" } ] },
+        { "name": "Level", "items": [ { "as": "knob", "row": "level" } ] } ] }
+    ],
+    "lightpad": { "as": "squares", "squares": [
+      { "as": "note", "note": 83, "name": "B5" },
+      { "as": "note", "note": 84, "name": "C6" },
+      { "as": "note", "note": 86, "name": "D6" },
+      { "as": "note", "note": 88, "name": "E6" },
+      { "as": "note", "note": 89, "name": "F6" },
+      { "as": "note", "note": 74, "name": "D5" },
+      { "as": "note", "note": 76, "name": "E5" },
+      { "as": "note", "note": 77, "name": "F5" },
+      { "as": "note", "note": 79, "name": "G5" },
+      { "as": "note", "note": 81, "name": "A5" },
+      { "as": "note", "note": 65, "name": "F4" },
+      { "as": "note", "note": 67, "name": "G4" },
+      { "as": "note", "note": 69, "name": "A4" },
+      { "as": "note", "note": 71, "name": "B4" },
+      { "as": "note", "note": 72, "name": "C5" },
+      { "as": "note", "note": 57, "name": "A3" },
+      { "as": "note", "note": 59, "name": "B3" },
+      { "as": "note", "note": 60, "name": "C4" },
+      { "as": "note", "note": 62, "name": "D4" },
+      { "as": "note", "note": 64, "name": "E4" },
+      { "as": "note", "note": 48, "name": "C3" },
+      { "as": "note", "note": 50, "name": "D3" },
+      { "as": "note", "note": 52, "name": "E3" },
+      { "as": "note", "note": 53, "name": "F3" },
+      { "as": "note", "note": 55, "name": "G3" }
+    ] }
+  },
+  "look": {
+    "colors": { "back": "#10191a", "panel": "#1a2b28", "ink": "#f2ede1", "accent": "#d9a441", "glow": "#ffdf8e" },
+    "knob": "cap", "letters": "serif",
+    "face": { "height": 480, "art": "art/face.svg", "items": [
+      { "as": "curve",   "view": [0, 64], "x": 56,  "y": 48,  "w": 540, "h": 140, "color": "#ffdf8e" },
+      { "as": "picture", "file": "art/part1.svg", "x": 700, "y": 30,  "w": 230, "h": 230, "by": 64, "move": "grow", "to": 1.12 },
+      { "as": "picture", "file": "art/part2.svg", "x": 850, "y": 95,  "w": 110, "h": 150, "by": 65, "move": "turn", "to": -20 },
+      { "as": "knob",    "row": "tone",    "x": 56,  "y": 316, "w": 118, "h": 118 },
+      { "as": "knob",    "row": "ring",    "x": 214, "y": 316, "w": 118, "h": 118 },
+      { "as": "knob",    "row": "shimmer", "x": 372, "y": 316, "w": 118, "h": 118 },
+      { "as": "knob",    "row": "attack",  "x": 530, "y": 316, "w": 118, "h": 118 },
+      { "as": "choice",  "row": "metal",   "x": 710, "y": 316, "w": 180, "h": 118 }
+    ] }
+  },
+  "phrase": [
+    { "at": 0,    "len": 1.2, "note": 48, "strike": 0.85 },
+    { "at": 0.75, "len": 1,   "note": 60, "strike": 0.6,  "press": 0.35 },
+    { "at": 1.5,  "len": 0.9, "note": 64, "strike": 0.75, "slide": 0.3 },
+    { "at": 2,    "len": 1.6, "note": 67, "strike": 0.9,  "press": 0.55 },
+    { "at": 2.5,  "len": 1,   "note": 72, "strike": 0.5 },
+    { "at": 3,    "len": 2.2, "note": 71, "strike": 0.8,  "slide": -0.2 }
+  ]
+}

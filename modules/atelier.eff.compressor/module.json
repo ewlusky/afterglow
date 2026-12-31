@@ -3,7 +3,7 @@
   "kind": "effect",
   "family": "dynamics",
   "name": "Compressor",
-  "version": 1,
+  "version": 2,
   "about": "A stereo-linked compressor with make-up gain, soft clip and mix.",
   "tags": ["compressor", "dynamics", "glue", "softclip"],
   "caps": { "abi": 1, "loadQ8": 8, "loadFrom": "guess" },
@@ -13,7 +13,13 @@
     { "key": "threshold", "index": 2, "name": "Threshold", "def": -12, "min": -60, "max": 0, "unit": "db", "curve": "lin", "main": true },
     { "key": "ratio", "index": 3, "name": "Ratio", "def": 3.33617, "min": 2, "max": 51, "unit": "ratio", "curve": "log", "main": true },
     { "key": "makeup", "index": 4, "name": "Makeup", "def": 0, "min": -40, "max": 24, "unit": "db", "curve": "lin", "main": true },
-    { "key": "mix", "index": 5, "name": "Mix", "def": 1, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true }
+    { "key": "mix", "index": 5, "name": "Mix", "def": 1, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
+    { "key": "auto", "index": 6, "name": "Auto", "def": 0, "min": 0, "max": 1, "unit": "bool" },
+    { "key": "listen", "index": 7, "name": "Listen From", "def": 20, "min": 20, "max": 500, "unit": "hz", "curve": "log" },
+    { "key": "knee", "index": 8, "name": "Knee", "def": 0, "min": 0, "max": 24, "unit": "db", "curve": "lin" },
+    { "key": "punch", "index": 9, "name": "Punch", "def": 0, "min": 0, "max": 1, "unit": "norm", "curve": "lin" },
+    { "key": "pump", "index": 10, "name": "Pump", "def": 0, "min": 0, "max": 1, "unit": "norm", "curve": "lin" },
+    { "key": "pumpLen", "index": 11, "name": "Pump Length", "def": 1, "min": 0.25, "max": 2, "unit": "beats", "curve": "log" }
   ],
   "ports": [
     { "key": "in", "name": "In", "kind": "sound", "dir": "in" },
@@ -33,6 +39,21 @@
             { "as": "knob", "row": "attack" },
             { "as": "knob", "row": "release" },
             { "as": "knob", "row": "mix" }
+          ] }
+        ]
+      },
+      {
+        "name": "Shape",
+        "sections": [
+          { "name": "Ear", "items": [
+            { "as": "knob", "row": "listen" },
+            { "as": "knob", "row": "knee" },
+            { "as": "switch", "row": "auto" }
+          ] },
+          { "name": "Motion", "items": [
+            { "as": "knob", "row": "punch" },
+            { "as": "knob", "row": "pump" },
+            { "as": "knob", "row": "pumpLen" }
           ] }
         ]
       }

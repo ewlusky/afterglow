@@ -1,0 +1,77 @@
+{
+  "id": "atelier.eff.model-dist",
+  "kind": "effect",
+  "family": "dirt",
+  "name": "Drive Lab",
+  "version": 1,
+  "about": "A stereo model distortion with 25 shaping models, low/high cut ladders and mix.",
+  "tags": ["distortion", "model", "drive", "dirt", "saturation"],
+  "caps": { "abi": 1, "loadQ8": 32, "loadFrom": "guess" },
+  "rows": [
+    { "key": "drive", "index": 0, "name": "Drive", "def": 35, "min": 0, "max": 100, "unit": "percent", "curve": "lin", "main": true },
+    { "key": "kind", "index": 1, "name": "Kind", "def": 2, "min": 0, "max": 24, "unit": "enum", "choices": ["Soft Clip", "Diode Pair", "Warm Curve", "Lopsided", "Soft Diode", "Full Wall", "Tube", "Firm Clip", "Half Clip", "Slow Burn", "Round Off", "Loud Clip", "Fold Over", "Hard Clip", "Cubic", "Edge Clip", "Half Wave", "Lean Clip", "Octave Lift", "Splinter", "Shiver", "Ripple", "Shatter", "Bit Step", "Rate Step"], "main": true },
+    { "key": "lowCut", "index": 2, "name": "Highs", "def": 14000, "min": 500, "max": 22000, "unit": "hz", "curve": "log", "main": true },
+    { "key": "highCut", "index": 3, "name": "Lows", "def": 20, "min": 20, "max": 1000, "unit": "hz", "curve": "log", "main": true },
+    { "key": "inputGain", "index": 4, "name": "Push", "def": 10, "min": -12, "max": 36, "unit": "db", "curve": "lin", "main": false },
+    { "key": "level", "index": 5, "name": "Level", "def": 0, "min": -24, "max": 12, "unit": "db", "curve": "lin", "main": false },
+    { "key": "mix", "index": 6, "name": "Mix", "def": 1, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true }
+  ],
+  "ports": [
+    { "key": "in", "name": "In", "kind": "sound", "dir": "in" },
+    { "key": "out", "name": "Out", "kind": "sound", "dir": "out" }
+  ],
+  "faces": {
+    "panel": [
+      {
+        "name": "Drive Lab",
+        "sections": [
+          { "name": "Dist", "items": [
+            { "as": "choice", "row": "kind" },
+            { "as": "knob", "row": "drive" },
+            { "as": "knob", "row": "inputGain" },
+            { "as": "knob", "row": "level" }
+          ] },
+          { "name": "Cut & Mix", "items": [
+            { "as": "knob", "row": "lowCut" },
+            { "as": "knob", "row": "highCut" },
+            { "as": "knob", "row": "mix" }
+          ] }
+        ]
+      }
+    ],
+    "lightpad": { "as": "field", "x": "drive", "y": "mix" }
+  },
+  "look": {
+    "colors": {
+      "back": "#0a0c12",
+      "panel": "#171b26",
+      "ink": "#f4f6fb",
+      "accent": "#7aa2ff",
+      "glow": "#c6d6ff"
+    },
+    "knob": "cap",
+    "letters": "mono",
+    "face": {
+      "height": 540,
+      "art": "art/face.svg",
+      "items": [
+        { "as": "curve", "view": [0, 64], "x": 35, "y": 25, "w": 560, "h": 170, "color": "#c6d6ff", "line": 5 },
+        { "as": "picture", "file": "art/emblem.svg", "x": 750, "y": 20, "w": 190, "h": 170, "by": 64, "move": "fade", "to": 1.0 },
+        { "as": "text", "text": "Kind", "x": 80, "y": 206, "w": 120, "h": 20, "size": 16, "align": "center", "color": "#c6d6ff" },
+        { "as": "text", "text": "Drive", "x": 320, "y": 206, "w": 120, "h": 20, "size": 16, "align": "center", "color": "#c6d6ff" },
+        { "as": "text", "text": "Highs", "x": 560, "y": 206, "w": 120, "h": 20, "size": 16, "align": "center", "color": "#c6d6ff" },
+        { "as": "text", "text": "Lows", "x": 800, "y": 206, "w": 120, "h": 20, "size": 16, "align": "center", "color": "#c6d6ff" },
+        { "as": "text", "text": "Push", "x": 80, "y": 356, "w": 120, "h": 20, "size": 16, "align": "center", "color": "#c6d6ff" },
+        { "as": "text", "text": "Level", "x": 320, "y": 356, "w": 120, "h": 20, "size": 16, "align": "center", "color": "#c6d6ff" },
+        { "as": "text", "text": "Mix", "x": 560, "y": 356, "w": 120, "h": 20, "size": 16, "align": "center", "color": "#c6d6ff" },
+        { "as": "choice", "row": "kind", "x": 80, "y": 230, "w": 120, "h": 84 },
+        { "as": "knob", "row": "drive", "x": 320, "y": 230, "w": 120, "h": 84 },
+        { "as": "knob", "row": "lowCut", "x": 560, "y": 230, "w": 120, "h": 84 },
+        { "as": "knob", "row": "highCut", "x": 800, "y": 230, "w": 120, "h": 84 },
+        { "as": "knob", "row": "inputGain", "x": 80, "y": 380, "w": 120, "h": 84 },
+        { "as": "knob", "row": "level", "x": 320, "y": 380, "w": 120, "h": 84 },
+        { "as": "knob", "row": "mix", "x": 560, "y": 380, "w": 120, "h": 84 }
+      ]
+    }
+  }
+}

@@ -3,7 +3,7 @@
   "kind": "effect",
   "family": "dirt",
   "name": "Simple Dist",
-  "version": 1,
+  "version": 2,
   "about": "An aggressive stereo distortion with drive, bass cut, tone, fuzz, bite and dry/wet mix.",
   "tags": ["distortion", "drive", "fuzz", "saturation", "dirt"],
   "caps": { "abi": 1, "loadQ8": 24, "loadFrom": "guess" },
@@ -14,7 +14,10 @@
     { "key": "fuzz", "index": 3, "name": "Fuzz", "def": 0.75, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
     { "key": "bite", "index": 4, "name": "Bite", "def": 0.2, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
     { "key": "mix", "index": 5, "name": "Mix", "def": 1, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
-    { "key": "level", "index": 6, "name": "Level", "def": 0.4, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true }
+    { "key": "level", "index": 6, "name": "Level", "def": 0.4, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
+    { "key": "air", "index": 7, "name": "Air", "def": 0, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
+    { "key": "gate", "index": 8, "name": "Gate", "def": 0, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": false },
+    { "key": "sag", "index": 9, "name": "Sag", "def": 0, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": false }
   ],
   "ports": [
     { "key": "in", "name": "In", "kind": "sound", "dir": "in" },
@@ -32,7 +35,8 @@
           ] },
           { "name": "Heat", "items": [
             { "as": "knob", "row": "fuzz" },
-            { "as": "knob", "row": "bite" }
+            { "as": "knob", "row": "bite" },
+            { "as": "knob", "row": "sag" }
           ] }
         ]
       },
@@ -41,7 +45,9 @@
         "sections": [
           { "name": "Mix", "items": [
             { "as": "knob", "row": "mix" },
-            { "as": "knob", "row": "level" }
+            { "as": "knob", "row": "air" },
+            { "as": "knob", "row": "level" },
+            { "as": "knob", "row": "gate" }
           ] }
         ]
       }

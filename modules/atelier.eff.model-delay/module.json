@@ -1,0 +1,135 @@
+{
+  "id": "atelier.eff.model-delay",
+  "kind": "effect",
+  "family": "echo",
+  "name": "Echo Machine",
+  "version": 1,
+  "about": "Echoes from three machines, clean, digital or tape, that darken, wobble, swoop and step back for you.",
+  "tags": ["delay", "echo", "digital", "tape", "stereo"],
+  "caps": { "abi": 1, "loadQ8": 16, "loadFrom": "guess" },
+  "rows": [
+    { "key": "lengthL", "index": 0, "name": "Length L", "def": 500, "min": 0, "max": 2000, "unit": "ms", "curve": "lin", "main": true },
+    { "key": "lengthR", "index": 1, "name": "Length R", "def": 500, "min": 0, "max": 2000, "unit": "ms", "curve": "lin", "main": false },
+    { "key": "sync", "index": 2, "name": "Sync", "def": 0, "min": 0, "max": 1, "unit": "bool", "main": false },
+    { "key": "link", "index": 3, "name": "Link", "def": 1, "min": 0, "max": 1, "unit": "bool", "main": false },
+    { "key": "model", "index": 4, "name": "Machine", "def": 0, "min": 0, "max": 2, "unit": "enum", "choices": ["Clean", "Digital", "Tape"], "main": true },
+    { "key": "pingpong", "index": 5, "name": "Ping Pong", "def": 0, "min": 0, "max": 1, "unit": "bool", "main": false },
+    { "key": "lowPass", "index": 6, "name": "Low Pass", "def": 15000, "min": 20, "max": 15000, "unit": "hz", "curve": "log", "main": false },
+    { "key": "highPass", "index": 7, "name": "High Pass", "def": 20, "min": 20, "max": 15000, "unit": "hz", "curve": "log", "main": false },
+    { "key": "inputGain", "index": 8, "name": "Input Gain", "def": 0, "min": 0, "max": 20, "unit": "db", "curve": "lin", "main": false },
+    { "key": "slew", "index": 9, "name": "Swoop", "def": 0, "min": 0, "max": 100, "unit": "percent", "curve": "lin", "main": false },
+    { "key": "feedback", "index": 10, "name": "Feedback", "def": 0.35, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
+    { "key": "crossover", "index": 11, "name": "Crossover", "def": 0, "min": 0, "max": 100, "unit": "percent", "curve": "lin", "main": false },
+    { "key": "tone", "index": 12, "name": "Tone", "def": 70, "min": 0, "max": 100, "unit": "percent", "curve": "lin", "main": true },
+    { "key": "width", "index": 13, "name": "Width", "def": 100, "min": 0, "max": 100, "unit": "percent", "curve": "lin", "main": false },
+    { "key": "mix", "index": 14, "name": "Mix", "def": 0.35, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
+    { "key": "drive", "index": 15, "name": "Drive", "def": 0, "min": 0, "max": 20, "unit": "db", "curve": "lin", "main": true },
+    { "key": "wobble", "index": 16, "name": "Wobble", "def": 0, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
+    { "key": "duck", "index": 17, "name": "Step Back", "def": 0, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
+    { "key": "level", "index": 18, "name": "Level", "def": 0, "min": -24, "max": 12, "unit": "db", "curve": "lin", "main": false }
+  ],
+  "ports": [
+    { "key": "in", "name": "In", "kind": "sound", "dir": "in" },
+    { "key": "out", "name": "Out", "kind": "sound", "dir": "out" }
+  ],
+  "faces": {
+    "panel": [
+      {
+        "name": "Echo",
+        "sections": [
+          { "name": "Time", "items": [
+            { "as": "knob", "row": "lengthL" },
+            { "as": "knob", "row": "lengthR" },
+            { "as": "switch", "row": "sync" },
+            { "as": "switch", "row": "link" },
+            { "as": "knob", "row": "slew" }
+          ] },
+          { "name": "Machine", "items": [
+            { "as": "choice", "row": "model" },
+            { "as": "knob", "row": "feedback" },
+            { "as": "knob", "row": "tone" },
+            { "as": "knob", "row": "wobble" }
+          ] }
+        ]
+      },
+      {
+        "name": "Colour",
+        "sections": [
+          { "name": "In the Loop", "items": [
+            { "as": "knob", "row": "drive" },
+            { "as": "knob", "row": "inputGain" },
+            { "as": "knob", "row": "lowPass" },
+            { "as": "knob", "row": "highPass" }
+          ] }
+        ]
+      },
+      {
+        "name": "Place",
+        "sections": [
+          { "name": "Sides", "items": [
+            { "as": "switch", "row": "pingpong" },
+            { "as": "knob", "row": "crossover" },
+            { "as": "knob", "row": "width" }
+          ] },
+          { "name": "Out", "items": [
+            { "as": "knob", "row": "duck" },
+            { "as": "knob", "row": "mix" },
+            { "as": "knob", "row": "level" }
+          ] }
+        ]
+      }
+    ],
+    "lightpad": { "as": "field", "x": "lengthL", "y": "feedback" }
+  },
+  "look": {
+    "colors": {
+      "back": "#12110d",
+      "panel": "#24221a",
+      "ink": "#fbf7e8",
+      "accent": "#d8e36a",
+      "glow": "#f2f7b8"
+    },
+    "knob": "cap",
+    "letters": "mono",
+    "face": {
+      "height": 700,
+      "art": "art/face.svg",
+      "items": [
+        { "as": "curve", "view": [0, 64], "x": 35, "y": 25, "w": 560, "h": 170, "color": "#f2f7b8", "line": 5 },
+        { "as": "picture", "file": "art/emblem.svg", "x": 750, "y": 20, "w": 190, "h": 170, "by": 64, "move": "fade", "to": 1.0 },
+        { "as": "text", "text": "Length L", "x": 80, "y": 206, "w": 120, "h": 20, "size": 16, "align": "center", "color": "#f2f7b8" },
+        { "as": "text", "text": "Length R", "x": 320, "y": 206, "w": 120, "h": 20, "size": 16, "align": "center", "color": "#f2f7b8" },
+        { "as": "text", "text": "Sync", "x": 560, "y": 206, "w": 120, "h": 20, "size": 16, "align": "center", "color": "#f2f7b8" },
+        { "as": "text", "text": "Link", "x": 800, "y": 206, "w": 120, "h": 20, "size": 16, "align": "center", "color": "#f2f7b8" },
+        { "as": "text", "text": "Machine", "x": 80, "y": 321, "w": 120, "h": 20, "size": 16, "align": "center", "color": "#f2f7b8" },
+        { "as": "text", "text": "Ping Pong", "x": 320, "y": 321, "w": 120, "h": 20, "size": 16, "align": "center", "color": "#f2f7b8" },
+        { "as": "text", "text": "Low Pass", "x": 560, "y": 321, "w": 120, "h": 20, "size": 16, "align": "center", "color": "#f2f7b8" },
+        { "as": "text", "text": "High Pass", "x": 800, "y": 321, "w": 120, "h": 20, "size": 16, "align": "center", "color": "#f2f7b8" },
+        { "as": "text", "text": "Input Gain", "x": 80, "y": 436, "w": 120, "h": 20, "size": 16, "align": "center", "color": "#f2f7b8" },
+        { "as": "text", "text": "Swoop", "x": 320, "y": 436, "w": 120, "h": 20, "size": 16, "align": "center", "color": "#f2f7b8" },
+        { "as": "text", "text": "Feedback", "x": 560, "y": 436, "w": 120, "h": 20, "size": 16, "align": "center", "color": "#f2f7b8" },
+        { "as": "text", "text": "Crossover", "x": 800, "y": 436, "w": 120, "h": 20, "size": 16, "align": "center", "color": "#f2f7b8" },
+        { "as": "text", "text": "Tone", "x": 80, "y": 551, "w": 120, "h": 20, "size": 16, "align": "center", "color": "#f2f7b8" },
+        { "as": "text", "text": "Width", "x": 320, "y": 551, "w": 120, "h": 20, "size": 16, "align": "center", "color": "#f2f7b8" },
+        { "as": "text", "text": "Mix", "x": 560, "y": 551, "w": 120, "h": 20, "size": 16, "align": "center", "color": "#f2f7b8" },
+        { "as": "text", "text": "Drive", "x": 800, "y": 551, "w": 120, "h": 20, "size": 16, "align": "center", "color": "#f2f7b8" },
+        { "as": "knob", "row": "lengthL", "x": 80, "y": 230, "w": 120, "h": 84 },
+        { "as": "knob", "row": "lengthR", "x": 320, "y": 230, "w": 120, "h": 84 },
+        { "as": "switch", "row": "sync", "x": 560, "y": 230, "w": 120, "h": 84 },
+        { "as": "switch", "row": "link", "x": 800, "y": 230, "w": 120, "h": 84 },
+        { "as": "choice", "row": "model", "x": 80, "y": 345, "w": 120, "h": 84 },
+        { "as": "switch", "row": "pingpong", "x": 320, "y": 345, "w": 120, "h": 84 },
+        { "as": "knob", "row": "lowPass", "x": 560, "y": 345, "w": 120, "h": 84 },
+        { "as": "knob", "row": "highPass", "x": 800, "y": 345, "w": 120, "h": 84 },
+        { "as": "knob", "row": "inputGain", "x": 80, "y": 460, "w": 120, "h": 84 },
+        { "as": "knob", "row": "slew", "x": 320, "y": 460, "w": 120, "h": 84 },
+        { "as": "knob", "row": "feedback", "x": 560, "y": 460, "w": 120, "h": 84 },
+        { "as": "knob", "row": "crossover", "x": 800, "y": 460, "w": 120, "h": 84 },
+        { "as": "knob", "row": "tone", "x": 80, "y": 575, "w": 120, "h": 84 },
+        { "as": "knob", "row": "width", "x": 320, "y": 575, "w": 120, "h": 84 },
+        { "as": "knob", "row": "mix", "x": 560, "y": 575, "w": 120, "h": 84 },
+        { "as": "knob", "row": "drive", "x": 800, "y": 575, "w": 120, "h": 84 }
+      ]
+    }
+  }
+}

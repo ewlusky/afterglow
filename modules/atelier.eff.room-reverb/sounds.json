@@ -1,9 +1,17 @@
 {
   "sounds": [
-    { "name": "Small Room" },
-    { "name": "Tight Booth", "knobs": { "delay": 5, "size": 0.15, "damping": 0.8, "mix": 0.2 } },
-    { "name": "Stone Hall", "knobs": { "delay": 45, "size": 0.75, "damping": 0.25, "mix": 0.35 } },
-    { "name": "Dark Chamber", "knobs": { "delay": 30, "size": 0.55, "damping": 0.95, "mix": 0.3 } },
-    { "name": "Cathedral", "knobs": { "delay": 85, "size": 0.95, "damping": 0.4, "mix": 0.45 } }
+    {"name": "Small Room", "knobs": {"damping": 0.1, "level": -0.6}},
+    {"name": "Tight Booth", "knobs": {"delay": 5, "size": 0.12, "damping": 0.5, "mix": 0.2, "low": 120, "level": 0.3}},
+    {"name": "Stone Hall", "knobs": {"delay": 45, "size": 0.75, "damping": 0.1, "mix": 0.35, "motion": 0.3, "level": -1.6}},
+    {"name": "Dark Chamber", "knobs": {"delay": 30, "size": 0.55, "damping": 0.85, "mix": 0.3, "motion": 0.25, "level": -1.7}},
+    {"name": "Cathedral", "knobs": {"delay": 85, "size": 0.95, "damping": 0.25, "mix": 0.45, "motion": 0.7, "level": -4.7}},
+    {"name": "Backstage Slap", "family": "echo", "tags": ["slap", "vocal"], "knobs": {"delay": 95, "size": 0.05, "damping": 0.3, "mix": 0.18, "low": 120, "motion": 0.15}},
+    {"name": "Drum Room Punch", "tags": ["drums", "punch", "duck"], "knobs": {"delay": 12, "size": 0.35, "damping": 0.3, "mix": 0.32, "low": 140, "duck": 0.55, "motion": 0.35}},
+    {"name": "Warm Verse", "tags": ["vocal", "soft"], "knobs": {"delay": 18, "size": 0.45, "damping": 0.6, "mix": 0.26, "low": 170, "duck": 0.4, "motion": 0.25}},
+    {"name": "Glass Plate", "tags": ["bright", "shimmer"], "knobs": {"delay": 8, "size": 0.6, "damping": 0.05, "mix": 0.3, "motion": 0.45, "low": 70, "level": -0.7}},
+    {"name": "Velvet Cave", "tags": ["dark", "deep"], "knobs": {"delay": 50, "size": 0.8, "damping": 0.95, "mix": 0.35, "motion": 0.5, "low": 110, "level": -1.1}},
+    {"name": "Vanishing Hall", "tags": ["freeze", "ending"], "knobs": {"delay": 60, "size": 1.0, "damping": 0.45, "mix": 0.55, "motion": 0.5, "level": -7.6}},
+    {"name": "Air Chorus", "family": "motion", "tags": ["pad", "air"], "knobs": {"delay": 22, "size": 0.4, "damping": 0.25, "mix": 0.42, "motion": 1.0, "low": 90, "level": -1.5}},
+    {"name": "Quiet Bloom", "tags": ["bloom", "duck"], "knobs": {"delay": 0, "size": 0.5, "damping": 0.55, "mix": 0.6, "low": 200, "duck": 0.8, "motion": 0.3, "level": 1.6}}
   ]
 }

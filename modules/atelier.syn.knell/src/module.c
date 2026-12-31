@@ -44,8 +44,7 @@ static void mod_say(void *me, const agm_event *e)
     case AGM_SLIDE:    knell_slide(me, e->id, e->v); break;
     case AGM_KNOB:     knell_knob(me, e->index, e->v); break;
     case AGM_QUIET:    knell_quiet(me); break;
-    case AGM_TEMPO:    knell_tempo(me, e->v); break;
-    default: break; /* beat, key, chord, play, stop: Knell is free-running for now */
+    default: break; /* tempo, beat, key, chord, play, stop: Knell is free-running for now */
     }
 }
 

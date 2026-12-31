@@ -1,0 +1,147 @@
+{
+  "id": "atelier.eff.filter",
+  "kind": "effect",
+  "family": "tone",
+  "name": "Filter",
+  "version": 1,
+  "about": "A stereo multimode filter with 15 types, drive, comb, waveshaper and tone stages.",
+  "tags": ["filter", "tone", "ladder", "comb", "waveshaper"],
+  "caps": { "abi": 1, "loadQ8": 16, "loadFrom": "guess" },
+  "rows": [
+    { "key": "type", "index": 0, "name": "Type", "def": 1, "min": 0, "max": 14, "unit": "enum", "choices": ["LP12", "LP24", "BP", "Notch", "HP12", "HP24", "Comb", "SV LP12", "SV BP12", "SV HP12", "SV LP24", "SV BP24", "SV HP24", "Saturation", "Wavefolder"], "main": false },
+    { "key": "cutoff", "index": 1, "name": "Cutoff", "def": 1800, "min": 20, "max": 15000, "unit": "hz", "curve": "log", "main": true },
+    { "key": "resonance", "index": 2, "name": "Resonance", "def": 35, "min": 0, "max": 100, "unit": "percent", "curve": "lin", "main": true },
+    { "key": "drive", "index": 3, "name": "Drive", "def": 3, "min": 0, "max": 24, "unit": "db", "curve": "lin", "main": true },
+    { "key": "combDelay", "index": 4, "name": "Comb Delay", "def": 10.1, "min": 0.2, "max": 20, "unit": "ms", "curve": "lin", "main": false },
+    { "key": "combMix", "index": 5, "name": "Comb Mix", "def": 0, "min": -1, "max": 1, "unit": "pan", "curve": "lin", "main": false },
+    { "key": "combFeedback", "index": 6, "name": "Comb Fdbk", "def": 0, "min": -1, "max": 1, "unit": "pan", "curve": "lin", "main": false },
+    { "key": "shapeBias", "index": 7, "name": "Shape Bias", "def": 0, "min": 0, "max": 100, "unit": "percent", "curve": "lin", "main": false },
+    { "key": "shapeLevel", "index": 8, "name": "Shape Level", "def": 1, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": false },
+    { "key": "toneOn", "index": 9, "name": "Tone", "def": 0, "min": 0, "max": 1, "unit": "bool", "main": false },
+    { "key": "tonePost", "index": 10, "name": "Tone Post", "def": 0, "min": 0, "max": 1, "unit": "bool", "main": false },
+    { "key": "toneHP", "index": 11, "name": "Tone HP", "def": 10, "min": 10, "max": 11859.3, "unit": "hz", "curve": "log", "main": false },
+    { "key": "toneLP", "index": 12, "name": "Tone LP", "def": 11859.3, "min": 10, "max": 11859.3, "unit": "hz", "curve": "log", "main": false },
+    { "key": "mix", "index": 13, "name": "Mix", "def": 1, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
+    { "key": "wobble", "index": 14, "name": "Wobble", "def": 0, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
+    { "key": "wobbleRate", "index": 15, "name": "Wobble Rate", "def": 1, "min": 0.05, "max": 12, "unit": "hz", "curve": "log", "main": false },
+    { "key": "wobbleSync", "index": 16, "name": "Sync", "def": 0, "min": 0, "max": 1, "unit": "bool", "main": false },
+    { "key": "follow", "index": 17, "name": "Follow", "def": 0, "min": -1, "max": 1, "unit": "pan", "curve": "lin", "main": true },
+    { "key": "spread", "index": 18, "name": "Spread", "def": 0, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": false },
+    { "key": "level", "index": 19, "name": "Level", "def": 0, "min": -24, "max": 12, "unit": "db", "curve": "lin", "main": false }
+  ],
+  "ports": [
+    { "key": "in", "name": "In", "kind": "sound", "dir": "in" },
+    { "key": "out", "name": "Out", "kind": "sound", "dir": "out" }
+  ],
+  "faces": {
+    "panel": [
+      {
+        "name": "Filter",
+        "sections": [
+          { "name": "Filter", "items": [
+            { "as": "choice", "row": "type" },
+            { "as": "knob", "row": "cutoff" },
+            { "as": "knob", "row": "resonance" },
+            { "as": "knob", "row": "drive" }
+          ] },
+          { "name": "Out", "items": [
+            { "as": "knob", "row": "mix" },
+            { "as": "knob", "row": "level" }
+          ] }
+        ]
+      },
+      {
+        "name": "Movement",
+        "sections": [
+          { "name": "Wobble", "items": [
+            { "as": "knob", "row": "wobble" },
+            { "as": "knob", "row": "wobbleRate" },
+            { "as": "switch", "row": "wobbleSync" },
+            { "as": "knob", "row": "spread" }
+          ] },
+          { "name": "Playing", "items": [
+            { "as": "knob", "row": "follow" }
+          ] }
+        ]
+      },
+      {
+        "name": "Tone",
+        "sections": [
+          { "name": "Tone", "items": [
+            { "as": "switch", "row": "toneOn" },
+            { "as": "switch", "row": "tonePost" },
+            { "as": "knob", "row": "toneHP" },
+            { "as": "knob", "row": "toneLP" }
+          ] }
+        ]
+      },
+      {
+        "name": "Comb",
+        "sections": [
+          { "name": "Comb type only", "items": [
+            { "as": "knob", "row": "combDelay" },
+            { "as": "knob", "row": "combMix" },
+            { "as": "knob", "row": "combFeedback" }
+          ] }
+        ]
+      },
+      {
+        "name": "Shape",
+        "sections": [
+          { "name": "Two shape types", "items": [
+            { "as": "knob", "row": "shapeBias" },
+            { "as": "knob", "row": "shapeLevel" }
+          ] }
+        ]
+      }
+    ],
+    "lightpad": { "as": "field", "x": "cutoff", "y": "resonance" }
+  },
+  "look": {
+    "colors": {
+      "back": "#0d0b16",
+      "panel": "#1d1830",
+      "ink": "#f2efff",
+      "accent": "#ffb86b",
+      "glow": "#ffe0c2"
+    },
+    "knob": "dot",
+    "letters": "mono",
+    "face": {
+      "height": 700,
+      "art": "art/face.svg",
+      "items": [
+        { "as": "curve", "view": [0, 64], "x": 35, "y": 25, "w": 560, "h": 170, "color": "#ffe0c2", "line": 5 },
+        { "as": "picture", "file": "art/emblem.svg", "x": 750, "y": 20, "w": 190, "h": 170, "by": 64, "move": "fade", "to": 1.0 },
+        { "as": "text", "text": "Type", "x": 80, "y": 206, "w": 120, "h": 20, "size": 16, "align": "center", "color": "#ffe0c2" },
+        { "as": "text", "text": "Cutoff", "x": 320, "y": 206, "w": 120, "h": 20, "size": 16, "align": "center", "color": "#ffe0c2" },
+        { "as": "text", "text": "Resonance", "x": 560, "y": 206, "w": 120, "h": 20, "size": 16, "align": "center", "color": "#ffe0c2" },
+        { "as": "text", "text": "Drive", "x": 800, "y": 206, "w": 120, "h": 20, "size": 16, "align": "center", "color": "#ffe0c2" },
+        { "as": "text", "text": "Comb Delay", "x": 80, "y": 321, "w": 120, "h": 20, "size": 16, "align": "center", "color": "#ffe0c2" },
+        { "as": "text", "text": "Comb Mix", "x": 320, "y": 321, "w": 120, "h": 20, "size": 16, "align": "center", "color": "#ffe0c2" },
+        { "as": "text", "text": "Comb Fdbk", "x": 560, "y": 321, "w": 120, "h": 20, "size": 16, "align": "center", "color": "#ffe0c2" },
+        { "as": "text", "text": "Shape Bias", "x": 800, "y": 321, "w": 120, "h": 20, "size": 16, "align": "center", "color": "#ffe0c2" },
+        { "as": "text", "text": "Shape Lvl", "x": 80, "y": 436, "w": 120, "h": 20, "size": 16, "align": "center", "color": "#ffe0c2" },
+        { "as": "text", "text": "Tone", "x": 320, "y": 436, "w": 120, "h": 20, "size": 16, "align": "center", "color": "#ffe0c2" },
+        { "as": "text", "text": "Tone Post", "x": 560, "y": 436, "w": 120, "h": 20, "size": 16, "align": "center", "color": "#ffe0c2" },
+        { "as": "text", "text": "Tone HP", "x": 800, "y": 436, "w": 120, "h": 20, "size": 16, "align": "center", "color": "#ffe0c2" },
+        { "as": "text", "text": "Tone LP", "x": 80, "y": 551, "w": 120, "h": 20, "size": 16, "align": "center", "color": "#ffe0c2" },
+        { "as": "text", "text": "Mix", "x": 320, "y": 551, "w": 120, "h": 20, "size": 16, "align": "center", "color": "#ffe0c2" },
+        { "as": "choice", "row": "type", "x": 80, "y": 230, "w": 120, "h": 84 },
+        { "as": "knob", "row": "cutoff", "x": 320, "y": 230, "w": 120, "h": 84 },
+        { "as": "knob", "row": "resonance", "x": 560, "y": 230, "w": 120, "h": 84 },
+        { "as": "knob", "row": "drive", "x": 800, "y": 230, "w": 120, "h": 84 },
+        { "as": "knob", "row": "combDelay", "x": 80, "y": 345, "w": 120, "h": 84 },
+        { "as": "knob", "row": "combMix", "x": 320, "y": 345, "w": 120, "h": 84 },
+        { "as": "knob", "row": "combFeedback", "x": 560, "y": 345, "w": 120, "h": 84 },
+        { "as": "knob", "row": "shapeBias", "x": 800, "y": 345, "w": 120, "h": 84 },
+        { "as": "knob", "row": "shapeLevel", "x": 80, "y": 460, "w": 120, "h": 84 },
+        { "as": "switch", "row": "toneOn", "x": 320, "y": 460, "w": 120, "h": 84 },
+        { "as": "switch", "row": "tonePost", "x": 560, "y": 460, "w": 120, "h": 84 },
+        { "as": "knob", "row": "toneHP", "x": 800, "y": 460, "w": 120, "h": 84 },
+        { "as": "knob", "row": "toneLP", "x": 80, "y": 575, "w": 120, "h": 84 },
+        { "as": "knob", "row": "mix", "x": 320, "y": 575, "w": 120, "h": 84 }
+      ]
+    }
+  }
+}

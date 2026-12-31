@@ -1,257 +1,292 @@
 {
-  "sounds": [
-    {
-      "name": "Reed Clarinet",
-      "knobs": {
-        "reed": 0.6,
-        "growl": 0.1,
-        "noise": 0.12,
-        "attack": 0.12,
-        "release": 0.3,
-        "vibrato": 0.25,
-        "spread": 0.35,
-        "sub": 0.05,
-        "glide": 0.12,
-        "level": 0.72
-      }
-    },
-    {
-      "name": "Oboe Reed",
-      "knobs": {
-        "breath": 0.6,
-        "bright": 0.58,
-        "reed": 0.72,
-        "growl": 0.08,
-        "noise": 0.15,
-        "attack": 0.1,
-        "release": 0.28,
-        "vibrato": 0.3,
-        "spread": 0.3,
-        "sub": 0.02,
-        "glide": 0.1
-      }
-    },
-    {
-      "name": "Bassoon",
-      "knobs": {
-        "breath": 0.62,
-        "bright": 0.32,
-        "reed": 0.7,
-        "noise": 0.1,
-        "attack": 0.16,
-        "vibrato": 0.18,
-        "spread": 0.25,
-        "sub": 0.18,
-        "level": 0.74
-      }
-    },
-    {
-      "name": "Mellow Horn",
-      "knobs": {
-        "bright": 0.25,
-        "reed": 0.35,
-        "growl": 0.06,
-        "noise": 0.08,
-        "attack": 0.3,
-        "release": 0.45,
-        "sub": 0.2,
-        "glide": 0.25,
-        "level": 0.72
-      }
-    },
-    {
-      "name": "Bright Trumpet",
-      "knobs": {
-        "breath": 0.7,
-        "bright": 0.75,
-        "reed": 0.85,
-        "growl": 0.18,
-        "attack": 0.07,
-        "release": 0.22,
-        "vibrato": 0.15,
-        "sub": 0.04,
-        "glide": 0.08,
-        "level": 0.68
-      }
-    },
-    {
-      "name": "Soft Flugel",
-      "knobs": {
-        "bright": 0.4,
-        "reed": 0.55,
-        "growl": 0.07,
-        "noise": 0.1,
-        "attack": 0.22,
-        "release": 0.4,
-        "vibrato": 0.22,
-        "spread": 0.45,
-        "glide": 0.2,
-        "level": 0.72
-      }
-    },
-    {
-      "name": "Cup Mute Buzz",
-      "knobs": {
-        "breath": 0.75,
-        "bright": 0.5,
-        "reed": 0.95,
-        "growl": 0.25,
-        "noise": 0.25,
-        "attack": 0.05,
-        "release": 0.18,
-        "vibrato": 0.1,
-        "spread": 0.5,
-        "sub": 0.04,
-        "glide": 0.06,
-        "level": 0.66
-      }
-    },
-    {
-      "name": "Duduk",
-      "knobs": {
-        "breath": 0.5,
-        "bright": 0.22,
-        "growl": 0.12,
-        "noise": 0.18,
-        "attack": 0.28,
-        "release": 0.55,
-        "vibrato": 0.35,
-        "spread": 0.3,
-        "sub": 0.12,
-        "glide": 0.3,
-        "level": 0.72
-      }
-    },
-    {
-      "name": "Bagpipe Chanter",
-      "knobs": {
-        "breath": 0.78,
-        "bright": 0.65,
-        "reed": 0.8,
-        "growl": 0.2,
-        "noise": 0.12,
-        "attack": 0.04,
-        "release": 0.18,
-        "vibrato": 0.12,
-        "spread": 0.25,
-        "sub": 0.06,
-        "glide": 0.04,
-        "level": 0.66
-      }
-    },
-    {
-      "name": "Breathy Flute",
-      "knobs": {
-        "breath": 0.5,
-        "bright": 0.15,
-        "reed": 0.12,
-        "growl": 0.04,
-        "noise": 0.45,
-        "attack": 0.2,
-        "release": 0.42,
-        "vibrato": 0.28,
-        "spread": 0.5,
-        "sub": 0.03,
-        "glide": 0.18,
-        "level": 0.72
-      }
-    },
-    {
-      "name": "Shakuhachi Air",
-      "knobs": {
-        "bright": 0.2,
-        "reed": 0.2,
-        "growl": 0.08,
-        "noise": 0.5,
-        "attack": 0.3,
-        "release": 0.5,
-        "vibrato": 0.32,
-        "sub": 0.02,
-        "glide": 0.22
-      }
-    },
-    {
-      "name": "Glass Reed",
-      "knobs": {
-        "breath": 0.5,
-        "bright": 0.82,
-        "reed": 0.4,
-        "growl": 0.05,
-        "noise": 0.15,
-        "attack": 0.16,
-        "release": 0.48,
-        "vibrato": 0.3,
-        "spread": 0.65,
-        "sub": 0.02,
-        "glide": 0.16,
-        "level": 0.68
-      }
-    },
-    {
-      "name": "Growl Tenor",
-      "knobs": {
-        "breath": 0.72,
-        "reed": 0.85,
-        "growl": 0.55,
-        "noise": 0.18,
-        "attack": 0.12,
-        "release": 0.3,
-        "vibrato": 0.1,
-        "spread": 0.35,
-        "sub": 0.15,
-        "glide": 0.12,
-        "level": 0.68
-      }
-    },
-    {
-      "name": "Circular Drone",
-      "knobs": {
-        "breath": 0.65,
-        "bright": 0.35,
-        "reed": 0.6,
-        "growl": 0.22,
-        "noise": 0.22,
-        "attack": 0.55,
-        "release": 0.8,
-        "spread": 0.6,
-        "sub": 0.22,
-        "glide": 0.35,
-        "level": 0.66
-      }
-    },
-    {
-      "name": "Overblown Lead",
-      "knobs": {
-        "breath": 0.82,
-        "bright": 0.78,
-        "reed": 0.9,
-        "growl": 0.3,
-        "noise": 0.22,
-        "attack": 0.05,
-        "release": 0.2,
-        "vibrato": 0.18,
-        "spread": 0.45,
-        "sub": 0.05,
-        "glide": 0.05,
-        "level": 0.64
-      }
-    },
-    {
-      "name": "Low Reed Choir",
-      "knobs": {
-        "breath": 0.6,
-        "bright": 0.42,
-        "reed": 0.55,
-        "growl": 0.1,
-        "noise": 0.16,
-        "attack": 0.35,
-        "release": 0.6,
-        "vibrato": 0.22,
-        "spread": 0.75,
-        "sub": 0.18,
-        "glide": 0.25,
-        "level": 0.66
-      }
-    }
-  ]
+ "sounds": [
+  {
+   "name": "Reed Clarinet"
+  },
+  {
+   "name": "Oboe Reed",
+   "knobs": {
+    "breath": 0.6,
+    "bright": 0.62,
+    "reed": 0.72,
+    "noise": 0.1,
+    "attack": 0.1,
+    "release": 0.28,
+    "vibrato": 0.3,
+    "glide": 0.1,
+    "bore": 0.95,
+    "bell": 1250,
+    "body": 0.75
+   }
+  },
+  {
+   "name": "Bassoon",
+   "knobs": {
+    "breath": 0.62,
+    "bright": 0.52,
+    "reed": 0.75,
+    "growl": 0.14,
+    "noise": 0.06,
+    "attack": 0.16,
+    "release": 0.35,
+    "vibrato": 0.12,
+    "spread": 0.25,
+    "sub": 0.22,
+    "glide": 0.15,
+    "level": 0.48,
+    "bore": 0.75,
+    "bell": 400,
+    "body": 1.0
+   }
+  },
+  {
+   "name": "Mellow Horn",
+   "knobs": {
+    "breath": 0.5,
+    "bright": 0.33,
+    "reed": 0.25,
+    "growl": 0.03,
+    "noise": 0.05,
+    "attack": 0.42,
+    "release": 0.45,
+    "vibrato": 0.12,
+    "spread": 0.4,
+    "sub": 0.1,
+    "glide": 0.25,
+    "level": 0.72,
+    "bore": 0.9,
+    "bell": 420,
+    "body": 0.45,
+    "ensemble": 0.12
+   }
+  },
+  {
+   "name": "Bright Trumpet",
+   "knobs": {
+    "breath": 0.72,
+    "bright": 0.82,
+    "reed": 0.8,
+    "growl": 0.08,
+    "noise": 0.08,
+    "attack": 0.1,
+    "release": 0.22,
+    "vibrato": 0.16,
+    "spread": 0.35,
+    "glide": 0.08,
+    "level": 0.68,
+    "bore": 1.0,
+    "bell": 1500,
+    "body": 0.45
+   }
+  },
+  {
+   "name": "Soft Flugel",
+   "knobs": {
+    "breath": 0.5,
+    "bright": 0.44,
+    "reed": 0.35,
+    "growl": 0.03,
+    "noise": 0.22,
+    "attack": 0.28,
+    "release": 0.4,
+    "vibrato": 0.24,
+    "spread": 0.4,
+    "sub": 0.02,
+    "glide": 0.2,
+    "level": 0.72,
+    "bore": 1.0,
+    "bell": 700,
+    "body": 0.4,
+    "ensemble": 0.1
+   }
+  },
+  {
+   "name": "Cup Mute Buzz",
+   "knobs": {
+    "breath": 0.75,
+    "bright": 0.7,
+    "reed": 0.95,
+    "growl": 0.18,
+    "attack": 0.05,
+    "release": 0.18,
+    "vibrato": 0.1,
+    "spread": 0.45,
+    "glide": 0.06,
+    "level": 0.66,
+    "bore": 1.0,
+    "bell": 1900,
+    "body": 1.0
+   }
+  },
+  {
+   "name": "Duduk",
+   "knobs": {
+    "breath": 0.45,
+    "bright": 0.44,
+    "reed": 0.55,
+    "growl": 0.06,
+    "noise": 0.3,
+    "attack": 0.3,
+    "release": 0.55,
+    "vibrato": 0.62,
+    "sub": 0.04,
+    "glide": 0.3,
+    "level": 0.72,
+    "bore": 0.25,
+    "bell": 620,
+    "body": 0.8,
+    "ensemble": 0.05
+   }
+  },
+  {
+   "name": "Bagpipe Chanter",
+   "knobs": {
+    "breath": 0.8,
+    "bright": 0.74,
+    "reed": 0.9,
+    "growl": 0.1,
+    "noise": 0.03,
+    "attack": 0.03,
+    "release": 0.12,
+    "vibrato": 0.0,
+    "spread": 0.2,
+    "glide": 0.04,
+    "level": 0.66,
+    "bore": 0.8,
+    "bell": 2300,
+    "body": 0.6,
+    "ensemble": 0.1
+   }
+  },
+  {
+   "name": "Breathy Flute",
+   "knobs": {
+    "breath": 0.5,
+    "bright": 0.18,
+    "reed": 0.05,
+    "growl": 0.02,
+    "noise": 0.46,
+    "attack": 0.24,
+    "release": 0.42,
+    "vibrato": 0.35,
+    "spread": 0.45,
+    "glide": 0.18,
+    "level": 0.72,
+    "bore": 0.95,
+    "bell": 700,
+    "body": 0.1
+   }
+  },
+  {
+   "name": "Shakuhachi Air",
+   "knobs": {
+    "bright": 0.36,
+    "reed": 0.25,
+    "growl": 0.22,
+    "noise": 0.8,
+    "attack": 0.26,
+    "release": 0.5,
+    "vibrato": 0.6,
+    "spread": 0.35,
+    "glide": 0.22,
+    "bore": 0.15,
+    "bell": 1500,
+    "body": 0.7
+   }
+  },
+  {
+   "name": "Glass Reed",
+   "knobs": {
+    "breath": 0.5,
+    "bright": 0.95,
+    "reed": 0.15,
+    "growl": 0.0,
+    "noise": 0.06,
+    "attack": 0.2,
+    "release": 0.55,
+    "vibrato": 0.2,
+    "spread": 0.6,
+    "glide": 0.16,
+    "level": 0.66,
+    "bore": 0.0,
+    "bell": 3200,
+    "body": 0.55,
+    "ensemble": 0.25
+   }
+  },
+  {
+   "name": "Growl Tenor",
+   "knobs": {
+    "breath": 0.75,
+    "bright": 0.56,
+    "reed": 0.8,
+    "growl": 0.8,
+    "noise": 0.2,
+    "vibrato": 0.1,
+    "sub": 0.06,
+    "level": 0.68,
+    "bore": 1.0,
+    "bell": 800,
+    "body": 0.65
+   }
+  },
+  {
+   "name": "Circular Drone",
+   "knobs": {
+    "breath": 0.6,
+    "bright": 0.62,
+    "reed": 0.7,
+    "growl": 0.1,
+    "noise": 0.1,
+    "attack": 0.6,
+    "release": 0.8,
+    "vibrato": 0.06,
+    "spread": 0.6,
+    "sub": 0.4,
+    "glide": 0.35,
+    "level": 0.66,
+    "bore": 0.55,
+    "bell": 820,
+    "body": 0.7,
+    "ensemble": 0.85
+   }
+  },
+  {
+   "name": "Overblown Lead",
+   "knobs": {
+    "breath": 0.85,
+    "bright": 0.74,
+    "reed": 0.95,
+    "growl": 0.4,
+    "noise": 0.2,
+    "attack": 0.05,
+    "release": 0.2,
+    "vibrato": 0.2,
+    "spread": 0.35,
+    "glide": 0.05,
+    "level": 0.64,
+    "bore": 0.6,
+    "bell": 1000,
+    "body": 0.4,
+    "ensemble": 0.35
+   }
+  },
+  {
+   "name": "Low Reed Choir",
+   "knobs": {
+    "bright": 0.48,
+    "growl": 0.04,
+    "noise": 0.14,
+    "attack": 0.45,
+    "release": 0.6,
+    "spread": 0.75,
+    "sub": 0.45,
+    "glide": 0.25,
+    "level": 0.66,
+    "bore": 1.0,
+    "bell": 620,
+    "ensemble": 1.0
+   }
+  }
+ ]
 }

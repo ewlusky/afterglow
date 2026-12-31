@@ -3,7 +3,7 @@
     { "id": "tight-drums", "name": "Tight Drums", "for": "drums",
       "about": "Harder, closer and clean at the bottom.",
       "effects": [
-        {"module": "atelier.eff.compressor", "sound": "Drum Punch"},
+        {"module": "atelier.eff.compressor", "sound": "Drum Punch", "knobs": {"makeup": 2.5}},
         {"module": "atelier.eff.eq", "sound": "Honk Cut", "knobs": {"band1.freq": 65, "band1.gain": 3, "band1.q": 0.9}},
         {"module": "atelier.eff.room-reverb", "sound": "Tight Booth", "knobs": {"mix": 0.12}}
       ] },
@@ -12,8 +12,7 @@
       "effects": [
         {"module": "atelier.eff.bitcrusher", "sound": "Subtle Bits"},
         {"module": "atelier.eff.simple-delay", "sound": "Dub Echo", "knobs": {"wetL": 0.3, "wetR": 0.3, "feedbackL": 0.45, "feedbackR": 0.5}},
-        {"module": "atelier.eff.room-reverb", "sound": "Dark Chamber", "knobs": {"mix": 0.25}},
-        {"module": "atelier.eff.utility-gain", "sound": "Unity", "knobs": {"gain": -3.5}}
+        {"module": "atelier.eff.room-reverb", "sound": "Dark Chamber", "knobs": {"mix": 0.25}}
       ] },
     { "id": "worn-cassette", "name": "Worn Cassette", "for": "drums",
       "about": "As if it had been copied from tape to tape.",
@@ -35,7 +34,7 @@
       "effects": [
         {"module": "atelier.eff.phaser", "sound": "Slow Sweep", "knobs": {"mix": 0.35, "rate": 0.12}},
         {"module": "atelier.eff.compressor", "sound": "Gentle Glue", "knobs": {"threshold": -16}},
-        {"module": "atelier.eff.utility-gain", "sound": "Unity", "knobs": {"gain": 4}}
+        {"module": "atelier.eff.utility-gain", "sound": "Unity", "knobs": {"gain": -0.5}}
       ] },
     { "id": "wide-glass", "name": "Wide Glass", "for": "any",
       "about": "Wide, bright and standing in a plate.",
@@ -50,7 +49,7 @@
         {"module": "atelier.eff.grain-delay", "sound": "Reverse Wash", "knobs": {"wet": 0.35}},
         {"module": "atelier.eff.eq", "sound": "Honk Cut"},
         {"module": "atelier.eff.big-reverb", "sound": "Warm Cathedral", "knobs": {"mix": 0.4}},
-        {"module": "atelier.eff.utility-gain", "sound": "Unity", "knobs": {"gain": 6}}
+        {"module": "atelier.eff.utility-gain", "sound": "Unity", "knobs": {"gain": 1.5}}
       ] },
     { "id": "broken-radio", "name": "Broken Radio", "for": "any",
       "about": "Small, dirty and never quite in tune.",
@@ -58,7 +57,7 @@
         {"module": "atelier.eff.eq", "sound": "Flat", "knobs": {"band1.freq": 250, "band1.gain": -18, "band1.q": 0.7, "band3.freq": 1400, "band3.gain": 6, "band3.q": 1.0}},
         {"module": "atelier.eff.bitcrusher", "sound": "Radio Static", "knobs": {"mix": 0.55}},
         {"module": "atelier.eff.flanger", "sound": "Phase Motion", "knobs": {"mix": 0.25}},
-        {"module": "atelier.eff.utility-gain", "sound": "Unity", "knobs": {"gain": 9}}
+        {"module": "atelier.eff.utility-gain", "sound": "Unity", "knobs": {"gain": 4}}
       ] },
     { "id": "solo-flight", "name": "Solo Flight", "for": "any",
       "about": "For one line on top: bite, an echo and air round it.",
@@ -71,8 +70,7 @@
       "about": "A long sweep with small pieces of the sound flying off it.",
       "effects": [
         {"module": "atelier.eff.flanger", "sound": "Slow Sweep", "knobs": {"mix": 0.45}},
-        {"module": "atelier.eff.grain-delay", "sound": "Fifth Stutter", "knobs": {"wet": 0.25}},
-        {"module": "atelier.eff.utility-gain", "sound": "Unity", "knobs": {"gain": 2}}
+        {"module": "atelier.eff.grain-delay", "sound": "Fifth Stutter", "knobs": {"wet": 0.25}}
       ] },
     { "id": "finish", "name": "Finish", "for": "everything",
       "about": "Holds the whole song together and opens it at both ends.",
@@ -87,6 +85,25 @@
         {"module": "atelier.eff.chorus", "sound": "Deep Swirl"},
         {"module": "atelier.eff.big-reverb", "sound": "Dark Room", "knobs": {"mix": 0.3}},
         {"module": "atelier.eff.utility-gain", "sound": "Unity", "knobs": {"gain": 4}}
+      ] },
+    { "id": "night-drive", "name": "Night Drive", "for": "bass",
+      "about": "A filter that opens on every beat, and a warm push behind it.",
+      "effects": [
+        {"module": "atelier.eff.filter", "sound": "Resonant Sweep", "knobs": {"wobbleRate": 2}},
+        {"module": "atelier.eff.compressor", "sound": "Gentle Glue", "knobs": {"makeup": 1}}
+      ] },
+    { "id": "melted-postcard", "name": "Melted Postcard", "for": "any",
+      "about": "Tape echoes that lose their way, in a warm hall.",
+      "effects": [
+        {"module": "atelier.eff.model-delay", "sound": "Melted Tape", "knobs": {"mix": 0.35}},
+        {"module": "atelier.eff.chorus", "sound": "Subtle Width"},
+        {"module": "atelier.eff.big-reverb", "sound": "Warm Cathedral", "knobs": {"mix": 0.2}}
+      ] },
+    { "id": "pocket-arcade", "name": "Pocket Arcade", "for": "drums",
+      "about": "Fewer bits, faster echoes, and the lights are on.",
+      "effects": [
+        {"module": "atelier.eff.bitcrusher", "sound": "Subtle Bits"},
+        {"module": "atelier.eff.model-delay", "sound": "Arcade Hall", "knobs": {"mix": 0.28}}
       ] }
   ]
 }

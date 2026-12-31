@@ -1,24 +1,31 @@
 /* Big Reverb effect module for the Atelier module kit (agm.h, ABI 1).
  * SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky).
- * Stereo big reverb: 16 early reflections on a pre-delay/size line, four animated allpass
- * diffusers, a late feedback loop with low/high shelf damping and stereo width. Its laws and
- * constants follow BigReverbState, ReverbDelayLine and ReverbDiffuser from EffectRack.cpp in
- * TROPIC, part of Solstice (MIT, Copyright (c) 2026 Ahmed Sabbour), with our fixes, re-expressed
- * with real row units. No externals; early lines and diffuser histories live in the copy. */
+ * Stereo big reverb: cross-fed input with a low cut, 16 early reflections on a
+ * pre-delay/size line, four animated allpass diffusers, a late feedback loop whose
+ * round trip sets a log-even RT60 (0.3 s to 30 s), high-shelf damping inside the
+ * loop and on the wet output, input ducking, a two-grain octave-up shimmer fed
+ * back into the tail, stereo width, and a level row at the very end. Laws and
+ * constants follow BigReverbState, ReverbDelayLine and ReverbDiffuser from
+ * EffectRack.cpp in TROPIC, part of Solstice (MIT, Copyright (c) 2026 Ahmed
+ * Sabbour), with our fixes, re-expressed with real row units. No externals; all
+ * lines and histories live in the copy. */
 #include <math.h>
 #include <stddef.h>
 #include <string.h>
 #include "agm.h"
 
-#define BR_ROWS 10
+#define BR_ROWS 15
 #define BR_LIMIT 15.999f
 #define BR_SCOPE_KEPT 256
 #define BR_TWO_PI 6.28318530717958647692
 #define BR_BUTTERWORTH 0.70710678118654752
+#define BR_DAMP_Q 0.5   /* wide damping skirt: the pair must move a band real music has */
+#define BR_LN_THOUSANDTH (-6.907755278982137)   /* ln(1/1000), the -60 dB of RT60 */
 
 enum {
     BR_SIZE = 0, BR_DECAY = 1, BR_DENSITY = 2, BR_DAMPGAIN = 3, BR_DAMPFREQ = 4,
-    BR_PREDELAY = 5, BR_EARLY = 6, BR_LATE = 7, BR_WIDTH = 8, BR_MIX = 9
+    BR_PREDELAY = 5, BR_EARLY = 6, BR_LATE = 7, BR_WIDTH = 8, BR_MIX = 9,
+    BR_MOTION = 10, BR_LOW = 11, BR_DUCK = 12, BR_SHIMMER = 13, BR_LEVEL = 14
 };
 
 typedef struct {
@@ -40,12 +47,14 @@ typedef struct {
     int dirty;
     float rows[BR_ROWS];
     double rows_s[BR_ROWS];
-    double dry_wet, width, early_gain, decay, base_late_gain, late_gain;
-    double damping_angle, room, pre_delay, damping_gain, diffusion;
+    double mix_s, dry_gain, level_gain, early_gain, decay, late_gain;
+    double loop_g, room, pre_delay, damping_gain, damping_angle, diffusion;
+    double side_gain, cross, cross_norm, motion, duck_amt, shim_inject;
+    double duck_env, duck_gain, duck_target, duck_att, duck_rel;
     float return_l, return_r, late_return;
     unsigned int head;
-    br_biquad low_shelf, high_shelf;
-    br_hist low_hist[2], high_hist[2];
+    br_biquad low_shelf, high_shelf, lowcut;
+    br_hist low_hist[2], high_hist[2], damp_hist[2], cut_hist[2];
     br_reflection reflections[16];
     size_t early_cap, early_off[2], early_index[2];
     size_t diff_cap[4], diff_off[4];
@@ -55,16 +64,23 @@ typedef struct {
     double refl_coeff;
     float scope_x[BR_SCOPE_KEPT];
     int scope_at;
+    float shim_src;
+    double shim_age;
+    size_t shim_off, shim_cap, shim_n, shim_w;
+    int kill_n, kill_t;
 } br_state;
 
 static const float br_defaults[BR_ROWS] = {
-    50.0f, 70.0f, 14.0f, -6.4f, 12363.8f, 13.15711f, 75.0f, 75.0f, 60.0f, 0.4f
+    50.0f, 50.0f, 14.0f, -6.4f, 3000.0f, 13.15711f, 75.0f, 75.0f, 60.0f, 0.4f,
+    0.5f, 20.0f, 0.0f, 0.0f, 0.0f
 };
 static const float br_min[BR_ROWS] = {
-    0.0f, 0.0f, 0.0f, -24.0f, 500.0f, 0.1f, 0.0f, 0.0f, 0.0f, 0.0f
+    0.0f, 0.0f, 0.0f, -24.0f, 500.0f, 0.1f, 0.0f, 0.0f, 0.0f, 0.0f,
+    0.0f, 20.0f, 0.0f, 0.0f, -24.0f
 };
 static const float br_max[BR_ROWS] = {
-    100.0f, 100.0f, 100.0f, -2.0f, 20000.0f, 120.0f, 100.0f, 100.0f, 100.0f, 1.0f
+    100.0f, 100.0f, 100.0f, -2.0f, 20000.0f, 120.0f, 100.0f, 100.0f, 100.0f, 1.0f,
+    1.0f, 600.0f, 1.0f, 1.0f, 12.0f
 };
 
 static float br_clamp(float v, float lo, float hi, float fallback)
@@ -150,6 +166,21 @@ static br_biquad br_make_shelf(int high, double w, double q, double gain_db)
     return f;
 }
 
+static br_biquad br_make_highpass(double w, double q)
+{
+    br_biquad f;
+    double bounded_q = fmax(0.1, q);
+    double cosine = cos(w);
+    double alpha = sin(w) / (2.0 * bounded_q);
+    double scale = 1.0 / (1.0 + alpha);
+    f.b0 = 0.5 * (1.0 + cosine) * scale;
+    f.b1 = -(1.0 + cosine) * scale;
+    f.b2 = 0.5 * (1.0 + cosine) * scale;
+    f.a1 = -2.0 * cosine * scale;
+    f.a2 = (1.0 - alpha) * scale;
+    return f;
+}
+
 static double br_biquad_run(const br_biquad *f, double input, br_hist *h)
 {
     double output = f->b0 * input + h->z1;
@@ -172,6 +203,11 @@ static size_t br_early_frames(double rate)
     return n < 1 ? 1 : n;
 }
 
+static size_t br_shim_frames(double rate)
+{
+    return (size_t)(0.085 * rate) + 2;
+}
+
 static size_t br_diff_frames(double rate, int i)
 {
     static const double lengths[4] = { 5.5, 8.0, 6.0, 7.5 };
@@ -189,6 +225,7 @@ static size_t br_layout(double rate, size_t *early_out, size_t *diff_out)
         if (diff_out) diff_out[i] = cap;
         total += cap * 3;
     }
+    total += br_shim_frames(rate);
     if (early_out) *early_out = early;
     return total;
 }
@@ -233,8 +270,9 @@ static void br_stage_update_targets(br_state *st, int i)
 {
     double angle = st->diff_phase[i] * BR_TWO_PI;
     double length = st->diff_len[i];
-    st->diff_target[i][0] = length * (1.0 + 0.01 * sin(angle));
-    st->diff_target[i][1] = length * 1.3 * (1.0 + 0.01 * cos(angle));
+    double sway = 0.02 * st->motion;
+    st->diff_target[i][0] = length * (1.0 + sway * sin(angle));
+    st->diff_target[i][1] = length * 1.3 * (1.0 + sway * cos(angle));
 }
 
 static void br_stage_set_length(br_state *st, int i, double frames)
@@ -287,6 +325,48 @@ static double br_stage_process(br_state *st, float *ring, int i, double input, d
     return br_stage_read(st, ring, i, 2, st->diff_out[i]);
 }
 
+static double br_shim_tap(const br_state *st, const float *buf, double age)
+{
+    double pos = (double)st->shim_w - age;
+    double f = floor(pos);
+    double frac = pos - f;
+    long long cap = (long long)st->shim_cap;
+    long long i0 = (long long)f % cap;
+    long long i1;
+    if (i0 < 0) i0 += cap;
+    i1 = i0 + 1;
+    if (i1 >= cap) i1 = 0;
+    {
+        double a = (double)buf[(size_t)i0];
+        double b = (double)buf[(size_t)i1];
+        return a + frac * (b - a);
+    }
+}
+
+/* Two grains half a grain apart, read toward newer samples (one octave up), with
+ * triangle weights that always sum to one: the read jump at each grain wrap sits
+ * under a zero weight, so the shifted tail is continuous. */
+static double br_shim_step(br_state *st, float *ring)
+{
+    float *buf = ring + st->shim_off;
+    double n = (double)st->shim_n;
+    double age_a = st->shim_age;
+    double age_b = age_a + 0.5 * n;
+    double wa, wb, out;
+    if (age_b >= n) age_b -= n;
+    buf[st->shim_w] = st->shim_src;
+    wa = 1.0 - fabs(2.0 * (age_a / n) - 1.0);
+    wb = 1.0 - fabs(2.0 * (age_b / n) - 1.0);
+    /* Read at twice the speed, what lies above a quarter of the rate would fold back: three neighbours soften it */
+    out = wa * (0.5 * br_shim_tap(st, buf, age_a) + 0.25 * (br_shim_tap(st, buf, age_a + 1.0) + br_shim_tap(st, buf, age_a + 2.0)))
+        + wb * (0.5 * br_shim_tap(st, buf, age_b) + 0.25 * (br_shim_tap(st, buf, age_b + 1.0) + br_shim_tap(st, buf, age_b + 2.0)));
+    age_a -= 1.0;
+    if (age_a < 0.0) age_a += n;
+    st->shim_age = age_a;
+    if (++st->shim_w >= st->shim_cap) st->shim_w = 0;
+    return out;
+}
+
 static double br_room_length(const br_state *st)
 {
     return (30.0 + 270.0 * st->room) * (st->sr / 44100.0);
@@ -316,33 +396,60 @@ static void br_recompute(br_state *st)
 {
     static const double lengths[4] = { 5.5, 8.0, 6.0, 7.5 };
     double room = (double)br_clamp((float)st->rows_s[BR_SIZE], 0.0f, 100.0f, 50.0f) / 100.0;
-    double decay = (double)br_clamp((float)st->rows_s[BR_DECAY], 0.0f, 100.0f, 70.0f) / 100.0;
+    double decay_pct = (double)br_clamp((float)st->rows_s[BR_DECAY], 0.0f, 100.0f, 50.0f) / 100.0;
     double density = (double)br_clamp((float)st->rows_s[BR_DENSITY], 0.0f, 100.0f, 14.0f) / 100.0;
     double damp_db = (double)br_clamp((float)st->rows_s[BR_DAMPGAIN], -24.0f, -2.0f, -6.4f);
-    double damp_hz = (double)br_clamp((float)st->rows_s[BR_DAMPFREQ], 500.0f, 20000.0f, 12363.8f);
+    double damp_hz = (double)br_clamp((float)st->rows_s[BR_DAMPFREQ], 500.0f, 20000.0f, 3000.0f);
     double pre_ms = (double)br_clamp((float)st->rows_s[BR_PREDELAY], 0.1f, 120.0f, 13.15711f);
     double early_pct = (double)br_clamp((float)st->rows_s[BR_EARLY], 0.0f, 100.0f, 75.0f);
     double late_pct = (double)br_clamp((float)st->rows_s[BR_LATE], 0.0f, 100.0f, 75.0f);
     double width_pct = (double)br_clamp((float)st->rows_s[BR_WIDTH], 0.0f, 100.0f, 60.0f);
     double mix = (double)br_clamp((float)st->rows_s[BR_MIX], 0.0f, 1.0f, 0.4f);
+    double motion = (double)br_clamp((float)st->rows_s[BR_MOTION], 0.0f, 1.0f, 0.5f);
+    double low_hz = (double)br_clamp((float)st->rows_s[BR_LOW], 20.0f, 600.0f, 20.0f);
+    double duck = (double)br_clamp((float)st->rows_s[BR_DUCK], 0.0f, 1.0f, 0.0f);
+    double shimmer = (double)br_clamp((float)st->rows_s[BR_SHIMMER], 0.0f, 1.0f, 0.0f);
+    double level_db = (double)br_clamp((float)st->rows_s[BR_LEVEL], -24.0f, 12.0f, 0.0f);
     double pre_sq = (pre_ms / 1000.0 - 0.0001) / 0.1199;
-    double scale;
+    double rt60, trip, g, swell, diffusion;
     if (pre_sq < 0.0) pre_sq = 0.0;
     if (pre_sq > 1.0) pre_sq = 1.0;
 
     st->room = room;
-    st->decay = fmin(0.98, decay);   /* at 1 what is in the loop would never fade */
+    /* Decay is RT60, log-even from 0.3 s to 30 s, and the loop gain follows
+     * from the round-trip time (both feedback multiplies), so the knob means
+     * the same time at every size and rate. A round trip walks each stage's
+     * two allpass delays (1.0 and 1.3 of its length) and its tap (1.6):
+     * 3.9 * 27 = 105.3 room units - counting only the taps (43.2) made every
+     * tail ring 2.44 times its knob. Past diffusion 0.7 the allpasses' group
+     * delay spikes run away; the swell folds their excess into the trip. */
+    diffusion = 0.1 + 0.8 * density;
+    rt60 = 0.3 * pow(100.0, decay_pct);
+    swell = diffusion > 0.7 ? (diffusion - 0.7) * 40.0 : 0.0;
+    trip = (105.3 + 62.1 * swell) * (30.0 + 270.0 * room) / 44100.0;
+    g = exp(BR_LN_THOUSANDTH * trip / rt60);
+    st->loop_g = g;
+    st->decay = pow(g, 0.25);
     st->pre_delay = sqrt(pre_sq);
     st->damping_gain = damp_db;
-    st->diffusion = 0.3 + 0.4 * density;
+    st->diffusion = diffusion;
     st->damping_angle = br_frequency_angle(damp_hz, st->sr);
-    st->high_shelf = br_make_shelf(1, st->damping_angle, BR_BUTTERWORTH, damp_db);
-    st->early_gain = 1.5 * early_pct / 100.0;
-    st->base_late_gain = late_pct / 100.0;
-    scale = 0.5 * (1.0 + st->diffusion * st->diffusion);
-    st->late_gain = st->base_late_gain * scale * scale;
-    st->width = width_pct / 100.0;
-    st->dry_wet = mix;
+    st->high_shelf = br_make_shelf(1, st->damping_angle, BR_DAMP_Q, damp_db);
+    st->lowcut = br_make_highpass(br_frequency_angle(low_hz, st->sr), BR_BUTTERWORTH);
+    st->early_gain = 2.5 * early_pct / 100.0;
+    st->late_gain = 0.56 * late_pct / 100.0;
+    st->side_gain = 1.5 * width_pct / 100.0;
+    st->cross = 0.25 + 0.75 * width_pct / 100.0;
+    st->cross_norm = 1.0 / (1.0 + st->cross);
+    st->mix_s = mix;
+    st->dry_gain = mix <= 0.5 ? 1.0 : 2.0 * (1.0 - mix);
+    st->level_gain = pow(10.0, level_db / 20.0);
+    st->motion = motion;
+    st->duck_amt = duck;
+    /* 0.35: the shimmer's octave ladder gains 0.35*(1 + decay^2) a step, under
+     * 0.7 at every setting. At 0.5 the corner of size 0, decay 100, shimmer 1
+     * stood a hair under unity and would never end. */
+    st->shim_inject = 0.35 * shimmer * (1.0 - g);
     br_set_reflections(st);
     for (int i = 0; i < 4; ++i)
         br_stage_set_length(st, i, br_room_length(st) * lengths[i]);
@@ -383,6 +490,15 @@ static void br_reset_state(br_state *st)
     st->early_index[0] = st->early_index[1] = 0;
     st->low_hist[0] = st->low_hist[1] = (br_hist){ 0.0, 0.0 };
     st->high_hist[0] = st->high_hist[1] = (br_hist){ 0.0, 0.0 };
+    st->damp_hist[0] = st->damp_hist[1] = (br_hist){ 0.0, 0.0 };
+    st->cut_hist[0] = st->cut_hist[1] = (br_hist){ 0.0, 0.0 };
+    st->duck_env = 0.0;
+    st->duck_gain = 1.0;
+    st->duck_target = 1.0;
+    st->shim_src = 0.0f;
+    st->shim_age = 0.5 * (double)st->shim_n;
+    st->shim_w = 0;
+    st->kill_t = 0;
     for (int i = 0; i < 4; ++i) {
         st->diff_phase[i] = st->diff_initial[i];
         br_stage_update_targets(st, i);
@@ -424,8 +540,19 @@ static int br_open(void *me, float rate, const agm_files *files)
         st->diff_off[i] = total;
         total += st->diff_cap[i] * 3;
     }
+    st->shim_n = (size_t)(0.085 * r);
+    st->shim_cap = st->shim_n + 2;
+    st->shim_off = total;
+    total += st->shim_cap;
     st->ring_floats = total;
     st->refl_coeff = 1.0 - exp(-1.0 / (0.080 * r));
+    st->duck_att = 1.0 - exp(-1.0 / (0.010 * r));
+    st->duck_rel = 1.0 - exp(-1.0 / (0.300 * r));
+    st->kill_n = (int)(0.010 * r);
+    if (st->kill_n < 1) st->kill_n = 1;
+    st->duck_gain = 1.0;
+    st->duck_target = 1.0;
+    st->shim_age = 0.5 * (double)st->shim_n;
     st->low_shelf = br_make_shelf(0, br_frequency_angle(30.0, r), BR_BUTTERWORTH, -2.0);
     for (int i = 0; i < BR_ROWS; ++i) {
         st->rows[i] = br_defaults[i];
@@ -441,7 +568,8 @@ static int br_open(void *me, float rate, const agm_files *files)
         st->reflections[i].left = st->reflections[i].left_target;
         st->reflections[i].right = st->reflections[i].right_target;
     }
-    /* Host memory arrives zeroed; early lines and diffuser histories start at zero. */
+    /* Host memory arrives zeroed; early lines, diffuser and shimmer histories
+     * start at zero. */
     return 1;
 }
 
@@ -461,7 +589,7 @@ static void br_say(void *me, const agm_event *e)
     case AGM_QUIET:
         for (int i = 0; i < BR_ROWS; ++i) st->rows_s[i] = (double)st->rows[i];
         br_recompute(st);
-        br_reset_state(st);
+        if (!st->kill_t) st->kill_t = st->kill_n;   /* fade the wet out, then clear it whole */
         st->dirty = 0;
         break;
     default:
@@ -480,14 +608,26 @@ static void br_process_frame(br_state *st, float *ring, float raw_l, float raw_r
 {
     double dry_l = br_finite_value((double)raw_l);
     double dry_r = br_finite_value((double)raw_r);
-    double reflected_l = 0.0, reflected_r = 0.0;
-    double mid, a, b, c, d, center, side;
+    double rin_l, rin_r, reflected_l = 0.0, reflected_r = 0.0;
+    double mid, a, b, c, d, center, side, wl, wr, kill_scale = 1.0;
     float yl, yr;
 
+    if (st->kill_t > 0) {
+        kill_scale = (double)st->kill_t / (double)st->kill_n;
+        st->kill_t--;
+        if (st->kill_t == 0) br_reset_state(st);
+    }
+    /* Cross-feed: a sound on one side still leaves a tail on the other, more
+     * with width and never less than a quarter. */
+    rin_l = (dry_l + st->cross * dry_r) * st->cross_norm;
+    rin_r = (dry_r + st->cross * dry_l) * st->cross_norm;
+    rin_l = br_biquad_run(&st->lowcut, rin_l, &st->cut_hist[0]);
+    rin_r = br_biquad_run(&st->lowcut, rin_r, &st->cut_hist[1]);
+
     (void)br_early_process(st, ring, 0,
-                           (double)br_finite_sample(dry_l + (double)st->return_l));
+                           (double)br_finite_sample(rin_l + (double)st->return_l));
     (void)br_early_process(st, ring, 1,
-                           (double)br_finite_sample(dry_r + (double)st->return_r));
+                           (double)br_finite_sample(rin_r + (double)st->return_r));
     for (int i = 0; i < 16; ++i) {
         br_reflection *r = &st->reflections[i];
         r->left += (r->left_target - r->left) * st->refl_coeff;
@@ -500,25 +640,47 @@ static void br_process_frame(br_state *st, float *ring, float raw_l, float raw_r
     st->return_l = br_finite_sample(st->decay * (0.6 * reflected_l + 0.15 * reflected_r));
     st->return_r = br_finite_sample(st->decay * (0.6 * reflected_r + 0.15 * reflected_l));
 
-    mid = 0.5 * (dry_l + dry_r);
+    mid = 0.5 * (rin_l + rin_r) + st->shim_inject * br_shim_step(st, ring);
     a = br_stage_process(st, ring, 0, mid + (double)st->late_return, st->diffusion);
     b = br_stage_process(st, ring, 1, a, st->diffusion);
     c = br_stage_process(st, ring, 2, mid + br_feedback(st, b, 0), st->diffusion);
     d = br_stage_process(st, ring, 3, c, st->diffusion);
     st->late_return = br_finite_sample(br_feedback(st, d, 1));
     st->head = (st->head + 1u) & 0xFFFFu;
+    st->shim_src = br_finite_sample(d);
 
     center = 0.5 * st->early_gain * (reflected_l + reflected_r)
            + st->late_gain * (mid + a + c + 0.5 * (b + d));
-    side = st->width * (0.6 * st->early_gain * (reflected_l - reflected_r)
-           + st->late_gain * (dry_l - dry_r + b - d));
-    yl = br_limit(br_finite_sample((1.0 - st->dry_wet) * dry_l
-                                   + st->dry_wet * (center + side)));
-    yr = br_limit(br_finite_sample((1.0 - st->dry_wet) * dry_r
-                                   + st->dry_wet * (center - side)));
-    if (st->dry_wet == 0.0) {
+    side = st->side_gain * (0.6 * st->early_gain * (reflected_l - reflected_r)
+           + st->late_gain * (rin_l - rin_r + b - d));
+    /* The damping shelf shapes the whole wet, not only what recirculates. */
+    wl = br_biquad_run(&st->high_shelf, center + side, &st->damp_hist[0]);
+    wr = br_biquad_run(&st->high_shelf, center - side, &st->damp_hist[1]);
+
+    /* Duck: the input's own envelope pulls the wet down while it plays. */
+    {
+        double inst = fabs(0.5 * (dry_l + dry_r));
+        double ke = inst > st->duck_env ? st->duck_att : st->duck_rel;
+        double kg = st->duck_target < st->duck_gain ? st->duck_att : st->duck_rel;
+        double wet_scale;
+        st->duck_env += (inst - st->duck_env) * ke;
+        st->duck_gain += (st->duck_target - st->duck_gain) * kg;
+        wet_scale = kill_scale * st->duck_gain;
+        wl *= wet_scale;
+        wr *= wet_scale;
+    }
+
+    yl = br_limit(br_finite_sample((st->dry_gain * dry_l + st->mix_s * wl)
+                                   * st->level_gain));
+    yr = br_limit(br_finite_sample((st->dry_gain * dry_r + st->mix_s * wr)
+                                   * st->level_gain));
+    if (st->mix_s == 0.0) {
         yl = br_dry_or_limit(raw_l, dry_l);
         yr = br_dry_or_limit(raw_r, dry_r);
+        if (st->level_gain != 1.0) {
+            yl = br_limit(br_finite_sample((double)yl * st->level_gain));
+            yr = br_limit(br_finite_sample((double)yr * st->level_gain));
+        }
     }
     *out_l = yl;
     *out_r = yr;
@@ -588,6 +750,13 @@ static void br_render(void *me, const agm_io *io)
             }
             if (changed) br_recompute(st);
             else st->dirty = 0;
+        }
+        /* The duck target rides the smoothed envelope; one pow per step. */
+        if (st->duck_amt > 0.0) {
+            double norm = st->duck_env / (st->duck_env + 0.02);
+            st->duck_target = pow(10.0, -0.75 * st->duck_amt * norm);
+        } else {
+            st->duck_target = 1.0;
         }
         for (int sy = 0; sy < n; ++sy) {
             int i = done + sy;

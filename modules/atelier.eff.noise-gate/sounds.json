@@ -1,9 +1,19 @@
 {
   "sounds": [
-    { "name": "Gentle Gate" },
-    { "name": "Soft Gate", "knobs": { "threshold": -36.0, "mix": 0.8, "attack": 0.0021, "release": 0.3126, "hold": 0.0126 } },
-    { "name": "Tight Gate", "knobs": { "threshold": -15.0, "hysteresis": -8.4, "attack": 0.0046, "release": 0.2001, "mix": 1.0 } },
-    { "name": "Slow Swell", "knobs": { "attack": 1.250075, "release": 2.450051, "threshold": -39.0, "hysteresis": -9.6, "mix": 0.9 } },
-    { "name": "Side Chain Clean", "knobs": { "lowpass": 1261.915, "highpass": 158.866, "threshold": -27.0, "mix": 0.7 } }
+    {"name": "Gentle Gate", "knobs": {"level": 0.5}},
+    {"name": "Soft Gate", "knobs": {"threshold": -36.0, "mix": 0.8, "attack": 0.0021, "release": 0.3126, "hold": 0.0126, "level": 0.5}},
+    {"name": "Tight Gate", "knobs": {"threshold": -15.0, "hysteresis": -8.4, "attack": 0.0046, "release": 0.2001, "mix": 1.0}},
+    {"name": "Slow Swell", "knobs": {"attack": 1.250075, "release": 2.450051, "threshold": -39.0, "hysteresis": -9.6, "mix": 0.9, "level": 0.7}},
+    {"name": "Side Chain Clean", "knobs": {"lowpass": 1261.915, "highpass": 158.866, "threshold": -27.0, "mix": 0.7, "level": 0.5}},
+    {"name": "Pulse Train", "knobs": {"threshold": -60, "attack": 0.02, "release": 0.1, "mix": 1, "chop": 1, "level": 2.1}},
+    {"name": "Sixteenth Rain", "knobs": {"threshold": -60, "attack": 0.02, "release": 0.1, "mix": 1, "chop": 1, "pattern": 1, "length": 0.4, "soft": 4, "level": 4.0}},
+    {"name": "Triplet Drift", "knobs": {"threshold": -60, "attack": 0.02, "release": 0.1, "mix": 1, "chop": 0.85, "pattern": 2, "length": 0.5, "soft": 20, "level": 3.4}},
+    {"name": "Ping Pong", "knobs": {"threshold": -60, "attack": 0.02, "release": 0.1, "mix": 1, "chop": 1, "pattern": 0, "length": 0.55, "wide": 1, "soft": 6, "level": 4.5}},
+    {"name": "Off the Beat", "knobs": {"threshold": -60, "attack": 0.02, "release": 0.1, "mix": 1, "chop": 1, "pattern": 3, "length": 0.5, "soft": 8, "level": 3.5}},
+    {"name": "Gallop", "knobs": {"threshold": -60, "attack": 0.02, "release": 0.1, "mix": 1, "chop": 1, "pattern": 4, "length": 0.5, "level": 2.8}},
+    {"name": "Dotted Dream", "knobs": {"threshold": -60, "attack": 0.02, "release": 0.1, "mix": 1, "chop": 0.9, "pattern": 5, "length": 0.7, "soft": 60, "wide": 0.6, "level": 4.2}},
+    {"name": "Three Three Two", "knobs": {"threshold": -60, "attack": 0.02, "release": 0.1, "mix": 1, "chop": 1, "pattern": 6, "length": 0.45, "soft": 2, "level": 2.2}},
+    {"name": "Stutter Step", "knobs": {"threshold": -60, "attack": 0.02, "release": 0.1, "mix": 1, "chop": 1, "pattern": 7, "length": 0.42, "soft": 3, "wide": 0.4, "level": 4.6}},
+    {"name": "Gentle Sway", "knobs": {"threshold": -60, "attack": 0.02, "release": 0.1, "mix": 1, "chop": 0.5, "pattern": 0, "length": 0.6, "soft": 80, "level": 2.2}}
   ]
 }

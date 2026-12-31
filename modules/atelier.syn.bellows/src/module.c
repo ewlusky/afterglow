@@ -45,8 +45,7 @@ static void mod_say(void *me, const agm_event *e)
     case AGM_SLIDE:    bellows_slide(me, e->id, e->v); break;
     case AGM_KNOB:     bellows_knob(me, e->index, e->v); break;
     case AGM_QUIET:    bellows_quiet(me); break;
-    case AGM_TEMPO:    bellows_tempo(me, e->v); break;
-    default: break; /* beat, key, chord, play, stop: Bellows is free-running for now */
+    default: break; /* tempo, beat, key, chord, play, stop: Bellows is free-running for now */
     }
 }
 

@@ -1,4 +1,4 @@
-# atelier.eff.compressor - Compressor (module spec, version 1)
+# atelier.eff.compressor - Compressor (module spec, version 2)
 
 - **Kind:** effect (sound input -> sound output), family `dynamics`.
 - **Folder:** `modules/atelier.eff.compressor/` (`module.json`, `sounds.json`, `SPEC.md`,
@@ -27,6 +27,12 @@ detector, which cancelled opposite sides (a wide sound was hardly compressed).
 | 3 | `ratio` | Ratio | `ratio` 2..51 | log | 3.33617 | Compression ratio `R` (default 3.33617); `exponent = 1 - 1/R`. Ratio knob travel is log-spaced so useful ratios are spread out. |
 | 4 | `makeup` | Makeup | `db` -40..24 | lin | 0 | Wet make-up gain `gain = 10^(db/20)`; combines the source's two trim rows into one real dB control. Range capped at +24 dB (source went to +100 dB, which turned -80 dB hiss into full scale on one finger slip). |
 | 5 | `mix` | Mix | `norm` 0..1 | lin | 1 | Dry/wet blend `out = dry + mix*(wet - dry)`; 0 = dry only, 1 = wet only. |
+| 6 | `auto` | Auto | switch | | 0 | Make-up that gives back half of what the curve takes from a full-scale sound. |
+| 7 | `listen` | Listen From | `hz` 20..500 | log | 20 | Low cut (12 dB an octave) of what the detector hears. At 20 it hears everything. |
+| 8 | `knee` | Knee | `db` 0..24 | lin | 0 | A soft knee this wide round the threshold. |
+| 9 | `punch` | Punch | `norm` 0..1 | lin | 0 | Lets the start of a hit through: less reduction while a fast ear is ahead of a slow one. |
+| 10 | `pump` | Pump | `norm` 0..1 | lin | 0 | Ducks on the beat while the song plays, up to 24 dB. |
+| 11 | `pumpLen` | Pump Length | `beats` 0.25..2 | log | 1 | How often it ducks. It is back up after four fifths of that. |
 
 Main rows (6, under 8): all rows. Defaults preserve the audited normalized behavior: attack 0.9 ms,
 release 680 ms, threshold -12 dB (0.25119), ratio 1 + 50^0.2168992 = 3.33617, makeup 0 dB, full wet.
@@ -88,3 +94,12 @@ Warm charcoal/amber console: `look.colors` dark brown-black back, burnt orange a
   128-frame host buffer before default-on. No pack, no save/restore, no control outputs; Lightpad
   lights are zero in v1. `module.json`, `agm.h` and the kit are draft until the first module plays in
   the app.
+
+## Changes, 31 Dec 2026
+
+- Six new rows, 6 to 11 above. At their defaults the module computes what it did before.
+- `makeup` of the older sounds is set so that each is about as loud as what comes in. Soft Vocal, Drum Punch, Loud Wall and Parallel
+  Crush have new settings, and there are eight new sounds.
+- Threshold, make-up and pump glide from sample to sample, so turning a knob or switching Auto makes no edge.
+- `view[65]` is now the reduction in dB, whole at 24 dB, the pump included.
+- The song's beat is only used by Pump. Without a playing song it does nothing.

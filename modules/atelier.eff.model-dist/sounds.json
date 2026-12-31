@@ -1,0 +1,18 @@
+{
+  "sounds": [
+    {"name": "Warm Shoulder", "knobs": {"level": 1.3}},
+    {"name": "Fuzz Blanket", "knobs": {"kind": 5, "drive": 60, "lowCut": 5000, "highCut": 60, "inputGain": 18, "level": 2.4}},
+    {"name": "Garage Diodes", "knobs": {"kind": 1, "drive": 55, "lowCut": 8000, "highCut": 80, "inputGain": 14, "level": 2.6}},
+    {"name": "Valve Glow", "knobs": {"kind": 6, "drive": 40, "lowCut": 12000, "inputGain": 10, "mix": 0.85, "level": 4.8}},
+    {"name": "Bass Backbone", "knobs": {"kind": 9, "drive": 45, "lowCut": 3500, "inputGain": 12, "mix": 0.65, "level": 1.8}},
+    {"name": "Paper Drums", "knobs": {"kind": 17, "drive": 70, "lowCut": 9000, "highCut": 45, "inputGain": 12, "mix": 0.75, "level": 2.5}},
+    {"name": "Origami Lead", "knobs": {"kind": 12, "drive": 55, "lowCut": 10000, "highCut": 90, "inputGain": 12, "level": 2.3}},
+    {"name": "Upstairs Neighbour", "knobs": {"kind": 18, "drive": 80, "lowCut": 7000, "highCut": 150, "inputGain": 10, "mix": 0.8, "level": 4.7}},
+    {"name": "Cheap Sampler", "knobs": {"kind": 24, "drive": 62, "lowCut": 15000, "inputGain": 0, "level": 1.3}},
+    {"name": "Stair Steps", "knobs": {"kind": 23, "drive": 78, "lowCut": 16000, "highCut": 40, "inputGain": 6, "level": 1.8}},
+    {"name": "Broken Mirror", "knobs": {"kind": 22, "drive": 85, "lowCut": 9000, "highCut": 60, "inputGain": 16, "mix": 0.8, "level": 3.1}},
+    {"name": "Glass Splinters", "knobs": {"kind": 19, "drive": 60, "lowCut": 12000, "highCut": 200, "inputGain": 20, "mix": 0.6, "level": 5.4}},
+    {"name": "Brick and Mortar", "knobs": {"kind": 13, "drive": 75, "lowCut": 6500, "highCut": 30, "inputGain": 24, "level": 1.2}},
+    {"name": "Intercom", "knobs": {"kind": 16, "drive": 50, "lowCut": 2600, "highCut": 420, "inputGain": 18, "level": 9.2}}
+  ]
+}

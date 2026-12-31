@@ -1,4 +1,4 @@
-# atelier.syn.bellows - Bellows (module spec, version 1)
+# atelier.syn.bellows - Bellows (module spec, version 2)
 
 - **Kind:** sound (polyphonic MPE instrument), family `winds`, one folder module.
 - **Folder:** `modules/atelier.syn.bellows/` (`module.json`, `sounds.json`, `SPEC.md`, `src/module.c`
@@ -10,80 +10,57 @@
 
 ## What it is
 
-Bellows is a 24-voice breath-and-reed waveguide instrument (at most 16 notes held, 8 more ringing out
-after note off; the quietest voice is stolen if all 24 are busy). Each note drives a closed-open tube
-through a saturating reed valve whose flow depends on the pressure drop across the reed, so the tube
-self-oscillates instead of only filtering. Breath noise, growl modulation, vibrato, a sub oscillator,
-per-voice stereo pan and a loop low-pass shape the tone. It is meant for expressive lead and chord
-parts that sound blown rather than filtered: pressure changes the reed drive and the output level, and
-slide leans on drive and brightness.
+Bellows is a 24-voice wind instrument (at most 16 notes held, 8 more ringing out; the quietest voice goes if all 24 are busy). A reed makes
+the wave, a bore of half a period sings with it, and a bell of three fixed resonances colours the whole. Strike, press and slide open the
+tone as breath does on a real reed: louder is brighter.
 
-## Rows (`module.json`; all 0..1 norm, key order permanent)
+## Changes, 31 Dec 2026 (version 2)
 
-| index | key | name | default | law / effect |
+Version 1 was a pure waveguide. Its sixteen sounds lay close together and near a sine, and the strike changed only the level. Now:
+
+- a band-limited reed wave drives the bore, so every sound has a full row of partials;
+- strike and press raise the tone filter by octaves, push the reed harder and lift the upper partials; slide opens and closes the tone;
+- four new rows: Bore, Bell, Body and Ensemble. Their defaults belong to the first sound;
+- every voice follows its own level, so a turn of Bright or Reed changes the colour and not the loudness;
+- the vibrato comes in as a note settles, and pitch and force wander a little, each voice for itself;
+- a voice that is stolen fades in 2 ms, `AGM_QUIET` fades in 6 ms.
+
+Row keys, ranges and sound names of version 1 stay. The sixteen sounds have new settings.
+
+## Rows (`module.json`; key order permanent)
+
+| index | key | name | default | effect |
 |---:|---|---|---:|---|
-| 0 | `breath` | Breath | 0.55 | Breath drive gain `breath_gain = 0.35 + 0.75 * breath`; also scales reflection slightly. |
-| 1 | `bright` | Bright | 0.45 | Bore loop cutoff `fc = 450 * 80^bright` Hz (clamped 120 Hz .. 0.42*sr); `loop_a = 1 - exp(-2*pi*fc/sr)` (clamped 0.0005..0.96). |
-| 2 | `reed` | Reed | 0.50 | Valve nonlinearity `reed_drive = 0.6 + 4.4 * reed`. |
-| 3 | `growl` | Growl | 0.15 | Pressure amplitude modulation depth `0.55 * growl`; LFO rate `28 + 22*growl` Hz; `growl = 1 - depth * (0.5 + 0.5*sin(phase))`. |
-| 4 | `noise` | Noise | 0.20 | Breath noise `noise_amt = 0.35 * noise`; `u * noise_amt * (0.35 + 0.65*pressure)` plus `u * 0.35 * chiff`; `u` is uniform -1..1 from a per-voice LCG. |
-| 5 | `attack` | Attack | 0.18 | Envelope attack `t = 0.004 + 0.60 * attack^3` s; coefficient `1 - exp(-1/(t*sr))`. |
-| 6 | `release` | Release | 0.35 | Envelope release `t = 0.025 + 2.5 * release^2` s; coefficient `1 - exp(-1/(t*sr))`; note-off lift scales `t` by `1.25 - 0.75*lift` (clamped >= 5 ms). |
-| 7 | `vibrato` | Vibrato | 0.20 | Pitch vibrato depth `0.45 * vibrato` semitones; LFO rate `4.6 + 1.8*vibrato` Hz. |
-| 8 | `spread` | Spread | 0.40 | Per-voice pan `spread * (+0.65 odd voices, -0.65 even voices)`; constant-power `cos/sin((pan+1)*pi/4)` gains. |
-| 9 | `sub` | Sub | 0.08 | Sub sine at half the tube frequency, mix `0.35 * sub`. |
-| 10 | `glide` | Glide | 0.15 | Bend/press/slide smoothing `t = 0.002 + 0.35 * glide^2` s; coefficient `1 - exp(-1/(t*sr))`. |
-| 11 | `level` | Level | 0.70 | Voice gain `0.12 * (0.25 + 0.75 * level)`, smoothed per sample with a 10 ms one-pole. |
+| 0 | `breath` | Breath | 0.55 | Pressure: tone (with the strike) and up to 3 dB of level either way. |
+| 1 | `bright` | Bright | 0.5 | Tone filter: 210 Hz times 2^(5.3 bright) at middle C; it follows the key by half. Also the bore's filter, 900 Hz times 2^(4.6 bright), and that of the air. |
+| 2 | `reed` | Reed | 0.45 | How hard and how lopsided the reed shuts. |
+| 3 | `growl` | Growl | 0.05 | Flutter at 31 to 57 Hz on level and tone. Press brings it out. |
+| 4 | `noise` | Noise | 0.12 | Air through the reed; it sounds in the bore. |
+| 5 | `attack` | Attack | 0.12 | `0.004 + 0.60 * attack^3` s. |
+| 6 | `release` | Release | 0.3 | `0.025 + 2.5 * release^2` s, times `1.25 - 0.75 * lift`. |
+| 7 | `vibrato` | Vibrato | 0.18 | Up to 0.38 semitones, 22 % of level and a third of an octave of tone, at 4.6 to 6 Hz. |
+| 8 | `spread` | Spread | 0.3 | Voices left and right by turns. |
+| 9 | `sub` | Sub | 0 | A sine an octave below. |
+| 10 | `glide` | Glide | 0.12 | Bend, press and slide follow the finger in `0.002 + 0.35 * glide^2` s. |
+| 11 | `level` | Level | 0.7 | Loudness. |
+| 12 | `bore` | Bore | 0.05 | 0 a cylinder (odd partials, as a clarinet), 1 a cone (all of them, as an oboe or a horn). |
+| 13 | `bell` | Bell | 1150 Hz | The lowest of the three resonances, 250 to 3500 Hz; the others lie at 2.17 and 3.61 times it. |
+| 14 | `body` | Body | 0.35 | How much the bell colours the sound. |
+| 15 | `ensemble` | Ensemble | 0 | A second reed, 2 to 16 cents off, wide in stereo. In mono the difference cancels and the middle stays. |
 
-Main rows (7, contract limit 8): `breath`, `bright`, `reed`, `growl`, `noise`, `vibrato`, `level`.
-`module.json` carries the contract fields (`family`, `about`, `tags`, `caps` with `loadQ8: 24` and
-`loadFrom: "guess"`, `rows` with names/curves, `ports`, `faces` panel/lightpad field, `look` colours
-with ink contrast >= 4.5, `phrase`). `sounds.json` stores only knob values that differ from defaults.
+## Signal flow (32-frame sub-blocks)
 
-## Signal flow (per voice, per sample, 32-frame sub-blocks)
+1. **Once per 32 frames:** the rows glide (15 ms); then for each voice pitch, tone, drive, growl, bore length and gain are worked out and
+   walk there evenly.
+2. **Reed:** a saw with rounded corners (polyBLEP), less the same saw half a period on by the share of odd partials; two one-pole low
+   passes at the tone; a lopsided soft clip `d / (1 + |d|)`; and what lies above about nine parts of the pitch is lifted when the tone is open.
+3. **Air:** softened noise, louder towards the end of each period, and a burst at the start of the note.
+4. **Bore:** a delay of half a period that turns the wave over, with a low pass whose own delay is counted, fed back by 0.30 to 0.86.
+5. **Level:** the voice is divided by the root of its own power (12 ms for the first 70 ms of a note, then 120 ms), then multiplied by the
+   gain of strike (18 dB over the range), press (4.5 dB), breath, level and a slope of about 2.5 dB an octave against high keys.
+6. **Mix:** pan and side, DC filter at 12 Hz, the bell (three band passes, left and right), and `y / sqrt(1 + y^2)`.
 
-State per voice: 2048-frame float delay line (delay 2..2044 samples after phase compensation; pitch
-clamped to about 23 Hz .. 12 kHz at 48 kHz), write position, envelope `env`, smoothed bend/press/slide,
-chiff, three LFO phases, loop-filter state, sub phase, 32-bit LCG state. No allocation, no locks, no
-mutable globals; everything lives in the copy (about 194.3 KB).
-
-- **`say` events:** `AGM_NOTE_ON` (`id`, `index` = MIDI key 0..127, `v` = strike 0..1): reuse active id
-  or a free voice, else steal the quietest (released ones first); clear the voice; base frequency
-  `440 * 2^((key-69)/12)`; `chiff = 0.9 * strike`; `touch = 0.6 + 0.5 * strike`; envelope starts 0; bend/press/slide 0.
-  `AGM_BEND` (any finite semitones; target clamped only at -240..240 so `exp2f` stays finite),
-  `AGM_PRESS` (0..1), `AGM_SLIDE` (-1..1) set smoothed targets for that id. `AGM_NOTE_OFF` sets held=0
-  and the lift-scaled release. `AGM_KNOB` stores row values (clamped 0..1). `AGM_QUIET`
-  deactivates all voices and clears DC state immediately. `AGM_TEMPO` is stored; `AGM_BEAT`,
-  `AGM_KEY`, `AGM_CHORD`, `AGM_PLAY`, `AGM_STOP` are ignored (free-running). Unknown ids, rows and
-  events are ignored without side effects.
-- At each 32-frame sub-block the row laws are recomputed from stored row targets (so output is
-  identical whether render is called with 32, 128 or 256 frames).
-- Per sample while active:
-  1. Envelope: `env += attack_coeff*(1-env)` held; after off `env += release_coeff*(0-env)`; voice
-     deactivates below `env < 0.00003`.
-  2. Smooth bend/press/slide; vibrato `vib = sin(vib_phase) * 0.45*vibrato`;
-     `freq = base_freq * 2^((bend_cur + vib)/12)` (clamped >= 8 Hz).
-  3. Loop coefficient `a = loop_a * (1 + 0.5*slide)` (clamped 0.0004..0.96).
-  4. Closed-open tube with inverting reflection: `delay = sr/(2*freq) - comp`, clamped 2..2044,
-     where `comp` is the loop filter's phase delay at `freq`, `atan2((1-a)*sin w, 1-(1-a)*cos w)/w`, set per sub-block and
-     ramped over it;
-     read fractional delay by linear interpolation (read before write). `lp_z += a*(delayed - lp_z)`;
-     `filtered = lp_z`.
-  5. Growl and pressure:
-     `pressure = env * breath_gain * (0.55 + 0.25*press_cur) * growl + chiff` (clamped >= 0).
-  6. Reed valve with bore feedback:
-     `drive = (pressure - 0.55*filtered) * reed_drive * (1 + 0.35*slide_cur)` (clamped >= 0);
-     `valve = drive / (1 + drive)`.
-  7. Noise: LCG `state = state*1664525 + 1013904223`; `u = (state >> 8)/8388608 - 1`;
-     `noise = u * noise_amt * (0.35 + 0.65*pressure) + u * 0.35 * chiff`.
-  8. Reflection `reflect = 0.990 + 0.005*breath_gain` (clamped <= 0.997);
-     `w = (valve + noise - reflect*filtered) / (1 + 0.2*|...|)`; store `w` in the line and advance.
-  9. Sub: `sub = sin(sub_phase) * sub_gain`; `sub_phase += pi * freq / sr` (actual delay-clamped
-     frequency), wrap 2*pi.
-  10. Voice output: `(0.9*delayed + 0.10*valve + sub) * env * touch * out_gain * (0.65 + 0.85*press_cur)`,
-      panned by `pan_l/pan_r` and summed; `chiff *= exp(-1/(0.018*sr))`.
-- **Mix:** sum voices; DC blocker per channel `y = x - x1 + 0.995*y1`; final soft limiter
-  `y / (1 + |y|)` bounds output to (-1, 1); every output frame is written. No sound inputs in v1.
+The final output stays inside -1 to 1. Blocks are multiples of 32 frames.
 
 ## Factory sounds (`sounds.json`, 16, no recordings)
 
@@ -95,27 +72,11 @@ for an unknown name and 1 for a known one, resetting voices and rows. The app al
 `AGM_KNOB` after `sound`, so code holds no required defaults (the engine's defaults are only a
 standalone-test convenience).
 
-## Common test result (module kit on main, PR 198, 29 Dec 2026)
+## Check result (31 Dec 2026)
 
-Run `python modules/kit/check.py modules/atelier.syn.bellows` on main `f5230e3` + this module (Python
-3.13 + `ziglang` 0.17.1 pip package; no local gcc/clang). Result:
-
-```
-== atelier.syn.bellows
-      one copy: 194.3 KB
-      load: 2.27 % of one core of THIS computer with eight notes, in "Reed Clarinet" (loadQ8 6 here; not the iPad's number)
-PASSED: 16 sounds, 0 problems, 0 warnings
-OK: 0 problems, 0 warnings
-```
-
-That covers files/JSON/faces/look/phrase, no external calls or mutable globals, 16 sounds, phrase
-loudness, eight hard notes <= 1.0, one hard note peak 0.104-0.132 across the 16 sounds, release and
-quiet tails (including `AGM_QUIET` at 96 kHz), determinism, 32 vs 128 vs 256 blocks, copy independence,
-knob smoothness on the first 24 sounds and knob effect, random rough handling at 44.1/48/96 kHz, and
-includes hidden behind comments. The local load measured about 2.3-3.5 % of one core across runs
-(loadQ8 6-10 here). `loadQ8 24` in `module.json` is a provisional guess (9.4 % of one core, below the
-38 ceiling); the local figure is not an iPad measurement. Measure on iPad mini 7 at 48 kHz, 128-frame
-host buffer before default-on.
+`python modules/kit/check.py modules/atelier.syn.bellows`: 16 sounds, 0 problems, 0 warnings; one copy 199 KB; 1.8 % of one core of the
+owner's PC with eight notes (not the iPad's number). Measured at middle C, spectral centres run from 314 Hz (Mellow Horn) to 1570 Hz (Cup
+Mute Buzz), a hard strike is 11 to 14 dB louder than a soft one, and no two sounds are nearer than 4 dB.
 
 ## Own tests
 

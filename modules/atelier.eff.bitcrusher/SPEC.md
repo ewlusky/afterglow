@@ -1,96 +1,112 @@
-# atelier.eff.bitcrusher — Bitcrusher (module spec, version 1)
+# atelier.eff.bitcrusher — Bitcrusher (module spec, version 2)
 
 - **Kind:** effect (sound input -> sound output), family `dirt`.
 - **Folder:** `modules/atelier.eff.bitcrusher/` (`module.json`, `sounds.json`, `SPEC.md`,
   `src/module.c`, `art/face.svg`, `art/emblem.svg`, `test/check_files.py`).
 - **Provenance:** Paladin's adaptation for Atelier, 30 Dec 2026. No third-party code, samples or
   presets. C11, standard library only; `module.c` includes `agm.h` from the module kit on main.
-  The laws and constants follow `EffectRack.cpp` from TROPIC, part of Solstice (MIT, Copyright
-  (c) 2026 Ahmed Sabbour), with our fixes, re-expressed with real row units.
+  The soft clip, the tone filter, the reduce law and the mix laws follow `EffectRack.cpp` from
+  TROPIC, part of Solstice (MIT, Copyright (c) 2026 Ahmed Sabbour). The quantizer, the dither, the
+  clock (jitter, spread, smooth), the make-downs and the tone mapping are ours.
 
 ## What it does
 
-Bitcrusher lowers bit depth and sample rate, with input drive, a tone band-pass and a dry/wet mix.
-The drive, soft clip, bit quantizer and tone filter run on a reduced clock; the tone filter
-output is held between ticks (sample-and-hold). `mix = 0` at level 1 copies input bit for bit while
-the clock and filter state keep running.
+Bitcrusher lowers bit depth and sample rate, with input drive, a tone low-pass and a dry/wet mix.
+Drive, soft clip, dither and the bit quantizer run on a reduced clock, one for each side; the
+result is held between ticks (or joined by lines), and the tone filter runs on it at the full
+rate. `mix = 0` at level 1 copies input bit for bit while the clock and filter keep running.
 
-## Parameters (real units where useful)
+## Parameters
 
 | key | index | name | unit | range | curve | default | meaning |
 |---|---|---|---|---|---|---|---|
-| `drive` | 0 | Drive | `db` | 0..53 | lin | 0 | `driveTarget = 10^(2.65 * (drive / 53))` = `10^(drive / 20)` (1 .. 446.7x). Starts at the drive that is set (no startup ramp; moving the knob uses the 20 ms row smoothing). |
-| `crush` | 1 | Crush | `norm` | 0..1 | lin | 0 | `resolution = 2^(16 - 15.9 * crush)` (65536 .. 2^0.1 ~= 1.0718). |
-| `reduce` | 2 | Reduce | `norm` | 0..1 | lin | 0 | Sample-rate/phase rate `r = reductionRate(reduce)`; `reduce <= 0` -> 1.0. `reductionRate` is the source's single-precision approximation: `bits = floatBits(reduce)`, `mantissa = float((bits & 0x7fffff) \| 0x3f000000)`, `log = bits / 8388608 - 124.22551727294922 - 1.4980303049087524*mantissa - 1.7258800268173218/(0.35208871960639954 + mantissa)`, `r = 1 - 0.999 * fastPow2(0.1 * log)`; `fastPow2`: `f = e - trunc(e) + (e < 0)`, `v = 27.728023529052734/(4.842525482177734 - f) + (e + 121.27405548095703) - f*1.4901291131973267`, `bits = uint32(v * 8388608)`, read back as float. `r` is 1 .. 0.001. |
-| `tone` | 3 | Tone | `hz` | 200..15000 | log | 15000 | `w = min(1.42, 2*pi*tone / sr)`, `c = min(1.261367, w*(0.94374872 + w*(0.06500696 + w*(-0.0909565 + w*(0.04596245 + w*(-0.02832556 + w*0.00691689))))))`. |
-| `mix` | 4 | Mix | `norm` | 0..1 | lin | 1 | `halfPi = pi/2`; `leak = mixerGain(level)` where `mixerGain(v)` is the source's 128-point table `t=i/127`, `p=(10^(-0.6*(1-t)) - 10^-0.6)/(1 - 10^-0.6)`, linearly interpolated at `v*127`; `dryGain = (mix == 1) ? 0 : panGain(halfPi*mix) * leak`; `wetGain = (mix == 0) ? 0 : panGain(halfPi*(1-mix)) * leak`. `panGain(a) = 1 - a^2*(0.510187924 - 0.0425156616*a^2)`. |
-| `level` | 5 | Level | `norm` | 0..1 | lin | 1 | `leak = mixerGain(level)` as above (1 -> 1, 0 -> 0). |
+| `drive` | 0 | Drive | `db` | 0..53 | lin | 0 | `gain = 10^(drive / 20)` (1 .. 446.7x) into the soft clip. The wet sound is turned down by `down = sqrt((25 + gain^2) / 26) / gain`: exactly 1 at 0 dB, 1/5.1 at the top. |
+| `crush` | 1 | Crush | `norm` | 0..1 | lin | 0 | Bent, 14 bits .. 1.5: up to a quarter `bits = 14 - 26 * crush` (14 .. 7.5), above it `bits = 7.5 - 8 * (crush - 0.25)` (7.5 .. 1.5, 2 bits a quarter). `2^bits` steps between -1 and 1, so one step is `lsb = 2^(1 - bits)`. |
+| `reduce` | 2 | Reduce | `norm` | 0..1 | lin | 0 | Ticks a frame `rate = reductionRate(reduce)`; `reduce <= 0` -> 1.0. `reductionRate` is the source's single-precision approximation: `bits = floatBits(reduce)`, `mantissa = float((bits & 0x7fffff) \| 0x3f000000)`, `log = bits / 8388608 - 124.22551727294922 - 1.4980303049087524*mantissa - 1.7258800268173218/(0.35208871960639954 + mantissa)`, `rate = 1 - 0.999 * fastPow2(0.1 * log)`; `fastPow2`: `f = e - trunc(e) + (e < 0)`, `v = 27.728023529052734/(4.842525482177734 - f) + (e + 121.27405548095703) - f*1.4901291131973267`, `bits = uint32(v * 8388608)`, read back as float. `rate` is 1 .. 0.001. |
+| `tone` | 3 | Tone | `hz` | 200..15000 | log | 15000 | Bent: `travel = ln(tone / 200) / ln(75)` (0..1), `cutoff = 590 * (top / 590)^travel`, `top = min(15000, 1.42 * sr / (2*pi))` (10.8 kHz at 48,000). Then as before: `w = min(1.42, 2*pi*cutoff / sr)`, `c = min(1.261367, w*(0.94374872 + w*(0.06500696 + w*(-0.0909565 + w*(0.04596245 + w*(-0.02832556 + w*0.00691689))))))`. |
+| `mix` | 4 | Mix | `norm` | 0..1 | lin | 1 | `halfPi = pi/2`; `leak = mixerGain(level)`; `dryGain = (mix == 1) ? 0 : panGain(halfPi*mix) * leak`; `wetGain = (mix == 0) ? 0 : panGain(halfPi*(1-mix)) * leak * down / sqrt(grown)` (see Loudness). `panGain(a) = 1 - a^2*(0.510187924 - 0.0425156616*a^2)`. |
+| `level` | 5 | Level | `norm` | 0..1 | lin | 1 | The last gain, on dry and wet: `mixerGain(v)` is the source's 128-point table `t=i/127`, `p=(10^(-0.6*(1-t)) - 10^-0.6)/(1 - 10^-0.6)`, linearly interpolated at `v*127` (1 -> exactly 1, 0 -> 0). The trim script sets this row. |
+| `dither` | 6 | Dither | `norm` | 0..1 | lin | 0 | Seeded noise before the steps, up to one step each way (the difference of two even draws). It reaches no further than `4 * env * gain`, `env` being the input's peak with a 20 ms fall, so it ends with the sound. |
+| `smooth` | 7 | Smooth | `norm` | 0..1 | lin | 0 | From held steps (0) to lines between them (1). The line arrives one frame before the next tick, so with no reduction it does nothing. |
+| `jitter` | 8 | Jitter | `norm` | 0..1 | lin | 0 | Each hold gets its own length: `gap = 1 + 0.9 * jitter * (1 - rate) * wander` ticks, `wander` a seeded value in -1..1 that moves 35 % of the way to a new draw at every tick. |
+| `spread` | 9 | Spread | `norm` | 0..1 | lin | 0 | `hold = 1/rate - 1`; left ticks at `1 / (1 + hold * (1 + 0.1*spread))`, right at `1 / (1 + hold * (1 - 0.1*spread))`. At 0 both sides keep one clock. |
 
-## Signal flow (per sample, stereo)
+Jitter, spread and smooth work on the frames a step is held beyond its own, so they do nothing
+while `reduce` is 0.
 
-1. `phase += r`; if `phase >= 1`: `phase -= 1`; run `tick(finite(left), 0)` and
-   `tick(finite(right), 1)`.
-2. Output `left = finiteSample(dryGain*finite(left) + wetGain*low[0])` and same for right, guarded
-   to ±15.999. `low[]` holds the last tick's filtered value (held between ticks, i.e. sample-and-hold).
-   At `mix = 0`, `level = 1`, finite input in range is copied bit for bit while the clock and filter
-   state keep running.
+## Signal flow (per frame, each side)
 
-`tick(input, ch)`:
-```
-limit   = 35/16 = 2.1875
-value   = clamp(input * drive, -limit, limit)
-square  = value*value / (limit*limit)
-clipped = value * (1 + square * (-1 + square * (0.6 - square/7)))
-crushed = floor(clipped * resolution + 0.1) / resolution
-low[ch]  += c * band[ch]
-band[ch] += c * (crushed - low[ch] - 0.67 * band[ch])
-```
-(`low`/`band` are one state-variable band-pass step per channel; output uses `low`.)
+1. `phase += rate`; if `phase >= gap`: `phase -= gap`, draw the next `gap`, and take a sample:
+   ```
+   limit   = 35/16 = 2.1875
+   value   = clamp(input * gain, -limit, limit)
+   square  = value*value / (limit*limit)
+   value   = value * (1 + square * (-1 + square * (0.6 - square/7)))      soft clip, ends at +-1
+   value  += dither * min(lsb, 4*env*gain) * (u1 - u2)                    u1, u2 in 0..1
+   k       = floor(|value| / lsb + 0.9)
+   prev    = held
+   held    = k < 1 ? 0 : sign(value) * (k - 0.4) * lsb
+   ```
+   The steps are even to both sides and each answers with its own middle, so nothing is pushed to
+   one side. What is nearer to zero than a tenth of a step stays zero, so silence stays silent.
+2. `ramp = (phase + rate) / gap`; `y = held + (prev - held) * (1 - ramp) * smooth` while `ramp < 1`.
+3. Tone, at the full rate: `low += c * band`; `band += c * (y - low - 0.67 * band)`; wet is `low`.
+4. Output `finiteSample(dryGain*finite(input) + wetGain*low)`, guarded to ±15.999. At `mix = 0`,
+   `level = 1`, finite input in range is copied bit for bit.
 
-`open` / `AGM_QUIET`: clear `low`, `band` and `phase`; `AGM_QUIET` also snaps row smoothing.
-Drive stays at the set value; it does not start from an initial boost.
-Knob targets use a 20 ms row smoothing per 32-frame sub-block (snap before first render) as a module
-addition against clicks. No allocation or lock on the audio thread; fixed state.
+## Loudness
+
+- **Drive** only gets dirtier: `down` (above) takes out what the clip adds on music at about
+  -16 dB RMS (+10 dB at a quarter of the travel, +14 at the top, as measured).
+- **Crush:** steps that are coarse beside the sound make it louder. With `r = lsb * down / 0.16`
+  (one step over the sound's RMS at the quantizer), `grown = 1 + 0.25 * r^2 * (r + 2*dither^2) / (r + 2)`
+  is the power it gains, and the wet sound is divided by `sqrt(grown)` (6.4 dB at full crush
+  without drive). Both make-downs are static: right for music near that level, and a quiet input
+  into full crush or full drive comes out louder than it went in.
+
+## Smoothing, start and AGM_QUIET
+
+- Every row glides with a 20 ms time constant in steps of 32 frames and then arrives exactly;
+  drive and the dry and wet gains are ramped frame by frame between the steps. The laws are worked
+  out again only in a step where a knob moved. Before the first render the knobs are taken as set.
+- `AGM_QUIET`: the wet sound fades out over 8 ms (at most 640 frames), then the filters, holds,
+  clocks, envelope and seeds are cleared, and it fades in again over the same time. The knobs keep
+  gliding; they are not snapped any more.
+- No allocation or lock on the audio thread; fixed state, the seeds are constants.
 
 Notes:
-- Defaults (`drive 0, crush 0, reduce 0, tone 15000, mix 1, level 1`): drive is 1,
-  resolution 65536 (16-bit), rate 1, tone low-pass at 15 kHz, fully wet at level 1; not
-  bit-transparent because of quantization + tone filter. Use hub `on = false` for true bypass.
+- Defaults (`drive 0, crush 0, reduce 0, tone 15000, mix 1, level 1`, the new rows 0): 14 bits,
+  no reduction, the filter at its top: near clean, not bit-transparent. Mix 0 is the exact pass.
 - **View:** `io->view` shows a 256-entry x 4-frame history from the latest rising zero crossing plus
   peak meter at 64.
-- **Look:** dark green/charcoal with lime accent; own `art/face.svg` and `art/emblem.svg`.
-- Declared `loadQ8 = 8` is a provisional guess; measure on iPad mini 7 at 48 kHz, 128-frame host
-  buffer before default-on. No listening test yet.
+- **Look:** dark green/charcoal with lime accent; own `art/face.svg` and `art/emblem.svg`. The four
+  new knobs are on the panel page "Grain", not on the drawn face.
+- `loadQ8 = 12` is a guess: the tone filter and the clocks now run every frame. Measure on the iPad.
 
-## Tests to write / notes
+## Changes, 31 Dec 2026
 
-- `reduce = 0` -> `r = 1` (tick every sample); `reduce = 1` -> `r ~ 0.001`; `crush = 0` ->
-  resolution 65536; `crush = 1` -> 2^0.1 ~ 1.0718.
-- `drive` law endpoints: 0 dB -> 1x, 53 dB -> ~446.7x (source 2.65 normalized); open and
-  `AGM_QUIET` start at the set drive (no initial ramp).
-- Tick quantization: `floor(clipped*resolution + 0.1)/resolution`; waveshaper clip at 2.1875 and
-  soft cubic at small x; SVF update with damping 0.67; sample-and-hold output between ticks.
-- `mix = 0` exact dry; `NaN` input finite; reset clears phase/state; no output above Float finite.
-
-## Common test result (module kit on main `cdbe146`, 30 Dec 2026)
-
-Run `python modules/kit/check.py modules/atelier.eff.bitcrusher` with Python 3.13 + `ziglang`
-0.17.1:
-
-```
-== atelier.eff.bitcrusher
-      one copy: 1.1 KB
-warn  [Dirty Drive] peaks 10 dB above what comes in: whoever switches it on gets that jump. Fine if it is meant
-      load: 0.43 % of one core of THIS computer with eight notes, in "Clean Crush" (loadQ8 2 here; not the iPad's number)
-PASSED: 5 sounds, 0 problems, 1 warnings
-OK: 0 problems, 1 warnings
-```
-
-Covers files/JSON/faces/look, symbols/no external calls, five presets, phrase/ending checks,
-`AGM_QUIET`, determinism, block-size equality, copy independence, knob smoothness (20 ms row
-smoothing), effect checks and rough handling at 44.1/48/96 kHz and hidden includes. The one
-remaining warning is the kit's 9 dB effect warning for Dirty Drive, whose +18 dB drive is meant to
-be loud; the final ±15.999 guard keeps it under 16. Local probe: `reductionRate(0)=1.000000`,
-`reductionRate(0.5)=0.067931`, `reductionRate(1)=0.000985`; resolution `65536` at crush 0 and
-`1.07177` at crush 1; `mix = 0` copies finite input bit for bit; extreme drive/crush/reduce/tone
-stays finite. Local load 0.43 % of one core (not the iPad); `loadQ8 = 8` is a provisional guess.
+- **Drive** no longer gets louder: a make-down follows it in the code.
+- **Crush** goes from 14 bits to 1.5, but not evenly over the whole travel, as the task asked. The
+  even law was tried first and the check measured it: its quarters changed the sound by -55, -36,
+  -17 and -6 dB, and under -40 counts as dead. An even law from 14 bits can't do better, because
+  10.9 bits on music is that quiet. So the first quarter now runs through the bits that are hardly
+  heard (14 to 7.5) and the other three go evenly, 2 bits each. From those measurements the
+  quarters should come to about -34, -22, -10 and -5 dB. The steps are now even to both sides
+  (they used to push the sound down by 0.4 of a step), and their loudness is made up for.
+- **Tone:** the filter now runs at the full rate, after the hold. It used to run on the reduced
+  clock, where its cutoff fell with the rate (2,000 Hz became 34 Hz in "Radio Static"): that is
+  where the body went. The knob's travel is bent to 590 Hz .. the filter's top, the same number of
+  octaves in every quarter, so the bottom no longer silences the sound.
+- **New rows:** `dither`, `smooth`, `jitter`, `spread`, on the panel page "Grain".
+- **Sounds:** 14. The five old ones are set anew for the new crush law and keep their names; none
+  sets `level` any more, which is left to the trim script. "Clean Crush", the first, now crushes
+  (7 bits, a fifth of the rate) so that every knob has something to work on.
+- `AGM_QUIET` fades instead of cutting; the wet sound starts with a tick on the first frame.
+- **Loudness, as the check measured it** with the even crush law (the sounds have the same bit
+  depths now): on the mix every sound is within 3 dB of the input. Quiet material comes out
+  louder where it is clipped flat or stepped coarsely: "Burnt Speaker" +7.6 dB on pads and +5.0
+  on drums, "Dust Haze" +5.4 on both. A make-down that only follows the knobs can't follow the
+  input's level, so this is left as it is.
+- The check ran the even crush law and passed all but crush's first quarter. The bent law and
+  the sounds' new crush values are worked out from its numbers and have not been run, and nobody
+  has listened yet.

@@ -1,9 +1,15 @@
 {
   "sounds": [
-    { "name": "Unity" },
-    { "name": "Mono Centre", "knobs": { "width": 0.0 } },
-    { "name": "Left Lean", "knobs": { "gain": -9.4246, "pan": -0.5, "width": 0.25 } },
-    { "name": "Wide Swap", "knobs": { "width": 1.0, "output": 3 } },
-    { "name": "Polarity Flip", "knobs": { "phaseL": 1, "phaseR": 1 } }
+    {"name": "Unity"},
+    {"name": "Mono Centre", "knobs": {"width": 0.0}},
+    {"name": "Left Lean", "knobs": {"gain": -9.4246, "pan": -0.5, "width": 0.25}},
+    {"name": "Wide Swap", "knobs": {"width": 1.0, "output": 3}},
+    {"name": "Polarity Flip", "knobs": {"phaseL": 1, "phaseR": 1}},
+    {"name": "Half Turned Down", "knobs": {"gain": -6}},
+    {"name": "Quiet Bed", "knobs": {"gain": -12, "width": 0.7}},
+    {"name": "Push Up", "knobs": {"gain": 6}},
+    {"name": "Narrow Beam", "knobs": {"width": 0.25}},
+    {"name": "Open Wide", "knobs": {"width": 0.8}},
+    {"name": "Right Lean", "knobs": {"gain": -9.4246, "pan": 0.5, "width": 0.25}}
   ]
 }

@@ -3,23 +3,27 @@
   "kind": "sound",
   "family": "winds",
   "name": "Bellows",
-  "version": 1,
+  "version": 2,
   "about": "A polyphonic breath and reed instrument that overblows under your fingers.",
   "tags": ["wind", "reed", "brass", "mpe", "expressive"],
   "caps": { "abi": 1, "loadQ8": 24, "loadFrom": "guess" },
   "rows": [
     { "key": "breath", "index": 0, "name": "Breath", "def": 0.55, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
-    { "key": "bright", "index": 1, "name": "Bright", "def": 0.45, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
-    { "key": "reed", "index": 2, "name": "Reed", "def": 0.5, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
-    { "key": "growl", "index": 3, "name": "Growl", "def": 0.15, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
-    { "key": "noise", "index": 4, "name": "Noise", "def": 0.2, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
-    { "key": "attack", "index": 5, "name": "Attack", "def": 0.18, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": false },
-    { "key": "release", "index": 6, "name": "Release", "def": 0.35, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": false },
-    { "key": "vibrato", "index": 7, "name": "Vibrato", "def": 0.2, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
-    { "key": "spread", "index": 8, "name": "Spread", "def": 0.4, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": false },
-    { "key": "sub", "index": 9, "name": "Sub", "def": 0.08, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": false },
-    { "key": "glide", "index": 10, "name": "Glide", "def": 0.15, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": false },
-    { "key": "level", "index": 11, "name": "Level", "def": 0.7, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true }
+    { "key": "bright", "index": 1, "name": "Bright", "def": 0.5, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
+    { "key": "reed", "index": 2, "name": "Reed", "def": 0.45, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
+    { "key": "growl", "index": 3, "name": "Growl", "def": 0.05, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
+    { "key": "noise", "index": 4, "name": "Noise", "def": 0.12, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
+    { "key": "attack", "index": 5, "name": "Attack", "def": 0.12, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": false },
+    { "key": "release", "index": 6, "name": "Release", "def": 0.3, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": false },
+    { "key": "vibrato", "index": 7, "name": "Vibrato", "def": 0.18, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
+    { "key": "spread", "index": 8, "name": "Spread", "def": 0.3, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": false },
+    { "key": "sub", "index": 9, "name": "Sub", "def": 0, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": false },
+    { "key": "glide", "index": 10, "name": "Glide", "def": 0.12, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": false },
+    { "key": "level", "index": 11, "name": "Level", "def": 0.7, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
+    { "key": "bore", "index": 12, "name": "Bore", "def": 0.05, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": false },
+    { "key": "bell", "index": 13, "name": "Bell", "def": 1150, "min": 250, "max": 3500, "unit": "hz", "curve": "log", "main": false },
+    { "key": "body", "index": 14, "name": "Body", "def": 0.35, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": false },
+    { "key": "ensemble", "index": 15, "name": "Ensemble", "def": 0, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": false }
   ],
   "ports": [
     { "key": "notes", "name": "Notes", "kind": "notes", "dir": "in" },
@@ -47,6 +51,19 @@
             { "as": "knob", "row": "glide" },
             { "as": "knob", "row": "spread" },
             { "as": "knob", "row": "level" }
+          ] }
+        ]
+      },
+      {
+        "name": "Body",
+        "sections": [
+          { "name": "Tube", "items": [
+            { "as": "knob", "row": "bore" },
+            { "as": "knob", "row": "bell" },
+            { "as": "knob", "row": "body" }
+          ] },
+          { "name": "Players", "items": [
+            { "as": "knob", "row": "ensemble" }
           ] }
         ]
       }

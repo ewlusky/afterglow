@@ -3,23 +3,25 @@
   "kind": "sound",
   "family": "keys",
   "name": "Knell",
-  "version": 1,
+  "version": 2,
   "about": "A struck and bowed modal body that rings like wood, glass or bronze under your fingers.",
   "tags": ["modal", "mallet", "bell", "resonator", "mpe"],
   "caps": { "abi": 1, "loadQ8": 24, "loadFrom": "guess" },
   "rows": [
-    { "key": "material", "index": 0, "name": "Material", "def": 0.35, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
-    { "key": "damp", "index": 1, "name": "Damp", "def": 0.45, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
+    { "key": "material", "index": 0, "name": "Material", "def": 0, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
+    { "key": "damp", "index": 1, "name": "Damp", "def": 0.5, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
     { "key": "tone", "index": 2, "name": "Tone", "def": 0.55, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
-    { "key": "bow", "index": 3, "name": "Bow", "def": 0.15, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
-    { "key": "noise", "index": 4, "name": "Noise", "def": 0.25, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
-    { "key": "attack", "index": 5, "name": "Attack", "def": 0.12, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": false },
-    { "key": "release", "index": 6, "name": "Release", "def": 0.35, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": false },
-    { "key": "vibrato", "index": 7, "name": "Vibrato", "def": 0.15, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": false },
-    { "key": "spread", "index": 8, "name": "Spread", "def": 0.45, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": false },
-    { "key": "drive", "index": 9, "name": "Drive", "def": 0.25, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
-    { "key": "glide", "index": 10, "name": "Glide", "def": 0.15, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": false },
-    { "key": "level", "index": 11, "name": "Level", "def": 0.72, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true }
+    { "key": "bow", "index": 3, "name": "Bow", "def": 0, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
+    { "key": "noise", "index": 4, "name": "Noise", "def": 0.22, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
+    { "key": "attack", "index": 5, "name": "Attack", "def": 0, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": false },
+    { "key": "release", "index": 6, "name": "Release", "def": 0.25, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": false },
+    { "key": "vibrato", "index": 7, "name": "Vibrato", "def": 0.05, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": false },
+    { "key": "spread", "index": 8, "name": "Spread", "def": 0.3, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": false },
+    { "key": "drive", "index": 9, "name": "Drive", "def": 0.05, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
+    { "key": "glide", "index": 10, "name": "Glide", "def": 0.1, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": false },
+    { "key": "level", "index": 11, "name": "Level", "def": 0.72, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
+    { "key": "mallet", "index": 12, "name": "Mallet", "def": 0.55, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": false },
+    { "key": "beat", "index": 13, "name": "Beating", "def": 0.05, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": false }
   ],
   "ports": [
     { "key": "notes", "name": "Notes", "kind": "notes", "dir": "in" },
@@ -39,6 +41,10 @@
             { "as": "knob", "row": "bow" },
             { "as": "knob", "row": "noise" },
             { "as": "knob", "row": "drive" }
+          ] },
+          { "name": "Hit", "items": [
+            { "as": "knob", "row": "mallet" },
+            { "as": "knob", "row": "beat" }
           ] }
         ]
       },

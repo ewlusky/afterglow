@@ -3,17 +3,21 @@
   "kind": "effect",
   "family": "dirt",
   "name": "Bitcrusher",
-  "version": 1,
+  "version": 2,
   "about": "A crunchy stereo bit and sample-rate crusher with drive, tone and dry/wet mix.",
-  "tags": ["bitcrusher", "lofi", "crush", "dirt", "sample-hold"],
-  "caps": { "abi": 1, "loadQ8": 8, "loadFrom": "guess" },
+  "tags": ["bitcrusher", "lofi", "crush", "dirt", "sample-hold", "dither", "aliasing"],
+  "caps": { "abi": 1, "loadQ8": 12, "loadFrom": "guess" },
   "rows": [
     { "key": "drive", "index": 0, "name": "Drive", "def": 0, "min": 0, "max": 53, "unit": "db", "curve": "lin", "main": true },
     { "key": "crush", "index": 1, "name": "Crush", "def": 0, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
     { "key": "reduce", "index": 2, "name": "Reduce", "def": 0, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
     { "key": "tone", "index": 3, "name": "Tone", "def": 15000, "min": 200, "max": 15000, "unit": "hz", "curve": "log", "main": true },
     { "key": "mix", "index": 4, "name": "Mix", "def": 1, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
-    { "key": "level", "index": 5, "name": "Level", "def": 1, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true }
+    { "key": "level", "index": 5, "name": "Level", "def": 1, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
+    { "key": "dither", "index": 6, "name": "Dither", "def": 0, "min": 0, "max": 1, "unit": "norm", "curve": "lin" },
+    { "key": "smooth", "index": 7, "name": "Smooth", "def": 0, "min": 0, "max": 1, "unit": "norm", "curve": "lin" },
+    { "key": "jitter", "index": 8, "name": "Jitter", "def": 0, "min": 0, "max": 1, "unit": "norm", "curve": "lin" },
+    { "key": "spread", "index": 9, "name": "Spread", "def": 0, "min": 0, "max": 1, "unit": "norm", "curve": "lin" }
   ],
   "ports": [
     { "key": "in", "name": "In", "kind": "sound", "dir": "in" },
@@ -31,6 +35,19 @@
           { "name": "Clock", "items": [
             { "as": "knob", "row": "reduce" },
             { "as": "knob", "row": "tone" }
+          ] }
+        ]
+      },
+      {
+        "name": "Grain",
+        "sections": [
+          { "name": "Steps", "items": [
+            { "as": "knob", "row": "dither" },
+            { "as": "knob", "row": "smooth" }
+          ] },
+          { "name": "Wander", "items": [
+            { "as": "knob", "row": "jitter" },
+            { "as": "knob", "row": "spread" }
           ] }
         ]
       },

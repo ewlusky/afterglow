@@ -1,7 +1,7 @@
 /* Simple Delay effect module for the Atelier module kit (agm.h, ABI 1).
  * SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky).
- * Stereo delay with free (0..2 s) or tempo-synced beat lengths, left/right feedback and wet
- * levels, and a link switch. Its laws follow EffectRack.cpp (DelayState / ClockedDelay and
+ * Stereo delay with free (0..2 s) or tempo-synced lengths, left/right feedback and wet levels, a
+ * link switch, tone and low cut inside the loop, ping-pong, and echoes that step back while you play. Its laws follow EffectRack.cpp (DelayState / ClockedDelay and
  * DelayLine) from TROPIC, part of Solstice (MIT, Copyright (c) 2026 Ahmed Sabbour), with our
  * fixes; link=0 uses independent left/right sides as the module format intends. No externals;
  * all state lives in the copy, with the delay ring stored after the header. */
@@ -10,15 +10,16 @@
 #include <string.h>
 #include "agm.h"
 
-#define DL_ROWS 8
+#define DL_ROWS 13
 #define DL_LIMIT 15.999f
 #define DL_SCOPE_KEPT 256
-#define DL_MIN_TEMPO 30.0
+#define DL_LONGEST 2.4            /* seconds: what a musical length may come to */
 
 enum {
     DL_LEN_L = 0, DL_FB_L = 1, DL_WET_L = 2,
     DL_LEN_R = 3, DL_FB_R = 4, DL_WET_R = 5,
-    DL_SYNC = 6, DL_LINK = 7
+    DL_SYNC = 6, DL_LINK = 7,
+    DL_TONE = 8, DL_CUT = 9, DL_CROSS = 10, DL_DUCK = 11, DL_LEVEL = 12
 };
 
 typedef struct {
@@ -28,9 +29,10 @@ typedef struct {
     float rows_s[DL_ROWS];
     double bpm;
     double target[2];
-    double from[2], to[2], fade[2], fade_step;   /* the place read from moves by a fade of 20 ms, one move at a time */
-    double wet[2];
-    double feedback[2];
+    double from[2], to[2], fade[2], fade_step;   /* the place read from moves by a fade of 30 ms, one move at a time */
+    struct { double wet[2], feedback[2], bright, cut, cross, duck, level; } now, aim, step;   /* walked evenly through 32 frames */
+    double dark[2], deep[2];                     /* the loop's two filters */
+    double loud, duck_up, duck_down;             /* how loud the playing is */
     size_t cap;
     size_t head;
     size_t valid;
@@ -38,9 +40,9 @@ typedef struct {
     int scope_at;
 } dl_state;
 
-static const float dl_defaults[DL_ROWS] = { 500.0f, 0.1f, 0.6f, 500.0f, 0.1f, 0.6f, 0.0f, 1.0f };
-static const float dl_min[DL_ROWS] = { 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f };
-static const float dl_max[DL_ROWS] = { 2000.0f, 1.0f, 1.0f, 2000.0f, 1.0f, 1.0f, 1.0f, 1.0f };
+static const float dl_defaults[DL_ROWS] = { 500.0f, 0.1f, 0.6f, 500.0f, 0.1f, 0.6f, 0.0f, 1.0f, 15000.0f, 20.0f, 0.0f, 0.0f, 0.0f };
+static const float dl_min[DL_ROWS] = { 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 500.0f, 20.0f, 0.0f, 0.0f, -24.0f };
+static const float dl_max[DL_ROWS] = { 2000.0f, 1.0f, 1.0f, 2000.0f, 1.0f, 1.0f, 1.0f, 1.0f, 15000.0f, 1000.0f, 1.0f, 1.0f, 12.0f };
 
 static float dl_clamp(float v, float lo, float hi, float fallback)
 {
@@ -88,25 +90,23 @@ static double dl_rate_or_default(float rate)
     return (double)rate;
 }
 
-static double dl_delay_beats(double raw)
+/* The musical length, 1/32 to four bars with dots and triplets, nearest to this time as a ratio */
+static double dl_musical(double seconds, double bpm)
 {
-    static const double third[3] = { 1.0, 4.0 / 3.0, 1.5 };
-    int step = (int)nearbyint(28.0 * raw);
-    int stop = 28 - step;
-    if (step == 0) return 0.0;
-    return 16.0 * exp2(-ceil((double)stop / 3.0)) * third[(3 - stop % 3) % 3];
+    static const double third[3] = { 1.0, 1.5, 4.0 / 3.0 };
+    double best = seconds, off = 1e9;
+    if (seconds < 0.005) return seconds;
+    for (int k = -3; k <= 4; ++k) for (int q = 0; q < 3; ++q) {
+        double s = exp2((double)k) * third[q] * (q ? 0.5 : 1.0) * 60.0 / bpm;
+        double o = fabs(log(s / seconds));
+        if (s <= DL_LONGEST && o < off) { off = o; best = s; }
+    }
+    return best;
 }
 
 static size_t dl_frames_for_rate(double rate)
 {
-    double max_seconds = 2.0;
-    double sync_seconds = dl_delay_beats(1.0) * 60.0 / DL_MIN_TEMPO;
-    size_t frames;
-    if (sync_seconds > max_seconds) max_seconds = sync_seconds;
-    frames = (size_t)ceil(rate * max_seconds) + 3;
-    if (frames < 3) frames = 3;
-    if (frames > 12288003u) frames = 12288003u;
-    return frames;
+    return (size_t)ceil(rate * DL_LONGEST) + 8;
 }
 
 static float *dl_ring(dl_state *st)
@@ -116,24 +116,30 @@ static float *dl_ring(dl_state *st)
 
 static void dl_recompute(dl_state *st)
 {
-    int sync = dl_unit(st->rows_s[DL_SYNC], 0.0f) >= 0.5f;
-    int link = dl_unit(st->rows_s[DL_LINK], 1.0f) >= 0.5f;
+    const int sync = st->rows[DL_SYNC] >= 0.5f, link = st->rows[DL_LINK] >= 0.5f;
+    const double tone = (double)st->rows_s[DL_TONE], cut = (double)st->rows_s[DL_CUT], db = (double)st->rows_s[DL_LEVEL];
     for (int ch = 0; ch < 2; ++ch) {
-        int side = link ? 1 : ch;
-        float len_ms = (side == 0) ? st->rows_s[DL_LEN_L] : st->rows_s[DL_LEN_R];
-        float fb = (side == 0) ? st->rows_s[DL_FB_L] : st->rows_s[DL_FB_R];
-        float wet = (side == 0) ? st->rows_s[DL_WET_L] : st->rows_s[DL_WET_R];
-        double raw = (double)dl_clamp(len_ms, 0.0f, 2000.0f, 500.0f) / 2000.0;
-        double seconds = sync ? dl_delay_beats(raw) * 60.0 / st->bpm : 2.0 * raw;
+        const int side = link ? 0 : ch;           /* linked, the left rows drive both sides */
+        double seconds = (double)st->rows[side ? DL_LEN_R : DL_LEN_L] / 1000.0;
+        if (sync) seconds = dl_musical(seconds, st->bpm);
         st->target[ch] = 1.0 + st->sr * seconds;
-        st->wet[ch] = (double)dl_unit(wet, 0.6f);
-        st->feedback[ch] = fmin(0.95, (double)dl_unit(fb, 0.1f));   /* at 1 the echoes add up and never fade */
+        st->aim.wet[ch] = (double)dl_unit(st->rows_s[side ? DL_WET_R : DL_WET_L], 0.6f);
+        st->aim.feedback[ch] = fmin(0.95, (double)dl_unit(st->rows_s[side ? DL_FB_R : DL_FB_L], 0.1f));   /* at 1 the echoes add up and never fade */
     }
+    /* exactly off at the ends of their rows */
+    st->aim.bright = tone >= 14999.0 ? 1.0 : 1.0 - exp(-6.283185307179586 * tone / st->sr);
+    st->aim.cut = cut <= 20.01 ? 0.0 : 1.0 - exp(-6.283185307179586 * cut / st->sr);
+    st->aim.cross = (double)st->rows_s[DL_CROSS];
+    st->aim.duck = (double)st->rows_s[DL_DUCK];
+    st->aim.level = db == 0.0 ? 1.0 : pow(10.0, db / 20.0);
 }
 
 static void dl_settle(dl_state *st)
 {
     for (int ch = 0; ch < 2; ++ch) { st->from[ch] = st->to[ch] = st->target[ch]; st->fade[ch] = 1.0; }
+    st->now = st->aim;
+    memset(&st->step, 0, sizeof st->step);
+    st->dark[0] = st->dark[1] = st->deep[0] = st->deep[1] = st->loud = 0.0;
 }
 
 static size_t dl_size(float rate, const agm_files *files)
@@ -156,7 +162,9 @@ static int dl_open(void *me, float rate, const agm_files *files)
     st->sr = r;
     st->cap = frames;
     st->bpm = 120.0;
-    st->fade_step = 1.0 / (0.020 * r);
+    st->fade_step = 1.0 / (0.030 * r);
+    st->duck_up = 1.0 - exp(-1.0 / (0.010 * r));
+    st->duck_down = 1.0 - exp(-1.0 / (0.250 * r));
     for (i = 0; i < DL_ROWS; ++i) {
         st->rows[i] = dl_defaults[i];
         st->rows_s[i] = dl_defaults[i];
@@ -179,7 +187,7 @@ static void dl_say(void *me, const agm_event *e)
         break;
     case AGM_TEMPO:
         st->bpm = (e->v == e->v && fabsf(e->v) <= 3.4028234e38f && e->v > 0.0f)
-                ? fmax(DL_MIN_TEMPO, (double)e->v) : 120.0;
+                ? fmax(5.0, (double)e->v) : 120.0;
         break;
     case AGM_QUIET:
         for (int i = 0; i < DL_ROWS; ++i) st->rows_s[i] = st->rows[i];
@@ -231,25 +239,43 @@ static void dl_write(float *ring, dl_state *st, double left, double right)
     if (st->valid < st->cap) ++st->valid;
 }
 
-static float dl_sample_out(double wet, double dry_in, double delayed, float raw)
+static float dl_out(float raw, double y)
 {
-    if (wet == 0.0) {
-        if (raw == raw && fabsf(raw) <= DL_LIMIT) return raw;
-        return dl_limit(dl_finite_sample(dry_in));
-    }
-    return dl_limit(dl_finite_sample(dry_in + wet * delayed));
+    if ((float)y == raw && fabsf(raw) <= DL_LIMIT) return raw;
+    return dl_limit(dl_finite_sample(y));
 }
 
 static void dl_process_sample(dl_state *st, float *ring, float raw_l, float raw_r,
                               float *out_l, float *out_r)
 {
-    double in_l = dl_finite_value((double)raw_l);
-    double in_r = dl_finite_value((double)raw_r);
-    double d_l = dl_tap(ring, st, 0);
-    double d_r = dl_tap(ring, st, 1);
-    dl_write(ring, st, in_l + st->feedback[0] * d_l, in_r + st->feedback[1] * d_r);
-    *out_l = dl_sample_out(st->wet[0], in_l, d_l, raw_l);
-    *out_r = dl_sample_out(st->wet[1], in_r, d_r, raw_r);
+    const double in[2] = { dl_finite_value((double)raw_l), dl_finite_value((double)raw_r) };
+    const double playing = fmax(fabs(in[0]), fabs(in[1])), c = st->now.cross;
+    double *now = (double *)&st->now, echo[2], back[2], step_back, both;
+    const double *step = (const double *)&st->step;
+    for (size_t k = 0; k < sizeof st->now / sizeof(double); ++k) now[k] += step[k];
+    st->loud += (playing - st->loud) * (playing > st->loud ? st->duck_up : st->duck_down);
+    /* while you play the echoes step back, up to 18 dB */
+    step_back = 1.0;
+    if (st->now.duck > 0.0) {
+        double far = st->loud / (st->loud + 0.06);
+        step_back = 1.0 / (1.0 + st->now.duck * 7.6 * far * far);
+    }
+    for (int ch = 0; ch < 2; ++ch) {
+        double x = dl_tap(ring, st, ch);
+        /* each time round the echo loses a little of its top and its bottom */
+        st->dark[ch] += st->now.bright * (x - st->dark[ch]);
+        x = st->dark[ch];
+        st->deep[ch] += st->now.cut * (x - st->deep[ch]);
+        x -= st->deep[ch];
+        echo[ch] = x;
+        back[ch] = st->now.feedback[ch] * x;
+    }
+    /* ping-pong: the playing enters on the left, and every echo comes back on the other side */
+    both = 0.7071 * (in[0] + in[1]);
+    dl_write(ring, st, in[0] + c * (both - in[0]) + back[0] + c * (back[1] - back[0]),
+             (1.0 - c) * in[1] + back[1] + c * (back[0] - back[1]));
+    *out_l = dl_out(raw_l, st->now.level * (in[0] + st->now.wet[0] * step_back * echo[0]));
+    *out_r = dl_out(raw_r, st->now.level * (in[1] + st->now.wet[1] * step_back * echo[1]));
 }
 
 static void dl_scope(dl_state *st, const float *l, const float *r, int frames, float *view)
@@ -298,19 +324,18 @@ static void dl_render(void *me, const agm_io *io)
     }
 
     while (done < frames) {
-        int n = frames - done;
-        if (n > AGM_STEP) n = AGM_STEP;
-        {
-            double w = 1.0 - exp(-(double)n / (0.020 * st->sr));
-            for (int k = 0; k < DL_ROWS; ++k)
-                st->rows_s[k] = k == DL_LEN_L || k == DL_LEN_R || k == DL_SYNC || k == DL_LINK ? st->rows[k]   /* (the fade is theirs) */
-                    : (float)(st->rows_s[k] + w * ((double)st->rows[k] - (double)st->rows_s[k]));
-            dl_recompute(st);
+        const int n = AGM_STEP;
+        const float w = 1.0f - expf(-(float)n / (0.020f * (float)st->sr));
+        for (int k = 0; k < DL_ROWS; ++k) {
+            const float gap = st->rows[k] - st->rows_s[k];
+            st->rows_s[k] = fabsf(gap) <= 1e-6f * fmaxf(1.0f, fabsf(st->rows[k])) ? st->rows[k] : st->rows_s[k] + w * gap;
         }
-        for (int sy = 0; sy < n; ++sy) {
-            int i = done + sy;
+        dl_recompute(st);
+        for (size_t k = 0; k < sizeof st->now / sizeof(double); ++k)
+            ((double *)&st->step)[k] = (((double *)&st->aim)[k] - ((double *)&st->now)[k]) / n;
+        for (int i = done; i < done + n; ++i)
             dl_process_sample(st, ring, in_l[i], in_r[i], &out_l[i], &out_r[i]);
-        }
+        st->now = st->aim;
         done += n;
     }
 

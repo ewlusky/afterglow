@@ -1,0 +1,17 @@
+{
+  "sounds": [
+    {"name": "Clear Echo", "knobs": {"level": -2.6}},
+    {"name": "Digital Twin", "knobs": {"lengthL": 375, "sync": 1, "model": 1, "feedback": 0.45, "tone": 60, "mix": 0.4, "highPass": 90, "level": -1.6}},
+    {"name": "Tape Memory", "knobs": {"lengthL": 600, "model": 2, "feedback": 0.5, "tone": 55, "drive": 5, "mix": 0.4, "highPass": 90, "slew": 40, "level": -1.3}},
+    {"name": "Ping Pong", "knobs": {"lengthL": 250, "sync": 1, "pingpong": 1, "feedback": 0.55, "tone": 80, "mix": 0.42, "highPass": 120, "level": -1.7}},
+    {"name": "Broken Radio", "knobs": {"lengthL": 120, "lengthR": 410, "link": 0, "lowPass": 2500, "highPass": 300, "inputGain": 10, "feedback": 0.55, "crossover": 40, "tone": 40, "width": 50, "mix": 0.45, "drive": 8, "level": -4.2}},
+    {"name": "Crumbling Bits", "knobs": {"lengthL": 333, "model": 1, "feedback": 0.72, "tone": 18, "mix": 0.4, "highPass": 150, "level": -2.2}},
+    {"name": "Melted Tape", "knobs": {"lengthL": 700, "model": 2, "feedback": 0.62, "tone": 45, "wobble": 0.75, "drive": 6, "mix": 0.42, "slew": 60, "highPass": 100, "level": -2.1}},
+    {"name": "Dub Siren Room", "knobs": {"lengthL": 750, "sync": 1, "model": 2, "feedback": 0.8, "tone": 20, "drive": 10, "mix": 0.42, "slew": 75, "highPass": 220, "crossover": 60, "level": -1.2}},
+    {"name": "Room for You", "knobs": {"lengthL": 500, "sync": 1, "feedback": 0.6, "tone": 65, "duck": 0.45, "mix": 0.5, "pingpong": 1, "highPass": 150}},
+    {"name": "Slap and Go", "knobs": {"lengthL": 95, "model": 2, "feedback": 0.12, "tone": 80, "drive": 3, "mix": 0.42, "level": -1.6}},
+    {"name": "Arcade Hall", "knobs": {"lengthL": 187, "sync": 1, "model": 1, "feedback": 0.6, "tone": 38, "pingpong": 1, "mix": 0.42, "highPass": 200, "level": -1.2}},
+    {"name": "Endless Pier", "knobs": {"lengthL": 900, "lengthR": 1200, "link": 0, "feedback": 0.88, "tone": 30, "crossover": 50, "mix": 0.36, "duck": 0.2, "wobble": 0.25, "highPass": 180}},
+    {"name": "Thick Double", "knobs": {"lengthL": 28, "lengthR": 41, "link": 0, "feedback": 0, "wobble": 0.35, "mix": 0.45, "tone": 90, "level": -1.7}}
+  ]
+}

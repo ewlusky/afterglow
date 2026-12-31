@@ -1,4 +1,4 @@
-# atelier.eff.grain-delay - Grain Delay (module spec, version 1)
+# atelier.eff.grain-delay - Grain Delay (module spec, version 2)
 
 - **Kind:** effect (sound input -> sound output), family `echo`.
 - **Folder:** `modules/atelier.eff.grain-delay/` (`module.json`, `sounds.json`, `SPEC.md`,
@@ -36,6 +36,21 @@ tempo-synced. Five presets, pink-panel look, face/emblem art and a scope view.
 
 `mixerGain(v)` is the source table: 128 points `(10^(-0.6*(1-t)) - 10^-0.6)/(1 - 10^-0.6)`
 linearly interpolated at `v*127`.
+
+## Version 2
+
+Twelve sounds instead of five, and six rows at the end. At their defaults the sound is that of version 1.
+
+| # | key | name | what it does |
+|---|---|---|---|
+| 12 | `forward` | Forwards | The share of grains that play forwards. The grains of version 1 all read backwards. A forward grain starts far enough back never to pass what has been written. |
+| 13 | `chord` | Chord | Each grain takes a note by chance: octaves, fifths, a major or a minor chord, on top of Pitch. |
+| 14 | `freeze` | Freeze | The line hears nothing new and writes its own last piece again (Time, at least half a second), until it is let go. Fades in 30 ms; it holds its level. |
+| 15 | `low` | Low Cut | On the grains only; off at 20. |
+| 16 | `bright` | Bright | Low pass on the grains only; off at 15000. |
+| 17 | `level` | Level | Output, 0 leaves it as it is. |
+
+The numbers further down were taken from version 1.
 
 ## Timing, grains and audio path
 
