@@ -1586,6 +1586,16 @@ final class DeskTests: XCTestCase {
   }
 
   /// A cable is of the seat: it waits while another module is there, and goes with an effect that is taken out.
+  func testACablesDepthIsSetAndSaid() {
+    var c = Cables.One(from: .player(0, .press), to: .player(0), module: "m", row: "r", depth: 0.4)
+    XCTAssertEqual(c.far, "+40 %")
+    c.reach(-0.256)
+    XCTAssertEqual(c.depth, -0.256)
+    XCTAssertEqual(c.far, "-26 %")
+    c.reach(0.029)                                // (near the middle it is nothing)
+    XCTAssertEqual(c.depth, 0)
+    XCTAssertEqual(c.far, "0 %")
+  }
   func testCablesAreKeptAndFindTheirEnds() throws {
     let modules = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("modules")
     func read(_ id: String) throws -> GlowInstrument {

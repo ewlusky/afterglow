@@ -217,14 +217,16 @@ final class StageDesk: ObservableObject {
     return d
   }
 
+  /// What was turned, for the next start of the app.
+  private func keepNow() {
+    keptDials.keep(in: .standard)
+    model?.stage?.keepSeconds()
+    synthKnobs.keep(in: .standard)
+    cables.keep(in: .standard)
+  }
   private func keepSoon() {
     kept?.cancel()
-    let w = DispatchWorkItem { [weak self] in
-      self?.keptDials.keep(in: .standard)
-      self?.model?.stage?.keepSeconds()
-      self?.synthKnobs.keep(in: .standard)
-      self?.cables.keep(in: .standard)
-    }
+    let w = DispatchWorkItem { [weak self] in self?.keepNow() }
     kept = w
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.6, execute: w)
   }
@@ -233,10 +235,7 @@ final class StageDesk: ObservableObject {
   func rest() {
     kept?.cancel()
     if ready {
-      keptDials.keep(in: .standard)
-      model?.stage?.keepSeconds()
-      synthKnobs.keep(in: .standard)
-      cables.keep(in: .standard)
+      keepNow()
       jam.keep()
     }
     quiet()
