@@ -891,6 +891,9 @@ public final class GlowSlots {
     return min(max(free / 10 * 4, 256 * mb), 2048 * mb)
   }
 
+  /// What iOS would still give the app, in bytes; 0 where it does not say (a simulator).
+  public static func left() -> Int { Int(os_proc_available_memory()) }
+
   /// iOS says memory is short: every sound that no track plays leaves its slot now, and the limit is halved (not
   /// under 256 MB). A sound that left is decoded again when it is next asked for.
   public func shed() {
