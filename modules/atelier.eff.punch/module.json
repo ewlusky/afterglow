@@ -1,0 +1,191 @@
+{
+  "id": "atelier.eff.punch",
+  "kind": "effect",
+  "family": "motion",
+  "name": "Punch-ins",
+  "version": 1,
+  "about": "Sixteen pads that roll, stop, turn and scatter whatever is playing, and let go in time.",
+  "tags": ["live", "performance", "stutter", "tape", "glitch", "remix"],
+  "caps": {"abi": 1, "loadQ8": 14, "loadFrom": "guess"},
+  "rows": [
+    {
+      "key": "stay",
+      "name": "Pads let go",
+      "def": 0,
+      "min": 0,
+      "max": 3,
+      "unit": "enum",
+      "choices": ["With the finger", "On the beat", "On the bar", "When touched"],
+      "main": true,
+      "index": 0
+    },
+    {
+      "key": "dice",
+      "name": "Dice",
+      "def": 0,
+      "min": 0,
+      "max": 15,
+      "unit": "enum",
+      "choices": ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16"],
+      "main": true,
+      "index": 1
+    },
+    {"key": "touch", "name": "Lean", "def": 0.5, "min": 0, "max": 1, "unit": "norm", "main": true, "index": 2},
+    {"key": "tight", "name": "Tight", "def": 0, "min": 0, "max": 1, "unit": "norm", "main": true, "index": 3},
+    {"key": "climb", "name": "Climb", "def": 0, "min": -24, "max": 24, "unit": "semis", "main": true, "index": 4},
+    {"key": "mix", "name": "Mix", "def": 1, "min": 0, "max": 1, "unit": "norm", "main": true, "index": 5},
+    {"key": "grit", "name": "Grit", "def": 0, "min": 0, "max": 1, "unit": "norm", "main": true, "index": 6},
+    {"key": "flick", "name": "Flick", "def": 0.5, "min": 0, "max": 1, "unit": "norm", "main": true, "index": 7},
+    {
+      "key": "time",
+      "name": "Echo time",
+      "def": 2,
+      "min": 0,
+      "max": 4,
+      "unit": "enum",
+      "choices": ["Sixteenth", "Eighth", "Dotted eighth", "Quarter", "Dotted quarter"],
+      "index": 8
+    },
+    {"key": "again", "name": "Echo again", "def": 0.55, "min": 0, "max": 1, "unit": "norm", "index": 9},
+    {"key": "crush", "name": "Crush depth", "def": 0.6, "min": 0, "max": 1, "unit": "norm", "index": 10},
+    {"key": "edge", "name": "Filter edge", "def": 0.35, "min": 0, "max": 1, "unit": "norm", "index": 11}
+  ],
+  "ports": [
+    {"key": "in", "name": "In", "kind": "sound", "dir": "in"},
+    {"key": "pads", "name": "Pads", "kind": "notes", "dir": "in"},
+    {"key": "out", "name": "Out", "kind": "sound", "dir": "out"},
+    {"key": "cut", "name": "Each cut", "kind": "control", "dir": "out", "min": 0},
+    {"key": "lean", "name": "Lean", "kind": "control", "dir": "out", "min": 0}
+  ],
+  "faces": {
+    "panel": [
+      {
+        "name": "Pads",
+        "sections": [
+          {"name": "Time", "items": [{"as": "choice", "row": "stay"}, {"as": "choice", "row": "dice"}, {"as": "knob", "row": "tight"}]},
+          {"name": "Hands", "items": [{"as": "knob", "row": "touch"}, {"as": "knob", "row": "climb"}, {"as": "knob", "row": "flick"}]},
+          {"name": "Sound", "items": [{"as": "knob", "row": "grit"}, {"as": "knob", "row": "mix"}]}
+        ]
+      },
+      {
+        "name": "Echo",
+        "sections": [
+          {"name": "Echo", "items": [{"as": "choice", "row": "time"}, {"as": "knob", "row": "again"}]},
+          {"name": "Filter and Crush", "items": [{"as": "knob", "row": "edge"}, {"as": "knob", "row": "crush"}]}
+        ]
+      }
+    ],
+    "lightpad": {
+      "as": "squares",
+      "squares": [
+        {"row": "dice", "as": "knob"},
+        {"row": "tight", "as": "knob"},
+        {"row": "climb", "as": "knob"},
+        {"row": "grit", "as": "knob"},
+        {"row": "mix", "as": "knob"},
+        {"as": "note", "note": 48, "name": "Thin"},
+        {"as": "note", "note": 49, "name": "Close"},
+        {"as": "note", "note": 50, "name": "Crush"},
+        {"as": "note", "note": 51, "name": "Echo"},
+        {"as": "choice", "row": "stay", "value": 3},
+        {"as": "note", "note": 44, "name": "Shuffle"},
+        {"as": "note", "note": 45, "name": "Glitch"},
+        {"as": "note", "note": 46, "name": "Gate"},
+        {"as": "note", "note": 47, "name": "Freeze"},
+        {"as": "choice", "row": "stay", "value": 2},
+        {"as": "note", "note": 40, "name": "Stop"},
+        {"as": "note", "note": 41, "name": "Reverse"},
+        {"as": "note", "note": 42, "name": "Scratch"},
+        {"as": "note", "note": 43, "name": "Half"},
+        {"as": "choice", "row": "stay", "value": 1},
+        {"as": "note", "note": 36, "name": "Roll"},
+        {"as": "note", "note": 37, "name": "Triplet"},
+        {"as": "note", "note": 38, "name": "Gallop"},
+        {"as": "note", "note": 39, "name": "Build"},
+        {"as": "choice", "row": "stay", "value": 0}
+      ]
+    },
+    "pencil": {"tilt": {"row": "grit", "amount": 0.6}, "roll": {"row": "climb", "amount": 0.5}, "assign": true}
+  },
+  "look": {
+    "colors": {"back": "#100b20", "panel": "#1e1636", "ink": "#fff3df", "accent": "#ff6f7d", "glow": "#ffd04a"},
+    "knob": "arc",
+    "letters": "round",
+    "face": {
+      "height": 620,
+      "art": "art/face.svg",
+      "items": [
+        {"as": "picture", "file": "art/veil.svg", "x": 24, "y": 459, "w": 146, "h": 137, "by": 0, "move": "fade", "to": 0},
+        {"as": "picture", "file": "art/veil.svg", "x": 178, "y": 459, "w": 146, "h": 137, "by": 1, "move": "fade", "to": 0},
+        {"as": "picture", "file": "art/veil.svg", "x": 332, "y": 459, "w": 146, "h": 137, "by": 2, "move": "fade", "to": 0},
+        {"as": "picture", "file": "art/veil.svg", "x": 486, "y": 459, "w": 146, "h": 137, "by": 3, "move": "fade", "to": 0},
+        {"as": "picture", "file": "art/veil.svg", "x": 24, "y": 314, "w": 146, "h": 137, "by": 4, "move": "fade", "to": 0},
+        {"as": "picture", "file": "art/veil.svg", "x": 178, "y": 314, "w": 146, "h": 137, "by": 5, "move": "fade", "to": 0},
+        {"as": "picture", "file": "art/veil.svg", "x": 332, "y": 314, "w": 146, "h": 137, "by": 6, "move": "fade", "to": 0},
+        {"as": "picture", "file": "art/veil.svg", "x": 486, "y": 314, "w": 146, "h": 137, "by": 7, "move": "fade", "to": 0},
+        {"as": "picture", "file": "art/veil.svg", "x": 24, "y": 169, "w": 146, "h": 137, "by": 8, "move": "fade", "to": 0},
+        {"as": "picture", "file": "art/veil.svg", "x": 178, "y": 169, "w": 146, "h": 137, "by": 9, "move": "fade", "to": 0},
+        {"as": "picture", "file": "art/veil.svg", "x": 332, "y": 169, "w": 146, "h": 137, "by": 10, "move": "fade", "to": 0},
+        {"as": "picture", "file": "art/veil.svg", "x": 486, "y": 169, "w": 146, "h": 137, "by": 11, "move": "fade", "to": 0},
+        {"as": "picture", "file": "art/veil.svg", "x": 24, "y": 24, "w": 146, "h": 137, "by": 12, "move": "fade", "to": 0},
+        {"as": "picture", "file": "art/veil.svg", "x": 178, "y": 24, "w": 146, "h": 137, "by": 13, "move": "fade", "to": 0},
+        {"as": "picture", "file": "art/veil.svg", "x": 332, "y": 24, "w": 146, "h": 137, "by": 14, "move": "fade", "to": 0},
+        {"as": "picture", "file": "art/veil.svg", "x": 486, "y": 24, "w": 146, "h": 137, "by": 15, "move": "fade", "to": 0},
+        {"as": "pad", "note": 36, "name": "Roll", "style": "none", "x": 24, "y": 459, "w": 146, "h": 137},
+        {"as": "text", "text": "Roll", "size": 20, "color": "#fff8ea", "x": 38, "y": 560, "w": 126, "h": 28},
+        {"as": "pad", "note": 37, "name": "Triplet", "style": "none", "x": 178, "y": 459, "w": 146, "h": 137},
+        {"as": "text", "text": "Triplet", "size": 20, "color": "#fff8ea", "x": 192, "y": 560, "w": 126, "h": 28},
+        {"as": "pad", "note": 38, "name": "Gallop", "style": "none", "x": 332, "y": 459, "w": 146, "h": 137},
+        {"as": "text", "text": "Gallop", "size": 20, "color": "#fff8ea", "x": 346, "y": 560, "w": 126, "h": 28},
+        {"as": "pad", "note": 39, "name": "Build", "style": "none", "x": 486, "y": 459, "w": 146, "h": 137},
+        {"as": "text", "text": "Build", "size": 20, "color": "#fff8ea", "x": 500, "y": 560, "w": 126, "h": 28},
+        {"as": "pad", "note": 40, "name": "Stop", "style": "none", "x": 24, "y": 314, "w": 146, "h": 137},
+        {"as": "text", "text": "Stop", "size": 20, "color": "#fff8ea", "x": 38, "y": 415, "w": 126, "h": 28},
+        {"as": "pad", "note": 41, "name": "Reverse", "style": "none", "x": 178, "y": 314, "w": 146, "h": 137},
+        {"as": "text", "text": "Reverse", "size": 20, "color": "#fff8ea", "x": 192, "y": 415, "w": 126, "h": 28},
+        {"as": "pad", "note": 42, "name": "Scratch", "style": "none", "x": 332, "y": 314, "w": 146, "h": 137},
+        {"as": "text", "text": "Scratch", "size": 20, "color": "#fff8ea", "x": 346, "y": 415, "w": 126, "h": 28},
+        {"as": "pad", "note": 43, "name": "Half", "style": "none", "x": 486, "y": 314, "w": 146, "h": 137},
+        {"as": "text", "text": "Half", "size": 20, "color": "#fff8ea", "x": 500, "y": 415, "w": 126, "h": 28},
+        {"as": "pad", "note": 44, "name": "Shuffle", "style": "none", "x": 24, "y": 169, "w": 146, "h": 137},
+        {"as": "text", "text": "Shuffle", "size": 20, "color": "#fff8ea", "x": 38, "y": 270, "w": 126, "h": 28},
+        {"as": "pad", "note": 45, "name": "Glitch", "style": "none", "x": 178, "y": 169, "w": 146, "h": 137},
+        {"as": "text", "text": "Glitch", "size": 20, "color": "#fff8ea", "x": 192, "y": 270, "w": 126, "h": 28},
+        {"as": "pad", "note": 46, "name": "Gate", "style": "none", "x": 332, "y": 169, "w": 146, "h": 137},
+        {"as": "text", "text": "Gate", "size": 20, "color": "#fff8ea", "x": 346, "y": 270, "w": 126, "h": 28},
+        {"as": "pad", "note": 47, "name": "Freeze", "style": "none", "x": 486, "y": 169, "w": 146, "h": 137},
+        {"as": "text", "text": "Freeze", "size": 20, "color": "#fff8ea", "x": 500, "y": 270, "w": 126, "h": 28},
+        {"as": "pad", "note": 48, "name": "Thin", "style": "none", "x": 24, "y": 24, "w": 146, "h": 137},
+        {"as": "text", "text": "Thin", "size": 20, "color": "#fff8ea", "x": 38, "y": 125, "w": 126, "h": 28},
+        {"as": "pad", "note": 49, "name": "Close", "style": "none", "x": 178, "y": 24, "w": 146, "h": 137},
+        {"as": "text", "text": "Close", "size": 20, "color": "#fff8ea", "x": 192, "y": 125, "w": 126, "h": 28},
+        {"as": "pad", "note": 50, "name": "Crush", "style": "none", "x": 332, "y": 24, "w": 146, "h": 137},
+        {"as": "text", "text": "Crush", "size": 20, "color": "#fff8ea", "x": 346, "y": 125, "w": 126, "h": 28},
+        {"as": "pad", "note": 51, "name": "Echo", "style": "none", "x": 486, "y": 24, "w": 146, "h": 137},
+        {"as": "text", "text": "Echo", "size": 20, "color": "#fff8ea", "x": 500, "y": 125, "w": 126, "h": 28},
+        {"as": "curve", "view": [16, 64], "x": 668, "y": 40, "w": 308, "h": 90, "color": "#ffd04a"},
+        {"as": "choice", "row": "stay", "x": 668, "y": 160, "w": 308, "h": 62},
+        {"as": "choice", "row": "dice", "x": 668, "y": 238, "w": 308, "h": 62},
+        {"as": "knob", "row": "tight", "x": 668, "y": 326, "w": 100, "h": 100},
+        {"as": "knob", "row": "climb", "x": 772, "y": 326, "w": 100, "h": 100},
+        {"as": "knob", "row": "touch", "x": 876, "y": 326, "w": 100, "h": 100},
+        {"as": "knob", "row": "grit", "x": 668, "y": 466, "w": 100, "h": 100},
+        {"as": "knob", "row": "flick", "x": 772, "y": 466, "w": 100, "h": 100},
+        {"as": "knob", "row": "mix", "x": 876, "y": 466, "w": 100, "h": 100}
+      ]
+    }
+  },
+  "phrase": [
+    {"at": 1, "len": 1, "note": 36, "strike": 0.7, "press": 0.1},
+    {"at": 2, "len": 1, "note": 36, "strike": 0.7, "press": 0.6},
+    {"at": 3.5, "len": 0.5, "note": 41, "strike": 0.7, "press": 0},
+    {"at": 4, "len": 1, "note": 45, "strike": 0.7, "press": 0.4},
+    {"at": 5, "len": 1, "note": 44, "strike": 0.7, "press": 0.5},
+    {"at": 6, "len": 2, "note": 39, "strike": 0.7, "press": 0},
+    {"at": 8.5, "len": 1.5, "note": 46, "strike": 0.7, "press": 0.4},
+    {"at": 10, "len": 1, "note": 49, "strike": 0.7, "press": 0.8},
+    {"at": 11, "len": 1, "note": 50, "strike": 0.7, "press": 0.7},
+    {"at": 12, "len": 1, "note": 51, "strike": 0.7, "press": 0.8},
+    {"at": 14, "len": 2, "note": 40, "strike": 0.7, "press": 0}
+  ]
+}

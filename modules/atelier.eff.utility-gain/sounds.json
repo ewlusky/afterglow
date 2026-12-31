@@ -1,0 +1,9 @@
+{
+  "sounds": [
+    { "name": "Unity" },
+    { "name": "Mono Centre", "knobs": { "width": 0.0 } },
+    { "name": "Left Lean", "knobs": { "gain": -9.4246, "pan": -0.5, "width": 0.25 } },
+    { "name": "Wide Swap", "knobs": { "width": 1.0, "output": 3 } },
+    { "name": "Polarity Flip", "knobs": { "phaseL": 1, "phaseR": 1 } }
+  ]
+}

@@ -1,0 +1,75 @@
+{
+  "id": "atelier.eff.simple-delay",
+  "kind": "effect",
+  "family": "echo",
+  "name": "Simple Delay",
+  "version": 1,
+  "about": "A stereo delay with free or tempo-synced times, feedback and wet; Link on uses the right-side rows for both sides.",
+  "tags": ["delay", "echo", "stereo", "sync", "feedback"],
+  "caps": { "abi": 1, "loadQ8": 8, "loadFrom": "guess" },
+  "rows": [
+    { "key": "lengthL", "index": 0, "name": "Length L", "def": 500, "min": 0, "max": 2000, "unit": "ms", "curve": "lin", "main": true },
+    { "key": "feedbackL", "index": 1, "name": "Feedback L", "def": 0.1, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
+    { "key": "wetL", "index": 2, "name": "Wet L", "def": 0.6, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
+    { "key": "lengthR", "index": 3, "name": "Length R", "def": 500, "min": 0, "max": 2000, "unit": "ms", "curve": "lin", "main": true },
+    { "key": "feedbackR", "index": 4, "name": "Feedback R", "def": 0.1, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
+    { "key": "wetR", "index": 5, "name": "Wet R", "def": 0.6, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
+    { "key": "sync", "index": 6, "name": "Sync", "def": 0, "min": 0, "max": 1, "unit": "bool", "main": false },
+    { "key": "link", "index": 7, "name": "Link", "def": 1, "min": 0, "max": 1, "unit": "bool", "main": false }
+  ],
+  "ports": [
+    { "key": "in", "name": "In", "kind": "sound", "dir": "in" },
+    { "key": "out", "name": "Out", "kind": "sound", "dir": "out" }
+  ],
+  "faces": {
+    "panel": [
+      {
+        "name": "Delay",
+        "sections": [
+          { "name": "Left", "items": [
+            { "as": "knob", "row": "lengthL" },
+            { "as": "knob", "row": "feedbackL" },
+            { "as": "knob", "row": "wetL" }
+          ] },
+          { "name": "Right", "items": [
+            { "as": "knob", "row": "lengthR" },
+            { "as": "knob", "row": "feedbackR" },
+            { "as": "knob", "row": "wetR" }
+          ] },
+          { "name": "Mode", "items": [
+            { "as": "switch", "row": "sync" },
+            { "as": "switch", "row": "link" }
+          ] }
+        ]
+      }
+    ],
+    "lightpad": { "as": "field", "x": "lengthR", "y": "feedbackR" }
+  },
+  "look": {
+    "colors": {
+      "back": "#11110c",
+      "panel": "#1f1d14",
+      "ink": "#fbf8e6",
+      "accent": "#f2c14e",
+      "glow": "#ffe9a6"
+    },
+    "knob": "arc",
+    "letters": "plain",
+    "face": {
+      "height": 470,
+      "art": "art/face.svg",
+      "items": [
+        { "as": "curve", "view": [0, 64], "x": 40, "y": 30, "w": 560, "h": 170, "color": "#ffe9a6" },
+        { "as": "picture", "file": "art/emblem.svg", "x": 730, "y": 25, "w": 200, "h": 200, "by": 64, "move": "fade", "to": 1.0 },
+        { "as": "knob", "row": "lengthL", "x": 36, "y": 330, "w": 88, "h": 88 },
+        { "as": "knob", "row": "feedbackL", "x": 152, "y": 330, "w": 88, "h": 88 },
+        { "as": "knob", "row": "wetL", "x": 268, "y": 330, "w": 88, "h": 88 },
+        { "as": "knob", "row": "lengthR", "x": 384, "y": 330, "w": 88, "h": 88 },
+        { "as": "knob", "row": "feedbackR", "x": 500, "y": 330, "w": 88, "h": 88 },
+        { "as": "knob", "row": "wetR", "x": 616, "y": 330, "w": 88, "h": 88 },
+        { "as": "switch", "row": "sync", "x": 732, "y": 330, "w": 88, "h": 88 },
+        { "as": "switch", "row": "link", "x": 848, "y": 330, "w": 88, "h": 88 }
+      ]
+    }
+  }
+}

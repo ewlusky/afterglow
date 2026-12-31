@@ -2,6 +2,10 @@
 
 ## 30 December 2026, later
 
+- The check warns when an effect still sounds 30 s after what came in has stopped and hardly gets quieter, with any knob at its top or bottom.
+- The check plays one plain sine through every effect and warns when it starts much louder than it goes on, leans to one side, or gets an edge
+  from a knob or the tempo that moves. The test sound it had before has edges of its own, which hid these. They are warnings.
+- A face's knob may rise to the left: `flip`. And said clearly: a picture's opacity stops at 0 and 1, so `to` may lie outside.
 - An effect's sound no longer fails for a peak over full scale. The check warns when it peaks more than 9 dB above what comes in.
 - A face can draw its own controls: pictures and lamps that follow a knob (`row`, `at`), `value`, six ways to draw a `curve`, `glow`, `blend`,
   two more kinds of `letters`, and a `pad` that plays a note. Everything that worked before still does. The page of `face.py` is live.

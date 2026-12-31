@@ -1,0 +1,9 @@
+{
+  "sounds": [
+    { "name": "Warm Drive" },
+    { "name": "Bass Growl", "knobs": { "drive": 24, "bass": 0.85, "tone": 7000, "fuzz": 0.55, "bite": 0.35, "level": 0.5 } },
+    { "name": "Bite Lead", "knobs": { "drive": 28, "bass": 0.35, "tone": 10000, "fuzz": 0.9, "bite": 0.7, "level": 0.45 } },
+    { "name": "Fuzz Wall", "knobs": { "drive": 34, "bass": 0.6, "tone": 5000, "fuzz": 1, "bite": 0.25, "level": 0.38 } },
+    { "name": "Gentle Grit", "knobs": { "drive": 8, "tone": 12000, "fuzz": 0.3, "bite": 0.1, "mix": 0.5, "level": 0.55 } }
+  ]
+}

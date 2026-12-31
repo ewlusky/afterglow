@@ -1,0 +1,9 @@
+{
+  "sounds": [
+    { "name": "Small Room" },
+    { "name": "Tight Booth", "knobs": { "delay": 5, "size": 0.15, "damping": 0.8, "mix": 0.2 } },
+    { "name": "Stone Hall", "knobs": { "delay": 45, "size": 0.75, "damping": 0.25, "mix": 0.35 } },
+    { "name": "Dark Chamber", "knobs": { "delay": 30, "size": 0.55, "damping": 0.95, "mix": 0.3 } },
+    { "name": "Cathedral", "knobs": { "delay": 85, "size": 0.95, "damping": 0.4, "mix": 0.45 } }
+  ]
+}

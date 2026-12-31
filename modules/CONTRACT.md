@@ -142,6 +142,11 @@ all the time, with that sound in `in[0]` and `in[1]`, whether or not a note is h
 - A sound of an effect should be about as loud as what comes in. The check warns, and does not fail, when one peaks more than 9 dB above it.
 - What comes in may be over full scale, up to about 4 when much plays, and the app turns it down later. So don't cut it off at 1: a loud
   song would crackle in an effect that does nothing. What goes out stays under 16, whatever the knobs do.
+- Three things that are easy to miss and that the check looks for with a plain sine: a **place that is read from** (a delay's length, a room's
+  pre-delay) must fade over to the new place, about 20 ms, one move at a time, and not jump; an effect must **start at the level it goes on
+  with**; and what a distortion pushes **to one side** has to be taken out again, or it thumps.
+- It **fades away** once nothing comes in, with every knob at either end: feedback at its top has to lose a little on every round, or the
+  effect goes on after the song. One that is meant to ring on needs a switch for it, and `AGM_QUIET` ends it.
 - It adds no delay of its own to what it passes on. If it fails, the app lets the sound through as it came.
 - Useful extras: an envelope, an LFO, how loud it is, the notes of its own sequencer.
 - The order in this list is the order in `agm_io` and in `emit`, counted for each kind and direction by itself.
@@ -205,13 +210,13 @@ Optional, and wanted: every module may have an art style of its own.
 
 | `as` | Fields besides `x y w h` |
 |---|---|
-| `knob`, `switch`, `choice` | `row`. `style` may be `arc cap dot bar`. **`none`** draws nothing: your artwork shows the control, and the app only takes the finger |
+| `knob`, `switch`, `choice` | `row`. `style` may be `arc cap dot bar`. **`none`** draws nothing: your artwork shows the control, and the app only takes the finger. A knob rises to the right and up; with `"flip": true` to the left and up, for artwork that moves that way |
 | `pad` | `note`, `name`: plays that key. How far the finger goes up is slide, a Pencil's force is strike and press. `style` `none` as above |
 | `envelope`, `steps` | `rows` |
 | `field` | `x_row`, `y_row`: a surface on the screen for two knobs |
 | `text` | `text`, `size` (16 or more), `color`, `align` (`left center right`), `letters` (other than the look's) |
 | `value` | `row`: what the knob says now ("240 ms", "Tape"), with the same fields as `text` |
-| `picture` | `file`. With `by` (a number in `view`) or `row` (a knob, from its lowest to its highest), `move` (`turn fade right up grow`) and `to` it moves: at 0 it is as drawn, at 1 it has moved by `to` (degrees, opacity, units, units, or times its size). `show` is `fade` the other way: hidden at 0, and at 1 its opacity is `to` |
+| `picture` | `file`. With `by` (a number in `view`) or `row` (a knob, from its lowest to its highest), `move` (`turn fade right up grow`) and `to` it moves: at 0 it is as drawn, at 1 it has moved by `to` (degrees, opacity, units, units, or times its size). `show` is `fade` the other way: hidden at 0, and at 1 its opacity is `to`. Opacity stops at 0 and 1, so a `fade` with `to` -1 is gone halfway, and a `show` with `to` 2 is whole halfway |
 | `curve` | `view`: `[first, count]`, and `color`. `draw`: `line`, `fill`, `mirror`, `bars`, `dots`, or `ring` (0 at half the way out, 1 at the edge). `line`: how thick (4). `glow`: true |
 
 - **Controls that look like yours.** The app's own knobs and boxes are plain, and look the same in every module. For a face with a character of its own,

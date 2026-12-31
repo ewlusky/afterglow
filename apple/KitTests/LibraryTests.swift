@@ -269,6 +269,7 @@ final class LibraryTests: XCTestCase {
     let example = try XCTUnwrap(all.first { $0.id == "/module/atelier.syn.example" })
     XCTAssertEqual(example.sounds.count, 4)
     let engine = try XCTUnwrap(GlowEngine(sampleRate: 48_000))
+    var left = [Float](repeating: 0, count: 64), right = left
     for (n, s) in all.flatMap({ $0.sounds }).enumerated() {
       XCTAssertTrue(GlowPackSound.isInstrument(s.id))
       XCTAssertEqual(GlowLibrary.plannedBytes(s), 0)
@@ -276,6 +277,7 @@ final class LibraryTests: XCTestCase {
       XCTAssertEqual(ready.name, s.name)
       XCTAssertTrue(ready.measured, s.name)
       XCTAssertTrue(engine.put(ready, slot: n % engine.slotCount), s.name)
+      glow_render(engine.raw, &left, &right, 64, 0)   // the engine takes it with its next block; 64 at most may wait for one
     }
     // what a person turned is on it as it goes into its slot, and can be taken back
     let slots = GlowSlots(engine: engine), bell = example.sounds[1]
