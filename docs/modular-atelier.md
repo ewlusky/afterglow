@@ -83,31 +83,32 @@ minutes of playing, a slow-motion clip from touch to sound and the load in Ateli
 
 ## Slice 2: a sound in every slot, without 16 tracks
 
-*A plan of 31 December 2026, from reading the code. Nothing of it is built.* The first idea was a track for each slot, 16 in place of 4. That
+*Planned and written on 31 December 2026. The engine's part is on main (#288); the loops (#290) and Atelier's screens (#292) are pull requests.* The first idea was a track for each slot, 16 in place of 4. That
 touches about 60 places and every saved song. This gets the same result for the player and leaves the four tracks alone.
 
 **What one hears:** an instrument plays slot 1. One flips, and new notes sound as slot 2. Notes that are held finish as they began, and the loop laid in slot 1
-goes on as it was. What is laid now over the loop belongs to slot 2, and stays there however often one flips.
+goes on as it was. What is laid now over the loop belongs to slot 2, and stays there however often one flips. One can flip in the middle of a take.
 
-**How:** a track gets a second sound beside its first, and a flag for which one the fingers play. A loop's layer remembers the slot it was laid in.
+**How:** a track gets a second sound beside its first, and a flag for which one the fingers play. Every note in a loop remembers the slot it was played in.
 
 | Piece | Work | Where |
 |---|---|---|
 | The second sound | `ag_prm.tr[t]` stays slot 1. Beside it, native only, stand slot 2's sound, its three macros, level and pan, and the flag | `app/ag_engine.h`, for `AG_LOOP_SLOTS` alone, so the FM-1 and the pages stay the same |
 | A note takes its slot | The engine looks a track's sound up when a note starts, by `track_sound` in two places. There it asks for the slot too, and the voice keeps it for its knobs and level | `app/ag_engine.c` |
 | A sound that is a module | Both modules are open and rendered. A note, its bend and its end go to the copy it began in | `app/ag_engine.c`, `host_at` |
-| A layer keeps its slot | One bit a layer, as `tr0` keeps its key. A loop's touch starts in its layer's slot, a finger's in the one that is up. Joining two layers of different slots is refused | `app/ag_loops.h` |
-| Songs | The loop's file has room for the bit in its header. The song gets the second sounds as an added field. An older song opens with slot 2 empty | `ag_loops.h`, `SongBody.swift` |
-| Letters | A letter brings back both sounds | `agp_part_in` |
-| The flip | A tap on the Lightpad's side button, which turns over to the chord pad today, and a tap on the player on the screen | the apps |
+| A loop's note keeps its slot | One bit in the kind of the note's start, not one a layer: a take can flip half way. So undo, joining layers and "Keep that" carry it by themselves. A layer keeps its key for each slot, because one can be a kit and the other not | `app/ag_loops.h` |
+| Songs | A song without a second sound is the same bytes as before. The second sounds are an added field, and an older song opens with slot 2 empty. An older app refuses loops that have a note of slot 2 | `ag_loops.h`, `GlowStage.swift` (`Second`) |
+| Letters | A letter brings back both sounds | `ipad/core/glue.c` (`GJ_TWO`), `GlowLoops.swift` |
+| The flip | A tap on the Lightpad's side button, and one over the seat on the screen | `AtelierApp.swift`, `TwoPlaces.swift` |
 
-**To settle first**
+**As it is settled**
 
-1. The side button's tap has a job already, the chord pad. Either it goes round (1, 2, chords) or the chord pad becomes something that can lie in slot 2. The second fits "a slot holds a sound, a
-   kit, punch-ins, or a pad that steers", and leaves the tap a plain flip. It is the owner's to say.
+1. The side button's tap flips. While slot 2 is empty it opens the chord pad, so the chord pad is one tap away for whoever has no second sound. With a second sound the button over the seat on
+   the screen opens it, and a tap on the side button always goes back from it. Holding the button records. The owner may still say otherwise.
 2. Mute, the player's four effects and its arp are shared by both slots. The chain of effects too, for a start.
 3. Cables: a player's lanes (how loud, how hard) go on meaning the player, whichever slot sounds. A cable into slot 2's module needs a seat of its own.
-4. A second heavy module in each slot doubles what is rendered. The load line on the Sounds page says what an iPad mini carries. An idle module can rest when it has been silent for
+4. An effect module goes only into slot 1 for now, and the Drums generator plays slot 1.
+5. A second heavy module in each slot doubles what is rendered. The load line on the Sounds page says what an iPad mini carries. An idle module can rest when it has been silent for
    a while and nothing in a loop calls it.
 
 **It is right when** every golden sound is the same to the last bit with slot 2 empty; flips on all four players at once with notes held leave nothing stuck; a loop
