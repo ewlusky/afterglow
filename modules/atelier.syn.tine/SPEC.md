@@ -167,3 +167,5 @@ something or contradicted itself, and what I guessed. Written while making this 
     unsure whether non-knob sound state is encouraged or merely allowed. Guess: everything the
     player can name is a knob (the example does the same), so `sound` is 0 and every sound in
     sounds.json is fully visible on the panel.
+
+**Repaired in version 4:** with Rings at 0 the strike stayed stored in the rattle, and turning Rings up later let it out at once. Now a rattle at rest is empty.

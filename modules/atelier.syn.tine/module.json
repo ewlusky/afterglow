@@ -3,7 +3,7 @@
   "kind": "sound",
   "family": "pluck",
   "name": "Tine",
-  "version": 3,
+  "version": 4,
   "about": "Struck and plucked metal: thumb pianos, music boxes and small gongs under ten expressive fingers.",
   "tags": ["metal", "pluck", "kalimba", "gong", "music box", "mpe"],
   "caps": { "abi": 1, "loadQ8": 18, "loadFrom": "guess" },
