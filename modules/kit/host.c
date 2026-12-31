@@ -194,7 +194,7 @@ static void quiet_works(int s, float rate) {
   stop(&c); say(&c, AGM_QUIET, 0, 0, 0);
   for (int b = 0; b < 30; b++) render(&c, 32);                  /* 960 frames */
   float top = 0; for (int b = 0; b < 300; b++) { render(&c, 32); if (c.peak > top) top = c.peak; }
-  if (top > 0.001f) FAIL("not silent 960 frames after AGM_QUIET at %g Hz: %.1f dB", rate, 20 * log10(top));
+  if (top > 0.001f) FAIL("not silent 960 frames after AGM_QUIET at %g Hz: %.1f dB. Nothing comes in, and in the next fifth of a second it has to stay under -60 dB: what a filter still holds can ring a loop again after it was emptied", rate, 20 * log10(top));
   if (c.nheld) FAIL("%d emitted notes were not ended by AGM_QUIET", c.nheld);
   done(&c);
 }
@@ -334,19 +334,32 @@ static void fades_away(int s) {                                /* an effect whos
     if (was > 1e-4 && is > 0.001 * was && late > 0.5 * soon) WARN("knob %s at its %s: 30 s after the sound stopped it still sounds and hardly gets quieter. A loop that feeds itself has to lose a little, or it goes on after the song", ROWS[r].key, end ? "top" : "bottom");
   }
 }
-static void knobs_do_something(void) {
-  for (int r = 0; r < N_ROWS; r++) {
-    int heard = 0;
-    for (int s = 0; s < N_SOUNDS && s < 24 && !heard; s++) {
-      Copy a, b; if (!make(&a, s, 48000, 0, 0)) return; if (!make(&b, s, 48000, 0, 0)) { done(&a); return; }
-      say(&a, AGM_KNOB, 0, r, ROWS[r].min); say(&b, AGM_KNOB, 0, r, ROWS[r].max);
-      if (N_NOTES_IN) for (int i = 0; i < 3; i++) { on(&a, i, chord_key(i), 0.8f); on(&b, i, chord_key(i), 0.8f); say(&a, AGM_PRESS, i, 0, 0.6f); say(&b, AGM_PRESS, i, 0, 0.6f); }
-      for (int k = 0; k < 1500 && !heard; k++) {
-        if (k == 750 && N_NOTES_IN) for (int i = 0; i < 3; i++) { say(&a, AGM_NOTE_OFF, i, 0, 0.5f); say(&b, AGM_NOTE_OFF, i, 0, 0.5f); }
-        render(&a, 32); render(&b, 32); for (int i = 0; i < 32; i++) if (fabsf(a.last[i][0] - b.last[i][0]) + fabsf(a.last[i][1] - b.last[i][1]) > 1e-4f) heard = 1; }
-      done(&a); done(&b);
+/* Two copies with a knob at either end: is there a difference? late: both had it turned down first, while they ran, and then one of them up,
+   as a player turns it. A knob that is only followed until it arrived somewhere is not heard then. */
+static int heard_in(int r, int late) {
+  int heard = 0;
+  for (int s = 0; s < N_SOUNDS && s < 24 && !heard; s++) {
+    Copy a, b; if (!make(&a, s, 48000, 0, 0)) return 1; if (!make(&b, s, 48000, 0, 0)) { done(&a); return 1; }
+    if (late) for (int k = 0; k < 600; k++) {        /* (a note has sounded before) */
+      if (N_NOTES_IN && k == 0) { on(&a, 90, chord_key(0), 0.8f); on(&b, 90, chord_key(0), 0.8f); }
+      if (N_NOTES_IN && k == 200) { say(&a, AGM_NOTE_OFF, 90, 0, 0.5f); say(&b, AGM_NOTE_OFF, 90, 0, 0.5f); }
+      if (k == 300) { say(&a, AGM_KNOB, 0, r, ROWS[r].min); say(&b, AGM_KNOB, 0, r, ROWS[r].min); }
+      render(&a, 32); render(&b, 32);
     }
-    if (!heard && N_SOUND_OUT) WARN("knob %s is not heard in the first seconds of any sound (fine if it works later in the song: say so in SPEC.md)", ROWS[r].key);
+    if (!late) say(&a, AGM_KNOB, 0, r, ROWS[r].min);
+    say(&b, AGM_KNOB, 0, r, ROWS[r].max);
+    if (N_NOTES_IN) for (int i = 0; i < 3; i++) { on(&a, i, chord_key(i), 0.8f); on(&b, i, chord_key(i), 0.8f); say(&a, AGM_PRESS, i, 0, 0.6f); say(&b, AGM_PRESS, i, 0, 0.6f); }
+    for (int k = 0; k < 1500 && !heard; k++) {
+      if (k == 750 && N_NOTES_IN) for (int i = 0; i < 3; i++) { say(&a, AGM_NOTE_OFF, i, 0, 0.5f); say(&b, AGM_NOTE_OFF, i, 0, 0.5f); }
+      render(&a, 32); render(&b, 32); for (int i = 0; i < 32; i++) if (fabsf(a.last[i][0] - b.last[i][0]) + fabsf(a.last[i][1] - b.last[i][1]) > 1e-4f) heard = 1; }
+    done(&a); done(&b);
+  }
+  return heard;
+}
+static void knobs_do_something(void) {
+  if (N_SOUND_OUT) for (int r = 0; r < N_ROWS; r++) {
+    if (!heard_in(r, 0)) WARN("knob %s is not heard in the first seconds of any sound (fine if it works later in the song: say so in SPEC.md)", ROWS[r].key);
+    else if (!heard_in(r, 1)) WARN("knob %s is heard when a copy is new, and not when it is turned later: what follows it has to go on, frame by frame, also for the next turn", ROWS[r].key);
   }
 }
 /* What is heard while a note is held: a knob, press or slide that is only looked at when a note begins passes everything above. */
