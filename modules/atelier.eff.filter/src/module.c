@@ -605,6 +605,8 @@ static void fl_start(fl_me *me)
     fl_move(me, 1);
 }
 
+#include "face.h"
+
 static size_t fl_cap(double rate)
 {
     return (size_t)(4.0 + rate * 0.02);
@@ -613,7 +615,7 @@ static size_t fl_cap(double rate)
 static size_t fl_size(float rate, const agm_files *files)
 {
     (void)files;
-    return sizeof(fl_me) + fl_cap(fl_rate_or_default(rate)) * 4 * sizeof(double);
+    return sizeof(fl_me) + fl_cap(fl_rate_or_default(rate)) * 4 * sizeof(double) + sizeof(fl_face);
 }
 
 static int fl_open(void *mem, float rate, const agm_files *files)
@@ -622,7 +624,7 @@ static int fl_open(void *mem, float rate, const agm_files *files)
     double r = fl_rate_or_default(rate);
     (void)files;
     if (!me) return 0;
-    memset(me, 0, sizeof(*me));
+    memset(me, 0, fl_size(rate, files));
     me->sr = r;
     me->bpm = 120.0;
     me->pull = 1.0 - exp(-(double)AGM_STEP / (0.1 * r));
@@ -742,7 +744,10 @@ static void fl_render(void *mem, const agm_io *io)
         if (me->rows_s[FL_OUT] == 0.0) me->level = 1.0;
     }
     if (io->light) for (int i = 0; i < AGM_SQUARES; ++i) io->light[i] = 0.0f;
-    if (io->view) fl_scope(me, io->out[0], io->out[1], io->frames, io->view);
+    if (io->view) {
+        fl_scope(me, io->out[0], io->out[1], io->frames, io->view);
+        fl_look(me, (fl_face *)(void *)fl_ring(me, 4), io);    /* (it lies behind the four rings) */
+    }
 }
 
 AGM_EXPORT(atelier_eff_filter) = {
