@@ -153,6 +153,7 @@ struct glow_pad {
   int index;                            /* its number on a cable with other blocks, -1: alone on it (glow_cable) */
   const void *cable;                    /* the cable that has it (glow_cable), 0 none */
   glow_quads *quads;                    /* the chord pad, 0 none is offered; turned: it is on the pad now */
+  glow_steer *steer;                    /* what lies behind the grid in place of the chord pad, 0: the chord pad does */
   int turned, mode; uint32_t mode_t;    /* mode: what the pad was told to be (1: a screen of ours), and when */
   int held;                             /* this press of the side button was told as held: its end is no tap */
   uint32_t lights[25];
@@ -189,6 +190,7 @@ static int pad_finger(const glow_pad *p, int id) { return 0x100 * (p->view + 1) 
 static void pad_fingers_gone(glow_pad *p)
 {
   if (p->quads) for (int i = 0; i < 16; i++) glow_quads_touch(p->quads, pad_finger(p, i), GLOW_QUADS_UP, 0, 0, 500, p->last);
+  if (p->steer) for (int i = 0; i < 16; i++) glow_steer_touch(p->steer, pad_finger(p, i), GLOW_STEER_UP, 0, 0, 0, p->last);
 }
 static void pad_link(glow_pad *p, uint32_t ms)
 {
@@ -213,6 +215,7 @@ void glow_pad_detach(glow_pad *p, uint32_t ms)
   if (!p->on) return;
   p->e->g_pad_link(0, ms);
   pad_fingers_gone(p);
+  if (p->steer) glow_steer_let_go(p->steer);         /* (nobody could see or end what HOLD kept) */
   p->on = 0; p->index = -1;
   pad_engine(p, 0, 0);
 }
@@ -253,6 +256,12 @@ int glow_pad_next(glow_pad *p, uint32_t ms, uint8_t *out, int cap)
                                                                          cable; the checksum does not cover the number) */
   return n;
 }
+/* a track's colour, as its grid shows it */
+static uint32_t pad_colour(const glow_pad *p, int t)
+{
+  const uint32_t col = p->e->names.g_sound_col((int)p->e->g_get(GS_NOW_SOUND, t), 0) & 0xFFFFFFu;
+  return col ? col : 0xFFBA41u;
+}
 /* the screen's grid on the pad (app.c's gw_grid, lightpad.js's paint): pad 0 is top left, the grid's row 0 at the
    bottom; a new track sweeps in from the side it came from */
 static void pad_paint(glow_pad *p, int tracks)
@@ -266,13 +275,12 @@ static void pad_paint(glow_pad *p, int tracks)
   for (int i = 0; i < 25; i++) w[i] = 0;
   for (int r = 0; r < n; r++) for (int c = 0; c < n; c++) w[(n - 1 - r) * n + c] = AGRID_OWN | fill[r * n + c];
   if (!kit) {
-    uint32_t col = p->e->names.g_sound_col((int)p->e->g_get(GS_NOW_SOUND, t), 0) & 0xFFFFFFu;
-    p->e->g_pad_colours(GLOW_GRID_ROOT, col ? col : 0xFFBA41u, GLOW_GRID_OUT);
+    p->e->g_pad_colours(GLOW_GRID_ROOT, pad_colour(p, t), GLOW_GRID_OUT);
   }
   p->e->g_pad_screen(n * n, sweep);
   p->have = 1; p->have_n = n; p->have_kit = kit; memcpy(p->have_fill, fill, sizeof fill); p->shown = t;
 }
-/* the chord pad on it: the pad draws our lights and tells every touch (ag_grid.h agrid_mode) */
+/* the chord pad on it, or Steer: the pad draws our lights and tells every touch (ag_grid.h agrid_mode) */
 static void pad_quads(glow_pad *p, uint32_t ms, int paint)
 {
   int t[5];
@@ -280,10 +288,13 @@ static void pad_quads(glow_pad *p, uint32_t ms, int paint)
     if (!p->mode) p->have = 0;
     p->e->g_pad_mode(1); p->mode = 1; p->mode_t = ms;
   }
-  while (p->e->g_pad_touch(t)) glow_quads_touch(p->quads, pad_finger(p, t[1] & 15), t[0], t[2], t[3], t[4], ms);
+  while (p->e->g_pad_touch(t)) {
+    if (p->steer) glow_steer_touch(p->steer, pad_finger(p, t[1] & 15), t[0], t[2], t[3], t[4], ms);
+    else glow_quads_touch(p->quads, pad_finger(p, t[1] & 15), t[0], t[2], t[3], t[4], ms);
+  }
   if (!paint) return;
   uint32_t w[25];
-  glow_quads_lights(p->quads, ms, w);
+  if (p->steer) glow_steer_lights(p->steer, pad_colour(p, glow_view_of_(p->g, p->view)), w); else glow_quads_lights(p->quads, ms, w);
   if (p->have && !memcmp(w, p->lights, sizeof w)) return;
   memcpy(p->lights, w, sizeof w);
   uint32_t *out = p->e->g_pad_words();
@@ -304,6 +315,12 @@ void glow_pad_quads(glow_pad *p, glow_quads *q)
   if (p->mode) pad_grid_again(p);
   p->quads = q;
   if (!q) p->turned = 0;
+}
+void glow_pad_steer(glow_pad *p, glow_steer *s)
+{
+  if (s == p->steer) return;
+  pad_fingers_gone(p);                              /* (those that are down have to land again) */
+  p->steer = s;
 }
 void glow_pad_turn(glow_pad *p, int on) { p->turned = on && p->quads; }
 int glow_pad_turned(const glow_pad *p) { return p->turned; }
@@ -342,6 +359,7 @@ int glow_pad_tick(glow_pad *p, uint32_t ms, int tracks)
     const int ans = p->e->g_pad_info(GPAD_ANSWERS), set = ans == APAD_ASK_YES || ans == APAD_ASK_API;
     pad_engine(p, set, set && p->e->g_pad_info(GPAD_GOT_SLIDE_MODE) == 2);
   }
+  if (p->steer) glow_steer_tick(p->steer, ms);
   if (p->quads) glow_quads_tick(p->quads, ms);       /* (a colour is let go a moment after its finger) */
   const int shows = pad_shows_now(p, st);
   if (st != p->state || shows != p->shows) { p->state = st; p->shows = shows; flags |= GLOW_PAD_CHANGED; }

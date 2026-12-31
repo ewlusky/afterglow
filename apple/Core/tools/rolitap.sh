@@ -28,7 +28,9 @@ $CC $F -c "$core/glowcore.c" -o "$out/obj/glowcore.o"
 # shellcheck disable=SC2086
 $CC $F -c "$core/glow_quads.c" -o "$out/obj/glow_quads.o"
 # shellcheck disable=SC2086
+$CC $F -c "$core/glow_steer.c" -o "$out/obj/glow_steer.o"
+# shellcheck disable=SC2086
 $CC $F -c "$here/rolitap.c" -o "$out/obj/rolitap.o"
 # shellcheck disable=SC2086
-$CC -static -s -o "$out/rolitap.exe" "$out/obj/rolitap.o" "$out/obj/glowcore.o" "$out/obj/glow_quads.o" $objs -lwinmm
+$CC -static -s -o "$out/rolitap.exe" "$out/obj/rolitap.o" "$out/obj/glowcore.o" "$out/obj/glow_quads.o" "$out/obj/glow_steer.o" $objs -lwinmm
 echo "$out/rolitap.exe"

@@ -48,9 +48,9 @@ for f in "$core/glowcore.c" "$core"/copies/*.c; do
 done
 for pid in $pids; do wait "$pid"; done   # (one that did not compile stops the script; a bare wait would not)
 # shellcheck disable=SC2086
-$CC $FLAGS -I "$core" -I "$core/include" -I "$root/app" -I "$root/ipad/core" -o "$out/glowtest" "$here/glowtest.c" "$core/glow_roli.c" "$core/glow_quads.c" "$e"/*.o $LIBS
+$CC $FLAGS -I "$core" -I "$core/include" -I "$root/app" -I "$root/ipad/core" -o "$out/glowtest" "$here/glowtest.c" "$core/glow_roli.c" "$core/glow_quads.c" "$core/glow_steer.c" "$e"/*.o $LIBS
 # shellcheck disable=SC2086
-$CC $FLAGS -I "$core" -I "$core/include" -I "$root/app" -I "$root/ipad/core" -o "$out/rolitest" "$here/rolitest.c" "$core/glow_roli.c" "$core/glow_quads.c" "$e"/*.o $LIBS
+$CC $FLAGS -I "$core" -I "$core/include" -I "$root/app" -I "$root/ipad/core" -o "$out/rolitest" "$here/rolitest.c" "$core/glow_roli.c" "$core/glow_quads.c" "$core/glow_steer.c" "$e"/*.o $LIBS
 # shellcheck disable=SC2086
 $CC $FLAGS -I "$core" -I "$core/include" -I "$root/app" -I "$root/ipad/core" -o "$out/packtest" \
   "$here/packtest.c" "$core/glow_zip.c" "$core/glow_audio.c" "$core/glow_packs.c" "$core/glow_preset.c" "$e"/*.o $LIBS
@@ -59,7 +59,11 @@ $CC $FLAGS -I "$core" -I "$core/include" -I "$root/app" -I "$root/ipad/core" -o 
 $CC $FLAGS -Wno-unused-function -Wno-error=unused-function -include "$core/glow_build.h" -I "$root/app" -o "$out/punchtest" "$here/punchtest.c" "$root/app/ag_bank.c" $LIBS
 # shellcheck disable=SC2086
 $CC $FLAGS -Wno-unused-function -Wno-error=unused-function -I "$core" -I "$core/include" -I "$root/app" -I "$root/ipad/core" -o "$out/quadtest" \
-  "$here/quadtest.c" "$core/glow_roli.c" "$core/glow_quads.c" "$e"/*.o $LIBS
+  "$here/quadtest.c" "$core/glow_roli.c" "$core/glow_quads.c" "$core/glow_steer.c" "$e"/*.o $LIBS
+# Steer: a pad's finger as lanes for cables, by itself and from the pretend Lightpad
+# shellcheck disable=SC2086
+$CC $FLAGS -Wno-unused-function -Wno-error=unused-function -I "$core" -I "$core/include" -I "$root/app" -I "$root/ipad/core" -o "$out/steertest" \
+  "$here/steertest.c" "$core/glow_roli.c" "$core/glow_quads.c" "$core/glow_steer.c" "$e"/*.o $LIBS
 # the loops by letter and the arrangement, with the player included whole
 # shellcheck disable=SC2086
 $CC $FLAGS -Wno-unused-function -Wno-error=unused-function -include "$core/glow_build.h" -I "$root/app" -o "$out/lettertest" "$here/lettertest.c" "$root/app/ag_engine.c" "$root/app/ag_bank.c" $LIBS
@@ -144,6 +148,8 @@ if [ "$kind" != tsan ]; then
   # the chord pad: what the engine does for it, and on the pretend Lightpad (quadtest.c)
   # shellcheck disable=SC2086
   $Q "$root/pad/afterglow-grid.bin" || fails=$((fails + 1))
+  # shellcheck disable=SC2086
+  $RUN "$out/steertest" "$root/pad/afterglow-grid.bin" || fails=$((fails + 1))
 fi
 if { [ "$kind" = plain ] || [ "$kind" = asan ]; } && [ "$(uname -s)" = Linux ]; then
   # rolitap (tools/rolitap.c), which puts these drivers before a person's real instruments on a Windows PC, before the
@@ -160,7 +166,7 @@ if { [ "$kind" = plain ] || [ "$kind" = asan ]; } && [ "$(uname -s)" = Linux ]; 
   done
   # shellcheck disable=SC2086
   $CC $FLAGS -Wno-unused-function -Werror=array-bounds -I "$here/win" -I "$core" -I "$core/include" -I "$root/app" -I "$root/ipad/core" -o "$out/tapsim" \
-    "$here/tapsim.c" "$core/glowcore.c" "$core/glow_quads.c" $taps $LIBS
+    "$here/tapsim.c" "$core/glowcore.c" "$core/glow_quads.c" "$core/glow_steer.c" $taps $LIBS
   while read -r want who args; do
     rc=0
     # shellcheck disable=SC2086
