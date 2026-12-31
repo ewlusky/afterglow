@@ -8,10 +8,10 @@
   "tags": ["filter", "tone", "ladder", "comb", "waveshaper"],
   "caps": { "abi": 1, "loadQ8": 16, "loadFrom": "guess" },
   "rows": [
-    { "key": "type", "index": 0, "name": "Type", "def": 7, "min": 0, "max": 14, "unit": "enum", "choices": ["LP12", "LP24", "BP", "Notch", "HP12", "HP24", "Comb", "SV LP12", "SV BP12", "SV HP12", "SV LP24", "SV BP24", "SV HP24", "Saturation", "Wavefolder"], "main": false },
-    { "key": "cutoff", "index": 1, "name": "Cutoff", "def": 15000, "min": 20, "max": 15000, "unit": "hz", "curve": "log", "main": true },
-    { "key": "resonance", "index": 2, "name": "Resonance", "def": 0, "min": 0, "max": 100, "unit": "percent", "curve": "lin", "main": true },
-    { "key": "drive", "index": 3, "name": "Drive", "def": 0, "min": 0, "max": 24, "unit": "db", "curve": "lin", "main": true },
+    { "key": "type", "index": 0, "name": "Type", "def": 1, "min": 0, "max": 14, "unit": "enum", "choices": ["LP12", "LP24", "BP", "Notch", "HP12", "HP24", "Comb", "SV LP12", "SV BP12", "SV HP12", "SV LP24", "SV BP24", "SV HP24", "Saturation", "Wavefolder"], "main": false },
+    { "key": "cutoff", "index": 1, "name": "Cutoff", "def": 1800, "min": 20, "max": 15000, "unit": "hz", "curve": "log", "main": true },
+    { "key": "resonance", "index": 2, "name": "Resonance", "def": 35, "min": 0, "max": 100, "unit": "percent", "curve": "lin", "main": true },
+    { "key": "drive", "index": 3, "name": "Drive", "def": 3, "min": 0, "max": 24, "unit": "db", "curve": "lin", "main": true },
     { "key": "combDelay", "index": 4, "name": "Comb Delay", "def": 10.1, "min": 0.2, "max": 20, "unit": "ms", "curve": "lin", "main": false },
     { "key": "combMix", "index": 5, "name": "Comb Mix", "def": 0, "min": -1, "max": 1, "unit": "pan", "curve": "lin", "main": false },
     { "key": "combFeedback", "index": 6, "name": "Comb Fdbk", "def": 0, "min": -1, "max": 1, "unit": "pan", "curve": "lin", "main": false },
@@ -21,7 +21,13 @@
     { "key": "tonePost", "index": 10, "name": "Tone Post", "def": 0, "min": 0, "max": 1, "unit": "bool", "main": false },
     { "key": "toneHP", "index": 11, "name": "Tone HP", "def": 10, "min": 10, "max": 11859.3, "unit": "hz", "curve": "log", "main": false },
     { "key": "toneLP", "index": 12, "name": "Tone LP", "def": 11859.3, "min": 10, "max": 11859.3, "unit": "hz", "curve": "log", "main": false },
-    { "key": "mix", "index": 13, "name": "Mix", "def": 1, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true }
+    { "key": "mix", "index": 13, "name": "Mix", "def": 1, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
+    { "key": "wobble", "index": 14, "name": "Wobble", "def": 0, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
+    { "key": "wobbleRate", "index": 15, "name": "Wobble Rate", "def": 1, "min": 0.05, "max": 12, "unit": "hz", "curve": "log", "main": false },
+    { "key": "wobbleSync", "index": 16, "name": "Sync", "def": 0, "min": 0, "max": 1, "unit": "bool", "main": false },
+    { "key": "follow", "index": 17, "name": "Follow", "def": 0, "min": -1, "max": 1, "unit": "pan", "curve": "lin", "main": true },
+    { "key": "spread", "index": 18, "name": "Spread", "def": 0, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": false },
+    { "key": "level", "index": 19, "name": "Level", "def": 0, "min": -24, "max": 12, "unit": "db", "curve": "lin", "main": false }
   ],
   "ports": [
     { "key": "in", "name": "In", "kind": "sound", "dir": "in" },
@@ -38,23 +44,53 @@
             { "as": "knob", "row": "resonance" },
             { "as": "knob", "row": "drive" }
           ] },
-          { "name": "Comb", "items": [
-            { "as": "knob", "row": "combDelay" },
-            { "as": "knob", "row": "combMix" },
-            { "as": "knob", "row": "combFeedback" }
+          { "name": "Out", "items": [
+            { "as": "knob", "row": "mix" },
+            { "as": "knob", "row": "level" }
+          ] }
+        ]
+      },
+      {
+        "name": "Movement",
+        "sections": [
+          { "name": "Wobble", "items": [
+            { "as": "knob", "row": "wobble" },
+            { "as": "knob", "row": "wobbleRate" },
+            { "as": "switch", "row": "wobbleSync" },
+            { "as": "knob", "row": "spread" }
           ] },
-          { "name": "Shape", "items": [
-            { "as": "knob", "row": "shapeBias" },
-            { "as": "knob", "row": "shapeLevel" }
-          ] },
+          { "name": "Playing", "items": [
+            { "as": "knob", "row": "follow" }
+          ] }
+        ]
+      },
+      {
+        "name": "Tone",
+        "sections": [
           { "name": "Tone", "items": [
             { "as": "switch", "row": "toneOn" },
             { "as": "switch", "row": "tonePost" },
             { "as": "knob", "row": "toneHP" },
             { "as": "knob", "row": "toneLP" }
-          ] },
-          { "name": "Out", "items": [
-            { "as": "knob", "row": "mix" }
+          ] }
+        ]
+      },
+      {
+        "name": "Comb",
+        "sections": [
+          { "name": "Comb type only", "items": [
+            { "as": "knob", "row": "combDelay" },
+            { "as": "knob", "row": "combMix" },
+            { "as": "knob", "row": "combFeedback" }
+          ] }
+        ]
+      },
+      {
+        "name": "Shape",
+        "sections": [
+          { "name": "Two shape types", "items": [
+            { "as": "knob", "row": "shapeBias" },
+            { "as": "knob", "row": "shapeLevel" }
           ] }
         ]
       }

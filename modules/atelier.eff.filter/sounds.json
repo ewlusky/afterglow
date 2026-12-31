@@ -1,17 +1,19 @@
 {
   "sounds": [
-    { "name": "Clean Lowpass" },
-    { "name": "Resonant Sweep", "knobs": {
-      "type": 1, "cutoff": 1200, "resonance": 70, "drive": 6, "mix": 1
-    } },
-    { "name": "Comb Chamber", "knobs": {
-      "type": 6, "combDelay": 6, "combMix": 0.6, "combFeedback": 0.5, "mix": 0.8
-    } },
-    { "name": "Saturated Fold", "knobs": {
-      "type": 14, "cutoff": 8000, "resonance": 20, "drive": 6, "shapeBias": 40, "shapeLevel": 0.7, "toneOn": 1, "tonePost": 1, "toneHP": 120, "toneLP": 6000, "mix": 0.9
-    } },
-    { "name": "Tone Plate", "knobs": {
-      "type": 7, "cutoff": 5000, "resonance": 30, "toneOn": 1, "tonePost": 0, "toneHP": 80, "toneLP": 3000, "mix": 0.9
-    } }
+    {"name": "Warm Low-Pass", "knobs": {"level": 1.9}},
+    {"name": "Clean Lowpass", "knobs": {"type": 7, "cutoff": 15000, "resonance": 0, "drive": 0, "level": 0.5}},
+    {"name": "Resonant Sweep", "knobs": {"cutoff": 700, "resonance": 68, "drive": 6, "wobble": 0.55, "wobbleRate": 0.125, "wobbleSync": 1, "spread": 0.15, "level": 3.3}},
+    {"name": "Wobble Bass", "knobs": {"cutoff": 420, "resonance": 45, "drive": 9, "wobble": 0.6, "wobbleRate": 4, "wobbleSync": 1, "level": 1.7}},
+    {"name": "Auto Wah", "knobs": {"type": 2, "cutoff": 320, "resonance": 28, "drive": 4, "follow": 0.75, "mix": 0.85, "level": 3.3}},
+    {"name": "Quack Down", "knobs": {"type": 8, "cutoff": 2600, "resonance": 60, "drive": 3, "follow": -0.7}},
+    {"name": "Two Sides", "knobs": {"type": 10, "cutoff": 900, "resonance": 40, "drive": 0, "wobble": 0.45, "wobbleRate": 0.5, "wobbleSync": 1, "spread": 1, "level": 3.5}},
+    {"name": "Old Radio", "knobs": {"type": 11, "cutoff": 1500, "resonance": 12, "drive": 12, "level": 6.9}},
+    {"name": "Lift Off", "knobs": {"type": 5, "cutoff": 450, "resonance": 45, "drive": 0, "level": 4.5}},
+    {"name": "Hollow Notch", "knobs": {"type": 3, "cutoff": 900, "resonance": 2, "drive": 0, "wobble": 0.5, "wobbleRate": 0.2, "spread": 0.5, "level": 3.3}},
+    {"name": "Comb Chamber", "knobs": {"type": 6, "combDelay": 6, "combMix": 0.6, "combFeedback": 0.5, "drive": 0, "mix": 0.8}},
+    {"name": "Saturated Fold", "knobs": {"type": 14, "drive": 6, "shapeBias": 40, "shapeLevel": 0.7, "toneOn": 1, "tonePost": 1, "toneHP": 120, "toneLP": 6000, "mix": 0.9, "level": 1.9}},
+    {"name": "Hot Tape", "knobs": {"type": 13, "drive": 8, "shapeBias": 20, "toneOn": 1, "tonePost": 1, "toneHP": 25, "toneLP": 9000, "mix": 0.8, "level": -5.2}},
+    {"name": "Tone Plate", "knobs": {"type": 7, "cutoff": 5000, "resonance": 55, "drive": 0, "toneOn": 1, "toneHP": 160, "toneLP": 4000, "level": 1.1}},
+    {"name": "Tick Tock", "knobs": {"type": 9, "cutoff": 900, "resonance": 55, "drive": 0, "wobble": 0.5, "wobbleRate": 2, "wobbleSync": 1, "level": 4.5}}
   ]
 }
