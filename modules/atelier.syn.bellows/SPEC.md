@@ -1,9 +1,8 @@
-# atelier.syn.bellows - Bellows (module spec, version 2)
+# atelier.syn.bellows - Bellows (module spec, version 4)
 
 - **Kind:** sound (polyphonic MPE instrument), family `winds`, one folder module.
 - **Folder:** `modules/atelier.syn.bellows/` (`module.json`, `sounds.json`, `SPEC.md`, `src/module.c`
-  plus `src/bellows.h`, `src/bellows.c`, `src/bellows_sounds.c` included by `module.c`, `art/face.svg`,
-  `art/emblem.svg`, `test/`).
+  plus `src/bellows.h`, `src/bellows.c`, `src/bellows_sounds.c`, `src/face.h` included by `module.c`, `art/`, `test/`).
 - **Provenance:** Paladin's own clean-room design, 29 Dec 2026. No third-party code, samples or
   presets. All 16 factory sounds are procedural knob settings in `sounds.json`; no recordings, so no
   pack is needed. C11, standard library only; `module.c` includes `agm.h` from the module kit on main.
@@ -87,14 +86,30 @@ Mute Buzz), a hard strike is 11 to 14 dB louder than a soft one, and no two soun
 - `test/check_files.py`: `sounds.json` vs `module.json` vs `bellows_sounds.c` agreement, name length,
   phrase bounds.
 
-## Look
+## Look (version 4)
 
-Bellows has its own look in `module.json` (`look.colors`: dark wood, brass accent, warm glow;
-`knob: cap`, `letters: serif`) and its own face: `art/face.svg` (woodcut wind curves and reed shapes),
-`art/emblem.svg` (reed/air emblem), a live waveform curve, and six main knobs. The wrapper fills
-`io->view` with a triggered piece of the output wave (0..63, `src/scope.h`) and a peak meter (64) when a face is showing, so
-the curve and emblem move with the sound; `io->light` is zeroed (no Lightpad lights in v1). The panel
-still carries every row.
+Folds of coloured paper between two lacquered boards, lit from inside. They open and close as long as something sounds, faster with more
+Breath, and stand still in silence. The light is the loudness, with the growl and the vibrato in it.
+
+- **Fifteen brass reeds** play C3 to C5, white keys. A reed swings and glows as long as its key sounds, whoever played it. A black key moves the reed beside
+  it, and keys above and below come back by octaves.
+- **Seven rosettes** of pierced brass are Breath, Bright, Reed, Growl, Noise, Vibrato and Level. The light behind each is how far it is turned.
+  The folds themselves are a second, larger handle for Breath.
+- **Everything else** is on the panel's pages, as before. `io->light` is zeroed.
+
+What `src/face.h` writes into `io->view`, after the wave (0 to 63) and the loudness (64) of `scope.h`:
+
+| view | what |
+|---|---|
+| 65 | how far the folds are pushed together: 0 open, 1 shut |
+| 66 | the light inside them |
+| 67 to 81 | the fifteen reeds |
+| 82 | the air |
+
+Each fold is a picture of its own that moves with number 65, and lies over the one before it. A dark picture lies over the upper half and goes with number 66, so
+the lantern lights the silk behind it too.
+
+The pictures were modelled and rendered for this module (Blender). Nothing in `face.h` is read by the sound: the output is the same to the last bit as in version 3.
 
 ## Open items
 
