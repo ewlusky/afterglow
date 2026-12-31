@@ -69,6 +69,20 @@ level at 0 dB copies the input bit for bit while the wet path keeps running.
   duck states and the drift offsets, and snaps the rows.
 - No allocation or lock on the audio thread after construction; all state lives in the copy.
 
+## Face
+
+A room as a paper theatre, cards one behind the other. Its back wall moves away as Size goes up, in six steps, and behind each card a lamp glows with what
+the reverb adds, the far ones 35 ms later from card to card. Freeze covers it in frost. A finger on it sets Size (across) and Mix (up). What `src/face.h`
+writes into `io->view`, after the wave (0 to 63) and the loudness (64):
+
+| view | what |
+|---|---|
+| 65 to 69 | how solid the back wall stands after the first ... fifth card; the sixth is always there, behind them |
+| 70 to 90 | the lamps: one in the smallest room, two in the next ... six in the largest, the nearest first |
+
+The pictures were made for this module (drawn by a program; dials and frames modelled and rendered in Blender). Nothing in `src/face.h` is read by the sound:
+the output of every sound is the same, sample for sample, as in version 3.
+
 ## Tests to write / notes
 
 - Comb lengths at 48 kHz: `floor(48000 * base / 44100)` (+23 spread right), each ring

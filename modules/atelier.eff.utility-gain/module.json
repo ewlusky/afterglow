@@ -3,7 +3,7 @@
   "kind": "effect",
   "family": "tone",
   "name": "Utility Gain",
-  "version": 2,
+  "version": 3,
   "about": "A clean gain, pan, width and channel routing effect.",
   "tags": ["gain", "pan", "width", "utility", "mix"],
   "caps": { "abi": 1, "loadQ8": 2, "loadFrom": "guess" },
@@ -40,27 +40,35 @@
     "lightpad": { "as": "field", "x": "width", "y": "pan" }
   },
   "look": {
-    "colors": {
-      "back": "#0a0f0c",
-      "panel": "#152019",
-      "ink": "#e7f2ea",
-      "accent": "#58d68d",
-      "glow": "#b6f5d1"
-    },
-    "knob": "bar",
-    "letters": "mono",
+    "colors": {"back": "#070a12", "panel": "#161c2c", "ink": "#f4f4fa", "accent": "#ffcf7a", "glow": "#7fb4ff"},
+    "knob": "dot", "letters": "wide",
     "face": {
-      "height": 430,
-      "art": "art/face.svg",
+      "height": 640, "art": "art/front.jpg",
       "items": [
-        { "as": "curve", "view": [0, 64], "x": 50, "y": 40, "w": 540, "h": 170, "color": "#b6f5d1" },
-        { "as": "picture", "file": "art/emblem.svg", "x": 720, "y": 30, "w": 210, "h": 210, "by": 64, "move": "fade", "to": 1.0 },
-        { "as": "knob", "row": "gain", "x": 60, "y": 280, "w": 110, "h": 110 },
-        { "as": "knob", "row": "pan", "x": 210, "y": 280, "w": 110, "h": 110 },
-        { "as": "knob", "row": "width", "x": 360, "y": 280, "w": 110, "h": 110 },
-        { "as": "switch", "row": "phaseL", "x": 510, "y": 280, "w": 110, "h": 110 },
-        { "as": "switch", "row": "phaseR", "x": 660, "y": 280, "w": 110, "h": 110 },
-        { "as": "choice", "row": "output", "x": 810, "y": 280, "w": 110, "h": 110 }
+        {"as": "picture", "file": "art/moon-l.png", "x": 0.0, "y": 0.0, "w": 472.14, "h": 482.14, "move": "show", "to": 1.25, "blend": "add", "by": 68},
+        {"as": "picture", "file": "art/moon-r.png", "x": 528.57, "y": 0.0, "w": 471.43, "h": 482.14, "move": "show", "to": 1.25, "blend": "add", "by": 69},
+        {"as": "picture", "file": "art/pan.png", "x": 93.5, "y": 140.5, "w": 241.0, "h": 232.0, "by": 66, "move": "up", "to": 89.5},
+        {"as": "picture", "file": "art/pan.png", "x": 665.5, "y": 140.5, "w": 241.0, "h": 232.0, "by": 67, "move": "up", "to": 89.5},
+        {"as": "picture", "file": "art/beam.png", "x": 190, "y": 0.0, "w": 620, "h": 196, "by": 65, "move": "turn", "to": 18.0},
+        {"as": "picture", "file": "art/lamp-l.png", "x": 802, "y": 510, "w": 80, "h": 70, "move": "show", "to": 1, "blend": "add", "row": "phaseL"},
+        {"as": "picture", "file": "art/lamp-r.png", "x": 882, "y": 510, "w": 80, "h": 70, "move": "show", "to": 1, "blend": "add", "row": "phaseR"},
+        {"as": "picture", "file": "art/ring-gain.png", "x": 88.0, "y": 490.0, "w": 124, "h": 124, "move": "show", "to": 1, "blend": "add", "row": "gain"},
+        {"as": "picture", "file": "art/hand115.png", "x": 88.0, "y": 490.0, "w": 124, "h": 124, "row": "gain", "move": "turn", "to": 270},
+        {"as": "value", "row": "gain", "x": 115.2, "y": 539, "w": 69.6, "h": 26, "size": 16, "align": "center", "color": "#f4f4fa"},
+        {"as": "picture", "file": "art/ring-pan.png", "x": 268.0, "y": 490.0, "w": 124, "h": 124, "move": "show", "to": 1, "blend": "add", "row": "pan"},
+        {"as": "picture", "file": "art/hand115.png", "x": 268.0, "y": 490.0, "w": 124, "h": 124, "row": "pan", "move": "turn", "to": 270},
+        {"as": "value", "row": "pan", "x": 295.2, "y": 539, "w": 69.6, "h": 26, "size": 16, "align": "center", "color": "#f4f4fa"},
+        {"as": "picture", "file": "art/ring-width.png", "x": 448.0, "y": 490.0, "w": 124, "h": 124, "move": "show", "to": 1, "blend": "add", "row": "width"},
+        {"as": "picture", "file": "art/hand115.png", "x": 448.0, "y": 490.0, "w": 124, "h": 124, "row": "width", "move": "turn", "to": 270},
+        {"as": "value", "row": "width", "x": 475.2, "y": 539, "w": 69.6, "h": 26, "size": 16, "align": "center", "color": "#f4f4fa"},
+        {"as": "value", "row": "output", "x": 640, "y": 528, "w": 144, "h": 32, "size": 20, "align": "center", "color": "#f4f4fa"},
+        {"as": "knob", "row": "gain", "x": 92.0, "y": 489.36, "w": 116, "h": 143.27999999999997, "style": "none"},
+        {"as": "knob", "row": "pan", "x": 272.0, "y": 489.36, "w": 116, "h": 143.27999999999997, "style": "none"},
+        {"as": "knob", "row": "width", "x": 452.0, "y": 489.36, "w": 116, "h": 143.27999999999997, "style": "none"},
+        {"as": "knob", "row": "pan", "x": 60, "y": 40, "w": 880, "h": 420, "style": "none"},
+        {"as": "choice", "row": "output", "x": 628, "y": 506, "w": 168, "h": 118, "style": "none"},
+        {"as": "switch", "row": "phaseL", "x": 800, "y": 506, "w": 80, "h": 118, "style": "none"},
+        {"as": "switch", "row": "phaseR", "x": 882, "y": 506, "w": 86, "h": 118, "style": "none"}
       ]
     }
   }

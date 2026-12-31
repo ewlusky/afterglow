@@ -1,4 +1,4 @@
-# atelier.eff.noise-gate - Noise Gate (module spec, version 2)
+# atelier.eff.noise-gate - Noise Gate (module spec, version 3)
 
 - **Kind:** effect (sound input -> sound output), family `dynamics`.
 - **Folder:** `modules/atelier.eff.noise-gate/` (`module.json`, `sounds.json`, `SPEC.md`,
@@ -103,6 +103,21 @@ and NaN/Inf inputs become finite 0. Local load is about 0.3-0.4 % of one core (n
 Indigo/violet console: `look.colors` deep indigo back, violet accent, pale glow; `knob: dot`,
 `letters: round`; own face art (`art/face.svg` gate bars and `art/emblem.svg` shutter) and all eight
 knobs on the face; panel pages carry every row.
+
+## Face
+
+An owl at night. Its eyes are open while the gate is, the left one for the left side and the right one for the right, and shine with what comes through. With
+Chop it blinks the rhythm, with Wide it winks it. The fireflies are the sound before the gate. A finger on it sets Length (across) and Chop (up). What
+`src/face.h` writes into `io->view`, after the wave (0 to 63), the loudness (64), the gate (65) and the rhythm (66, 67):
+
+| view | what |
+|---|---|
+| 68, 69 | how far open the left and the right eye are: the square root of gate times rhythm |
+| 70, 71 | how brightly they shine |
+| 72 | the fireflies |
+
+The pictures were made for this module (drawn by a program; dials and frames modelled and rendered in Blender). Nothing in `src/face.h` is read by the sound:
+the output of every sound is the same, sample for sample, as in version 2.
 
 ## Open items
 
