@@ -54,15 +54,16 @@ struct FlipButton: View {
   let track: Int
 
   var body: some View {
-    let up = desk.strip(track)?.second ?? false, ink = Ink.track(track)
+    // (a second sound that is on its way, or whose pack is gone, is not up yet: the first plays meanwhile)
+    let s = desk.strip(track), at = s?.atSecond ?? false, up = s?.second ?? false, ink = Ink.track(track)
     Button { desk.flip(track) } label: {
       HStack(spacing: 3) {
-        Text("1").foregroundColor((up ? Ink.dim : ink.hot).color)
-        Text("2").foregroundColor((up ? ink.hot : Ink.dim).color)
+        Text("1").foregroundColor((at ? Ink.dim : ink.hot).color)
+        Text(at && !up ? "2…" : "2").foregroundColor((up ? ink.hot : at ? ink.say : Ink.dim).color)
       }
       .font(.look(16)).frame(width: 40, height: StageLayout.label).contentShape(Rectangle())
     }
     .buttonStyle(Dims())
-    .accessibilityLabel(up ? "Second sound. To the first" : "First sound. To the second")
+    .accessibilityLabel(at && !up ? "Second sound, not there yet. To the first" : up ? "Second sound. To the first" : "First sound. To the second")
   }
 }

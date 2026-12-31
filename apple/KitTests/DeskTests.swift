@@ -1599,7 +1599,7 @@ final class DeskTests: XCTestCase {
     var chains = EffectChains()
     chains.put("a", at: 5)
     let tag = try XCTUnwrap(chains[5]).tag
-    func stands(_ e: Cables.End) -> Cables.Stands? { e == .player(1) ? (of: synth, seat: 3) : e == .effect(tag) ? (of: punch, seat: Int(GLOW_SEAT_PLACE) + 5) : nil }
+    func stands(_ e: Cables.End, _ module: String) -> Cables.Stands? { e == .player(1) ? (of: synth, seat: 3) : e == .effect(tag) ? (of: punch, seat: Int(GLOW_SEAT_PLACE) + 5) : nil }
     var c = Cables()
     func put(_ f: Cables.From, _ r: String, _ d: Double) { XCTAssertTrue(c.put(Cables.One(from: f, to: .player(1), module: synth.id, row: r, depth: d))) }
     put(.player(2, .press), key, 0.5)

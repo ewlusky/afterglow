@@ -299,7 +299,7 @@ final class AtelierModel: ObservableObject {
   /// What the open song has of the stage. (A sound that was picked and is still on its way is the song's already.)
   var stageNow: GlowStage.Kept? {
     guard var now = stage?.kept else { return nil }
-    for a in coming {
+    for a in comingHere {
       guard a.second else { now.packs[a.track] = a.sound.id; continue }
       var all = now.seconds ?? [GlowStage.Second?](repeating: nil, count: AtelierModel.tracks), s = all[a.track] ?? GlowStage.Second(sound: -1, level: now.levels[a.track], pan: now.pans[a.track])
       (s.sound, s.pack) = (-1, a.sound.id)
@@ -310,7 +310,13 @@ final class AtelierModel: ObservableObject {
     return now
   }
   /// The tracks whose knobs go back to where they were made once their new sound is there.
-  var freshSoon: [Int] { coming.filter { $0.done != nil && !$0.second }.map { $0.track } }
+  /// What its letters have, the same way.
+  func soon(_ book: JamBook) -> JamBook {
+    var book = book
+    for a in coming { if let all = book.sounds { book.sounds = GlowJams.coming(a.sound.id, a.track, in: a.letter, second: a.second, fresh: a.done != nil, all) } }
+    return book
+  }
+  var freshSoon: [Int] { comingHere.filter { $0.done != nil && !$0.second }.map { $0.track } }
   var stageNew: GlowStage.Kept? { stage?.fresh }
 
   /// The loops as their file has them, once it has them all; nil when they could not all be kept.
@@ -391,14 +397,15 @@ final class AtelierModel: ObservableObject {
     stage.touch(seat, finger: finger, note: note, on: on)
   }
 
-  func setLevel(_ level: Double, track: Int) {
-    stage?.setLevel(Float(level), track: track)
+  /// `second`: of its second sound, or of its first; nil: of the one that is up.
+  func setLevel(_ level: Double, track: Int, second: Bool? = nil) {
+    stage?.setLevel(Float(level), track: track, second: second)
     frame()
   }
 
   /// A track between the two speakers: -1 left, 0 the middle, 1 right.
-  func setPan(_ pan: Double, track: Int) {
-    stage?.setPan(Float(pan), track: track)
+  func setPan(_ pan: Double, track: Int, second: Bool? = nil) {
+    stage?.setPan(Float(pan), track: track, second: second)
     frame()
   }
 
@@ -424,6 +431,15 @@ final class AtelierModel: ObservableObject {
     let id = stage.pack(track, second: stage.isUp(track))
     guard !id.isEmpty else { return nil }
     return id
+  }
+
+  /// The ids of the pack sounds it has, its first one's before its second's, whichever is up.
+  func packSounds(track: Int) -> [String] {
+    guard let stage = stage, let engine = engine else { return [] }
+    return [false, true].compactMap { second in
+      let n = Int(engine.get(second ? GS_TWO_SOUND : GS_SOUND, track)), id = stage.pack(track, second: second)
+      return n < 0 || engine.isOwn(sound: n) || id.isEmpty ? nil : id
+    }
   }
 
   /// A finger of the screen's own on a punch-in leans in so far, 0 ... 1; nil: it left (GlowStage.punch).
@@ -470,6 +486,8 @@ final class AtelierModel: ObservableObject {
     }
     frame()
   }
+  /// A sound is on its way to its second place, in the letter it is at.
+  func isComingSecond(_ track: Int) -> Bool { comingHere.contains { $0.place == track | 4 } }
   /// A sound is on its way to where the track is.
   func isLoading(_ track: Int) -> Bool { loading != nil && loadingPlace == place(track) }
   func isReturning(_ track: Int) -> Bool { returning.contains(place(track)) }
@@ -648,7 +666,7 @@ final class AtelierModel: ObservableObject {
     let place = self.place(track)
     guard slots != nil, !coming.contains(where: { $0.place == place && $0.sound.id == sound.id }) else { return }
     picks[place] += 1
-    let next = Asked(sound: sound, place: place, pick: picks[place], done: done), busy = decoding != nil
+    let next = Asked(sound: sound, place: place, letter: stage?.jams.at[track] ?? -1, pick: picks[place], done: done), busy = decoding != nil
     show(next)
     guard busy else { return load(next) }
     asked.removeAll { $0.place == next.place }
@@ -656,9 +674,14 @@ final class AtelierModel: ObservableObject {
   }
   /// The sounds on their way that are still wanted, one a place at most.
   private var coming: [Asked] { ([decoding].compactMap { $0 } + asked).filter { picks[$0.place] == $0.pick } }
+  /// Those for the letter its player is at; one for another letter goes there.
+  private var comingHere: [Asked] { coming.filter { isHere($0) } }
+  private func isHere(_ a: Asked) -> Bool { a.letter < 0 || a.letter == stage?.jams.at[a.track] }
   private struct Asked {
     let sound: GlowPackSound
     let place: Int
+    /// The letter of the loops its player was at (GlowJams.at).
+    let letter: Int
     let pick: Int
     let done: ((Int, Bool) -> Void)?
     var track: Int { place & 3 }
@@ -691,6 +714,10 @@ final class AtelierModel: ObservableObject {
       case .success(let number):
         self.readHeld()
         guard self.picks[a.place] == a.pick else { return }
+        if !self.isHere(a), let stage = self.stage {
+          stage.jams.give(number, pack: sound.id, a.track, in: a.letter, second: a.second, fresh: a.done != nil, stage)
+          return self.frame()
+        }
         self.put(number, track: a.track, second: a.second)
         a.done?(a.track, a.second)
       }

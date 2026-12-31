@@ -577,6 +577,40 @@ public final class GlowJams {
       if stage.has(t).second?.pack == pack && Int(stage.engine.get(GS_TWO_SOUND, t)) != number { stage.setSound(number, track: t, pack: pack, second: true) }
     }
   }
+  /// A sound that was picked for a player in one letter has come while it is at another one: it is what it has when it is back
+  /// there. `fresh`: its knobs are where it was made.
+  public func give(_ number: Int, pack: String, _ t: Int, in letter: Int, second: Bool, fresh: Bool, _ stage: GlowStage) {
+    guard t >= 0, t < GlowStage.tracks, letter >= 0, letter < GlowLetters.most, letter != at[t], var n = named[letter][t] else { return }
+    func set(_ k: Int, _ v: Float) { stage.engine.set(GS_JAM_PART, place(k, t, letter), v) }
+    let new = second && n.second == nil
+    if new {
+      set(GJ_TWO_LEVEL, get(GJ_LEVEL, t, letter, stage))
+      set(GJ_TWO_PAN, get(GJ_PAN, t, letter, stage))
+    }
+    if second { n.second = (sound: -1, pack: pack) } else {
+      n.pack = pack
+      if n.sound == GlowEngine.punchIns { n.sound = stage.fresh.sounds[t] }
+    }
+    set(second ? GJ_TWO : GJ_SOUND, Float(number))
+    if fresh || new { for i in 0..<3 { set((second ? GJ_TWO_MACRO : GJ_MACRO) + i, 0.5) } }
+    named[letter][t] = n
+  }
+  /// The same in what a song keeps, for a sound that has not come yet.
+  public static func coming(_ pack: String, _ t: Int, in letter: Int, second: Bool, fresh: Bool, _ all: Kept) -> Kept {
+    guard all.indices.contains(letter), all[letter].indices.contains(t), var p = all[letter][t], p.values.count == values else { return all }
+    if second {
+      var s = p.second ?? GlowStage.Second(sound: -1, level: p.values[GJ_LEVEL - 1], pan: p.values[GJ_PAN - 1])
+      (s.sound, s.pack) = (-1, pack)
+      if fresh { s.knobs = [0.5, 0.5, 0.5] }
+      p.second = s
+    } else {
+      p.pack = pack
+      if fresh { for i in 0..<3 { p.values[GJ_MACRO - 1 + i] = 0.5 } }
+    }
+    var new = all
+    new[letter][t] = p
+    return new
+  }
   /// The engine's numbers of every sound a letter has: none of them may leave its slot.
   public func sounds(_ stage: GlowStage) -> Set<Int> {
     var all = Set<Int>()

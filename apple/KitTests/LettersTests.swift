@@ -241,6 +241,24 @@ final class LettersTests: XCTestCase {
     p = play(engine, stage, 1.2)
     XCTAssertEqual(p.strips[keys].sound, 4)
     XCTAssertEqual(p.strips[keys].level, 0.3, accuracy: 0.001)
+    // a sound picked in A that comes while the player is at B is A's, and B keeps what it has
+    let b = stage.jams.kept(stage)[1][keys]
+    stage.jams.give(5, pack: "p:late", keys, in: 0, second: true, fresh: true, stage)
+    var now = stage.jams.kept(stage)
+    XCTAssertEqual(now[1][keys], b)
+    XCTAssertEqual(now[0][keys]?.second?.pack, "p:late")
+    XCTAssertEqual(now[0][keys]?.second?.knobs, [0.5, 0.5, 0.5])
+    XCTAssertEqual(now[0][keys]?.second?.level, now[0][keys]?.values[GJ_LEVEL - 1], "as loud as the first one there")
+    p = play(engine, stage, 0.1)
+    XCTAssertEqual(p.strips[keys].sound, 4)
+    stage.bring(letter: 0)
+    p = play(engine, stage, 1.2)
+    XCTAssertEqual(p.strips[keys].sound, 5)
+    // and one that has not come yet is in what the song keeps
+    now = GlowJams.coming("p:soon", keys, in: 1, second: true, fresh: true, now)
+    XCTAssertEqual(now[1][keys]?.second?.pack, "p:soon")
+    XCTAssertEqual(now[1][keys]?.second?.level, 0.3)
+    XCTAssertEqual(now[0][keys]?.second?.pack, "p:late")
   }
 
   func testWithoutLettersNothingIsOneByItself() {

@@ -15,7 +15,7 @@ final class StageDesk: ObservableObject {
     didSet {
       guard panel != oldValue else { return }
       quiet()
-      if oldValue == .sounds { leaveEmpty() }
+      if oldValue == .sounds { leaveEmpties() }
     }
   }
   /// The player in front: the one tapped last, or on the stage the one somebody plays. Its sound, chords and Record are
@@ -134,7 +134,10 @@ final class StageDesk: ObservableObject {
       self?.speak()
       if !n.isEmpty { DispatchQueue.main.asyncAfter(deadline: .now() + 7.1) { self?.speak() } }
     }.store(in: &watching)
-    model.$loading.receive(on: DispatchQueue.main).sink { [weak self] _ in self?.speak() }.store(in: &watching)
+    model.$loading.receive(on: DispatchQueue.main).sink { [weak self] _ in
+      self?.leaveEmpties()
+      self?.speak()
+    }.store(in: &watching)
     model.$returning.receive(on: DispatchQueue.main).sink { [weak self] _ in self?.look() }.store(in: &watching)
     model.$packs.receive(on: DispatchQueue.main).sink { [weak self] _ in self?.wantFaces() }.store(in: &watching)
     model.$turned.removeDuplicates().sink { [weak self] now in self?.turned(from: model.turned, to: now) }.store(in: &watching)
@@ -164,6 +167,7 @@ final class StageDesk: ObservableObject {
   /// Something changed that a person or an instrument did.
   private func look() {
     guard ready else { return }
+    leaveEmpties()
     read()
     wire()
     layoutsFollow()
@@ -378,23 +382,27 @@ final class StageDesk: ObservableObject {
     wire()
     keepSoon()
   }
-  /// The module at an end of a cable, as it stands now, and its seat in the engine.
-  func stands(_ end: Cables.End) -> Cables.Stands? {
+  /// The modules at an end of a cable, as they stand now, and their seats in the engine: of a player those of both its sounds,
+  /// whichever is up, for its loops play on with the other.
+  private func all(at end: Cables.End) -> [Cables.Stands] {
     switch end {
-    case .player(let t): return synth(t).flatMap { s in model?.slot(of: s.id).map { (of: s.of, seat: $0) } }
-    case .effect(let tag): return chains.of.first { $0.value.tag == tag }.flatMap { p, _ in effect(at: p).map { (of: $0.of, seat: Int(GLOW_SEAT_PLACE) + p) } }
+    case .player(let t): return (model?.packSounds(track: t) ?? []).compactMap { id -> Cables.Stands? in mine(id)?.instrument.flatMap { s in model?.slot(of: id).map { (of: s.of, seat: $0) } } }
+    case .effect(let tag):
+      guard let p = chains.of.first(where: { $0.value.tag == tag })?.key, let e = effect(at: p) else { return [] }
+      return [(of: e.of, seat: Int(GLOW_SEAT_PLACE) + p)]
     }
   }
+  func stands(_ end: Cables.End, _ module: String) -> Cables.Stands? { all(at: end).first { $0.of.id == module } }
   /// The ends that a module's copy is, by its name: the players that play that sound, or an effect.
   private func ends(_ key: String) -> [Cables.End] {
     if let e = chains.of.values.first(where: { $0.key == key }) { return [.effect(e.tag)] }
-    return (0..<GlowStage.tracks).filter { model?.packSound(track: $0) == key }.map { .player($0) }
+    return (0..<GlowStage.tracks).filter { model?.packSounds(track: $0).contains(key) ?? false }.map { .player($0) }
   }
   private func wires(into key: String) -> [GlowWire] {
     guard !cables.isEmpty else { return [] }
     let at = ends(key)
-    guard let of = at.lazy.compactMap({ self.stands($0)?.of }).first else { return [] }
-    return cables.wires(into: at, of: of) { self.stands($0) }
+    guard let of = mine(key)?.instrument?.of ?? at.first.flatMap({ self.all(at: $0).first?.of }) else { return [] }
+    return cables.wires(into: at, of: of) { self.stands($0, $1) }
   }
   /// (a sound may have come into another slot, or an effect into its place)
   private func wire() {
@@ -405,9 +413,16 @@ final class StageDesk: ObservableObject {
   /// The end whose face is open.
   var endOpen: Cables.End { placeOpen.flatMap { chains[$0] }.map { .effect($0.tag) } ?? .player(front) }
   /// Every module that gives something, where it stands.
-  var givers: [(end: Cables.End, of: GlowInstrument)] {
-    let all = (0..<GlowStage.tracks).map { Cables.End.player($0) } + chains.of.sorted { $0.key < $1.key }.map { .effect($0.value.tag) }
-    return all.compactMap { e in stands(e).flatMap { $0.of.gives.isEmpty ? nil : (end: e, of: $0.of) } }
+  var givers: [(key: String, end: Cables.End, of: GlowInstrument)] {
+    let ends = (0..<GlowStage.tracks).map { Cables.End.player($0) } + chains.of.sorted { $0.key < $1.key }.map { .effect($0.value.tag) }
+    var give: [(key: String, end: Cables.End, of: GlowInstrument)] = []
+    for e in ends {
+      for s in all(at: e) where !s.of.gives.isEmpty {
+        let key = e.word + "/" + s.of.id
+        if !give.contains(where: { $0.key == key }) { give.append((key: key, end: e, of: s.of)) }
+      }
+    }
+    return give
   }
   /// "Left pad"; "Keys, effect 2".
   func says(_ end: Cables.End) -> String {
@@ -421,7 +436,7 @@ final class StageDesk: ObservableObject {
     case .player(let t, let d): return "\(Seats.name(t)): \(d.title.prefix(1).lowercased() + d.title.dropFirst())"
     case .wave(let w, let b): return "\(w.title), \(b == 1 ? "1 beat" : "\(b) beats")"
     case .out(let e, let m, let p):
-      guard let s = stands(e), s.of.id == m, let g = s.of.gives.first(where: { $0.key == p }) else { return "\(says(e)): not there now" }
+      guard let s = stands(e, m), let g = s.of.gives.first(where: { $0.key == p }) else { return "\(says(e)): not there now" }
       return "\(s.of.name) (\(says(e))): \(g.name)"
     }
   }
@@ -582,8 +597,8 @@ final class StageDesk: ObservableObject {
     guard t != front, t >= 0, t < GlowStage.tracks else { return }
     stopShowing()
     letGo()
-    leaveEmpty()
     front = t
+    leaveEmpties()
     shown = ""
     model?.choose(track: t)
     // (a panel that is about one pad goes to the other one, or away)
@@ -695,14 +710,19 @@ final class StageDesk: ObservableObject {
     read()      // (the knobs are the other sound's now)
     shown = ""
   }
-  /// Nothing was picked for the second place: back to the first.
-  private func leaveEmpty() {
-    if isEmpty(front), !(model?.isLoading(front) ?? false) { model?.flip(track: front, toSecond: false) }
+  /// The second place is up, and nothing that is in it can be heard: it is empty, or its sound is on its way or gone.
+  private func isSilent(_ t: Int) -> Bool { atSecond(t) && !(model?.stage?.isUp(t) ?? false) }
+  /// An empty second place is there to pick a sound for: a player that nobody does that for is at its first again (also
+  /// one that came to a letter where it has only one sound).
+  private func leaveEmpties() {
+    guard let model = model else { return }
+    let picks = panel == .sounds || page == .bench && !folded && bench.now.has(.sounds)
+    for t in 0..<GlowStage.tracks where isEmpty(t) && !(t == front && picks) && !model.isComingSecond(t) { model.flip(track: t, toSecond: false) }
   }
 
   /// A sound for the player in front, its knobs where it was made. (The one it has already stays as it is.)
   func choose(_ sound: Int) {
-    guard let model = model, key(front) != .builtIn(sound) || isEmpty(front) || model.isReturning(front) || model.isLoading(front) else { return }
+    guard let model = model, key(front) != .builtIn(sound) || isSilent(front) || model.isReturning(front) || model.isLoading(front) else { return }
     letGo()
     remember(.builtIn(sound))
     let second = atSecond(front)
@@ -710,7 +730,7 @@ final class StageDesk: ObservableObject {
     fresh(front, second)
   }
   func choose(_ sound: GlowPackSound) {
-    guard let model = model, key(front) != .mine(sound.id) || isEmpty(front) || model.isLoading(front) else { return }
+    guard let model = model, key(front) != .mine(sound.id) || isSilent(front) || model.isLoading(front) else { return }
     if atSecond(front), sound.isEffect {
       model.note = "An effect goes in a player’s first place"
       return
@@ -788,6 +808,7 @@ final class StageDesk: ObservableObject {
     guard on != folded, !on || bench.now.behind != nil else { return }
     quiet()
     folded = on
+    leaveEmpties()
   }
   /// Another screen of it: nothing the last one started plays on.
   func turnBench() { quiet() }
@@ -934,6 +955,8 @@ final class StageDesk: ObservableObject {
     shows(v)
     seats[t] = Weak(it: v)
   }
+  /// One that was under another is the seat's own again.
+  func seatAgain(_ t: Int, _ v: FingerSurface) { if seats[t]?.it !== v { seats[t] = Weak(it: v) } }
   private func wake() { for s in surfaces { s.it?.wake() } }
 
   /// The keys on the glass go to where the notes are that somebody plays elsewhere.
@@ -1257,6 +1280,7 @@ final class StageDesk: ObservableObject {
   private func left(_ old: StagePage) {
     quiet()
     panel = nil
+    leaveEmpties()
     shown = ""
     speak()
   }
@@ -1478,7 +1502,7 @@ extension StageDesk: SongHome {
     guard ready, let stage = model?.stageNow else { return nil }
     var d = keptDials
     for t in model?.freshSoon ?? [] { d.tracks[t].knobs = [0.5, 0.5, 0.5] }
-    return SongBody(stage: stage, dials: d, book: book, turned: synthKnobs, jams: jam.book, chains: chains, cables: cables)
+    return SongBody(stage: stage, dials: d, book: book, turned: synthKnobs, jams: model?.soon(jam.book) ?? jam.book, chains: chains, cables: cables)
   }
   func songNew() -> SongBody? {
     guard ready, let stage = model?.stageNew else { return nil }
