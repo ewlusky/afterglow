@@ -65,8 +65,11 @@ def chains():
             if i not in IDS or example(i) or read(i, 'module.json')['kind'] != 'effect': say(f'no effect here is called {i}'); continue
             if e.get('sound') not in [s['name'] for s in read(i, 'sounds.json')['sounds']]: say(f"{i} has no sound {e.get('sound')}")
             rows = {r['key']: r for r in read(i, 'module.json')['rows']}
-            for k, v in e.get('knobs', {}).items():
+            knobs = e.get('knobs', {})
+            if not isinstance(knobs, dict): say(f'{i}: knobs is a list of names with a number each'); continue
+            for k, v in knobs.items():
                 if k not in rows: say(f'{i} has no knob {k}')
+                elif type(v) not in (int, float): say(f'{i}: {k} takes a number')
                 elif not rows[k]['min'] <= v <= rows[k]['max']: say(f"{i}: {k} goes from {rows[k]['min']} to {rows[k]['max']}")
                 elif rows[k].get('unit') in ('bool', 'enum', 'count') and v != int(v): say(f'{i}: {k} takes whole numbers')
     return bad
