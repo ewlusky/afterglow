@@ -16,6 +16,8 @@ _Static_assert(AGM_STEP == AG_SUB && AGM_BLOCK == AG_BLOCK, "a module's blocks a
 #define WORDS ((GLOW_AGM_ROWS + 31) / 32)
 #define LOUDEST 64.0f                    /* (36 dB over full scale: past it, and what is no number, is not sound) */
 typedef struct { int what, at, ch, note; float v; } word;
+#define NO_LANE 0xffffu
+typedef struct { uint32_t lane, row; float depth, is, told; } wire;   /* a cable, as the audio thread has it: is, what it adds now */
 struct glow_agm {
   _Atomic int holders;                   /* the sound, and the hand */
   const agm_module *m;
@@ -33,7 +35,11 @@ struct glow_agm {
   int n; word w[WAITING];
   float spare[SOCKETS][2][AGM_BLOCK];    /* the outputs after the first */
   float came[2][AGM_BLOCK];              /* (an effect) what goes in */
+  wire wire[GLOW_AGM_CABLES]; int wired; /* (wired: any of them may move a knob) */
+  double wave;                           /* beats, for the waves, going on while the song stands */
+  int outs, seat; glow_lanes *lanes;     /* what it says to the lanes; 0: it sits nowhere */
   /* between the threads */
+  _Atomic uint64_t cable[GLOW_AGM_CABLES]; _Atomic int strung;   /* lane | row << 16 | the depth's bits << 32; strung: how many to look at */
   _Atomic float want[GLOW_AGM_ROWS]; _Atomic uint32_t turned[WORDS];
   _Atomic float light[AGM_SQUARES], view[AGM_VIEW];
   _Atomic int see_light, see_view, failed;
@@ -57,7 +63,15 @@ static float held_in(const glow_agm_row *r, float v)
   if (v > r->max) v = r->max;
   return r->steps ? floorf(v + 0.5f) : v;
 }
-/* where a knob stands with the track's knobs over it */
+static float along(const glow_agm_row *r, float p) { return held_in(r, r->log && r->min > 0 ? r->min * powf(r->max / r->min, p) : r->min + (r->max - r->min) * p); }
+/* what the cables add to a row, in parts of its travel */
+static float pulled(const glow_agm *a, int row)
+{
+  float s = 0;
+  for (int i = 0; i < GLOW_AGM_CABLES; i++) if (a->wire[i].is != 0 && a->wire[i].row == (uint32_t)row) s += a->wire[i].is;
+  return s;
+}
+/* where a knob stands with the track's knobs and the cables over it */
 static float stands(const glow_agm *a, int row)
 {
   const glow_agm_row *r = &a->row[row];
@@ -66,9 +80,10 @@ static float stands(const glow_agm *a, int row)
     if (a->macro[m] != row || a->mac[m] == 0) continue;
     float p = travel(r, v), k = a->mac[m];
     p = k < 0 ? p * (1 + k) : p + (1 - p) * k;
-    v = held_in(r, r->log && r->min > 0 ? r->min * powf(r->max / r->min, p) : r->min + (r->max - r->min) * p);
+    v = along(r, p);
   }
-  return v;
+  float more = a->wired ? pulled(a, row) : 0;
+  return more == 0 ? v : along(r, travel(r, v) + more);
 }
 static void turn(glow_agm *a)            /* what the screens' thread turned since the last block */
 {
@@ -78,6 +93,67 @@ static void turn(glow_agm *a)            /* what the screens' thread turned sinc
     bits = atomic_exchange_explicit(&a->turned[i], 0, memory_order_acquire);
     for (int b = 0; b < 32; b++) if (bits >> b & 1) tell(a, AGM_KNOB, 0, 32 * i + b, stands(a, 32 * i + b));
   }
+}
+/* ---- cables ---------------------------------------------------------------------------------------------------------------- */
+static float chance(uint32_t n) { n = (n ^ n >> 15) * 0x2c1b3c6du; n = (n ^ n >> 12) * 0x297a2d39u; n ^= n >> 15; return (float)(n >> 8) / 8388608.0f - 1; }
+static float comes(const glow_agm *a, uint32_t lane)
+{
+  if (lane < GLOW_LANES) return atomic_load_explicit(&a->lanes->v[lane], memory_order_relaxed);
+  int k = (int)lane - GLOW_LANE_WAVE, w = k / GLOW_WAVES;
+  double t = a->wave / (1 << k % GLOW_WAVES), n = floor(t); float p = (float)(t - n);
+  return w == 0 ? sinf(6.2831853f * p) : w == 1 ? 2 * p - 1 : chance((uint32_t)(int64_t)n * 31u + (uint32_t)k);
+}
+/* before each block: the cables followed, each by itself and never at once (5 ms), so that one that is put in, pulled out or
+   leaps moves its knob as a hand would */
+static void pull(glow_agm *a, int n)
+{
+  int look = atomic_load_explicit(&a->strung, memory_order_acquire);
+  a->wave = a->run ? a->beat : a->wave + n * a->tempo / (60.0 * a->rate);
+  if (!a->lanes || (!look && !a->wired)) return;
+  const float k = 1 - expf(-(float)n / (0.005f * a->rate));
+  int busy = 0;
+  for (int i = 0; i < GLOW_AGM_CABLES; i++) {
+    wire *w = &a->wire[i];
+    uint64_t c = atomic_load_explicit(&a->cable[i], memory_order_relaxed);
+    uint32_t lane = (uint32_t)c & 0xffffu, row = (uint32_t)(c >> 16) & 0xffffu, bits = (uint32_t)(c >> 32);
+    if (lane != NO_LANE && row != w->row) {             /* (another knob: the one it had is let go at once) */
+      uint32_t had = w->row; int moved = w->is != 0;
+      w->is = w->told = 0; w->row = row;
+      if (moved) tell(a, AGM_KNOB, 0, (int32_t)had, stands(a, (int)had));
+    }
+    w->lane = lane; memcpy(&w->depth, &bits, sizeof bits);
+    float to = lane == NO_LANE ? 0 : comes(a, lane) * w->depth;
+    w->is += (to - w->is) * k;
+    if (fabsf(to - w->is) < 1e-5f) w->is = to;
+    busy |= lane != NO_LANE || w->is != 0;
+  }
+  int was = a->wired; a->wired = busy;
+  if (!busy && !was) return;
+  for (int i = 0; i < GLOW_AGM_CABLES; i++) {           /* (told once for a knob, by the first of its cables) */
+    wire *w = &a->wire[i]; int first = 1;
+    for (int j = 0; j < i; j++) first &= a->wire[j].row != w->row;
+    if (!first) { w->told = 0; continue; }
+    float s = pulled(a, (int)w->row);
+    if (s == w->told || (s != 0 && fabsf(s - w->told) < 1e-4f)) continue;
+    w->told = s; tell(a, AGM_KNOB, 0, (int32_t)w->row, stands(a, (int)w->row));
+  }
+}
+void glow_agm_sit(glow_agm *a, glow_lanes *b, int seat) { a->seat = seat < 0 || seat >= GLOW_SEATS ? 0 : seat; a->lanes = seat < 0 || seat >= GLOW_SEATS ? 0 : b; }
+int glow_agm_cable(glow_agm *a, int i, int lane, int row, float depth)
+{
+  if (i < 0 || i >= GLOW_AGM_CABLES || lane < 0 || lane >= GLOW_LANE_END || row < 0 || row >= a->nrows || a->row[row].steps) return 0;
+  if (!(depth >= -1)) depth = -1;
+  if (depth > 1) depth = 1;
+  uint32_t bits; memcpy(&bits, &depth, sizeof bits);
+  atomic_store_explicit(&a->cable[i], (uint64_t)bits << 32 | (uint64_t)row << 16 | (uint32_t)lane, memory_order_relaxed);
+  atomic_store_explicit(&a->strung, 1, memory_order_release);
+  return 1;
+}
+void glow_agm_uncable(glow_agm *a, int i)
+{
+  if (i < 0 || i >= GLOW_AGM_CABLES) return;
+  uint64_t c = atomic_load_explicit(&a->cable[i], memory_order_relaxed);
+  atomic_store_explicit(&a->cable[i], c | NO_LANE, memory_order_relaxed);
 }
 /* ---- what the player says to it (ag_engine.h ag_host), on the audio thread ----------------------------------------------- */
 /* The player knows a note by its channel (one note each), a module by a number of its own. A finger's place that comes
@@ -143,6 +219,7 @@ static void play(glow_agm *a, const float *il, const float *ir, float *l, float 
   if (a->run) { tell(a, AGM_BEAT, 0, 0, a->beat); a->beat += (float)n * a->tempo / (60 * a->rate); }
   agm_io io = { sizeof io, n, in, out, control, a, no_notes_out, sl ? light : 0, sv ? view : 0 };
   a->m->render(a->me, &io);
+  if (a->lanes && a->outs) glow_lane_say(a->lanes, a->seat, control, a->outs);
   if (sl) for (int i = 0; i < AGM_SQUARES; i++) atomic_store_explicit(&a->light[i], light[i], memory_order_relaxed);
   if (sv) for (int i = 0; i < AGM_VIEW; i++) atomic_store_explicit(&a->view[i], view[i], memory_order_relaxed);
 }
@@ -150,6 +227,7 @@ static void play(glow_agm *a, const float *il, const float *ir, float *l, float 
 static int block(glow_agm *a, const float *il, const float *ir, float *l, float *r, int n)
 {
   if (atomic_load_explicit(&a->failed, memory_order_relaxed)) { a->n = 0; return 0; }
+  pull(a, n);
   turn(a);
   if (a->told & 1) tell(a, AGM_KEY, a->scale, a->key, 0);
   if (a->told & 2) tell(a, AGM_CHORD, a->chord, a->root, 0);
@@ -220,6 +298,7 @@ static int rate_of(void *ctx, float rate)
   a->raw = raw; a->me = me; a->n = 0; a->rate = rate; a->tempo = 120; a->run = a->was_run = a->told = 0;
   memset(a->id_of, 0, sizeof a->id_of); memset(a->bend, 0, sizeof a->bend); memset(a->press, 0, sizeof a->press); memset(a->slide, 0, sizeof a->slide);
   atomic_store(&a->failed, 0);
+  memset(a->wire, 0, sizeof a->wire); a->wired = 0; a->wave = 0;
   for (int i = 0; i < WORDS; i++) atomic_store(&a->turned[i], 0);
   for (int i = 0; i < a->nrows; i++) tell(a, AGM_KNOB, 0, i, stands(a, i));
   tell(a, AGM_TEMPO, 0, 0, 120);          /* (the engine says its own before the first block) */
@@ -251,7 +330,8 @@ static glow_sound *prepare(int fx, const glow_agm_kind *k, const glow_agm_sound 
   glow_agm *a = (glow_agm *)calloc(1, sizeof *a);
   if (!a) return refuse(0, why, why_size, "no memory");
   atomic_init(&a->holders, 1);
-  a->m = m; a->nrows = k->nrows;
+  a->m = m; a->nrows = k->nrows; a->outs = k->control_out;
+  for (int i = 0; i < GLOW_AGM_CABLES; i++) atomic_init(&a->cable[i], NO_LANE);
   if (k->nrows) memcpy(a->row, k->rows, (size_t)k->nrows * sizeof *a->row);
   for (int i = 0; i < k->nrows; i++) atomic_init(&a->want[i], held_in(&a->row[i], s->knobs ? s->knobs[i] : a->row[i].def));
   for (int i = 0; i < 3; i++) a->macro[i] = s->macro[i] >= 0 && s->macro[i] < k->nrows && !k->rows[s->macro[i]].steps ? s->macro[i] : -1;
