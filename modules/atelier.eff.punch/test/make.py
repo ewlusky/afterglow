@@ -66,7 +66,7 @@ def face():
 def module():
     K = lambda *r: [{'as': 'choice' if x in ('stay', 'dice', 'time') else 'knob', 'row': x} for x in r]
     return {
-        'id': 'atelier.eff.punch', 'kind': 'effect', 'family': 'motion', 'name': 'Punch-ins', 'version': 1,
+        'id': 'atelier.eff.punch', 'kind': 'effect', 'family': 'motion', 'name': 'Punch-ins', 'version': 2,
         'about': 'Sixteen pads that roll, stop, turn and scatter whatever is playing, and let go in time.',
         'tags': ['live', 'performance', 'stutter', 'tape', 'glitch', 'remix'], 'caps': {'abi': 1, 'loadQ8': 14, 'loadFrom': 'guess'}, 'rows': ROWS,
         'ports': [{'key': 'in', 'name': 'In', 'kind': 'sound', 'dir': 'in'}, {'key': 'pads', 'name': 'Pads', 'kind': 'notes', 'dir': 'in'}, {'key': 'out', 'name': 'Out', 'kind': 'sound', 'dir': 'out'},

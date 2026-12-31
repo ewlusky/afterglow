@@ -3,7 +3,7 @@
   "kind": "sound",
   "family": "drums",
   "name": "Chops",
-  "version": 1,
+  "version": 2,
   "about": "A drummer's two bars cut into sixteen pieces: play them, bend them, let go and the beat is right where it was.",
   "tags": ["drums", "break", "remix", "slices", "live"],
   "caps": {"abi": 1, "loadQ8": 8, "loadFrom": "guess"},

@@ -3,7 +3,7 @@
   "kind": "effect",
   "family": "motion",
   "name": "Punch-ins",
-  "version": 1,
+  "version": 2,
   "about": "Sixteen pads that roll, stop, turn and scatter whatever is playing, and let go in time.",
   "tags": ["live", "performance", "stutter", "tape", "glitch", "remix"],
   "caps": {"abi": 1, "loadQ8": 14, "loadFrom": "guess"},
