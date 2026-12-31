@@ -102,9 +102,9 @@
         {"as": "picture", "file": "art/w7.png", "x": 759.0, "y": 319.0, "w": 27.0, "h": 83.0, "move": "show", "to": 1, "blend": "add", "by": 95},
         {"as": "picture", "file": "art/w8.png", "x": 772.0, "y": 334.0, "w": 117.0, "h": 68.0, "move": "show", "to": 1, "blend": "add", "by": 96},
         {"as": "picture", "file": "art/w9.png", "x": 887.0, "y": 303.0, "w": 113.0, "h": 97.0, "move": "show", "to": 1, "blend": "add", "by": 97},
-        {"as": "picture", "file": "art/bead.png", "x": 36.5, "y": 449, "w": 47, "h": 47, "row": "reduce", "move": "right", "to": 880},
-        {"as": "picture", "file": "art/slot.png", "x": 964, "y": 40, "w": 14, "h": 372},
-        {"as": "picture", "file": "art/bead.png", "x": 947.5, "y": 384.5, "w": 47, "h": 47, "row": "crush", "move": "up", "to": 364},
+        {"as": "picture", "file": "art/bead.png", "x": 0.5, "y": 449, "w": 47, "h": 47, "row": "reduce", "move": "right", "to": 952},
+        {"as": "picture", "file": "art/slot.png", "x": 964, "y": 40, "w": 14, "h": 422},
+        {"as": "picture", "file": "art/bead.png", "x": 947.5, "y": 434.5, "w": 47, "h": 47, "row": "crush", "move": "up", "to": 414},
         {"as": "picture", "file": "art/ring-drive.png", "x": 58.0, "y": 502.0, "w": 108, "h": 108, "move": "show", "to": 1, "blend": "add", "row": "drive"},
         {"as": "picture", "file": "art/hand.png", "x": 58.0, "y": 502.0, "w": 108, "h": 108, "row": "drive", "move": "turn", "to": 270},
         {"as": "value", "row": "drive", "x": 82.0, "y": 543, "w": 60.0, "h": 26, "size": 16, "align": "center", "color": "#f8f0ff"},
@@ -126,8 +126,8 @@
         {"as": "picture", "file": "art/ring-level.png", "x": 838.0, "y": 502.0, "w": 108, "h": 108, "move": "show", "to": 1, "blend": "add", "row": "level"},
         {"as": "picture", "file": "art/hand.png", "x": 838.0, "y": 502.0, "w": 108, "h": 108, "row": "level", "move": "turn", "to": 270},
         {"as": "value", "row": "level", "x": 862.0, "y": 543, "w": 60.0, "h": 26, "size": 16, "align": "center", "color": "#f8f0ff"},
-        {"as": "value", "row": "reduce", "x": 138, "y": 480, "w": 130, "h": 28, "size": 19, "align": "left", "color": "#f8f0ff"},
-        {"as": "value", "row": "crush", "x": 736, "y": 480, "w": 130, "h": 28, "size": 19, "align": "right", "color": "#f8f0ff"},
+        {"as": "value", "row": "reduce", "x": 142.451171875, "y": 480, "w": 130, "h": 28, "size": 19, "align": "left", "color": "#f8f0ff"},
+        {"as": "value", "row": "crush", "x": 738.509765625, "y": 480, "w": 130, "h": 28, "size": 19, "align": "right", "color": "#f8f0ff"},
         {"as": "knob", "row": "drive", "x": 54.0, "y": 502.0, "w": 116, "h": 126.0, "style": "none"},
         {"as": "knob", "row": "dither", "x": 184.0, "y": 502.0, "w": 116, "h": 126.0, "style": "none"},
         {"as": "knob", "row": "smooth", "x": 314.0, "y": 502.0, "w": 116, "h": 126.0, "style": "none"},
@@ -135,7 +135,7 @@
         {"as": "knob", "row": "tone", "x": 574.0, "y": 502.0, "w": 116, "h": 126.0, "style": "none"},
         {"as": "knob", "row": "mix", "x": 704.0, "y": 502.0, "w": 116, "h": 126.0, "style": "none"},
         {"as": "knob", "row": "level", "x": 834.0, "y": 502.0, "w": 116, "h": 126.0, "style": "none"},
-        {"as": "field", "x_row": "reduce", "y_row": "crush", "x": 60, "y": 40, "w": 880, "h": 456, "style": "none"}
+        {"as": "field", "x_row": "reduce", "y_row": "crush", "x": 24, "y": 40, "w": 952, "h": 456, "style": "none"}
       ]
     }
   }

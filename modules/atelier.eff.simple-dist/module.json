@@ -123,9 +123,9 @@
         {"as": "picture", "file": "art/l9-5.png", "x": 834.0, "y": 0.0, "w": 166.0, "h": 450.0, "move": "show", "to": 1, "blend": "add", "by": 125},
         {"as": "picture", "file": "art/l9-6.png", "x": 829.0, "y": 0.0, "w": 171.0, "h": 451.0, "move": "show", "to": 1, "blend": "add", "by": 126},
         {"as": "picture", "file": "art/l9-7.png", "x": 827.0, "y": 0.0, "w": 173.0, "h": 451.0, "move": "show", "to": 1, "blend": "add", "by": 127},
-        {"as": "picture", "file": "art/bead.png", "x": 36.5, "y": 449, "w": 47, "h": 47, "row": "tone", "move": "right", "to": 880},
-        {"as": "picture", "file": "art/slot.png", "x": 964, "y": 40, "w": 14, "h": 372},
-        {"as": "picture", "file": "art/bead.png", "x": 947.5, "y": 384.5, "w": 47, "h": 47, "row": "drive", "move": "up", "to": 364},
+        {"as": "picture", "file": "art/bead.png", "x": 0.5, "y": 449, "w": 47, "h": 47, "row": "tone", "move": "right", "to": 952},
+        {"as": "picture", "file": "art/slot.png", "x": 964, "y": 40, "w": 14, "h": 422},
+        {"as": "picture", "file": "art/bead.png", "x": 947.5, "y": 434.5, "w": 47, "h": 47, "row": "drive", "move": "up", "to": 414},
         {"as": "picture", "file": "art/ring-bass.png", "x": 58.0, "y": 502.0, "w": 108, "h": 108, "move": "show", "to": 1, "blend": "add", "row": "bass"},
         {"as": "picture", "file": "art/hand.png", "x": 58.0, "y": 502.0, "w": 108, "h": 108, "row": "bass", "move": "turn", "to": 270},
         {"as": "value", "row": "bass", "x": 82.0, "y": 543, "w": 60.0, "h": 26, "size": 16, "align": "center", "color": "#fff0e4"},
@@ -147,8 +147,8 @@
         {"as": "picture", "file": "art/ring-level.png", "x": 838.0, "y": 502.0, "w": 108, "h": 108, "move": "show", "to": 1, "blend": "add", "row": "level"},
         {"as": "picture", "file": "art/hand.png", "x": 838.0, "y": 502.0, "w": 108, "h": 108, "row": "level", "move": "turn", "to": 270},
         {"as": "value", "row": "level", "x": 862.0, "y": 543, "w": 60.0, "h": 26, "size": 16, "align": "center", "color": "#fff0e4"},
-        {"as": "value", "row": "tone", "x": 116, "y": 480, "w": 130, "h": 28, "size": 19, "align": "left", "color": "#fff0e4"},
-        {"as": "value", "row": "drive", "x": 746, "y": 480, "w": 130, "h": 28, "size": 19, "align": "right", "color": "#fff0e4"},
+        {"as": "value", "row": "tone", "x": 118.578125, "y": 480, "w": 130, "h": 28, "size": 19, "align": "left", "color": "#fff0e4"},
+        {"as": "value", "row": "drive", "x": 746.2265625, "y": 480, "w": 130, "h": 28, "size": 19, "align": "right", "color": "#fff0e4"},
         {"as": "knob", "row": "bass", "x": 54.0, "y": 502.0, "w": 116, "h": 126.0, "style": "none"},
         {"as": "knob", "row": "fuzz", "x": 184.0, "y": 502.0, "w": 116, "h": 126.0, "style": "none"},
         {"as": "knob", "row": "bite", "x": 314.0, "y": 502.0, "w": 116, "h": 126.0, "style": "none"},
@@ -156,7 +156,7 @@
         {"as": "knob", "row": "gate", "x": 574.0, "y": 502.0, "w": 116, "h": 126.0, "style": "none"},
         {"as": "knob", "row": "mix", "x": 704.0, "y": 502.0, "w": 116, "h": 126.0, "style": "none"},
         {"as": "knob", "row": "level", "x": 834.0, "y": 502.0, "w": 116, "h": 126.0, "style": "none"},
-        {"as": "field", "x_row": "tone", "y_row": "drive", "x": 60, "y": 40, "w": 880, "h": 456, "style": "none"}
+        {"as": "field", "x_row": "tone", "y_row": "drive", "x": 24, "y": 40, "w": 952, "h": 456, "style": "none"}
       ]
     }
   }
