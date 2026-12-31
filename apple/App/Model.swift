@@ -165,7 +165,7 @@ final class Afterglow: ObservableObject {
     host.start { [weak self] result in
       guard let self = self else { return }
       switch result {
-      case .failure(let error): self.status = "No sound: \(error.localizedDescription)"
+      case .failure(let error): self.status = "No sound yet. Trying again. (\(error.localizedDescription))"
       case .success(let engine): self.begin(engine)
       }
     }

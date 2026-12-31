@@ -73,6 +73,8 @@ public final class GlowHost {
   private var building = false
   /// `start` has not come to its end yet: nothing else makes the sound meanwhile.
   private var starting = false
+  /// The next try, put off while the app is in the background: made as soon as it comes back.
+  private var nextTry: (() -> Void)?
   /// How long `start` waits between two tries, in seconds, and what a test puts in place of opening the session.
   public var triesEvery = 2.0
   public var opens: (() throws -> Void)?
@@ -93,9 +95,12 @@ public final class GlowHost {
 
   /// Opens the session, makes the unit and starts the sound. iOS sometimes refuses, during a call or while another app
   /// lets its sound go: it is tried again until it works. `done`, on the main thread: once with the engine, and once
-  /// before that with the reason, when the second try has failed too.
+  /// before that with the reason, when the second try has failed too. Nothing is tried while the app is in the
+  /// background. Asked again meanwhile, or when there is a sound, it does nothing.
   public func start(_ done: @escaping (Result<GlowEngine, Error>) -> Void) {
+    guard !starting, node == nil else { return }
     starting = true
+    watch()                                            // (from now on: a person may leave before the sound is there)
     attempt(1, done)
   }
   private func attempt(_ n: Int, _ done: @escaping (Result<GlowEngine, Error>) -> Void) {
@@ -103,7 +108,10 @@ public final class GlowHost {
       guard let self = self else { return }
       self.drop()                                      // (an AVAudioEngine that did not start is not used again)
       if n == 2 { done(.failure(error)) }
-      DispatchQueue.main.asyncAfter(deadline: .now() + (n == 1 ? 0.5 : self.triesEvery)) { [weak self] in self?.attempt(n + 1, done) }
+      DispatchQueue.main.asyncAfter(deadline: .now() + (n == 1 ? 0.5 : self.triesEvery)) { [weak self] in
+        guard let self = self else { return }
+        if self.inBackground { self.nextTry = { [weak self] in self?.attempt(n + 1, done) } } else { self.attempt(n + 1, done) }
+      }
     }
     do { try openSession() } catch { return failed(error) }
     build { [weak self] result in
@@ -111,7 +119,6 @@ public final class GlowHost {
       case .failure(let error): failed(error)
       case .success:
         self?.starting = false
-        self?.watch()
         done(result)
       }
     }
@@ -326,7 +333,10 @@ public final class GlowHost {
       self.inBackground = false
       self.idle?.invalidate()
       self.idle = nil
-      self.resume()
+      if let next = self.nextTry {
+        self.nextTry = nil
+        next()
+      } else { self.resume() }
     })
     watching.append(center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
       guard let self = self else { return }
