@@ -36,8 +36,9 @@ struct SynthFace: View {
     }
   }
 
-  private func font(_ size: Double, _ letters: String? = nil) -> Font {
-    switch letters ?? s.of.letters {
+  private func font(_ size: Double, _ letters: String? = nil) -> Font { SynthFace.font(size, letters ?? s.of.letters) }
+  static func font(_ size: Double, _ letters: String) -> Font {
+    switch letters {
     case "wide": return .system(size: size, weight: .semibold).width(.expanded)
     case "narrow": return .system(size: size, weight: .semibold).width(.compressed)
     case "round": return .system(size: size, weight: .semibold, design: .rounded)
@@ -193,7 +194,7 @@ struct SynthFace: View {
 }
 
 /// A picture of a module: a drawing from the app's store, anything else from the module's own folder.
-private struct SynthArt: View {
+struct SynthArt: View {
   let module: String
   let file: String
   private static let read = NSCache<NSString, UIImage>()
