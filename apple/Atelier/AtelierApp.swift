@@ -136,8 +136,8 @@ final class AtelierModel: ObservableObject {
   /// Whose HOLD is on; and who keeps knobs away from where they stand with nobody touching it.
   @Published private(set) var steerKeeps: Set<Int> = []
   @Published private(set) var steerHolds: Set<Int> = []
-  /// A finger moved on one of them (the desk wakes its pictures).
-  var steered: (() -> Void)?
+  /// Something changed on one of them (the desk wakes its pictures).
+  var steered: ((GlowSteer) -> Void)?
   private static let steersKept = "stage.steer.v1"
 
   private let host = GlowHost()
@@ -415,14 +415,14 @@ final class AtelierModel: ObservableObject {
 
   private func beginSteer(_ engine: GlowEngine) {
     steers = (0..<GlowSteer.hands).compactMap { GlowSteer(engine: engine, hand: $0) }
-    for s in steers { s.onChange = { [weak self] in self?.readSteers() } }
+    for s in steers { s.onChange = { [weak self, weak s] in self?.readSteers(s) } }
     steering = Set((UserDefaults.standard.array(forKey: AtelierModel.steersKept) as? [Int] ?? []).filter { $0 >= -1 && $0 < AtelierModel.tracks })
   }
-  private func readSteers() {
+  private func readSteers(_ one: GlowSteer?) {
     let keeps = Set(steers.indices.filter { steers[$0].hold }), holds = Set(steers.indices.filter { steers[$0].state.holds })
     if keeps != steerKeeps { steerKeeps = keeps }
     if holds != steerHolds { steerHolds = holds }
-    steered?()
+    if let s = one { steered?(s) }
   }
   func letSteerGo() { for s in steers { s.letGo() } }
 
