@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 540" width="1000" height="540">
+  <rect width="1000" height="540" fill="#0a0c12"/>
+  <rect x="25" y="15" width="590" height="190" rx="18" fill="#171b26"/>
+  <rect x="730" y="10" width="230" height="190" rx="18" fill="#171b26"/>
+  <g fill="none" stroke="#7aa2ff" stroke-width="4" opacity="0.5">
+    <path d="M55 170 C130 50 220 170 310 85 S490 140 575 50"/>
+    <path d="M55 145 C130 25 220 145 310 60 S490 115 575 25" opacity="0.35"/>
+  </g>
+  <g fill="none" stroke="#c6d6ff" stroke-width="2" opacity="0.35">
+    <path d="M55 110 H575"/>
+    <path d="M55 185 H575"/>
+  </g>
+  <g fill="none" stroke="#7aa2ff" stroke-width="3" opacity="0.55">
+    <path d="M765 165 C790 165 795 95 820 95 S850 150 870 150 S900 70 935 70"/>
+    <path d="M765 180 C790 180 795 110 820 110 S850 165 870 165 S900 85 935 85" opacity="0.45"/>
+  </g>
+  <g fill="#c6d6ff" opacity="0.6">
+    <circle cx="785" cy="52" r="5"/>
+    <circle cx="845" cy="42" r="4"/>
+    <circle cx="910" cy="56" r="5"/>
+  </g>
+  <g fill="#121620" stroke="#7aa2ff" stroke-width="1.5" opacity="0.55">
+    <rect x="60" y="200" width="160" height="164" rx="16"/>
+    <rect x="300" y="200" width="160" height="164" rx="16"/>
+    <rect x="540" y="200" width="160" height="164" rx="16"/>
+    <rect x="780" y="200" width="160" height="164" rx="16"/>
+    <rect x="60" y="350" width="160" height="164" rx="16"/>
+    <rect x="300" y="350" width="160" height="164" rx="16"/>
+    <rect x="540" y="350" width="160" height="164" rx="16"/>
+  </g>
+  <g fill="none" stroke="#7aa2ff" stroke-width="2" opacity="0.25">
+    <path d="M30 500 H970"/>
+    <path d="M30 515 H970"/>
+  </g>
+</svg>

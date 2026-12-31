@@ -1,0 +1,17 @@
+{
+  "sounds": [
+    { "name": "Model 2 Classic", "knobs": { "outputGain": 0.5 } },
+    { "name": "Model 0 Fuzz", "knobs": {
+      "drive": 60, "kind": 0, "lowCut": 9000, "highCut": 60, "inputGain": 0.5, "outputGain": 0.4, "mix": 0.9
+    } },
+    { "name": "Model 1 Diode", "knobs": {
+      "drive": 45, "kind": 1, "lowCut": 8000, "highCut": 80, "inputGain": 0.45, "outputGain": 0.4, "mix": 1
+    } },
+    { "name": "Model 6 Tube", "knobs": {
+      "drive": 35, "kind": 6, "lowCut": 12000, "highCut": 50, "inputGain": 0.4, "outputGain": 0.4, "mix": 0.9
+    } },
+    { "name": "Model 24 Crush", "knobs": {
+      "drive": 80, "kind": 24, "lowCut": 15000, "highCut": 100, "inputGain": 0.5, "outputGain": 0.4, "mix": 0.8
+    } }
+  ]
+}
