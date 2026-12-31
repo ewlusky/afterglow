@@ -1,6 +1,7 @@
 /* Written by apple/tools/modules.py: not by hand. SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky). */
 #include "glow_agm.h"
 extern const agm_module agm_atelier_drum_chops;
+extern const agm_module agm_atelier_eff_aftertone;
 extern const agm_module agm_atelier_eff_big_reverb;
 extern const agm_module agm_atelier_eff_bitcrusher;
 extern const agm_module agm_atelier_eff_chorus;
@@ -27,6 +28,7 @@ extern const agm_module agm_atelier_syn_prism;
 extern const agm_module agm_atelier_syn_tine;
 static const agm_module *const ALL[] = {
   &agm_atelier_drum_chops,
+  &agm_atelier_eff_aftertone,
   &agm_atelier_eff_big_reverb,
   &agm_atelier_eff_bitcrusher,
   &agm_atelier_eff_chorus,

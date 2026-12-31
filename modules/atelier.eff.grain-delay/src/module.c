@@ -27,6 +27,7 @@ enum {
 
 typedef struct {
     double position, step, left, right;
+    double from;                         /* the delay it was started with: Time turned later moves only the grains to come */
     int age, peak, end;
 } gd_grain;
 
@@ -38,6 +39,7 @@ typedef struct {
     size_t cap, write, valid;
     double time_norm, rate_norm, density_norm, tilt_norm, spread_norm;
     double detune, pitch, width, dry, wet, feedback, dc_pole, sync;
+    double was[3], to[3], step[3];                      /* what dry, wet and level walk each frame */
     double bpm, tempo, period, countdown, delay, target, gain, start, range, spread;
     double slide_step;
     int slide_left, peak, end, block_offset;
@@ -285,6 +287,7 @@ static void gd_reset_state(gd_state *st)
     st->slide_left = 0;
     st->delay = st->target >= 0.0 ? st->target : 0.0;
     st->active = 0;
+    st->was[0] = st->dry; st->was[1] = st->wet; st->was[2] = st->level;
     st->countdown = 0.0;
     st->block_offset = 0;
     st->prev_in[0] = st->prev_in[1] = 0.0;
@@ -379,6 +382,7 @@ static void gd_launch(gd_state *st)
             const int chord = (int)lrintf(st->rows[GD_CHORD]);
             double a1 = angle * angle, a2 = (half_pi - angle) * (half_pi - angle);
             g->position = position;
+            g->from = st->delay;
             if (chord > 0) {                       /* each grain takes a note of the chord */
                 static const signed char notes[5][6] = {
                     { 0, 0, 0, 0, 0, 0 }, { 0, 0, 12, 12, -12, 12 }, { 0, 7, 12, 0, 7, -5 },
@@ -418,7 +422,7 @@ static void gd_process_frame(gd_state *st, float *ring, float raw_l, float raw_r
         double window = g->age < g->peak
             ? (double)g->age / (double)g->peak
             : (double)(g->end - g->age) / (double)(g->end - g->peak);
-        const double tap = (double)st->block_offset + 1.0 + st->delay - g->position;
+        const double tap = (double)st->block_offset + 1.0 + g->from - g->position;
         if (tap >= 1.0) {
             output_l += (2.0 * window * g->left) * gd_read(st, ring, 0, tap);
             output_r += (2.0 * window * g->right) * gd_read(st, ring, 1, tap);
@@ -552,11 +556,19 @@ static void gd_render(void *me, const agm_io *io)
             st->frozen_step = (next - st->frozen) / n;
             st->frozen_to = next;
         }
+        {   /* they walk evenly to where the knobs have them */
+            const double dry = st->dry, wet = st->wet, level = st->level;
+            st->step[0] = (dry - st->was[0]) / n; st->step[1] = (wet - st->was[1]) / n; st->step[2] = (level - st->was[2]) / n;
+            st->to[0] = dry; st->to[1] = wet; st->to[2] = level;
+            st->dry = st->was[0]; st->wet = st->was[1]; st->level = st->was[2];
+        }
         for (int sy = 0; sy < n; ++sy) {
+            st->dry += st->step[0]; st->wet += st->step[1]; st->level += st->step[2];
             int i = done + sy;
             gd_process_frame(st, ring, in_l[i], in_r[i], &out_l[i], &out_r[i]);
         }
         st->frozen = st->frozen_to;
+        st->dry = st->was[0] = st->to[0]; st->wet = st->was[1] = st->to[1]; st->level = st->was[2] = st->to[2];
         done += n;
     }
     if (io->light) for (int i = 0; i < AGM_SQUARES; ++i) io->light[i] = 0.0f;

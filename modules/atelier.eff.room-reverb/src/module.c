@@ -57,6 +57,7 @@ typedef struct {
     double lfo_phase[8];            /* drift of the comb read places, radians */
     double lfo_a[8], lfo_b[8];      /* offsets in samples, chunk start and end */
     double c_fb, c_a, c_fb_loop, c_wet, c_dry, c_level, c_low_k, c_motion;
+    double from[3], to[3];           /* wet, dry and level at the ends of this step */
     double c_duck_amt, c_freeze, c_send_prev, c_duck_prev;
     float scope_x[RV_SCOPE_KEPT];
     int scope_at;
@@ -340,6 +341,9 @@ static void rv_process_sample(rv_state *st, float raw_l, float raw_r,
 {
     double dry_l = rv_finite_value(raw_l);
     double dry_r = rv_finite_value(raw_r);
+    st->c_wet = st->from[0] + (st->to[0] - st->from[0]) * frac;
+    st->c_dry = st->from[1] + (st->to[1] - st->from[1]) * frac;
+    st->c_level = st->from[2] + (st->to[2] - st->from[2]) * frac;
     double dl = rv_pre_run(st, dry_l, 0);
     double dr = rv_pre_run(st, dry_r, 1);
     if (st->pre_fade < 1.0) st->pre_fade += 1.0 / (0.020 * st->rate);
@@ -435,7 +439,9 @@ static void rv_render(void *me, const agm_io *io)
             double w = 1.0 - exp(-(double)n / (0.020 * st->rate));
             for (int k = 0; k < RV_ROWS; ++k)
                 st->rows_s[k] = (float)(st->rows_s[k] + w * ((double)st->rows[k] - (double)st->rows_s[k]));
+            st->from[0] = st->c_wet; st->from[1] = st->c_dry; st->from[2] = st->c_level;
             rv_recompute(st);
+            st->to[0] = st->c_wet; st->to[1] = st->c_dry; st->to[2] = st->c_level;
         }
         if (st->pre_fade >= 1.0) {   /* the last move is done: the next may begin */
             int to = rv_pre_frames(st);

@@ -28,6 +28,8 @@ enum {
     BR_MOTION = 10, BR_LOW = 11, BR_DUCK = 12, BR_SHIMMER = 13, BR_LEVEL = 14
 };
 
+#define BR_WALKS 9
+
 typedef struct {
     double b0, b1, b2, a1, a2;
 } br_biquad;
@@ -48,6 +50,7 @@ typedef struct {
     float rows[BR_ROWS];
     double rows_s[BR_ROWS];
     double mix_s, dry_gain, level_gain, early_gain, decay, late_gain;
+    double walk_was[BR_WALKS], walk_to[BR_WALKS], walk_step[BR_WALKS];   /* the gains, walked frame by frame */
     double loop_g, room, pre_delay, damping_gain, damping_angle, diffusion;
     double side_gain, cross, cross_norm, motion, duck_amt, shim_inject;
     double duck_env, duck_gain, duck_target, duck_att, duck_rel;
@@ -302,6 +305,12 @@ static double br_stage_read(const br_state *st, const float *ring, int i, int li
     return first + fraction * ((double)hist[((index + 1) & mask) * 3 + (size_t)line] - first);
 }
 
+/* A place in a line moves half a frame each frame at most: Size turned fast swoops, as a tape does, and never crackles */
+static double br_glide(double by)
+{
+    return by > 0.5 ? 0.5 : by < -0.5 ? -0.5 : by;
+}
+
 static double br_stage_process(br_state *st, float *ring, int i, double input, double gain)
 {
     size_t cap = st->diff_cap[i];
@@ -309,7 +318,7 @@ static double br_stage_process(br_state *st, float *ring, int i, double input, d
     float *write = ring + st->diff_off[i] + (st->head & mask) * 3;
     double chain = input;
     for (int line = 0; line < 2; ++line) {
-        st->diff_delay[i][line] += (st->diff_target[i][line] - st->diff_delay[i][line]) / 64.0;
+        st->diff_delay[i][line] += br_glide((st->diff_target[i][line] - st->diff_delay[i][line]) / 64.0);
         double output = br_stage_read(st, ring, i, line, st->diff_delay[i][line]) - gain * chain;
         write[line] = br_finite_sample(chain + gain * output);
         chain = output;
@@ -319,7 +328,7 @@ static double br_stage_process(br_state *st, float *ring, int i, double input, d
     if ((st->head % 512u) == 511u) br_stage_update_targets(st, i);
     {
         double target = st->diff_len[i] * 1.6;
-        st->diff_out[i] += (target - st->diff_out[i]) / 64.0;
+        st->diff_out[i] += br_glide((target - st->diff_out[i]) / 64.0);
         if (fabs(target - st->diff_out[i]) < 1e-3) st->diff_out[i] = target;
     }
     return br_stage_read(st, ring, i, 2, st->diff_out[i]);
@@ -630,9 +639,9 @@ static void br_process_frame(br_state *st, float *ring, float raw_l, float raw_r
                            (double)br_finite_sample(rin_r + (double)st->return_r));
     for (int i = 0; i < 16; ++i) {
         br_reflection *r = &st->reflections[i];
-        r->left += (r->left_target - r->left) * st->refl_coeff;
+        r->left += br_glide((r->left_target - r->left) * st->refl_coeff);
         if (fabs(r->left_target - r->left) < 1e-3) r->left = r->left_target;
-        r->right += (r->right_target - r->right) * st->refl_coeff;
+        r->right += br_glide((r->right_target - r->right) * st->refl_coeff);
         if (fabs(r->right_target - r->right) < 1e-3) r->right = r->right_target;
         reflected_l += r->gain * br_early_tap(st, ring, 0, r->left);
         reflected_r += r->gain * br_early_tap(st, ring, 1, r->right);
@@ -709,6 +718,14 @@ static void br_scope(br_state *st, const float *l, const float *r, int frames, f
 #undef BR_SCOPE_X
 }
 
+/* The nine gains that are heard at once when they step */
+static double *br_walked(br_state *st, int k)
+{
+    double *const all[BR_WALKS] = { &st->mix_s, &st->dry_gain, &st->level_gain, &st->early_gain, &st->late_gain,
+                                    &st->side_gain, &st->decay, &st->shim_inject, &st->diffusion };
+    return all[k];
+}
+
 static void br_render(void *me, const agm_io *io)
 {
     br_state *st = (br_state *)me;
@@ -728,6 +745,7 @@ static void br_render(void *me, const agm_io *io)
         for (int k = 0; k < BR_ROWS; ++k) st->rows_s[k] = (double)st->rows[k];
         br_recompute(st);
         br_reset_state(st);
+        for (int k = 0; k < BR_WALKS; ++k) st->walk_was[k] = *br_walked(st, k);
         st->dirty = 0;
         st->started = 1;
     }
@@ -758,10 +776,18 @@ static void br_render(void *me, const agm_io *io)
         } else {
             st->duck_target = 1.0;
         }
+        for (int k = 0; k < BR_WALKS; ++k) {
+            double *v = br_walked(st, k);
+            st->walk_to[k] = *v;
+            st->walk_step[k] = (*v - st->walk_was[k]) / n;
+            *v = st->walk_was[k];
+        }
         for (int sy = 0; sy < n; ++sy) {
             int i = done + sy;
+            for (int k = 0; k < BR_WALKS; ++k) if (st->walk_step[k] != 0.0) *br_walked(st, k) += st->walk_step[k];
             br_process_frame(st, ring, in_l[i], in_r[i], &out_l[i], &out_r[i]);
         }
+        for (int k = 0; k < BR_WALKS; ++k) *br_walked(st, k) = st->walk_was[k] = st->walk_to[k];
         done += n;
     }
 

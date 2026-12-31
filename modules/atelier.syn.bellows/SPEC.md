@@ -105,3 +105,7 @@ still carries every row.
 - No `save`/`restore` (0): all state that matters (sound, knobs) is stored by the platform; no
   non-knob state to save in v1. No control outputs or pack; Lightpad lights are zero in v1.
 - No pack needed; 16 procedural sounds only.
+
+## Moved by something else
+
+A cable can swing a knob over its whole travel many times a second. While Bore, Bright or Reed moves, the follower that keeps a voice at one loudness is quick.

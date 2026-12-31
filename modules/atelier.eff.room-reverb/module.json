@@ -3,7 +3,7 @@
   "kind": "effect",
   "family": "space",
   "name": "Room Reverb",
-  "version": 2,
+  "version": 3,
   "about": "A stereo room reverb with pre-delay, size, damping, motion, ducking, low cut and freeze.",
   "tags": ["reverb", "space", "room", "stereo", "ambience", "motion", "freeze", "duck"],
   "caps": { "abi": 1, "loadQ8": 18, "loadFrom": "guess" },

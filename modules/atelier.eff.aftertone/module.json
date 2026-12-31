@@ -1,0 +1,96 @@
+{
+  "id": "atelier.eff.aftertone",
+  "kind": "effect",
+  "family": "echo",
+  "name": "Aftertone",
+  "version": 1,
+  "about": "Strings tuned to the song's chord ring softly along with whatever plays, like a piano with its pedal down.",
+  "tags": ["sympathetic", "strings", "sitar", "drone", "sustain"],
+  "caps": { "abi": 1, "loadQ8": 10, "loadFrom": "guess" },
+  "rows": [
+    { "key": "mix", "index": 0, "name": "Mix", "def": 0.55, "min": 0, "max": 1, "unit": "norm", "main": true },
+    { "key": "ring", "index": 1, "name": "Ring", "def": 8, "min": 1, "max": 20, "unit": "s", "curve": "log", "main": true },
+    { "key": "bright", "index": 2, "name": "Bright", "def": 4000, "min": 300, "max": 12000, "unit": "hz", "curve": "log", "main": true },
+    { "key": "hear", "index": 3, "name": "Hear", "def": 0.55, "min": 0, "max": 1, "unit": "norm" },
+    { "key": "low", "index": 4, "name": "Low Note", "def": 48, "min": 24, "max": 60, "unit": "semis" },
+    { "key": "octaves", "index": 5, "name": "Octaves", "def": 2, "min": 1, "max": 4, "unit": "count" },
+    { "key": "width", "index": 6, "name": "Width", "def": 0.65, "min": 0, "max": 1, "unit": "norm" },
+    { "key": "buzz", "index": 7, "name": "Buzz", "def": 0.4, "min": 0, "max": 1, "unit": "norm", "main": true },
+    { "key": "level", "index": 8, "name": "Level", "def": 0, "min": -24, "max": 12, "unit": "db" }
+  ],
+  "ports": [
+    { "key": "in", "name": "In", "kind": "sound", "dir": "in" },
+    { "key": "out", "name": "Out", "kind": "sound", "dir": "out" }
+  ],
+  "faces": {
+    "panel": [
+      { "name": "Strings", "sections": [
+        { "name": "Voice", "items": [
+          { "as": "knob", "row": "ring" },
+          { "as": "knob", "row": "bright" },
+          { "as": "knob", "row": "buzz" },
+          { "as": "knob", "row": "hear" }
+        ] },
+        { "name": "Out", "items": [ { "as": "knob", "row": "mix" }, { "as": "knob", "row": "level" } ] }
+      ] },
+      { "name": "Tuning", "sections": [
+        { "name": "Where they sit", "items": [
+          { "as": "knob", "row": "low" },
+          { "as": "knob", "row": "octaves" },
+          { "as": "knob", "row": "width" }
+        ] }
+      ] }
+    ],
+    "lightpad": { "as": "field", "x": "mix", "y": "hear", "press": "ring" },
+    "pencil": {
+      "press": { "row": "hear", "amount": 0.5 },
+      "tilt": { "row": "bright", "amount": 0.5 },
+      "roll": { "row": "width", "amount": 0.75 },
+      "assign": true
+    }
+  },
+  "look": {
+    "colors": { "back": "#14100a", "panel": "#241a0e", "ink": "#f2e4c3", "accent": "#d99a4e", "glow": "#ffdca3" },
+    "knob": "arc",
+    "letters": "serif",
+    "face": {
+      "height": 640,
+      "art": "art/face.svg",
+      "items": [
+        { "as": "picture", "file": "art/swing-soft.svg", "by": 0, "move": "show", "to": 1.6, "blend": "add", "x": 163, "y": 242, "w": 14, "h": 298 },
+        { "as": "picture", "file": "art/swing-hard.svg", "by": 0, "move": "show", "to": 1, "blend": "add", "x": 148, "y": 242, "w": 44, "h": 298 },
+        { "as": "picture", "file": "art/swing-soft.svg", "by": 1, "move": "show", "to": 1.6, "blend": "add", "x": 223, "y": 242, "w": 14, "h": 298 },
+        { "as": "picture", "file": "art/swing-hard.svg", "by": 1, "move": "show", "to": 1, "blend": "add", "x": 208, "y": 242, "w": 44, "h": 298 },
+        { "as": "picture", "file": "art/swing-soft.svg", "by": 2, "move": "show", "to": 1.6, "blend": "add", "x": 283, "y": 242, "w": 14, "h": 298 },
+        { "as": "picture", "file": "art/swing-hard.svg", "by": 2, "move": "show", "to": 1, "blend": "add", "x": 268, "y": 242, "w": 44, "h": 298 },
+        { "as": "picture", "file": "art/swing-soft.svg", "by": 3, "move": "show", "to": 1.6, "blend": "add", "x": 343, "y": 242, "w": 14, "h": 298 },
+        { "as": "picture", "file": "art/swing-hard.svg", "by": 3, "move": "show", "to": 1, "blend": "add", "x": 328, "y": 242, "w": 44, "h": 298 },
+        { "as": "picture", "file": "art/swing-soft.svg", "by": 4, "move": "show", "to": 1.6, "blend": "add", "x": 403, "y": 242, "w": 14, "h": 298 },
+        { "as": "picture", "file": "art/swing-hard.svg", "by": 4, "move": "show", "to": 1, "blend": "add", "x": 388, "y": 242, "w": 44, "h": 298 },
+        { "as": "picture", "file": "art/swing-soft.svg", "by": 5, "move": "show", "to": 1.6, "blend": "add", "x": 463, "y": 242, "w": 14, "h": 298 },
+        { "as": "picture", "file": "art/swing-hard.svg", "by": 5, "move": "show", "to": 1, "blend": "add", "x": 448, "y": 242, "w": 44, "h": 298 },
+        { "as": "picture", "file": "art/swing-soft.svg", "by": 6, "move": "show", "to": 1.6, "blend": "add", "x": 523, "y": 242, "w": 14, "h": 298 },
+        { "as": "picture", "file": "art/swing-hard.svg", "by": 6, "move": "show", "to": 1, "blend": "add", "x": 508, "y": 242, "w": 44, "h": 298 },
+        { "as": "picture", "file": "art/swing-soft.svg", "by": 7, "move": "show", "to": 1.6, "blend": "add", "x": 583, "y": 242, "w": 14, "h": 298 },
+        { "as": "picture", "file": "art/swing-hard.svg", "by": 7, "move": "show", "to": 1, "blend": "add", "x": 568, "y": 242, "w": 44, "h": 298 },
+        { "as": "picture", "file": "art/swing-soft.svg", "by": 8, "move": "show", "to": 1.6, "blend": "add", "x": 643, "y": 242, "w": 14, "h": 298 },
+        { "as": "picture", "file": "art/swing-hard.svg", "by": 8, "move": "show", "to": 1, "blend": "add", "x": 628, "y": 242, "w": 44, "h": 298 },
+        { "as": "picture", "file": "art/swing-soft.svg", "by": 9, "move": "show", "to": 1.6, "blend": "add", "x": 703, "y": 242, "w": 14, "h": 298 },
+        { "as": "picture", "file": "art/swing-hard.svg", "by": 9, "move": "show", "to": 1, "blend": "add", "x": 688, "y": 242, "w": 44, "h": 298 },
+        { "as": "picture", "file": "art/swing-soft.svg", "by": 10, "move": "show", "to": 1.6, "blend": "add", "x": 763, "y": 242, "w": 14, "h": 298 },
+        { "as": "picture", "file": "art/swing-hard.svg", "by": 10, "move": "show", "to": 1, "blend": "add", "x": 748, "y": 242, "w": 44, "h": 298 },
+        { "as": "picture", "file": "art/swing-soft.svg", "by": 11, "move": "show", "to": 1.6, "blend": "add", "x": 823, "y": 242, "w": 14, "h": 298 },
+        { "as": "picture", "file": "art/swing-hard.svg", "by": 11, "move": "show", "to": 1, "blend": "add", "x": 808, "y": 242, "w": 44, "h": 298 },
+        { "as": "curve", "view": [16, 64], "draw": "line", "line": 5, "x": 140, "y": 574, "w": 720, "h": 52, "color": "#e8bd77", "glow": true },
+        { "as": "knob", "row": "mix", "x": 36, "y": 24, "w": 120, "h": 120 },
+        { "as": "knob", "row": "ring", "x": 176, "y": 24, "w": 120, "h": 120 },
+        { "as": "knob", "row": "bright", "x": 316, "y": 24, "w": 120, "h": 120 },
+        { "as": "knob", "row": "buzz", "x": 456, "y": 24, "w": 120, "h": 120 },
+        { "as": "knob", "row": "hear", "x": 596, "y": 24, "w": 90, "h": 90 },
+        { "as": "knob", "row": "low", "x": 696, "y": 24, "w": 90, "h": 90 },
+        { "as": "knob", "row": "octaves", "x": 796, "y": 24, "w": 90, "h": 90 },
+        { "as": "knob", "row": "width", "x": 896, "y": 24, "w": 90, "h": 90 }
+      ]
+    }
+  }
+}
