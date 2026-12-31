@@ -1,0 +1,74 @@
+{
+  "id": "atelier.eff.bitcrusher",
+  "kind": "effect",
+  "family": "dirt",
+  "name": "Bitcrusher",
+  "version": 1,
+  "about": "A crunchy stereo bit and sample-rate crusher with drive, tone and dry/wet mix.",
+  "tags": ["bitcrusher", "lofi", "crush", "dirt", "sample-hold"],
+  "caps": { "abi": 1, "loadQ8": 8, "loadFrom": "guess" },
+  "rows": [
+    { "key": "drive", "index": 0, "name": "Drive", "def": 0, "min": 0, "max": 53, "unit": "db", "curve": "lin", "main": true },
+    { "key": "crush", "index": 1, "name": "Crush", "def": 0, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
+    { "key": "reduce", "index": 2, "name": "Reduce", "def": 0, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
+    { "key": "tone", "index": 3, "name": "Tone", "def": 15000, "min": 200, "max": 15000, "unit": "hz", "curve": "log", "main": true },
+    { "key": "mix", "index": 4, "name": "Mix", "def": 1, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
+    { "key": "level", "index": 5, "name": "Level", "def": 1, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true }
+  ],
+  "ports": [
+    { "key": "in", "name": "In", "kind": "sound", "dir": "in" },
+    { "key": "out", "name": "Out", "kind": "sound", "dir": "out" }
+  ],
+  "faces": {
+    "panel": [
+      {
+        "name": "Crush",
+        "sections": [
+          { "name": "Drive", "items": [
+            { "as": "knob", "row": "drive" },
+            { "as": "knob", "row": "crush" }
+          ] },
+          { "name": "Clock", "items": [
+            { "as": "knob", "row": "reduce" },
+            { "as": "knob", "row": "tone" }
+          ] }
+        ]
+      },
+      {
+        "name": "Mix",
+        "sections": [
+          { "name": "Out", "items": [
+            { "as": "knob", "row": "mix" },
+            { "as": "knob", "row": "level" }
+          ] }
+        ]
+      }
+    ],
+    "lightpad": { "as": "field", "x": "crush", "y": "tone" }
+  },
+  "look": {
+    "colors": {
+      "back": "#0b100d",
+      "panel": "#15201a",
+      "ink": "#edf7ee",
+      "accent": "#9be564",
+      "glow": "#d8ffb0"
+    },
+    "knob": "arc",
+    "letters": "plain",
+    "face": {
+      "height": 440,
+      "art": "art/face.svg",
+      "items": [
+        { "as": "curve", "view": [0, 64], "x": 40, "y": 35, "w": 540, "h": 175, "color": "#d8ffb0" },
+        { "as": "picture", "file": "art/emblem.svg", "x": 720, "y": 25, "w": 210, "h": 210, "by": 64, "move": "fade", "to": 1.0 },
+        { "as": "knob", "row": "drive", "x": 55, "y": 295, "w": 115, "h": 115 },
+        { "as": "knob", "row": "crush", "x": 207, "y": 295, "w": 115, "h": 115 },
+        { "as": "knob", "row": "reduce", "x": 359, "y": 295, "w": 115, "h": 115 },
+        { "as": "knob", "row": "tone", "x": 511, "y": 295, "w": 115, "h": 115 },
+        { "as": "knob", "row": "mix", "x": 663, "y": 295, "w": 115, "h": 115 },
+        { "as": "knob", "row": "level", "x": 815, "y": 295, "w": 115, "h": 115 }
+      ]
+    }
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "sounds": [
+    { "name": "Default Grains" },
+    { "name": "Fifth Stutter", "knobs": {
+      "time": 0.2, "rate": 12, "density": 70, "tilt": 20, "spread": 60, "detune": 1.0, "pitch": 7, "width": 50, "dry": 1, "wet": 0.5, "feedback": 0.2
+    } },
+    { "name": "Reverse Wash", "knobs": {
+      "time": 0.6, "rate": 8, "density": 80, "tilt": 80, "spread": 70, "detune": 1.05, "pitch": -12, "width": 80, "dry": 0.8, "wet": 0.5, "feedback": 0.25
+    } },
+    { "name": "Glitch Cloud", "knobs": {
+      "time": 0.12, "rate": 30, "density": 35, "tilt": 15, "spread": 90, "detune": 1.2, "pitch": 5, "width": 40, "dry": 1, "wet": 0.45, "feedback": 0.15
+    } },
+    { "name": "Low Drone", "knobs": {
+      "time": 1.2, "rate": 4, "density": 90, "tilt": 60, "spread": 40, "detune": 1.01, "pitch": -7, "width": 70, "dry": 0.9, "wet": 0.5, "feedback": 0.2
+    } }
+  ]
+}

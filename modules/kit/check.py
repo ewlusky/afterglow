@@ -143,6 +143,7 @@ def check_look(folder, look, keys, p, plays=True):
                 for k in rs:
                     if k not in keys: p.fail(f'{at}: no row {k!r}')
                     elif kind in ('switch', 'choice') and keys[k].get('unit') != {'switch': 'bool', 'choice': 'enum'}[kind]: p.fail(f'{at}: {k} is not a {kind}')
+                if 'flip' in it and (kind != 'knob' or not isinstance(it['flip'], bool)): p.fail(f'{at}: flip is true or false, on a knob')
                 if it.get('style', 'arc') not in ('arc', 'cap', 'dot', 'bar', 'none'): p.fail(f'{at}: style is arc, cap, dot, bar or none')
                 if kind == 'pad':
                     if not isinstance(it.get('note'), int) or not 0 <= it['note'] <= 127 or not text(it.get('name'), 12): p.fail(f'{at}: note 0 to 127, and a name of 1 to 12 characters')

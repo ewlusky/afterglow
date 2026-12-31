@@ -111,7 +111,11 @@ public struct GlowInstrument {
     public let align: String, letters: String
     /// The key a pad plays.
     public let note: Int
+    /// A knob for which a finger going left is more.
+    public let flip: Bool
     public var isControl: Bool { ![.text, .value, .picture, .curve].contains(what) }
+    /// How much one sees of a picture that has moved this far. (`to` may lie outside 0 to 1: it is gone, or whole, before the end)
+    public func seen(_ p: Double) -> Double { Swift.min(1, Swift.max(0, move == "fade" ? 1 + (to - 1) * p : move == "show" ? to * p : 1)) }
     /// How far a picture has moved, 0 to 1, with a knob at this value.
     public func moved(_ row: Row, _ value: Double) -> Double { at.map { Swift.abs(value - $0) < 0.5 ? 1 : 0 } ?? row.travel(value) }
   }
@@ -136,8 +140,8 @@ public struct GlowInstrument {
       let what: String, x: Double, y: Double, w: Double, h: Double
       let row: String?, rows: [String]?, across: String?, up: String?, style: String?
       let text: String?, size: Double?, color: String?, file: String?, by: Int?, move: String?, to: Double?, view: [Int]?
-      let at: Double?, draw: String?, line: Double?, glow: Bool?, blend: String?, align: String?, letters: String?, note: Int?, name: String?
-      enum CodingKeys: String, CodingKey { case what = "as", x, y, w, h, row, rows, across = "x_row", up = "y_row", style, text, size, color, file, by, move, to, view, at, draw, line, glow, blend, align, letters, note, name }
+      let at: Double?, draw: String?, line: Double?, glow: Bool?, blend: String?, align: String?, letters: String?, note: Int?, name: String?, flip: Bool?
+      enum CodingKeys: String, CodingKey { case what = "as", x, y, w, h, row, rows, across = "x_row", up = "y_row", style, text, size, color, file, by, move, to, view, at, draw, line, glow, blend, align, letters, note, name, flip }
     }
     let height: Double, art: String?, items: [One]
   }
@@ -206,7 +210,7 @@ public struct GlowInstrument {
         let v = i.view ?? [], count = v.count == 2 ? v[1] : 0
         let it = Item(what: what, x: i.x, y: i.y, w: i.w, h: i.h, rows: rows, style: i.style ?? style, text: i.text ?? i.name ?? "", size: i.size ?? 24,
                       colour: i.color.flatMap { UInt32($0.dropFirst(), radix: 16) }, file: i.file ?? "", by: i.by, at: i.at, move: i.move ?? "", to: i.to ?? 0, from: count > 0 ? v[0] : 0, count: count,
-                      draw: i.draw ?? "line", line: i.line ?? 4, glow: i.glow ?? false, adds: i.blend == "add", align: i.align ?? "left", letters: i.letters ?? letters, note: min(127, max(0, i.note ?? 60)))
+                      draw: i.draw ?? "line", line: i.line ?? 4, glow: i.glow ?? false, adds: i.blend == "add", align: i.align ?? "left", letters: i.letters ?? letters, note: min(127, max(0, i.note ?? 60)), flip: i.flip ?? false)
         return rows.count < (what == .field ? 2 : what == .pad || what == .text || what == .picture || what == .curve ? 0 : 1) ? nil : it
       }) : nil
     }

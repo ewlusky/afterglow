@@ -1,0 +1,83 @@
+{
+  "id": "atelier.eff.flanger",
+  "kind": "effect",
+  "family": "motion",
+  "name": "Flanger",
+  "version": 1,
+  "about": "A stereo flanger with a sweeping comb, feedback, stereo width, phase and tap invert.",
+  "tags": ["flanger", "motion", "modulation", "stereo", "feedback"],
+  "caps": { "abi": 1, "loadQ8": 8, "loadFrom": "guess" },
+  "rows": [
+    { "key": "rate", "index": 0, "name": "Rate", "def": 0.497253, "min": 0.1, "max": 5, "unit": "hz", "curve": "log", "main": true },
+    { "key": "depth", "index": 1, "name": "Depth", "def": 2.5, "min": 0, "max": 10, "unit": "ms", "curve": "lin", "main": true },
+    { "key": "position", "index": 2, "name": "Position", "def": 3, "min": 0, "max": 10, "unit": "ms", "curve": "lin", "main": true },
+    { "key": "feedback", "index": 3, "name": "Feedback", "def": 0.65, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true },
+    { "key": "width", "index": 4, "name": "Width", "def": 100, "min": 0, "max": 100, "unit": "percent", "curve": "lin", "main": true },
+    { "key": "phase", "index": 5, "name": "Phase", "def": 0, "min": 0, "max": 359, "unit": "deg", "curve": "lin", "main": false },
+    { "key": "mode", "index": 6, "name": "Invert", "def": 0, "min": 0, "max": 1, "unit": "bool", "main": false },
+    { "key": "mix", "index": 7, "name": "Mix", "def": 0.5, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true }
+  ],
+  "ports": [
+    { "key": "in", "name": "In", "kind": "sound", "dir": "in" },
+    { "key": "out", "name": "Out", "kind": "sound", "dir": "out" }
+  ],
+  "faces": {
+    "panel": [
+      {
+        "name": "Flanger",
+        "sections": [
+          { "name": "Sweep", "items": [
+            { "as": "knob", "row": "rate" },
+            { "as": "knob", "row": "depth" },
+            { "as": "knob", "row": "position" }
+          ] },
+          { "name": "Colour", "items": [
+            { "as": "knob", "row": "feedback" },
+            { "as": "knob", "row": "width" },
+            { "as": "knob", "row": "phase" }
+          ] },
+          { "name": "Output", "items": [
+            { "as": "switch", "row": "mode" },
+            { "as": "knob", "row": "mix" }
+          ] }
+        ]
+      }
+    ],
+    "lightpad": { "as": "field", "x": "rate", "y": "feedback" }
+  },
+  "look": {
+    "colors": {
+      "back": "#140a1f",
+      "panel": "#261233",
+      "ink": "#f6f0ff",
+      "accent": "#b388ff",
+      "glow": "#e3d1ff"
+    },
+    "knob": "arc",
+    "letters": "plain",
+    "face": {
+      "height": 470,
+      "art": "art/face.svg",
+      "items": [
+        { "as": "curve", "view": [0, 64], "x": 35, "y": 25, "w": 560, "h": 180, "color": "#e3d1ff", "line": 5 },
+        { "as": "picture", "file": "art/emblem.svg", "x": 750, "y": 20, "w": 190, "h": 190, "by": 64, "move": "fade", "to": 1.0 },
+        { "as": "text", "text": "Rate", "x": 45, "y": 276, "w": 84, "h": 22, "size": 16, "align": "center", "color": "#e3d1ff" },
+        { "as": "text", "text": "Depth", "x": 163, "y": 276, "w": 84, "h": 22, "size": 16, "align": "center", "color": "#e3d1ff" },
+        { "as": "text", "text": "Position", "x": 281, "y": 276, "w": 84, "h": 22, "size": 16, "align": "center", "color": "#e3d1ff" },
+        { "as": "text", "text": "Feedback", "x": 399, "y": 276, "w": 84, "h": 22, "size": 16, "align": "center", "color": "#e3d1ff" },
+        { "as": "text", "text": "Width", "x": 517, "y": 276, "w": 84, "h": 22, "size": 16, "align": "center", "color": "#e3d1ff" },
+        { "as": "text", "text": "Phase", "x": 635, "y": 276, "w": 84, "h": 22, "size": 16, "align": "center", "color": "#e3d1ff" },
+        { "as": "text", "text": "Invert", "x": 753, "y": 276, "w": 84, "h": 22, "size": 16, "align": "center", "color": "#e3d1ff" },
+        { "as": "text", "text": "Mix", "x": 871, "y": 276, "w": 84, "h": 22, "size": 16, "align": "center", "color": "#e3d1ff" },
+        { "as": "knob", "row": "rate", "x": 45, "y": 310, "w": 84, "h": 84 },
+        { "as": "knob", "row": "depth", "x": 163, "y": 310, "w": 84, "h": 84 },
+        { "as": "knob", "row": "position", "x": 281, "y": 310, "w": 84, "h": 84 },
+        { "as": "knob", "row": "feedback", "x": 399, "y": 310, "w": 84, "h": 84 },
+        { "as": "knob", "row": "width", "x": 517, "y": 310, "w": 84, "h": 84 },
+        { "as": "knob", "row": "phase", "x": 635, "y": 310, "w": 84, "h": 84 },
+        { "as": "switch", "row": "mode", "x": 753, "y": 310, "w": 84, "h": 84 },
+        { "as": "knob", "row": "mix", "x": 871, "y": 310, "w": 84, "h": 84 }
+      ]
+    }
+  }
+}

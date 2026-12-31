@@ -1,0 +1,91 @@
+{
+  "id": "atelier.eff.big-reverb",
+  "kind": "effect",
+  "family": "space",
+  "name": "Big Reverb",
+  "version": 1,
+  "about": "A stereo big reverb with early reflections, animated diffusion, damping and width.",
+  "tags": ["reverb", "space", "hall", "diffusion", "stereo"],
+  "caps": { "abi": 1, "loadQ8": 32, "loadFrom": "guess" },
+  "rows": [
+    { "key": "size", "index": 0, "name": "Size", "def": 50, "min": 0, "max": 100, "unit": "percent", "curve": "lin", "main": true },
+    { "key": "decay", "index": 1, "name": "Decay", "def": 70, "min": 0, "max": 100, "unit": "percent", "curve": "lin", "main": true },
+    { "key": "density", "index": 2, "name": "Density", "def": 14, "min": 0, "max": 100, "unit": "percent", "curve": "lin", "main": true },
+    { "key": "dampgain", "index": 3, "name": "Damp Gain", "def": -6.4, "min": -24, "max": -2, "unit": "db", "curve": "lin", "main": true },
+    { "key": "dampfreq", "index": 4, "name": "Damp Freq", "def": 12363.8, "min": 500, "max": 20000, "unit": "hz", "curve": "log", "main": false },
+    { "key": "predelay", "index": 5, "name": "Pre-Delay", "def": 13.15711, "min": 0.1, "max": 120, "unit": "ms", "curve": "lin", "main": true },
+    { "key": "early", "index": 6, "name": "Early", "def": 75, "min": 0, "max": 100, "unit": "percent", "curve": "lin", "main": true },
+    { "key": "late", "index": 7, "name": "Late", "def": 75, "min": 0, "max": 100, "unit": "percent", "curve": "lin", "main": true },
+    { "key": "width", "index": 8, "name": "Width", "def": 60, "min": 0, "max": 100, "unit": "percent", "curve": "lin", "main": false },
+    { "key": "mix", "index": 9, "name": "Mix", "def": 0.4, "min": 0, "max": 1, "unit": "norm", "curve": "lin", "main": true }
+  ],
+  "ports": [
+    { "key": "in", "name": "In", "kind": "sound", "dir": "in" },
+    { "key": "out", "name": "Out", "kind": "sound", "dir": "out" }
+  ],
+  "faces": {
+    "panel": [
+      {
+        "name": "Big Reverb",
+        "sections": [
+          { "name": "Room", "items": [
+            { "as": "knob", "row": "size" },
+            { "as": "knob", "row": "decay" },
+            { "as": "knob", "row": "density" },
+            { "as": "knob", "row": "predelay" }
+          ] },
+          { "name": "Tone", "items": [
+            { "as": "knob", "row": "dampgain" },
+            { "as": "knob", "row": "dampfreq" }
+          ] },
+          { "name": "Mix", "items": [
+            { "as": "knob", "row": "early" },
+            { "as": "knob", "row": "late" },
+            { "as": "knob", "row": "width" },
+            { "as": "knob", "row": "mix" }
+          ] }
+        ]
+      }
+    ],
+    "lightpad": { "as": "field", "x": "size", "y": "decay" }
+  },
+  "look": {
+    "colors": {
+      "back": "#100b0a",
+      "panel": "#221614",
+      "ink": "#fff6ee",
+      "accent": "#e8a15c",
+      "glow": "#ffd7b0"
+    },
+    "knob": "cap",
+    "letters": "serif",
+    "face": {
+      "height": 520,
+      "art": "art/face.svg",
+      "items": [
+        { "as": "curve", "view": [0, 64], "x": 35, "y": 25, "w": 560, "h": 170, "color": "#ffd7b0", "line": 5 },
+        { "as": "picture", "file": "art/emblem.svg", "x": 750, "y": 20, "w": 190, "h": 170, "by": 64, "move": "fade", "to": 1.0 },
+        { "as": "text", "text": "Size", "x": 92, "y": 206, "w": 96, "h": 20, "size": 16, "align": "center", "color": "#ffd7b0" },
+        { "as": "text", "text": "Decay", "x": 272, "y": 206, "w": 96, "h": 20, "size": 16, "align": "center", "color": "#ffd7b0" },
+        { "as": "text", "text": "Density", "x": 452, "y": 206, "w": 96, "h": 20, "size": 16, "align": "center", "color": "#ffd7b0" },
+        { "as": "text", "text": "Damp Gain", "x": 632, "y": 206, "w": 96, "h": 20, "size": 16, "align": "center", "color": "#ffd7b0" },
+        { "as": "text", "text": "Damp Freq", "x": 812, "y": 206, "w": 96, "h": 20, "size": 16, "align": "center", "color": "#ffd7b0" },
+        { "as": "text", "text": "Pre-Delay", "x": 92, "y": 356, "w": 96, "h": 20, "size": 16, "align": "center", "color": "#ffd7b0" },
+        { "as": "text", "text": "Early", "x": 272, "y": 356, "w": 96, "h": 20, "size": 16, "align": "center", "color": "#ffd7b0" },
+        { "as": "text", "text": "Late", "x": 452, "y": 356, "w": 96, "h": 20, "size": 16, "align": "center", "color": "#ffd7b0" },
+        { "as": "text", "text": "Width", "x": 632, "y": 356, "w": 96, "h": 20, "size": 16, "align": "center", "color": "#ffd7b0" },
+        { "as": "text", "text": "Mix", "x": 812, "y": 356, "w": 96, "h": 20, "size": 16, "align": "center", "color": "#ffd7b0" },
+        { "as": "knob", "row": "size", "x": 92, "y": 232, "w": 96, "h": 96 },
+        { "as": "knob", "row": "decay", "x": 272, "y": 232, "w": 96, "h": 96 },
+        { "as": "knob", "row": "density", "x": 452, "y": 232, "w": 96, "h": 96 },
+        { "as": "knob", "row": "dampgain", "x": 632, "y": 232, "w": 96, "h": 96 },
+        { "as": "knob", "row": "dampfreq", "x": 812, "y": 232, "w": 96, "h": 96 },
+        { "as": "knob", "row": "predelay", "x": 92, "y": 382, "w": 96, "h": 96 },
+        { "as": "knob", "row": "early", "x": 272, "y": 382, "w": 96, "h": 96 },
+        { "as": "knob", "row": "late", "x": 452, "y": 382, "w": 96, "h": 96 },
+        { "as": "knob", "row": "width", "x": 632, "y": 382, "w": 96, "h": 96 },
+        { "as": "knob", "row": "mix", "x": 812, "y": 382, "w": 96, "h": 96 }
+      ]
+    }
+  }
+}

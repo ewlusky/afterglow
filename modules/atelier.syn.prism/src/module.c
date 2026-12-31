@@ -1,0 +1,63 @@
+/* Prism module entry for the Atelier module kit (agm.h, ABI 1).
+ * SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky).
+ * The engine lives in prism.c / prism_sounds.c in this folder and is included here so the module
+ * compiles as one translation unit (only module.c is compiled by the app / kit check). */
+#include <math.h>
+#include <string.h>
+#include "agm.h"
+
+#include "prism.h"
+#include "prism.c"
+#include "prism_sounds.c"
+#include "scope.h"
+
+static size_t mod_size(float rate, const agm_files *files)
+{
+    (void)files;
+    return prism_size(rate) + sizeof(scope);   /* the engine, and behind it what the face shows */
+}
+
+static int mod_open(void *me, float rate, const agm_files *files)
+{
+    (void)files;
+    prism_open(me, rate);
+    return 1;
+}
+
+static int mod_sound(void *me, const char *name)
+{
+    int i;
+    if (!me || !name) return 0;
+    for (i = 0; i < prism_sound_count(); ++i)
+        if (strcmp(prism_sound_name(i), name) == 0)
+            return prism_sound_index(me, i);
+    return 0;
+}
+
+static void mod_say(void *me, const agm_event *e)
+{
+    switch (e->what) {
+    case AGM_NOTE_ON:  prism_note_on(me, e->id, e->index, e->v); break;
+    case AGM_NOTE_OFF: prism_note_off(me, e->id, e->v); break;
+    case AGM_BEND:     prism_bend(me, e->id, e->v); break;
+    case AGM_PRESS:    prism_press(me, e->id, e->v); break;
+    case AGM_SLIDE:    prism_slide(me, e->id, e->v); break;
+    case AGM_KNOB:     prism_knob(me, e->index, e->v); break;
+    case AGM_QUIET:    prism_quiet(me); break;
+    case AGM_TEMPO:    prism_tempo(me, e->v); break;
+    default: break; /* beat, key, chord, play, stop: Prism is free-running for now */
+    }
+}
+
+static void mod_render(void *me, const agm_io *io)
+{
+    int i;
+    prism_render(me, io->out[0], io->out[1], io->frames);
+    if (io->light) for (i = 0; i < AGM_SQUARES; ++i) io->light[i] = 0.0f;
+    if (io->view) scope_draw((scope *)((char *)me + prism_size(0)), io->out[0], io->out[1], io->frames, io->view);
+}
+
+AGM_EXPORT(atelier_syn_prism) = {
+    sizeof(agm_module), AGM_ABI, "atelier.syn.prism",
+    mod_size, mod_open, mod_sound, mod_say, mod_render, 0, 0, 0
+};

@@ -1,0 +1,9 @@
+{
+  "sounds": [
+    { "name": "Clean Crush" },
+    { "name": "8-Bit Arcade", "knobs": { "crush": 0.55, "reduce": 0.45, "tone": 8000, "level": 0.9 } },
+    { "name": "Dirty Drive", "knobs": { "drive": 18, "crush": 0.35, "reduce": 0.25, "tone": 9000, "level": 0.85 } },
+    { "name": "Radio Static", "knobs": { "drive": 10, "crush": 0.75, "reduce": 0.85, "tone": 2000, "mix": 0.8, "level": 0.85 } },
+    { "name": "Subtle Bits", "knobs": { "crush": 0.25, "reduce": 0.15, "tone": 12000, "mix": 0.35 } }
+  ]
+}

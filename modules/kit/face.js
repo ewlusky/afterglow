@@ -70,7 +70,7 @@
   for (const i of M.face.items) if (!PASSIVE.includes(i.as)) {
     const r = el('rect', { x: i.x, y: i.y, width: i.w, height: i.h, fill: 'transparent' }); let from, x0, y0
     const place = e => { const b = svg.getBoundingClientRect(), k = 1000 / b.width; return [(e.clientX - b.left) * k, (e.clientY - b.top) * k] }
-    const move = e => { const [x, y] = place(e); if (i.as === 'knob') turn(i.row, from + ((x - x0) - (y - y0)) / 220); else if (i.as === 'field') { turn(i.x_row, (x - i.x) / i.w); turn(i.y_row, 1 - (y - i.y) / i.h) } else if (i.rows) turn(i.rows[Math.min(i.rows.length - 1, Math.max(0, Math.floor((x - i.x) / i.w * i.rows.length)))], 1 - (y - i.y) / i.h) }
+    const move = e => { const [x, y] = place(e); if (i.as === 'knob') turn(i.row, from + ((i.flip ? x0 - x : x - x0) - (y - y0)) / 220); else if (i.as === 'field') { turn(i.x_row, (x - i.x) / i.w); turn(i.y_row, 1 - (y - i.y) / i.h) } else if (i.rows) turn(i.rows[Math.min(i.rows.length - 1, Math.max(0, Math.floor((x - i.x) / i.w * i.rows.length)))], 1 - (y - i.y) / i.h) }
     r.addEventListener('pointerdown', e => { r.setPointerCapture(e.pointerId); held = i; [x0, y0] = place(e); if (i.as === 'switch') at[i.row] = +(at[i.row] < .5); else if (i.as === 'choice') at[i.row] = (at[i.row] + 1) % (M.rows[i.row].max + 1); else if (i.as === 'knob') from = travel(i.row); else if (i.as !== 'pad') move(e); draw() })
     r.addEventListener('pointermove', e => { if (held === i && i.as !== 'pad' && i.as !== 'switch' && i.as !== 'choice') move(e) })
     for (const n of ['pointerup', 'pointercancel']) r.addEventListener(n, () => { held = null; draw() })

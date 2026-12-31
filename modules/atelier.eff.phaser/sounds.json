@@ -1,0 +1,17 @@
+{
+  "sounds": [
+    { "name": "Classic Phaser" },
+    { "name": "Slow Sweep", "knobs": {
+      "pitch": 800, "resonance": 40, "depth": 24, "rate": 0.25, "sync": 0, "mix": 0.5
+    } },
+    { "name": "Jet Phase", "knobs": {
+      "pitch": 1200, "resonance": 55, "depth": 18, "rate": 1.8, "sync": 0, "stages": 3, "mix": 0.55
+    } },
+    { "name": "Deep Swirl", "knobs": {
+      "pitch": 600, "resonance": 65, "depth": 36, "rate": 0.2, "sync": 1, "mix": 0.5
+    } },
+    { "name": "Thin Phase", "knobs": {
+      "pitch": 2500, "resonance": 20, "depth": 6, "rate": 0.6, "sync": 0, "feedback": 1, "stages": 0, "mix": 0.5
+    } }
+  ]
+}
