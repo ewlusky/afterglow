@@ -148,8 +148,8 @@ In this order. A **PC** marks what waits for work that is on the owner's Windows
 1. **Hear and touch both apps on real devices.** The owner plays on an iPad mini (A17 Pro) with two Lightpads and LUMI keys; Cacophony only has to work on the iPhone 18 Pro Max. Everything else is
    worth more once this is known. On the same day: the load of SOLO, TRIO and TROPIC, which Atelier's page of your own sounds shows with the blocks that came too late, and the owner's own Strobe2 and Cypher2
    presets, which were not part of the tests of the last clean-up (18 old experiments came out of those engines).
-2. **One way to paint the Lightpad (PC).** The work there on pads as key caps and chords opens the pad's picture mode or something near it, and Steer needs the same calls. One version only.
-3. **Steer,** the first slice of [the modular Atelier](docs/modular-atelier.md#slice-1-steer): a Lightpad that flips between its sound and steering another instrument. The owner has not said "build it" yet.
+2. **One way to paint the Lightpad (PC).** The chord pad and Steer open the pad's picture mode through `glow_roli.c`. The work there on pads as key caps needs the same calls. One version only.
+3. **Steer** ([what it does](docs/modular-atelier.md#slice-1-steer)) is built: try it on a real Lightpad.
 4. **A bus for each player** in `app/ag_engine.c`, which adds the players' voices up before the effects they share. It gives three things: punch-ins and effects on one instrument
    ([the four steps](docs/modular-atelier.md#punch-ins-on-one-instrument)) and a sound file for each player beside the whole one (`GlowTake`).
 5. **The Equator test by subject (PC).** `apple/Core/tropic/test/face_test.c` is one file of 2,601 lines. An edit of `SourceProcessor.cpp` that is not committed goes in first.
@@ -170,7 +170,7 @@ firmware is at 0.10. Names such as `rack-q8` or `cypher2-q6` in comments are que
 - **Both apps on the real iPhone and iPad:** play them, and say what is right and what is wrong. In Atelier the punch-ins too: Effects, then the pads.
   Since 30 December also the effects' drawings, the landscape on the Sound page, and a chord made by hand while the arp goes on and off.
 - **The chord pad with a real Lightpad and LUMI keys:** a tap on the pad's side button turns it over. Do the colours come at the right moment, and do the four quadrants sit well under the fingers?
-- **Steer:** may it be built? (That a tap on the Lightpad's side button flips the slot, and holding it records, is settled.)
+- **Steer with a real Lightpad:** choose it in a pad's menu, pick a knob for each way, and say whether the reach, the way back and Hold feel right.
 - **The work on the PC that is not pushed:** the Lightpad as key caps, and the edit of `SourceProcessor.cpp`.
 - **The App Store Connect entry for ATELIER Synth,** then which of its 23 sounds to keep.
 - **Three hardware trials** with a Lightpad and LUMI keys on a cable, a few minutes each ([docs/hardware-trials.md](docs/hardware-trials.md)).
