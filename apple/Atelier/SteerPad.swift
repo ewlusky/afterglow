@@ -109,7 +109,7 @@ private struct SteerHost: UIViewRepresentable {
 }
 
 final class SteerSurface: FingerSurface {
-  private let steer: GlowSteer
+  let steer: GlowSteer
   var ink: RGB {
     get { scene.ink }
     set {
