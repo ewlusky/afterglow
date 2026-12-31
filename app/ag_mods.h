@@ -86,7 +86,7 @@ int agp_arp_layer(int t, int l, int32_t *steps, uint32_t *hits, int32_t *tr, int
   int k = clampi(arp_hits(L->k, L->n, l, clampi(A->density, 0, 100)) + clampi(A->lhits[l], -32, 32), 0, L->n);
   int o = L->off + clampi(A->lturn[l], 0, 31);
   while (o >= L->n) o -= L->n;
-  *steps = L->n; *hits = eu_bits(L->n, k, o); *tr = is_kit(t) ? 0 : ALAYER_TR[l]; *len = L->len;
+  *steps = L->n; *hits = eu_bits(L->n, k, o); *tr = up_kit(t) ? 0 : ALAYER_TR[l]; *len = L->len;
   return *hits != 0;
 }
 
@@ -276,7 +276,7 @@ int agp_degree_chord(int t, int d, int32_t *root_pc, uint32_t *ivs)
 int agp_scr_chord(int t, int d, int cx, int32_t *note, uint32_t *ivs)
 {
   int iv[6], deg, cs = chord_scale();
-  if (is_kit(t) || d < 0 || d > 6) return 0;
+  if (up_kit(t) || d < 0 || d > 6) return 0;
   if (cs == AGP_CHROMATIC) cs = 0;                   /* (CHROMATIC: the major scale's degrees) */
   if (d >= SC_N[cs]) return 0;                       /* (WHOLE TONE has six) */
   int root = clamp_note(48 + 12 * agp_set.grid_oct + agp_set.key + SC_IV[cs][d] + 12 * oct_of(t));
@@ -290,7 +290,7 @@ int agp_strings(int t, int32_t *out, int max)
   do {                                               /* (the last chord heard, read whole: the audio writes it) */
     n0 = agp_st.ch_n; root = agp_st.ch_root; ivs = agp_st.ch_ivs; m = agp_st.ch_m;
   } while (n0 != agp_st.ch_n);
-  if (is_kit(t)) return 0;
+  if (up_kit(t)) return 0;
   if (root < 0 || m < 2) m = agp_scr_chord(t, 0, 2, &root, &ivs);
   for (int k = 0; k < m && k < 6; k++) pcs |= 1 << mod12(ivs_get(ivs, k));
   int base = 60 + 12 * agp_set.grid_oct + agp_set.key + 12 * oct_of(t);
@@ -372,6 +372,9 @@ typedef struct {
                                                         seconds (0: it is just played), and that chord's age (ag_note_on_from) */
   int32_t wait[CH_MAX];                              /* frames until note j starts */
   float vel, bend, press, slide;
+#ifdef AG_TWO
+  uint8_t two;                                       /* it plays the track's second sound */
+#endif
 #ifdef AG_QUADS
   uint8_t hole, plain;                               /* (ag_style.h) bit j: note j is none; note j slides in from nowhere */
   float nv[CH_MAX];                                  /* how hard note j starts */
@@ -398,6 +401,12 @@ static void st_reset(void);
 #define MT_FROM(m, j) ((m)->slide_in > 0)
 #endif
 static mtouch MT[AG_TOUCH];
+#ifdef AG_TWO
+#define MT_TWO(m) ((m)->two)
+#else
+#define MT_TWO(m) 0
+#endif
+static int tn_two(int s) { return MT[s].mode != MD_FREE && MT_TWO(&MT[s]); }
 static uint32_t ch_id(int s, int j) { return 0x100u + ((uint32_t)s << 3) + (uint32_t)j; }
 static void ex_apply(uint32_t id, int k, float v)    /* k: 0 bend, 1 press, 2 slide */
 {
@@ -456,15 +465,21 @@ static void chord_let_go(int s) { for (int t = 0; t < AG_TRACKS; t++) for (int i
 static void chord_note(int s, int j)                 /* note j of touch s's chord starts */
 {
   mtouch *m = &MT[s];
+  ag_note_two(MT_TWO(m));
   if (MT_FROM(m, j)) ag_note_on_from(ch_id(s, j), m->track, m->note[j], MT_VEL(m, j), m->from[j], m->slide_in, m->before);
   else ag_note_on(ch_id(s, j), m->track, m->note[j], MT_VEL(m, j));
+  ag_note_two(0);
   m->started |= (uint8_t)(1u << j);
 }
 
 /* ---- the arp ----------------------------------------------------------------------------------------------------- */
 #define AH_N 24                                      /* notes an arp holds */
 #define AL_N (AH_N * 4)                              /* and with its octaves */
-typedef struct { int8_t note; uint8_t s, up; uint32_t ord; float vel; } aheld;   /* up: its touch let go (latched) */
+typedef struct { int8_t note; uint8_t s, up; uint32_t ord; float vel;
+#ifdef AG_TWO
+  uint8_t two;                                       /* its touch played the second sound */
+#endif
+} aheld;   /* up: its touch let go (latched) */
 typedef struct {
   aheld h[AH_N];
   int n, run, first, was_on, was_latch;           /* first: its first step is played at the block's end (every key
@@ -475,6 +490,9 @@ typedef struct {
   uint8_t perm[AGA_LAYERS][AL_N]; int pn[AGA_LAYERS], pi[AGA_LAYERS];         /* PERMUTE's order this time round */
   uint32_t cur[AGA_LAYERS]; int cur_src[AGA_LAYERS]; int32_t off_left[AGA_LAYERS];   /* the layer's note, its touch, frames left */
   uint32_t cnt;
+#ifdef AG_TWO
+  uint8_t cur_two[AGA_LAYERS];                       /* the layer's note is the second sound's */
+#endif
 } atrack;
 static atrack AT[AG_TRACKS];
 static uint32_t ah_ord, ar_rng = 0x2545F491u;
@@ -494,7 +512,12 @@ static float ar_fpt(void)                            /* frames a tick */
   float tempo = ag_prm.tempo < 40.0f ? 40.0f : ag_prm.tempo > 240.0f ? 240.0f : ag_prm.tempo;
   return SR * 60.0f / ((float)AR_PPQ * tempo);
 }
-static int arp_octaves(int t) { return is_kit(t) ? 1 : clampi(agp_set.arp[t].octaves, 1, 4); }
+#ifdef AG_TWO
+static int arp_kit(int t) { return ag_sound_is_kit(tw_sound(t, AT[t].n ? AT[t].h[AT[t].n - 1].two : tw_up(t))); }   /* (what it holds, whichever is up) */
+#else
+#define arp_kit is_kit
+#endif
+static int arp_octaves(int t) { return arp_kit(t) ? 1 : clampi(agp_set.arp[t].octaves, 1, 4); }
 /* the notes it plays from, in order (by pitch, or as they came), each once, then again an octave up for each octave */
 static int arp_list(int t, int played, int8_t *out, uint8_t *src)
 {
@@ -590,7 +613,12 @@ static void arp_step(int t, int l)                   /* layer l of track t at a 
   const aheld *h = &a->h[src[i]];
   arp_note_off(a, l);
   uint32_t id = 0x400u + ((uint32_t)(t * 3 + l) << 4) + (a->cnt++ & 15u);
+#ifdef AG_TWO
+  tr = ag_sound_is_kit(tw_sound(t, h->two)) ? 0 : ALAYER_TR[l];
+  a->cur_two[l] = h->two; ag_note_two(h->two);
+#endif
   ag_note_on(id, t, clamp_note(notes[i] + tr), h->vel);
+  ag_note_two(0);
   if (!h->up && MT[h->s].mode == MD_ARP) ex_all(id, &MT[h->s]);
   a->cur[l] = id; a->cur_src[l] = h->up ? -1 : h->s;
   int gap = 1;                                       /* tied: held up to the layer's next hit, 99 % of the way */
@@ -656,6 +684,9 @@ static void arp_add(int t, int s, int note, float vel)
   if (a->n >= AH_N) { for (int i = 1; i < AH_N; i++) a->h[i - 1] = a->h[i]; a->n = AH_N - 1; }
   aheld *h = &a->h[a->n++];
   h->note = (int8_t)note; h->s = (uint8_t)s; h->up = 0; h->ord = ++ah_ord; h->vel = vel;
+#ifdef AG_TWO
+  h->two = MT[s].two;
+#endif
   agp_st.arp_held[t] = a->n;
   if (!a->run) arp_start(t);
 }
@@ -691,8 +722,11 @@ static void tn_on(int s, int t, int note, float vel, int src, int cx)
 {
   mtouch *m = &MT[s];
   int notes[CH_MAX], n = 1, iv[6], mm = 0, deg = -1;
-  int chords = src != SRC_DEMO && !is_kit(t) && (cx >= 2 || (!cx && agp_set.ch[t].on));
+  int chords = src != SRC_DEMO && !up_kit(t) && (cx >= 2 || (!cx && agp_set.ch[t].on));
   int arp = src != SRC_DEMO && cx != 1 && agp_set.arp[t].on;
+#ifdef AG_TWO
+  m->two = (uint8_t)tw_up(t);
+#endif
   m->track = (uint8_t)t; m->src = (uint8_t)src; m->root = (int16_t)note; m->vel = vel; m->cx = (uint8_t)cx;
   m->bend = m->press = m->slide = 0; m->n = 0; m->started = 0;
   notes[0] = note;
@@ -704,7 +738,7 @@ static void tn_on(int s, int t, int note, float vel, int src, int cx)
 #endif
   if (chords) n = chord_build(t, note, vel, cx, notes, iv, &mm, &deg);
 #ifdef AG_QUADS
-  if (chords && (arp || (n > 1 && !ag_sound_mono(ag_prm.tr[t].sound)))) { n = st_begin(s, src, n, notes, iv, &mm); st_tune(s, iv, mm); }
+  if (chords && (arp || (n > 1 && !ag_sound_mono(tw_sound(t, MT_TWO(m)))))) { n = st_begin(s, src, n, notes, iv, &mm); st_tune(s, iv, mm); }
 #endif
   if (arp) {
     m->mode = MD_ARP;
@@ -712,7 +746,7 @@ static void tn_on(int s, int t, int note, float vel, int src, int cx)
     if (chords) chord_said(t, note, iv, mm, deg, agp_set.ch[t].bass != 0);
     return;
   }
-  if (n > 1 && !ag_sound_mono(ag_prm.tr[t].sound)) { /* a chord: strummed, or all at once */
+  if (n > 1 && !ag_sound_mono(tw_sound(t, MT_TWO(m)))) { /* a chord: strummed, or all at once */
     int st = clampi(agp_set.ch[t].strum, -100, 100);
     float gap = (float)(st < 0 ? -st : st) * 0.01f * ((float)AGC_STRUM_MS * 0.001f) * SR;
     m->mode = MD_CHORD; m->n = (uint8_t)n; m->slide_in = chord_slide(s, t, notes, n, vel);
@@ -726,7 +760,9 @@ static void tn_on(int s, int t, int note, float vel, int src, int cx)
     return;
   }
   m->mode = MD_DIRECT;
+  ag_note_two(MT_TWO(m));
   ag_note_on(id_of(s), t, note, vel);
+  ag_note_two(0);
 }
 static void tn_off(int s, float lift)
 {
@@ -774,7 +810,14 @@ static void arp_switch(int t, int on)
     st_alone = m->alone;                             /* (a chord sent note by note, while the chords rested, stays those notes) */
     st_in = m->style;                                /* (a loop's chord keeps its style: the loop tells it only when it changes) */
 #endif
+#ifdef AG_TWO
+    const int tw_was = tw_in;
+    tw_in = m->two;                                  /* (it stays with its sound) */
+#endif
     sl_not = 1; tn_on(s, t, root, vel, src, cx); sl_not = 0;
+#ifdef AG_TWO
+    tw_in = tw_was;
+#endif
 #ifdef AG_QUADS
     st_in = st_alone = 0;
 #endif
@@ -869,11 +912,18 @@ static void mods_init(void)                          /* (power-on) no chord befo
 static void mods_track_off(int t)                    /* track t's sound changed: its touches are gone (latched notes stay) */
 {
   atrack *a = &AT[t & 3];
-  for (int l = 0; l < AGA_LAYERS; l++) { a->cur[l] = 0; a->cur_src[l] = -1; a->off_left[l] = 0; }   /* (ag_track_off lets them go) */
+  for (int l = 0; l < AGA_LAYERS; l++)
+#ifdef AG_TWO
+    if (a->cur_two[l] == (t >> 2 & 1))
+#endif
+    { a->cur[l] = 0; a->cur_src[l] = -1; a->off_left[l] = 0; }   /* (ag_track_off lets them go) */
   SL[t & 3][0].n = SL[t & 3][1].n = 0; SL[t & 3][0].held = SL[t & 3][1].held = 0;
   for (int s = 0; s < AG_TOUCH; s++) {
     mtouch *m = &MT[s];
     if (m->mode == MD_FREE || m->track != (t & 3)) continue;
+#ifdef AG_TWO
+    if (m->two != (t >> 2 & 1)) continue;            /* (t | 4: the second sound changed) */
+#endif
     if (m->mode == MD_ARP) arp_let_go(t & 3, s);
     m->mode = MD_FREE; m->n = 0; m->started = 0;
   }

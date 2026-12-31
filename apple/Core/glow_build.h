@@ -25,6 +25,9 @@
    copy of the engine that lays no loops never touches it */
 #define AG_LOOP_SLOTS
 #define LP_CHUNKS 4096
+/* each track can have a second sound beside its first, and the fingers play one of the two (ag_engine.h ag_note_two, glue.h
+   GS_TWO). A note stays with the one it began in. None until one is put there */
+#define AG_TWO
 /* the room can be dense from its first moment (ag_engine.c, glue.h GS_ROOM_DENSE): a switch, off until it is set */
 #define AG_ROOM_DENSE
 /* the picture for the screens tells where every track's arp is, not only the first one's (ipad/core/glue.c g_snap) */
