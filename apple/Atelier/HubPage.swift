@@ -148,8 +148,8 @@ struct HubPage: View {
     case .module(let id):
       guard let i = list.item(id), i.fitsPlace else { return false }
       if let chain = i.chain { desk.wear(chain, on: c) } else if let s = i.first(loved: desk.finds.loved) {
-        if desk.chains[p] != nil { desk.takeOut(p) }
-        desk.change { $0.put(SoundShelf.id(s.id), at: p) }
+        let id = SoundShelf.id(s.id)
+        if desk.chains[p] != nil { desk.replace(p, with: id) } else { desk.change { $0.put(id, at: p) } }
       }
       picked = id
     }
@@ -482,6 +482,9 @@ private struct RackNames: View {
         if let o = desk.chains[p] {
           Text((desk.effect(at: p)?.of.name ?? "Not here") + (o.off ? " off" : "")).font(.look(12)).foregroundColor(Ink.cream.color).lineLimit(1).minimumScaleFactor(0.65)
             .shadow(color: .black, radius: 2.5).opacity(o.off ? 0.65 : 1)
+            // (the light of everything runs down behind it)
+            .padding(.horizontal, row < GlowStage.tracks ? 0 : 6).padding(.vertical, row < GlowStage.tracks ? 0 : 2)
+            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Ink.ground.color.opacity(row < GlowStage.tracks ? 0 : 0.8)))
             .frame(width: max(20, b.w - 22), alignment: .leading).position(x: b.midX, y: b.foot - 18)
         }
       }
@@ -689,6 +692,10 @@ private struct HubDetail: View {
       }
       .accessibilityLabel("Other places for it")
     }
+    // (it was carried onto another one)
+    if let b = desk.chainBefore, b.chain == into, item.sounds.contains(where: { SoundShelf.id($0.id) == b.id }) {
+      Button { desk.unwear() } label: { Label("Put back what was there", systemImage: "arrow.uturn.backward") }.buttonStyle(RackButton())
+    }
     ScrollView {
       LazyVStack(spacing: 2) {
         ForEach(item.sounds(for: search)) { s in
@@ -716,6 +723,7 @@ private struct HubDetail: View {
       }
       .scrollIndicators(.hidden)
       .onAppear { if here { reader.scrollTo(now[desk.front], anchor: .center) } }
+      .onChange(of: desk.atSecond(desk.front)) { _, _ in if here { reader.scrollTo(now[desk.front], anchor: .center) } }
     }
     if here { TryPads(notes: desk.tryNotes(), ink: ink) { desk.tries($0, finger: $1, on: $2) }.frame(height: 48).onDisappear { desk.stopTrying() } }
   }

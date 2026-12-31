@@ -299,7 +299,7 @@ final class JamDesk: ObservableObject {
     return desk.band.shelf.drawn[t][letter]?.map { $0.level } ?? []
   }
   func name(_ t: Int, _ letter: Int) -> String {
-    guard let model = model, let stage = stage, let s = stage.jams.sound(t, in: letter, stage) else { return "" }
+    guard model != nil, let stage = stage, let s = stage.jams.sound(t, in: letter, stage) else { return "" }
     if !s.pack.isEmpty, let mine = desk?.mine(s.pack) { return mine.name }
     return Said.name(stage.engine.soundName(s.number))
   }

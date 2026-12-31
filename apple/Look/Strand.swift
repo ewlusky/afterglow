@@ -91,7 +91,7 @@ struct Strand {
     case .gate:
       return each { g in { x, t in
         let c = (x - t * 0.05) * 11
-        return c - floor(c) < 0.55 ? g(x, t) * 1.1 : 0
+        return c - floor(c) < 0.55 ? g(x, t) * 1.1 : g(x, t) * 0      // (nothing stays nothing)
       } }
     case .phase: return also(0.1, [Thread(alpha: 0.7, width: 1) { x, t in 0.42 * sin(x * 12 - t * 1.6) - f(x, t) * 0.8 }])
     case .cut:
@@ -102,6 +102,7 @@ struct Strand {
     case .bite:
       return each { g in { x, t in
         let y = max(-0.72, min(0.72, g(x, t) * 3.2)), s = x * 46
+        if g(x, t).isNaN { return .nan }        // (min and max would make a line of nothing)
         return y + (y < 0 ? -0.1 : 0.1) * (s - floor(s) - 0.5)
       } }
     case .gain:
