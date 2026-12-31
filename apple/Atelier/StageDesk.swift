@@ -138,6 +138,11 @@ final class StageDesk: ObservableObject {
     model?.stage?.useLetters()
     model?.wearSynthKnobs()
     if let model = model { jam.begin(model, self) }
+    if TouchLog.on, let model = model {
+      TouchLog.watching = [objectWillChange.sink { _ in TouchLog.say("desk publishes") }, model.objectWillChange.sink { _ in TouchLog.say("model publishes") },
+                           jam.objectWillChange.sink { _ in TouchLog.say("jam publishes") }, $line.sink { TouchLog.say("line \($0)") }, $dials.dropFirst().sink { _ in TouchLog.say("dials") },
+                           moves.objectWillChange.sink { _ in TouchLog.say("moves") }]
+    }
     model?.wear(chains)
     front = 1
     model?.choose(track: front)

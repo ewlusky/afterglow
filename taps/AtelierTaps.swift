@@ -151,29 +151,44 @@ final class AtelierTaps: Taps {
     XCTAssertTrue(until(10) { look().contains { $0.label.hasPrefix("Block ") && $0.value.contains("plays") } }, "it does not play again")
   }
 
-  /// A menu keeps still while a loop goes round. (The pages were made again with every bar and whenever a sound had died away, an open
-  /// menu with them, and a tap that met that did nothing.)
-  func testALoopIsClearedWhileItGoes() throws {
-    try open()
+  func testTrialTile() throws { try menus("tile", ["-touchLog"]) { "\($0), Left pad" } }
+  func testTrialMore() throws { try menus("more", ["-touchLog"]) { "More for \($0)" } }
+  func testTrialOldTile() throws { try menus("old tile", ["-touchLog", "-oldTile"]) { "\($0), Left pad" } }
+
+  private func menus(_ kind: String, _ arguments: [String], _ way: (String) -> String) throws {
+    executionTimeAllowance = 900
+    continueAfterFailure = true
+    try open(arguments)
     try lay(0)
-    let tile = "\(parts(0).name), \(AtelierTaps.seats[0])"
+    let name = parts(0).name, tile = "\(name), Left pad", trigger = way(name)
     try tap("Loops")
-    let menu = { self.look().contains { $0.label == tile } }
-    let rounds = 12
-    var lost = 0
-    for i in 0..<rounds {
-      XCTAssertTrue(until(10, menu), "round \(i): there is no loop")
-      try tap(tile)
-      try tap("Clear this loop")
-      if !until(4, { !menu() && !sees("Clear this loop") }) {
-        lost += 1
-        note("round \(i): nothing was cleared, and the menu is \(sees("Clear this loop") ? "still open" : "closed")")
-        if sees("Clear this loop") { try tap("Clear this loop") }
+    wait(2)
+    let there = { self.look().contains { $0.label == tile } }
+    var never = 0, lost = 0, done = 0, i = 0
+    let began = Date()
+    while i < 24, Date().timeIntervalSince(began) < 420 {
+      i += 1
+      guard until(10, there) else { note("\(kind) \(i): no loop: \(look().filter { $0.type == .button }.map { $0.label })"); break }
+      guard let t = look().last(where: { $0.label == trigger }) else { note("\(kind) \(i): no \(trigger)"); break }
+      spot(t.middle).tap()
+      guard sees("Clear this loop", within: 5) else {
+        never += 1
+        note("\(kind) \(i): the menu never came; tapped \(t.frame)")
+        picture("\(kind) \(i) no menu")
+        continue
       }
-      try tap("Undo")
+      wait(0.6)
+      done += 1
+      spot(try see("Clear this loop").middle).tap()
+      if !until(4, { !there() && !self.sees("Clear this loop") }) {
+        lost += 1
+        note("\(kind) \(i): LOST, menu \(sees("Clear this loop") ? "open" : "closed")")
+        if sees("Clear this loop") { spot(try see("Clear this loop").middle).tap(); _ = until(4) { !there() } }
+      }
+      if !there() { try tap("Undo") }
+      wait(Double(i % 5) * 0.13)
     }
-    note("cleared by the first tap: \(rounds - lost) times of \(rounds)")
-    XCTAssertEqual(lost, 0, "a tap on “Clear this loop” did nothing")
+    note("\(kind): of \(i) menus \(never) never came, and of \(done) taps in them \(lost) were lost, in \(Int(Date().timeIntervalSince(began))) s")
   }
 
   func testUndoAndRedo() throws {

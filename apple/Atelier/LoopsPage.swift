@@ -69,6 +69,7 @@ private struct LoopRowsPage: View {
   @State private var clearing = false
 
   var body: some View {
+    let _ = TouchLog.say("page made")
     let sets = model.picture.sets, parts = Parts.rows(sets), any = (0..<Parts.most).contains { Parts.any(sets, in: $0) }
     GeometryReader { geo in
       rows(LoopsLayout(width: Double(geo.size.width), height: height, parts: parts), sets, parts, any)
@@ -158,6 +159,9 @@ private struct LoopRowsPage: View {
     let offers = !empty && model.picture.recording < 0
     return Group {
       if offers {
+        if TouchLog.oldTile {
+          Menu { can(t, others: !l.tiles) } label: { words(t, l, many: many) }.buttonStyle(Dims()).accessibilityLabel("\(desk.names[t]), \(Seats.name(t))")
+        } else {
         // (the words count the bars: they lie over the menu and are not in it)
         Menu { can(t, others: !l.tiles) } label: { Color.clear.contentShape(Rectangle()) }
           .menuStyle(.button)
@@ -165,6 +169,7 @@ private struct LoopRowsPage: View {
           .accessibilityLabel("\(desk.names[t]), \(Seats.name(t))")
           .accessibilityHint("What can be done with this loop")
           .overlay { Moving(moves: desk.moves) { words(t, l, many: many).accessibilityElement(children: .ignore).accessibilityLabel(desk.states[t]) }.allowsHitTesting(false) }
+        }
       } else {
         Moving(moves: desk.moves) {
           Button { desk.record(t) } label: { words(t, l, many: many) }

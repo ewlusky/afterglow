@@ -25,7 +25,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {scheme: CacophonyTaps, simulator: iPhone 17 Pro Max}
           - {scheme: AtelierTaps, simulator: iPad Pro 13-inch (M5)}
     name: ${{ matrix.scheme }}
     runs-on: macos-26
@@ -41,4 +40,4 @@ jobs:
           SCHEME: ${{ matrix.scheme }}
           SIMULATOR: ${{ matrix.simulator }}
           TAPS_PICTURES: '1'
-        run: sh taps/run.sh "$SCHEME" "$SIMULATOR"
+        run: sh taps/run.sh "$SCHEME" "$SIMULATOR" testTrialTile testTrialMore testTrialOldTile

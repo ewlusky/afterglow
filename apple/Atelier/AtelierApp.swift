@@ -17,7 +17,7 @@ struct AtelierApp: App {
   @StateObject private var model = AtelierModel()
 
 #if DEBUG
-  init() { Posed.fresh("ATELIER_SHOT") }
+  init() { Posed.fresh("ATELIER_SHOT"); TouchLog.start() }
 #endif
 
   var body: some Scene {
@@ -516,6 +516,7 @@ final class AtelierModel: ObservableObject {
     let all = stage.picture()
     let still = all.still
     if still != picture {
+      if TouchLog.on { TouchLog.say("picture: " + TouchLog.differ(picture, still).joined(separator: "; ").prefix(500)) }
       picture = still
       fetchJams()
     }
