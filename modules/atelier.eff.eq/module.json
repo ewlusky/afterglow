@@ -3,7 +3,7 @@
   "kind": "effect",
   "family": "tone",
   "name": "EQ",
-  "version": 1,
+  "version": 2,
   "about": "A five-band stereo peaking equalizer with frequency, gain and Q for each band.",
   "tags": ["eq", "equalizer", "tone", "filter", "peaking"],
   "caps": { "abi": 1, "loadQ8": 16, "loadFrom": "guess" },

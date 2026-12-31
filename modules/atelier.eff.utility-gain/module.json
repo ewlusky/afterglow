@@ -3,7 +3,7 @@
   "kind": "effect",
   "family": "tone",
   "name": "Utility Gain",
-  "version": 1,
+  "version": 2,
   "about": "A clean gain, pan, width and channel routing effect.",
   "tags": ["gain", "pan", "width", "utility", "mix"],
   "caps": { "abi": 1, "loadQ8": 2, "loadFrom": "guess" },
