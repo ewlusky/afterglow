@@ -542,6 +542,8 @@ public final class GlowLibrary {
     public let bytes: Int
     /// What is in it is read.
     public let isOpen: Bool
+    /// Why it is not, though it was asked for.
+    public let why: String?
   }
   /// Every one of them, packs of recordings too, by name. Main thread.
   public private(set) var cards: [Card] = []
@@ -589,6 +591,9 @@ public final class GlowLibrary {
       }
     }
   }
+
+  /// How large one of the folder's zips is.
+  public func bytes(of file: String) -> Int { zips[file]?.size ?? 0 }
 
   /// A pack's picture as it lies in its zip. Any time, from the main thread; it is read on another.
   public func cover(_ id: String, done: @escaping (Data?) -> Void) {
@@ -809,13 +814,14 @@ public final class GlowLibrary {
           shelf.unread.append(Unread(id: zip.file, why: "Another file has the same pack, \(c.name), and that one is used."))
           continue
         }
+        var why: String?
         do {
           zip = try read.contains(c.id) ? zip.opened() : zip.closed()
         } catch {
-          shelf.unread.append(Unread(id: zip.file, why: GlowPackWords.unread(error.localizedDescription, head: Array("PK".utf8), size: zip.size)))
-          continue
+          why = GlowPackWords.unread(error.localizedDescription, head: Array("PK".utf8), size: zip.size)
+          shelf.unread.append(Unread(id: zip.file, why: why ?? ""))
         }
-        shelf.cards.append(Card(pack: c, file: zip.file, bytes: zip.size, isOpen: zip.scan != nil))
+        shelf.cards.append(Card(pack: c, file: zip.file, bytes: zip.size, isOpen: zip.scan != nil, why: why))
       }
       shelf.zips[zip.file] = zip
       let packs = zip.packs(), modules = zip.modules()
