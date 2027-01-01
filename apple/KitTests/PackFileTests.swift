@@ -55,6 +55,22 @@ final class PackFileTests: XCTestCase {
     XCTAssertEqual(GlowPackFile.read([], of: all), [])
   }
 
+  /// A sound heard by itself, before its pack is turned on: off to the side, on an engine of its own.
+  func testATasteOfASound() throws {
+    GlowEngine.spare.lock()
+    defer { GlowEngine.spare.unlock() }
+    let engine = try XCTUnwrap(GlowEngine(sampleRate: 48_000)), kit = try XCTUnwrap((0..<engine.builtinCount).first { engine.soundIsKit($0) })
+    for sound in [0, kit] {
+      let heard = engine.taste(of: sound), peak = heard.map { abs($0) }.max() ?? 0
+      XCTAssertEqual(Double(heard.count), 2 * 2.4 * 48_000, accuracy: 256)
+      XCTAssertGreaterThan(peak, 0.02, "sound \(sound)")
+      XCTAssertLessThanOrEqual(peak, 1)
+      let wav = GlowEngine.wav(heard, sampleRate: 48_000)
+      XCTAssertEqual(wav.count, 44 + heard.count * 2)
+      XCTAssertEqual(Array(wav.prefix(4)), Array("RIFF".utf8))
+    }
+  }
+
   func testASoundsPackByItsId() {
     let id = GlowPackFile.shelf + "low-end/Sub / One"
     XCTAssertEqual(GlowPackFile.pack(of: id + "\u{1F}module"), "low-end")
