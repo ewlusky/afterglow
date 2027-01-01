@@ -22,7 +22,8 @@ struct SoundsPage: View {
   /// The instrument's sound and its knobs as they were when this opened.
   @State private var before: TrackSettings?
   /// What the sounds are found by, and what one of them is.
-  private enum Known { case own(Afterglow.BuiltIn), mine(GlowPackSound) }
+  private enum Known { case own(BuiltIn), mine(GlowPackSound) }
+  private typealias Listed = SoundIndex<Known>.Entry
   @State private var index = SoundIndex<Known>()
 
   var body: some View {
@@ -156,11 +157,16 @@ struct SoundsPage: View {
   private var found: [FoundSound] {
     // (every sound there is, the app's own first)
     index.read(at: app.libraryAge) {
-      let said = Dictionary(app.picked.map { ($0.sound.id, "\($0.pick.shelf.rawValue) \($0.pick.engine) \($0.pick.tags.joined(separator: " "))") }, uniquingKeysWith: { a, _ in a })
-      return app.builtIns.map { SoundIndex.Entry(id: SoundShelf.own($0.name), name: Said.name($0.name), about: word($0.category), sound: .own($0)) }
-        + (app.synths + packs).flatMap { $0.sounds }.map { SoundIndex.Entry(id: SoundShelf.mine($0.id), name: $0.name, about: "\($0.pack) \(word($0.category)) \($0.tags) \(said[$0.id] ?? "")", sound: .mine($0)) }
+      let words = app.picked.map { ($0.sound.id, ([$0.pick.shelf.rawValue, $0.pick.engine] + $0.pick.tags).joined(separator: " ")) }
+      let said = Dictionary(words, uniquingKeysWith: { a, _ in a })
+      let own = app.builtIns.map { Listed(id: SoundShelf.own($0.name), name: Said.name($0.name), about: Shelf.own($0.name, category: $0.category).rawValue, sound: .own($0)) }
+      let others = (app.synths + packs).flatMap { $0.sounds }.map { s -> Listed in
+        let about = [s.pack, word(s.category), s.tags, said[s.id] ?? ""].joined(separator: " ")
+        return Listed(id: SoundShelf.mine(s.id), name: s.name, about: about, sound: .mine(s))
+      }
+      return own + others
     }
-    return (searching ? index.find(search) : index.of(kind == .loved ? desk.finds.loved : desk.finds.recent)).map { e in
+    return (searching ? index.find(search) : index.of(kind == .loved ? desk.finds.loved : desk.finds.recent)).map { e -> FoundSound in
       switch e.sound {
       case .own(let s): return FoundSound(id: e.id, name: e.name, about: e.about, key: .builtIn(s.id), kit: s.isKit) { pick(builtIn: s.id) }
       case .mine(let s): return FoundSound(id: e.id, name: e.name, about: e.about, key: .mine(s.id), kit: s.isKit, choose: { pick(mine: s) }, seen: { see(s) })
