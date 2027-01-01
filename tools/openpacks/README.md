@@ -121,6 +121,9 @@ packs without reading what is in them. The rest is as in any zip of ours. A samp
 manifest's folder; one that two or more play lies once, in a zip of kind `samples` whose id the packs name in `needs`. A sound that lacks a set
 or a wavetable is left out and named.
 
+`shape` is how one note of the sound goes, for its picture: seven rows from low to high, 40 numbers from 0 to 99 in each, over 2.4 seconds
+(struck at 0, let go at 1.5; a kit: kick, clap, hat and snare, 0.6 s apart). `--shapes shapes.json` puts them in: `{"the sound's id": rows}`.
+
 | in glowpack.json | |
 |---|---|
 | `glowpack` | 1: the format |
@@ -128,7 +131,7 @@ or a wavetable is left out and named.
 | `name`, `line`, `version`, `colours` | what a page shows; a higher version takes the place of a lower one |
 | `kind` | `sounds`, or `samples`: recordings that other packs share, never shown by itself |
 | `needs` | the ids of the `samples` packs it cannot do without |
-| `sounds` | in their order: `id` ("the pack's id/the sound's name"), `name`, `category`, `engine`, `tags`, `memory_mb`, `load` |
+| `sounds` | in their order: `id` ("the pack's id/the sound's name"), `name`, `category`, `engine`, `tags`, `memory_mb`, `load`, and if one likes `shape` |
 
 ## Who reads it
 

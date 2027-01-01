@@ -3,7 +3,7 @@ r"""ownpacks - packs of one's own out of a library's zips: a few picked sounds e
 is in it (tools/openpacks/README.md, "Packs of one's own").
 SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky).
 
-  python3 ownpacks.py ROSTER PACKS ZIPS OUT [--covers FOLDER] [--only ID ...]
+  python3 ownpacks.py ROSTER PACKS ZIPS OUT [--covers FOLDER] [--shapes FILE] [--only ID ...]
   python3 ownpacks.py ROSTER PACKS ZIPS --check       what would go where, and what is wrong: nothing is written
 
 ROSTER  a .csv of the picked sounds: zip, name (or id, as the app's reader gives it), pack, category, engine, tags, memory_mb, load; and
@@ -134,7 +134,7 @@ def plan(lib, roster, packs, say):
         if not p['sounds']: say('pack %s has no sounds' % p['id'])
     return P, S
 
-def write(lib, path, p, cover):
+def write(lib, path, p, cover, shapes={}):
     part = path + '.part'; used = set()
     def place(top, name, end=''):
         """a path under `top` that nothing has yet: NAME, or NAME 2"""
@@ -154,8 +154,9 @@ def write(lib, path, p, cover):
             for k in ('memory_mb', 'load'):
                 try: s[k] = float(row[k])
                 except (KeyError, ValueError): pass
+            if s['id'] in shapes: s['shape'] = shapes[s['id']]
             say['sounds'].append(s)
-        put('glowpack.json', json.dumps(say, ensure_ascii=False, indent=1).encode(), True)
+        put('glowpack.json', json.dumps(say, ensure_ascii=False, indent=None if shapes else 1).encode(), True)
         if cover: put('cover.jpg', cover, True)
         presets = [x for x in sounds if x[3][0] == 'preset']; lines = []
         for n, (_, name, _, at, _, _) in enumerate(presets):
@@ -192,9 +193,10 @@ def write(lib, path, p, cover):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('roster'); ap.add_argument('packs'); ap.add_argument('zips'); ap.add_argument('out', nargs='?'); ap.add_argument('--covers'); ap.add_argument('--only', action='append'); ap.add_argument('--check', action='store_true')
+    ap.add_argument('roster'); ap.add_argument('packs'); ap.add_argument('zips'); ap.add_argument('out', nargs='?'); ap.add_argument('--covers'); ap.add_argument('--shapes'); ap.add_argument('--only', action='append'); ap.add_argument('--check', action='store_true')
     a = ap.parse_args(); wrong = []
     if not a.check and not a.out: ap.error('where to? (or --check)')
+    shapes = json.load(open(a.shapes, encoding='utf-8')) if a.shapes else {}
     lib = Library(a.zips); P, S = plan(lib, rows(a.roster), rows(a.packs), wrong.append); covers = {}
     for p in P.values():
         f = p['row'].get('cover'); at = os.path.join(a.covers or os.path.dirname(os.path.abspath(a.packs)), f) if f else None
@@ -209,6 +211,6 @@ def main():
     os.makedirs(a.out, exist_ok=True)
     for p in list(P.values()) + list(S.values()):
         if a.only and p['id'] not in a.only or 'sounds' in p and not p['sounds']: continue
-        path = os.path.join(a.out, clean(p['row']['name'] if 'row' in p and p['row'].get('name') else p['id']) + '.zip'); write(lib, path, p, covers.get(p['id'])); print('%s: %.1f MB' % (os.path.basename(path), os.path.getsize(path) / 1e6), flush=True)
+        path = os.path.join(a.out, clean(p['row']['name'] if 'row' in p and p['row'].get('name') else p['id']) + '.zip'); write(lib, path, p, covers.get(p['id']), shapes); print('%s: %.1f MB' % (os.path.basename(path), os.path.getsize(path) / 1e6), flush=True)
 
 if __name__ == '__main__': main()

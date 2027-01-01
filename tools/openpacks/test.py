@@ -143,7 +143,7 @@ def own_packs(t, run, zips):
         + row(B, 'One Of Before', 'two', 'Keys', 'Equator') + row(C[:-4], 'Kit', 'two', 'Drums', 'Kit') + row(B, 'Lost', 'two', 'Keys', 'Equator2') + row(B, 'Nobody', 'two', 'Keys', 'Equator2') + row(A, 'Both', 'two', 'Kazoo', 'Equator2') + row(A, 'Both', '', 'Pads', 'Equator2'))
     args = [os.path.join(HERE, 'ownpacks.py'), os.path.join(d, 'roster.csv'), os.path.join(d, 'packs.csv'), os.path.dirname(zips[0])]
     r = run(*args, '--check'); ok(r.returncode == 0 and not os.path.exists(out) and all(x in r.stdout for x in ('No Id', 'pack two: its colours', 'Lost: left out, nobody has 1', 'Nobody: it is not in that zip', "no category 'Kazoo'", 'its cover is 900 x 1024')), "own packs: what is wrong with a list is said " + r.stdout + r.stderr[-400:])
-    r = run(*args, out); made = sorted(os.listdir(out)) if r.returncode == 0 else []
+    put(os.path.join(d, 'shapes.json'), json.dumps({'one/Choir': [[7] * 40] * 7}).encode()); r = run(*args, out, '--shapes', os.path.join(d, 'shapes.json')); made = sorted(os.listdir(out)) if r.returncode == 0 else []
     shared = 'shared-' + re.sub('[^a-z0-9]+', '-', B[:-4].lower()).strip('-')
     ok(made == sorted(['First & Last.zip', 'Second.zip', shared + '.zip']), 'a zip a pack, and one for the sets that two of them play: ' + ', '.join(made) + r.stderr[-400:])
     if len(made) != 3: return
@@ -152,6 +152,7 @@ def own_packs(t, run, zips):
     ok((one['id'], one['name'], one['line'], one['version'], one['kind'], one['needs'], one['cover']) == ('one', 'First & Last', 'Low, and lower', 2, 'sounds', [shared], 'cover.jpg') and both['kind'] == 'samples' and not both['sounds'] and two['needs'] == [shared], 'and says what the pack is and needs')
     ok([(s['id'], s['category'], s['engine'], s['tags'], s['memory_mb']) for s in one['sounds']] == [('one/Both', 'Pads', 'Equator2', ['warm', 'low'], 12), ('one/Old Friend', 'Bass', 'Equator2', ['warm', 'low'], 12), ('one/Choir', 'Voices', 'Samples', ['warm', 'low'], 12)], 'its sounds in their order, by the names they get')
     ids = {n: dict(l.split(' ', 1) for l in f.read('glowsets.txt').decode().split('\n') if l) if 'glowsets.txt' in f.namelist() else {} for n, f in z.items()}; have = lambda n: {**ids[n], **ids[shared + '.zip']}
+    ok([s.get('shape') for s in one['sounds']] == [None, None, [[7] * 40] * 7], 'and the picture of the one that has one')
     ok(ID['Hall'] in ids[shared + '.zip'] and ID['Hall'] not in ids['First & Last.zip'] and not ids['Second.zip'] and ID['Low'] in ids['First & Last.zip'], 'a set of two packs lies in the shared one alone, a set of one pack with it')
     asked = {n: [i.lower() for p in f.namelist() if p.endswith('.equatorpreset') for i, _ in op.asks(f.read(p).decode())[1]] for n, f in z.items()}
     ok(all(i in have(n) for n in z for i in asked[n]) and sum(map(len, asked.values())) == 4, 'every set that a preset plays is in its pack or in the one it needs')
