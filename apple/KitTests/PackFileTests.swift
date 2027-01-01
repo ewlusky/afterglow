@@ -1,0 +1,65 @@
+// GlowKit's tests – what a pack of one's own says of itself (GlowPackFile.swift): that it is read, that nothing in it is believed
+// unchecked, and which packs are read for those that are wanted. Needs nothing of Apple's: it runs on Linux too (linux.sh). The
+// zips themselves: LibraryTests.
+// SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
+
+import XCTest
+import GlowKit
+
+final class PackFileTests: XCTestCase {
+  private func file(_ json: String) throws -> GlowPackFile { try GlowPackFile(Data(json.utf8)) }
+
+  func testWhatItSays() throws {
+    let row = "[" + Array(repeating: "50", count: 39).joined(separator: ",") + ",120]", seven = "[" + Array(repeating: row, count: 7).joined(separator: ",") + "]"
+    let p = try file("""
+      {"glowpack": 1, "id": "low-end", "name": " Low End ", "line": "Basses", "version": 3, "kind": "sounds", "colours": ["#FF8800", "#102030"], "cover": "cover.jpg",
+       "needs": ["shared-1", "low-end", "../x"], "more": {"later": true}, "sounds": [
+        {"id": "low-end/Sub One", "name": "Sub One", "category": "Bass", "engine": "Equator2", "tags": ["warm"], "memory_mb": 12.5, "load": 0.2, "shape": \(seven)},
+        {"id": "low-end/Two", "shape": [[1, 2]]}, {"id": "low-end/two"}, {"id": "another/Three"}, {"id": "low-end/"}, {"name": "Four"}]}
+      """)
+    XCTAssertEqual([p.id, p.name, p.line, p.cover ?? ""], ["low-end", "Low End", "Basses", "cover.jpg"])
+    XCTAssertEqual(p.version, 3)
+    XCTAssertFalse(p.isSamples)
+    XCTAssertEqual(p.colours, [0xFF8800, 0x102030])
+    XCTAssertEqual(p.needs, ["shared-1"], "itself, and what is no id, are left out")
+    XCTAssertEqual(p.sounds.map { $0.id }, ["low-end/Sub One", "low-end/Two"], "one of each, and only its own")
+    XCTAssertEqual(p.sounds.map { $0.name }, ["Sub One", "Two"], "a sound without a name has its id's")
+    XCTAssertEqual(p.sounds[0].shape?.count, 7)
+    XCTAssertEqual(p.sounds[0].shape?[0].suffix(2), [50, 99])
+    XCTAssertNil(p.sounds[1].shape, "a picture that is not whole is none")
+  }
+
+  func testWhatItLeavesOut() throws {
+    let p = try file(#"{"glowpack": 1, "id": "a1", "colours": ["red"]}"#)
+    XCTAssertEqual([p.name, p.line], ["a1", ""])
+    XCTAssertEqual(p.colours.count, 2)
+    XCTAssertNil(p.cover)
+    XCTAssertTrue(p.sounds.isEmpty)
+    XCTAssertLessThanOrEqual(try file(#"{"glowpack": 1, "id": "a", "name": "\#(String(repeating: "long ", count: 30))"}"#).name.count, 40)
+    XCTAssertTrue(try file(#"{"glowpack": 1, "id": "s", "kind": "samples", "sounds": [{"id": "s/x"}]}"#).sounds.isEmpty, "recordings are nothing to choose from")
+  }
+
+  func testWhatIsNone() {
+    for (json, said) in [("not json", "does not read"), (#"{"id": "a"}"#, "does not read"), (#"{"glowpack": 2, "id": "a"}"#, "newer version"), (#"{"glowpack": 1}"#, "no id"), (#"{"glowpack": 1, "id": "A b"}"#, "no id"), (#"{"glowpack": 1, "id": "../up"}"#, "no id")] {
+      XCTAssertThrowsError(try file(json), json) { XCTAssertTrue($0.localizedDescription.contains(said), "\(json): \($0.localizedDescription)") }
+    }
+  }
+
+  func testWhatIsReadWithIt() throws {
+    func pack(_ id: String, _ needs: [String]) throws -> GlowPackFile {
+      try GlowPackFile(try JSONSerialization.data(withJSONObject: ["glowpack": 1, "id": id, "needs": needs] as [String: Any]))
+    }
+    let all = [try pack("a", ["s1"]), try pack("b", ["s1", "s2"]), try pack("s1", ["s2"]), try pack("s2", ["s1"]), try pack("c", ["gone"])]
+    XCTAssertEqual(GlowPackFile.read(["a"], of: all), ["a", "s1", "s2"], "and what that needs, though they need each other")
+    XCTAssertEqual(GlowPackFile.read(["c", "nobody"], of: all), ["c"], "only what is there")
+    XCTAssertEqual(GlowPackFile.read([], of: all), [])
+  }
+
+  func testASoundsPackByItsId() {
+    let id = GlowPackFile.shelf + "low-end/Sub / One"
+    XCTAssertEqual(GlowPackFile.pack(of: id + "\u{1F}module"), "low-end")
+    XCTAssertEqual(GlowPackFile.sound(in: id + "\u{1F}module"), "Sub / One")
+    XCTAssertNil(GlowPackFile.pack(of: "Plain.zip/Pack/Sound"))
+    XCTAssertEqual(GlowPackFile.sound(in: "Plain.zip/Pack/Sound"), "Sound")
+  }
+}

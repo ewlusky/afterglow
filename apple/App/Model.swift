@@ -785,7 +785,7 @@ final class Afterglow: ObservableObject {
         self.wearShape(t)
         self.readLook(t)
         if t == self.song.selected { self.readGrid() }
-        if !quiet { self.say("\(s.name) could not load: \(error.localizedDescription)") }
+        if !quiet { self.say("\(s.name) could not load. \(s.says(error))") }
       }
     }
   }

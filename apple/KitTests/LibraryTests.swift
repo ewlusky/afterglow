@@ -95,7 +95,7 @@ final class LibraryTests: XCTestCase {
     XCTAssertEqual(library.packs.filter { $0.file == "Odd.zip" }.count, 3, "one zip may hold several packs")
 
     XCTAssertEqual(library.unread.map { $0.id }.sorted(), ["Not A Zip.zip", "Nothing.zip"], "what is no zip, and a zip with nothing to play")
-    XCTAssertTrue(library.unread.allSatisfy { !$0.why.isEmpty }, "each says why")
+    XCTAssertEqual(library.unread.map { $0.why }, ["It is not a zip, or not the first part of one. If the pack came in several files, put them together on a computer first.", "There is no sound in it that can be played here."], "each says what to do")
 
     // a zip taken out of the folder: its packs go with it
     try library.remove(file: "Odd.zip")
@@ -131,7 +131,7 @@ final class LibraryTests: XCTestCase {
     wait(for: [added], timeout: 30)
     XCTAssertEqual(library.packs.map { $0.name }.sorted(), ["Loose Sfz", "Test Pack"])
     XCTAssertEqual(problems.count, 1, "the zip that is cut short is said to be: \(problems)")
-    XCTAssertTrue(problems.first?.hasPrefix("Cut Short.zip: ") ?? false)
+    XCTAssertEqual(problems.first, "Cut Short.zip: Part of it is missing. Copy or download it again. If the pack came in several files, put them together on a computer first.")
   }
 
   func testAPacksSoundsPlayThroughTheUnit() throws {
@@ -260,6 +260,74 @@ final class LibraryTests: XCTestCase {
     XCTAssertEqual(next.bytes, own.bytes, "a set of the first pack, played by a preset of the second")
     XCTAssertEqual(next.samples, 4)
     XCTAssertTrue(try sound(library, "First Pack", "Grain").isTropic, "what is not only samples is a sound for TROPIC")
+  }
+
+  /// A pack of one's own is shown by what it says of itself and read when it is turned on, with the recordings it needs.
+  func testPacksOfOnesOwnAreReadWhenTheyAreTurnedOn() throws {
+    let library = try self.library(["Test Pack.zip"])
+    library.wanted = []
+    let deep = library.folder.appendingPathComponent("My packs"), from = try madeUp()
+    try FileManager.default.createDirectory(at: deep, withIntermediateDirectories: true)
+    for name in ["Own Pack.zip", "Own Samples.zip"] { try FileManager.default.copyItem(at: from.appendingPathComponent(name), to: deep.appendingPathComponent(name)) }
+    library.reload()
+    XCTAssertEqual(library.cards.map { $0.pack.id }, ["mine", "shared"], "a folder in the folder is looked into")
+    XCTAssertEqual(library.cards.map { $0.isOpen }, [false, false])
+    XCTAssertEqual(library.cards[0].pack.sounds.map { $0.name }, ["Far Away", "Wave", "Gone"])
+    XCTAssertEqual(library.packs.map { $0.name }, ["Test Pack"], "a plain zip is always read")
+    XCTAssertTrue(library.unread.isEmpty)
+    let far = GlowPackFile.shelf + "mine/Far"
+    XCTAssertNil(library.sound(far))
+
+    // its picture, and one of its sounds, while it is off
+    let seen = expectation(description: "the picture"), lent = expectation(description: "a sound of it"), none = expectation(description: "no such pack")
+    library.cover("mine") { data in
+      XCTAssertEqual(data.map { String(decoding: $0, as: UTF8.self) }, "a picture")
+      seen.fulfill()
+    }
+    library.lend("mine") { why in
+      XCTAssertNil(why)
+      lent.fulfill()
+    }
+    library.lend("nobody's") { why in
+      XCTAssertNotNil(why)
+      none.fulfill()
+    }
+    wait(for: [seen, lent, none], timeout: 30)
+    XCTAssertGreaterThan(try GlowLibrary.prepare(try XCTUnwrap(library.sound(far))).bytes, 80_000, "with the recordings of the pack it needs")
+    XCTAssertEqual(library.packs.count, 1, "it is not turned on by that")
+    library.reload()
+    XCTAssertNotNil(library.sound(far), "and stays, as long as its file does")
+
+    library.wanted = ["mine"]
+    library.reload()
+    XCTAssertEqual(library.cards.map { $0.isOpen }, [true, true], "what it needs is read with it")
+    let pack = try XCTUnwrap(library.packs.first { $0.name == "My Own" })
+    XCTAssertEqual(library.packs.count, 2, "recordings are no pack to look at")
+    XCTAssertEqual(pack.sounds.map { $0.id }, [far, GlowPackFile.shelf + "mine/Wave"], "in the pack's own order, whatever its file is called")
+    XCTAssertEqual(pack.sounds[0].name, "Far Away")
+    XCTAssertEqual(pack.skipped.map { $0.name }, ["Gone"])
+    XCTAssertGreaterThan(try GlowLibrary.prepare(pack.sounds[0]).bytes, 80_000)
+
+    library.wanted = []
+    library.reload()
+    XCTAssertEqual(library.packs.map { $0.name }, ["Test Pack"])
+    XCTAssertTrue(FileManager.default.fileExists(atPath: deep.appendingPathComponent("Own Pack.zip").path), "turned off is not taken away")
+    try library.remove(file: "Own Pack.zip")
+    XCTAssertFalse(FileManager.default.fileExists(atPath: deep.appendingPathComponent("Own Pack.zip").path))
+    XCTAssertEqual(library.cards.map { $0.pack.id }, ["shared"])
+
+    // added from anywhere: turned on
+    let added = expectation(description: "it is in")
+    library.add([from.appendingPathComponent("Own Pack.zip")]) { said in
+      XCTAssertEqual(said, [])
+      added.fulfill()
+    }
+    wait(for: [added], timeout: 30)
+    XCTAssertEqual(library.wanted, ["mine"])
+    XCTAssertNotNil(library.packs.first { $0.name == "My Own" })
+    library.wanted = nil
+    library.reload()
+    XCTAssertEqual(library.cards.map { $0.isOpen }, [true, true], "an app that has no page for it reads every one")
   }
 
   /// A module that is built in (modules/; a debug build has the example): its files read, each of its sounds in a slot and played.
