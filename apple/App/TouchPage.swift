@@ -18,6 +18,8 @@ struct TouchPage: View {
   /// Which measurement is awaited: an older one that comes late is not shown.
   @State private var asked = 0
   @State private var later: DispatchWorkItem?
+  /// Every knob of a synth (KnobsPage).
+  @State private var knobs = false
 
   var body: some View {
     let t = app.song.selected, look = app.looks[t], tr = app.song.tracks[t], ink = Ink.track(t)
@@ -54,6 +56,15 @@ struct TouchPage: View {
           }
           .padding(.horizontal, 20)
           .padding(.top, 14)
+          if app.synth(t) != nil {
+            Button {
+              desk.stopTrying()
+              knobs = true
+            } label: { Label("All \(app.knobs(t).reduce(0) { $0 + $1.knobs.count }) knobs", systemImage: "slider.horizontal.3") }
+              .buttonStyle(Chip(on: true, height: 48, round: 24))
+              .padding(.horizontal, 16)
+              .padding(.top, 14)
+          }
           Button { for i in 0..<3 { app.setMacro(t, i, 0.5) } } label: { Text("Back to how it was made") }
             .buttonStyle(Chip(height: 48, round: 24))
             .disabled(tr.macros.allSatisfy { abs($0 - 0.5) < 0.01 })
@@ -70,6 +81,9 @@ struct TouchPage: View {
     .onAppear {
       if look.isKit { hand = .strike }
       measure()
+      #if DEBUG
+      if Shots.asked == "knobs" { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { knobs = true } }
+      #endif
     }
     // (a Lightpad's side button takes the next instrument, also while this is open)
     .onChange(of: StripSurface.key(app, t)) { _, _ in
@@ -89,6 +103,7 @@ struct TouchPage: View {
       DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: w)
     }
     .onDisappear { desk.stopTrying() }
+    .fullScreenCover(isPresented: $knobs) { KnobsPage().environmentObject(app).environmentObject(desk) }
   }
 
   /// What the picture shows, in words.

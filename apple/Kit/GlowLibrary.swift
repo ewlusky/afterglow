@@ -701,7 +701,7 @@ public final class GlowLibrary {
   /// A file of a module that is built in: "art/back.png".
   public static func file(of module: String, _ name: String) -> URL? { Bundle.main.resourceURL?.appendingPathComponent("modules/" + module + "/" + name) }
 
-  /// The instruments and effects built into this app, each with its sounds as a pack has them. (Cacophony has none.)
+  /// The instruments and effects built into this app, each with its sounds as a pack has them.
   public static let instruments: [GlowPack] = Bundle.main.resourceURL.map { instruments(in: $0.appendingPathComponent("modules", isDirectory: true)) } ?? []
   /// The ones whose files are in that folder.
   public static func instruments(in folder: URL) -> [GlowPack] {
