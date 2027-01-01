@@ -11,16 +11,11 @@ enum LoopLength {
   static let all = [0, 1, 2, 4, 8, 16]
 
   /// A loop of so many bars goes round together with a first loop of `first` bars (0: there is none). The engine's own rule
-  /// (app/ag_loops.h lp_fits): it has to go a whole number of times into eight times the first loop, or into twice, four or
-  /// eight times that, as long as the first would be no longer than eight bars.
+  /// (app/ag_loops.h lp_fits): it has to go a whole number of times into eight times the first loop, or into two to sixteen
+  /// times that. Every length there is does, beside any first loop.
   static func fits(_ bars: Int, first: Int) -> Bool {
     if bars == 0 || first <= 0 { return true }
-    var m = first
-    while m <= 8 {
-      if 8 * m % bars == 0 { return true }
-      m *= 2
-    }
-    return false
+    return [1, 2, 4, 8, 16].contains { 8 * first * $0 % bars == 0 }
   }
 
   /// Whether it can be chosen now. `laid`: the bar that is being recorded, from 1 (0: nothing is): what has gone by is no choice.

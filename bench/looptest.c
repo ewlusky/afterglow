@@ -874,6 +874,22 @@ int main(void)
     CHECK(b16 == 16 && r16 == 2 && r1 == 32 && !gone && agp_st.lp_sbars[1][0] == 16 && ons(0, blk, 1, 0, 0, 64) == 2,
           "16 bars beside 1: once in sixteen, and the same after undo and redo (%d bars, %d and %d notes)", b16, r16, r1);
     CLEAN();
+    /* a long loop beside a first one of 1, and gone: what comes after is as if it had never been there */
+    agp_post(PE_REC, 0, 1); blocks(1); key(7, 100); wait_beats(0.5); key(7, 0); CLOSE(0, 2);
+    agp_post(PE_SELECT, 1, 0); agp_post(PE_REC, 1, 16); blocks(1); key(14, 100); wait_beats(0.5); key(14, 0); CLOSE(1, 20);
+    const int m16 = agp_st.lp_m; agp_post(PE_STEP, 0, 0); blocks(2); const int mu = agp_st.lp_m;
+    agp_post(PE_REC, 1, 0); blocks(1); key(14, 100); wait_beats(0.5); key(14, 0); wait_beats(3.2); agp_post(PE_REC, 1, 0); CLOSE(1, 3);
+    CHECK(m16 == 1 && mu == 1 && agp_st.lp_sbars[1][0] == 1, "16 bars beside 1 leave the first loop's length what it was, and after undo a bar is a bar again (%d, %d, %d)", m16, mu, agp_st.lp_sbars[1][0]);
+    CLEAN();
+    /* sixteen beside three, begun in bar 11: both go round in time, far past where three alone would have turned */
+    agp_post(PE_REC, 0, 3); blocks(1); key(7, 100); wait_beats(0.5); key(7, 0); CLOSE(0, 4); wait_beats(4.0 * 7);
+    agp_post(PE_SELECT, 1, 0); agp_post(PE_REC, 1, 16); blocks(1); key(14, 100); wait_beats(0.5); key(14, 0); CLOSE(1, 20);
+    while (agp_st.tp_beat != 3) block();
+    nev = 0; wait_beats(4.0 * 96); int s3 = 1, s16 = 1; const int k3 = ons(0, blk, 0, 0, a0, 64), k16 = ons(0, blk, 1, 0, a1, 64);
+    for (int i = 1; i < k3; i++) if (fabs((a0[i] - a0[i - 1]) - 12 * beat_blocks()) > 1.5) s3 = 0;
+    for (int i = 1; i < k16; i++) if (fabs((a1[i] - a1[i - 1]) - 64 * beat_blocks()) > 1.5) s16 = 0;
+    CHECK(k3 == 32 && k16 == 6 && s3 && s16 && agp_st.lp_m == 3, "16 bars beside 3: over 96 bars 32 times and 6, always as far apart (%d, %d; %d)", k3, k16, agp_st.lp_m);
+    CLEAN();
     /* REC before its line: the nearest length, at once or on its bar */
     agp_post(PE_REC, 0, 8); blocks(1); key(7, 100); wait_beats(0.5); key(7, 0); wait_beats(6.7); agp_post(PE_REC, 0, 8); blocks(1);
     const int t2 = agp_st.lp_target; CLOSE(0, 9);

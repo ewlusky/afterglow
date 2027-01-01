@@ -31,10 +31,8 @@ final class LookTests: XCTestCase {
   /// The lengths that go round together with the loops there are (app/ag_loops.h lp_fits has the same rule).
   func testALoopsLength() throws {
     for n in LoopLength.all { XCTAssertTrue(LoopLength.fits(n, first: 0), "\(n) bars for the first one") }
-    for m in [1, 2, 4, 8] { for n in LoopLength.all { XCTAssertTrue(LoopLength.fits(n, first: m), "\(n) bars beside \(m)") } }
-    XCTAssertTrue(LoopLength.fits(4, first: 3))
-    XCTAssertTrue(LoopLength.fits(16, first: 3))
-    XCTAssertFalse(LoopLength.fits(16, first: 5), "5 bars would have to be counted as 10, and a first loop has 8 at most")
+    for m in 1...8 { for n in LoopLength.all { XCTAssertTrue(LoopLength.fits(n, first: m), "\(n) bars beside \(m)") } }
+    XCTAssertFalse(LoopLength.fits(3, first: 4), "3 bars never come round with 4")
     XCTAssertTrue(LoopLength.open(0, first: 5, laid: 7))
     XCTAssertFalse(LoopLength.open(2, first: 0, laid: 3), "its second bar has gone by")
     XCTAssertTrue(LoopLength.open(4, first: 0, laid: 4))
