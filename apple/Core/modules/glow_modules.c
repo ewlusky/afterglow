@@ -27,6 +27,7 @@ extern const agm_module agm_atelier_syn_knell;
 extern const agm_module agm_atelier_syn_larynx;
 extern const agm_module agm_atelier_syn_prism;
 extern const agm_module agm_atelier_syn_tine;
+extern const agm_module agm_atelier_syn_weft;
 static const agm_module *const ALL[] = {
   &agm_atelier_drum_chops,
   &agm_atelier_eff_aftertone,
@@ -55,6 +56,7 @@ static const agm_module *const ALL[] = {
   &agm_atelier_syn_larynx,
   &agm_atelier_syn_prism,
   &agm_atelier_syn_tine,
+  &agm_atelier_syn_weft,
   0 };   /* (0: the end) */
 int glow_agm_count(void) { return (int)(sizeof ALL / sizeof *ALL) - 1; }
 const agm_module *glow_agm_at(int i) { return i >= 0 && i < glow_agm_count() ? ALL[i] : 0; }
