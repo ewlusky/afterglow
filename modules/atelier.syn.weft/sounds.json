@@ -2,11 +2,11 @@
   "sounds": [
     {"name": "Warp and Weft", "family": "pad", "tags": ["warm"]},
     {"name": "Sleeping Choir", "family": "voice", "tags": ["choir", "slow"], "knobs": {"first": 0, "second": 2, "across": 0.55, "up": 0.2, "blend": 0.35, "hold": 1, "grain": 260, "tone": 0.45, "attack": 0.6, "release": 2.5, "drift": 0.4}},
-    {"name": "Bell Founder", "family": "pad", "tags": ["bells"], "knobs": {"first": 4, "second": 3, "across": 0.35, "up": 0.1, "blend": 0.3, "hold": 0.6, "grain": 300, "tone": 0.75, "attack": 0.02, "release": 2, "scatter": 0.1}},
+    {"name": "Bell Founder", "family": "pad", "tags": ["bells"], "knobs": {"first": 4, "second": 3, "across": 0.35, "up": 0.1, "blend": 0.42, "hold": 0.6, "grain": 300, "tone": 0.75, "attack": 0.02, "release": 2, "scatter": 0.1}},
     {"name": "Weather Map", "family": "texture", "tags": ["wind"], "knobs": {"first": 5, "second": 5, "across": 0.2, "up": 0.7, "hold": 0.9, "grain": 350, "scatter": 0.6, "drift": 0.8, "tone": 0.7, "attack": 0.8, "release": 3, "width": 1}},
     {"name": "Loose Ends", "family": "texture", "tags": ["grains"], "knobs": {"first": 7, "second": 1, "across": 0.7, "up": 0.9, "hold": 0.05, "grain": 45, "scatter": 0.9, "tone": 0.8, "width": 1, "drift": 0.5, "attack": 0.01}},
     {"name": "Loom", "family": "keys", "tags": ["rhythm"], "knobs": {"first": 6, "second": 2, "weave": 1, "hold": 0.5, "grain": 90, "across": 0.3, "up": 0.4, "tone": 0.55, "attack": 0.006, "release": 0.3, "scatter": 0.05}},
-    {"name": "Patch Bay", "family": "bass", "tags": ["electric"], "knobs": {"first": 6, "second": 1, "blend": 0.25, "across": 0.65, "up": 0.1, "hold": 0.9, "tone": 0.42, "attack": 0.008, "release": 0.25, "scatter": 0, "width": 0.15, "drift": 0, "grain": 110}},
+    {"name": "Patch Bay", "family": "bass", "tags": ["electric"], "knobs": {"first": 6, "second": 1, "blend": 0.4, "across": 0.65, "up": 0.1, "hold": 0.9, "tone": 0.42, "attack": 0.008, "release": 0.25, "scatter": 0, "width": 0.15, "drift": 0, "grain": 110}},
     {"name": "Organ Loft", "family": "keys", "tags": ["organ"], "knobs": {"first": 3, "second": 0, "blend": 0.2, "across": 0.5, "up": 0.8, "hold": 1, "grain": 140, "tone": 0.85, "attack": 0.02, "release": 0.35, "scatter": 0, "drift": 0, "tune2": 12}},
     {"name": "Rain on Strings", "family": "pad", "tags": ["rain"], "knobs": {"first": 7, "second": 7, "across": 0.25, "up": 0.6, "tune2": 12, "hold": 0.45, "grain": 220, "scatter": 0.5, "tone": 0.9, "release": 1.8, "width": 1, "attack": 0.03}},
     {"name": "Silk", "family": "lead", "tags": ["soft"], "knobs": {"first": 2, "second": 0, "blend": 0.6, "up": 0.72, "across": 0.8, "hold": 1, "grain": 90, "tone": 0.5, "scatter": 0.02, "drift": 0.1, "attack": 0.05, "release": 0.4, "width": 0.3}},

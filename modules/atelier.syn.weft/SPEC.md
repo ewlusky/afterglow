@@ -49,6 +49,8 @@ Each is 3.7 seconds long, and made by the module itself when it opens. Any of th
 - **The threads of partials** (Choir, Bowed, Glass, Pipes, Voltage) are single cycles of 56 partials at most, sixty along the thread, each fading into the next. Every
   partial's phase strays a little, so they are never quite still. Bells and Rain are struck resonances, Storm is filtered noise.
 - **The pieces** lie in a round window and start on a whole cycle beside the note's own, so those of a pitched thread lie exactly on each other and hold still without beating.
+- **A place in a thread** is counted from near the piece itself, and each thread has its own cycle, so low notes stay in tune to the end of a thread and a tuned thread holds still.
+  Where a high note would run out of thread, its pieces are shorter.
 - **High notes** read the same thread at a half, a quarter or an eighth of its rate, so nothing folds back.
 - **The loudness:** each note measures itself and divides by that, quickly when a piece comes and slowly when it goes, so that gaps stay gaps.
 - No recordings, no waves and no code from elsewhere. The vowels' numbers are published averages (Peterson and Barney, 1952). Chance is seeded per note.

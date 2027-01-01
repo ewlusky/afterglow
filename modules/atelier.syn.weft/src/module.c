@@ -221,7 +221,7 @@ static void aim(Me *m, Voice *v) {      /* once per 32 frames */
   if (fresh) { v->power = 0.10f; v->quickly = (int)(0.10f * rate / AGM_STEP); }
   for (int s = 0; s < 2; s++) { if (noise(&v->rng) > 1 - 2 * AGM_STEP / (0.9f * rate)) v->wander_to[s] = noise(&v->rng); v->wander[s] += (v->wander_to[s] - v->wander[s]) * walkf(0.8f, rate); }
   v->hz = clampf(440 * exp2f((v->key + v->bend_w - 69) * (1.0f / 12)), 8, 0.23f * rate);
-  const float oct = 6.3f * k[K_TONE] + 3.4f * (v->strike - 0.7f) + 2.0f * v->press_w;
+  const float oct = 6.3f * k[K_TONE] + 4.3f * (v->strike - 0.75f) + 2.0f * v->press_w;
   const float g = tanf(3.14159265f * clampf(170 * exp2f(oct) * powf(v->hz * (1.0f / 261.6f), 0.5f), 60, 0.42f * rate) / rate), a1 = 1 / (1 + g * (g + 1.1f));
   go(&v->a1, a1, fresh); go(&v->a2, g * a1, fresh); go(&v->a3, g * g * a1, fresh);
   const float amp = 0.17f + 0.83f * powf(v->strike, 1.4f);
