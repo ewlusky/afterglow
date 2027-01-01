@@ -638,24 +638,42 @@ final class LookTests: XCTestCase {
     XCTAssertEqual(made, 2)
   }
 
-  /// The list of picked sounds as a spreadsheet writes it, and the sounds it means.
-  func testThePickedSoundsAreReadAndFound() {
-    let text = "\u{FEFF}zip,id,name,category,engine,tags,memory_mb,load,why\r\n"
-      + "One.zip,One/Sub,Sub,Bass,Equator2,warm; deep,12,0.01,\"low, and \"\"round\"\"\"\r\n"
-      + "One.zip,,AIR,pad,Samples,,,,\r\nTwo.zip,Two/Bell,Bell,Mallets,Cypher2,,,,\"two\nlines\"\r\n"
-      + "One.zip,One/Odd,Odd,Kazoo,Equator2,,,,\r\n,,,,,,,,\r\nTwo.zip,Two/Gong,Gong,Mallets,Equator,,,,"
-    let r = Roster(text)
-    XCTAssertEqual(r.picks.map { $0.name }, ["Sub", "AIR", "Bell", "Gong"])
-    XCTAssertEqual(r.picks.map { $0.shelf }, [.bass, .pads, .mallets, .mallets])
-    XCTAssertEqual(r.picks[0].tags, ["warm", "deep"])
-    XCTAssertEqual(r.picks[0].engine, "Equator2")
-    XCTAssertEqual(r.left, 1)
-    let met = r.meet([(zip: "one.zip", id: "One/Sub", name: "Sub", sound: 1), (zip: "One.zip", id: "One/Air", name: "Air", sound: 2), (zip: "Three.zip", id: "Two/Bell", name: "Bell", sound: 3)])
-    XCTAssertEqual(met.here.map { $0.sound }, [1, 2])
-    XCTAssertEqual(met.waiting.map { $0.zip }, ["Two.zip"])
-    XCTAssertEqual(met.waiting.map { $0.sounds }, [2])
-    XCTAssertEqual(Roster("").picks, [])
-    XCTAssertEqual(Roster("no list at all").picks, [])
+  /// The packs as their page shows them: on, off, lent to the song, and what a player waits for.
+  func testThePacksOnTheirPage() throws {
+    func pack(_ json: String) throws -> GlowPackFile { try GlowPackFile(Data(json.utf8)) }
+    let low = try pack(#"{"glowpack":1,"id":"low-end","name":"Low End","line":"Basses","version":2,"colours":["#112233","#445566"],"cover":"cover.jpg","needs":["shared","gone"],"sounds":[{"id":"low-end/Sub","name":"Sub One","category":"Bass","engine":"Equator2","tags":["warm"]},{"id":"low-end/Odd","name":"Odd","category":"Kazoo"}]}"#)
+    let air = try pack(#"{"glowpack":1,"id":"air","name":"Air"}"#), shared = try pack(#"{"glowpack":1,"id":"shared","name":"Shared sets","kind":"samples"}"#)
+    var rack = PackRack()
+    rack.here = [PackRack.Here(pack: low, file: "Low End.zip", bytes: 9, isOpen: false, why: nil), PackRack.Here(pack: air, file: "Air.zip", bytes: 5, isOpen: true, why: nil),
+                 PackRack.Here(pack: shared, file: "s.zip", bytes: 7, isOpen: true, why: nil)]
+    rack.plain = [PackRack.Plain(file: "Old Pack.zip", bytes: 3, sounds: [])]
+    rack.on = ["air"]
+    rack.players = [nil, "/pack/low-end/Sub", "Old Pack.zip/Old/Bell", "/pack/low-end/Sub\u{1F}more"]
+    var cards = rack.cards
+    XCTAssertEqual(cards.map { $0.name }, ["Air", "Low End", "Old Pack"], "recordings are no pack to choose")
+    XCTAssertEqual(cards.map { $0.state }, [.on, .lent, .on])
+    XCTAssertEqual(cards.map { $0.players }, [[], [1, 3], [2]])
+    XCTAssertEqual(cards.map { $0.plain }, [false, false, true])
+    XCTAssertEqual(cards[1].needs, [PackNeed(id: "shared", name: "Shared sets", bytes: 7, here: true), PackNeed(id: "gone", name: "gone", bytes: 0, here: false)])
+    XCTAssertEqual(cards[1].sounds.map { $0.id }, ["/pack/low-end/Sub", "/pack/low-end/Odd"], "what is in it is known while it is off")
+    XCTAssertEqual(cards[1].sounds.map { $0.shelf }, [.bass, .textures])
+
+    rack.players = []
+    XCTAssertEqual(rack.cards[1].state, .off)
+    rack.moving = ["low-end"]
+    XCTAssertEqual(rack.cards[1].state, .loading)
+    rack.moving = []
+    rack.here[0] = PackRack.Here(pack: low, file: "Low End.zip", bytes: 9, isOpen: false, why: "Part of it is missing.")
+    rack.on = ["low-end"]
+    cards = rack.cards
+    XCTAssertEqual(cards[1].state, .cannot("Part of it is missing."))
+    XCTAssertEqual(cards[0].state, .off)
+
+    XCTAssertEqual(rack.line(of: "/pack/low-end/Sub\u{1F}more")?.name, "Sub One")
+    XCTAssertNil(rack.line(of: "Old Pack.zip/Old/Bell"))
+    XCTAssertEqual(rack.name(of: "/pack/low-end/Sub"), "Low End")
+    XCTAssertEqual(rack.name(of: "/pack/lost/Sub"), "lost")
+    XCTAssertEqual(rack.name(of: "Old Pack.zip/Old/Bell"), "Old Pack.zip")
   }
 
   func testEverySoundHasAShelf() {
@@ -666,14 +684,6 @@ final class LookTests: XCTestCase {
     XCTAssertEqual(Shelf.synth("atelier.syn.prism", category: 4), .pads)
     XCTAssertEqual(Shelf(said: " lead"), .leads)
     XCTAssertNil(Shelf(said: "Kazoo"))
-  }
-
-  func testAPacksSoundsStandByTheirKinds() {
-    let shelves = SoundKinds.shelves([("Sub 10", 2), ("Sub 9", 2), ("Air", 4), ("Bell", 0)], kind: { $0.1 }, name: { $0.0 })
-    XCTAssertEqual(shelves.map { $0.kind }, [0, 2, 4])
-    XCTAssertEqual(shelves[1].sounds.map { $0.0 }, ["Sub 9", "Sub 10"])
-    XCTAssertEqual(SoundKinds.colours([1, 2, 3], most: 24), [1, 2, 3])
-    XCTAssertEqual(SoundKinds.colours(Array(0..<100), most: 4), [0, 25, 50, 75])
   }
 
   /// The knobs every sound has: what does nothing on a sound is not there, one that only adds begins at nothing, and what stands as

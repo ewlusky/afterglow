@@ -33,15 +33,3 @@ final class SoundIndex<Sound> {
   func find(_ typed: String) -> [Entry] { ready.find(typed).map { all[$0] } }
   func of(_ ids: [String]) -> [Entry] { ids.compactMap { byId[$0] }.map { all[$0] } }
 }
-
-/// Many sounds on shelves, one for each kind they are of: in the engine's own order of kinds, each shelf by name.
-enum SoundKinds {
-  static func shelves<Sound>(_ sounds: [Sound], kind: (Sound) -> Int, name: (Sound) -> String) -> [(kind: Int, sounds: [Sound])] {
-    Dictionary(grouping: sounds, by: kind).sorted { $0.key < $1.key }.map { (kind: $0.key, sounds: $0.value.sorted { name($0).localizedStandardCompare(name($1)) == .orderedAscending }) }
-  }
-  /// A pack's own look: as many of its sounds' colours as there is room for, taken evenly from all of them.
-  static func colours(_ all: [UInt32], most: Int) -> [UInt32] {
-    guard all.count > most, most > 0 else { return all }
-    return (0..<most).map { all[$0 * all.count / most] }
-  }
-}

@@ -1,7 +1,7 @@
 // AFTERGLOW for the iPhone – every sound for the instrument in front, each by its picture: a touch puts it on, a few
 // pads try it, closing keeps it, and "Put back" brings the one before. Mine: the person's own packs, with a
-// way to add more and to take one out: pack by pack, and a pack's sounds by their kinds. The synths that are built in stand among the rest, each sound under its kind, and by
-// themselves under Synths.
+// way to add more, to turn one on or off and to take one out (PacksView.swift). The synths that are built in stand among the rest, each
+// sound under its kind, and by themselves under Synths.
 // SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
 
 import SwiftUI
@@ -18,7 +18,7 @@ struct SoundsPage: View {
   @State private var pack = ""
   @State private var search = ""
   @State private var adding = false
-  @State private var removing: GlowPack?
+  @State private var removing: PackCard?
   /// The instrument's sound and its knobs as they were when this opened.
   @State private var before: TrackSettings?
   /// What the sounds are found by, and what one of them is.
@@ -50,7 +50,7 @@ struct SoundsPage: View {
           #endif
           if let id = app.song.tracks[t].mine.map({ GlowPackSound.base(of: $0) }) {
             kind = GlowPackSound.isInstrument(id) ? .synths : .mine
-            pack = app.packs.first { $0.sounds.contains { $0.id == id } }?.id ?? ""
+            pack = app.cards.first { $0.sounds.contains { $0.id == id } }?.id ?? ""
             DispatchQueue.main.async { reader.scrollTo(id, anchor: .center) }
           } else {
             reader.scrollTo(app.song.tracks[t].sound, anchor: .center)
@@ -68,14 +68,15 @@ struct SoundsPage: View {
     }
     .confirmationDialog("Remove this pack?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible) {
       Button("Remove", role: .destructive) {
-        if let p = removing { app.remove(p) }
+        if let p = removing { app.remove(pack: p.id) }
         removing = nil
         pack = ""
       }
     } message: {
-      Text("\(removing?.file ?? "") leaves \(Brand.name)’s folder on this device, with every pack in it. An instrument that plays one of its sounds goes back to its own.")
+      Text("\(removing?.file ?? "") leaves \(Brand.name)’s folder on this device. An instrument that plays one of its sounds gets a built-in one.")
     }
     .onDisappear {
+      app.hush()
       desk.stopTrying()
       desk.shelve { $0.stayed(with: ref(app.song.selected)) }
     }
@@ -157,11 +158,9 @@ struct SoundsPage: View {
   private var found: [FoundSound] {
     // (every sound there is, the app's own first)
     index.read(at: app.libraryAge) {
-      let words = app.picked.map { ($0.sound.id, ([$0.pick.shelf.rawValue, $0.pick.engine] + $0.pick.tags).joined(separator: " ")) }
-      let said = Dictionary(words, uniquingKeysWith: { a, _ in a })
       let own = app.builtIns.map { Listed(id: SoundShelf.own($0.name), name: Said.name($0.name), about: Shelf.own($0.name, category: $0.category).rawValue, sound: .own($0)) }
       let others = (app.synths + packs).flatMap { $0.sounds }.map { s -> Listed in
-        let about = [s.pack, word(s.category), s.tags, said[s.id] ?? ""].joined(separator: " ")
+        let line = app.lines[s.id], about = [s.pack, line?.shelf.rawValue ?? word(s.category), s.tags, line?.engine ?? ""].joined(separator: " ")
         return Listed(id: SoundShelf.mine(s.id), name: s.name, about: about, sound: .mine(s))
       }
       return own + others
@@ -184,10 +183,10 @@ struct SoundsPage: View {
     guard c >= 0, c < app.categories.count else { return "" }
     return SoundsPage.words[app.categories[c]] ?? Said.name(app.categories[c])
   }
-  /// What stands on a shelf: the built-in sounds, the synths', then the ones picked out of a person's packs in their list's order.
+  /// What stands on a shelf: the built-in sounds, the synths', then those of the packs that are on, in each pack's order.
   private func own(_ s: Shelf) -> [BuiltIn] { app.builtIns.filter { Shelf.own($0.name, category: $0.category) == s } }
   private func made(_ s: Shelf) -> [GlowPackSound] {
-    app.synths.flatMap { $0.sounds }.filter { Shelf.synth($0.instrument?.of.id ?? "", category: $0.category) == s } + app.picked.filter { $0.pick.shelf == s }.map { $0.sound }
+    app.synths.flatMap { $0.sounds }.filter { Shelf.synth($0.instrument?.of.id ?? "", category: $0.category) == s } + (app.shelved[s] ?? [])
   }
   private var used: [Shelf] { Shelf.allCases.filter { !own($0).isEmpty || !made($0).isEmpty } }
 
@@ -233,9 +232,9 @@ struct SoundsPage: View {
         } header: {
           if kind == .all { title(c.rawValue) }
         }
-        // (one shelf asked for, and nothing picked: the person's own sounds of that kind, pack by pack)
-        if kind != .all, app.picked.isEmpty {
-          ForEach(packs) { p in
+        // (one shelf asked for: the sounds of that kind of the plain zips too, pack by pack. There may be thousands)
+        if kind != .all {
+          ForEach(packs.filter { !$0.id.hasPrefix(GlowPackFile.shelf) }) { p in
             let of = p.sounds.filter { Shelf(category: $0.category) == c }
             if !of.isEmpty { Section { ForEach(of) { s in tile(s) } } header: { title(p.name) } }
           }
@@ -290,10 +289,10 @@ struct SoundsPage: View {
   }
 
   private var mine: some View {
-    let all = packs, one = all.count == 1 ? all.first : all.first { $0.id == pack }, t = app.song.selected
+    let all = app.cards, one = all.first { $0.id == pack }, t = app.song.selected
     return VStack(alignment: .leading, spacing: 8) {
       HStack(spacing: 8) {
-        if one != nil, all.count > 1 {
+        if one != nil {
           Button { pack = "" } label: { Label("All packs", systemImage: "chevron.left") }.buttonStyle(Chip(size: 14.5, wide: false, round: 22, padding: 14)).fixedSize()
         }
         Button { adding = true } label: { Label("Add a pack", systemImage: "plus") }
@@ -311,36 +310,18 @@ struct SoundsPage: View {
         NoPacks(app: Brand.name, ink: Ink.track(t)).padding(.horizontal, 20).padding(.top, 8)
       }
       UnreadPacks(files: app.unread.map { ($0.id, $0.why) }, ink: Ink.track(t)).padding(.horizontal, 20)
-      ForEach(app.waiting, id: \.zip) { w in small("\(w.sounds == 1 ? "One picked sound waits" : "\(w.sounds) picked sounds wait") for \(w.zip). Add that zip too.") }
-      if let p = one { inside(p) } else {
-        LazyVGrid(columns: SoundsPage.columns, alignment: .leading, spacing: 4) {
-          ForEach(all) { p in
-            Button { pack = p.id } label: { PackTile(name: p.name, count: p.sounds.count, colours: SoundKinds.colours(p.sounds.map { $0.colours.first ?? 0xFFFFFF }, most: 24)) }.buttonStyle(Dims())
-          }
+      if let p = one {
+        PackInside(card: p, tile: { s in tile(s) }, remove: { removing = p })
+      } else {
+        ForEach(app.wanting, id: \.player) { w in
+          Text("\(Said.name(app.looks[w.player].name)) plays in the place of \(w.sound), until its pack \(w.pack) is here again.")
+            .font(.look(15, .medium)).foregroundColor(Ink.quiet.color).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 20)
         }
-        .padding(.horizontal, 12)
+        PackShelf(cards: all) { pack = $0 }.padding(.horizontal, 12)
       }
     }
     .padding(.bottom, 12)
   }
-
-  /// One pack: its sounds by their kinds, what of it does not play, and the way out.
-  private func inside(_ p: GlowPack) -> some View {
-    VStack(alignment: .leading, spacing: 8) {
-      Text(p.name).font(.look(21, .title)).foregroundColor(Ink.cream.color).padding(.horizontal, 20).accessibilityAddTraits(.isHeader)
-      LazyVGrid(columns: SoundsPage.columns, alignment: .leading, spacing: 4) {
-        ForEach(SoundKinds.shelves(p.sounds, kind: { $0.category }, name: { $0.name }), id: \.kind) { shelf in
-          Section { ForEach(shelf.sounds) { s in tile(s) } } header: { title(word(shelf.kind)) }
-        }
-      }
-      .padding(.horizontal, 12)
-      ForEach(p.skipped) { x in small("\(x.name): \(x.why)") }
-      Button(role: .destructive) { removing = p } label: { Text("Remove \(p.file)").font(.look(15)).foregroundColor(Ink.redWord.color) }
-        .buttonStyle(Dims()).frame(minHeight: 44).padding(.horizontal, 20)
-    }
-  }
-
-  private func small(_ s: String) -> some View { Text(s).font(.look(13.5, .medium)).foregroundColor(Ink.dim.color).padding(.horizontal, 20) }
 
   // MARK: the one that is on
 
@@ -379,7 +360,7 @@ struct SoundsPage: View {
   private func from(_ t: Int) -> String? {
     guard let id = app.song.tracks[t].mine.map({ GlowPackSound.base(of: $0) }), let s = app.mine(id) else { return nil }
     guard s.instrument == nil else { return "Played by \(s.pack)" }
-    guard let engine = app.picked.first(where: { $0.sound.id == id })?.pick.engine, !engine.isEmpty else { return "From \(s.pack)" }
+    guard let engine = app.rack.line(of: id)?.engine, !engine.isEmpty else { return "From \(s.pack)" }
     return "\(engine), from \(s.pack)"
   }
 
@@ -391,7 +372,7 @@ struct SoundsPage: View {
       return
     }
     if kind == .mine || kind == .addOns {
-      let from = (packs.first { $0.id == pack }.map { $0.sounds } ?? app.mySounds).filter { !app.plays(mine: $0.id, track: t) }
+      let here = app.cards.first { $0.id == pack }?.file, from = (here.map { f in packs.filter { $0.file == f }.flatMap { $0.sounds } } ?? app.mySounds).filter { !app.plays(mine: $0.id, track: t) }
       if let s = from.randomElement() { pick(mine: s) }
       return
     }
@@ -400,36 +381,5 @@ struct SoundsPage: View {
     let synths = (kind == .synths ? app.synths.flatMap { $0.sounds } : shelves.flatMap { made($0) }).filter { !app.plays(mine: $0.id, track: t) }
     guard let n = (0..<(own.count + synths.count)).randomElement() else { return }
     if n < own.count { pick(builtIn: own[n].id) } else { pick(mine: synths[n - own.count]) }
-  }
-}
-
-/// A pack among others: a ring with a stroke for each of its sounds (of a large one, for some), in that sound's own colour.
-private struct PackTile: View {
-  let name: String
-  let count: Int
-  let colours: [UInt32]
-
-  var body: some View {
-    VStack(spacing: 3) {
-      Canvas { g, size in
-        let c = CGPoint(x: size.width / 2, y: size.height / 2), r = min(size.width, size.height) / 2
-        for (i, colour) in colours.enumerated() {
-          let a = Double(i) / Double(max(colours.count, 1)) * 2 * .pi - .pi / 2, long = 0.56 + 0.34 * abs(sin(Double(i) * 2.4))
-          var stroke = Path()
-          stroke.move(to: CGPoint(x: c.x + cos(a) * r * 0.3, y: c.y + sin(a) * r * 0.3))
-          stroke.addLine(to: CGPoint(x: c.x + cos(a) * r * long, y: c.y + sin(a) * r * long))
-          g.stroke(stroke, with: .color(RGB(colour).color), style: StrokeStyle(lineWidth: 5, lineCap: .round))
-        }
-      }
-      .frame(width: 92, height: 92)
-      Text(name).font(.look(15)).foregroundColor(Ink.cream.color).lineLimit(2).multilineTextAlignment(.center).minimumScaleFactor(0.8)
-      Text(count == 1 ? "1 sound" : "\(count) sounds").font(.look(13.5, .medium)).foregroundColor(Ink.quiet.color)
-    }
-    .padding(.vertical, 6)
-    .padding(.horizontal, 4)
-    .frame(maxWidth: .infinity)
-    .contentShape(Rectangle())
-    .accessibilityElement(children: .combine)
-    .accessibilityAddTraits(.isButton)
   }
 }
