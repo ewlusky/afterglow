@@ -1851,6 +1851,9 @@ static void host_render(bus_t *b, int nf)
 /* ---- the effects of the host's (ag_engine.h ag_host.fx): who works on whom this block ---- */
 static int ins_n;
 static struct { int slot, aim; } INS[AG_FX_PLACES + AG_TRACKS];   /* aim: a track, or -1: everything */
+#ifdef AG_FX_TO
+static int fx_on_player(int track);                        /* (ag_fx_dsp.h) */
+#endif
 static float ins_wet[HOSTS];                               /* how far each is in (its track's mute, or its place's switch, takes it out) */
 static struct { float r[3], w; int known; } INT[AG_TRACKS];   /* a player's sends as parts of its dry; how far they are taken after the effect */
 static void ins_plan(void)
@@ -1872,6 +1875,9 @@ static void ins_plan(void)
     if (aim >= 0) ins_on |= 1u << aim;
   }
   for (int k = 0; k < AGB_SOUNDS; k++) if (!(there >> k & 1)) ins_wet[k] = 0;
+#ifdef AG_FX_TO
+  for (int t = 0; t < AG_TRACKS; t++) if (fx_on_player(t)) ins_on |= 1u << t;
+#endif
   for (int t = 0; t < AG_TRACKS; t++) if ((ins_on & ~was) >> t & 1) { INT[t].known = 0; INT[t].w = 0; }
 }
 static void ins_run(int aim, float *l, float *r, int n)
@@ -2570,6 +2576,17 @@ static void ins_tracks(void)
 #endif
     for (int i = 0; i < nf; i++) { dl[i] = L[i]; dr[i] = R[i]; ed += 0.5f * (L[i] * L[i] + R[i] * R[i]); }
     ins_run(t, L, R, nf);
+#ifdef AG_FX_TO
+    if (fx_on_player(t)) {                                 /* the FX pad's effects that are this player's alone */
+      fx_who = t + 1;
+      for (int o = 0; o < nf; o += AG_SUB) {
+        fx_tick();
+        fx_sub(L + o, R + o);
+        if (fx_room_send(L + o, R + o, b0->x[B_REV] + o, b0->x[B_DLY] + o)) b0->used[B_REV] = b0->used[B_DLY] = 1;
+      }
+      fx_who = 0;
+    }
+#endif
     int same = 1;
     for (int i = 0; i < nf; i++) same &= (dl[i] == L[i]) & (dr[i] == R[i]);
     const float w0 = INT[t].w, w1 = same ? 0.0f : 1.0f, dw = (w1 - w0) / (float)nf, loud = ed > 1e-9f * (float)nf;
@@ -2636,9 +2653,11 @@ void ag_block_end(float *out_l, float *out_r)
   float opk = 0;
 #ifdef AG_HOST_SLOTS
   for (int i = 0; i < ins_n; i++) host_tell(&HS[INS[i].slot]);
-  if (ins_on) ins_tracks();
 #endif
   fx_plan();                                               /* the FX pad: who has each processor; the macros glide */
+#ifdef AG_HOST_SLOTS
+  if (ins_on) ins_tracks();
+#endif
   for (int s = 0; s < blk_sub; s++) {
     float dl[AG_SUB], dr[AG_SUB], sv[AG_SUB], ev[AG_SUB];
     const int o = s * AG_SUB;

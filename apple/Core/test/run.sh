@@ -293,6 +293,10 @@ if [ "$kind" = plain ] || [ "$kind" = asan ]; then
   # shellcheck disable=SC2086
   $CC $FLAGS -I "$core" -I "$core/include" -I "$root/app" -I "$root/ipad/core" -o "$out/mixtest" "$here/mixtest.c" "$e"/*.o $LIBS
   $RUN "$out/mixtest" || fails=$((fails + 1))
+  # The FX pad's effects on one player (AG_FX_TO).
+  # shellcheck disable=SC2086
+  $CC $FLAGS -I "$core" -I "$core/include" -I "$root/app" -I "$root/ipad/core" -o "$out/fxto" "$here/fxto.c" "$e"/*.o $LIBS
+  $RUN "$out/fxto" || fails=$((fails + 1))
   # The module hub's first path (AG_HUB, ADR-001 Slice 1a): the groove's twin and a written loop from its notes. The
   # engine's copies are built again with the note hook (AG_NOTE_HOOK) so every note-on and note-off played is seen.
   eh="$out/hub"; rm -rf "$eh"; mkdir -p "$eh"; pids=

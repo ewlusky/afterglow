@@ -183,6 +183,9 @@ typedef struct {
   int32_t fx_aim[AG_TRACKS];          /* what the effect on this track works on (ag_host.fx): 0 everything, 1 .. 4 that player */
   uint32_t fx_off;                    /* the effects in places of their own that are passed by, a bit each (ag_fx_place) */
 #endif
+#ifdef AG_FX_TO
+  int32_t fx_to[AG_FX_SLOTS];         /* whom a slot of the FX pad works on: 0 everything, as it comes, 1 .. 4 that player */
+#endif
 #ifdef AG_FX_LINE
   int32_t fx_line;                    /* 1: EMULSION's and WOBBLER's delays listen while they are off, so that they are full
                                          when one comes on (ag_fx_dsp.h fxmd_listen) */
