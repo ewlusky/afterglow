@@ -172,6 +172,7 @@ final class Afterglow: ObservableObject {
   private var loads = Array(repeating: 0, count: Afterglow.tracks)
   private var libraryRead = false
   private var factsWanted = false
+  private var worstLoad = 0.0                          // (the worst block from the last look at the page to the end of this one)
 
   init() {
     song = Song(defaults: [0, 1, 2, 3])
@@ -1043,6 +1044,7 @@ final class Afterglow: ObservableObject {
   /// The facts are read while somebody looks at them.
   func watchFacts(_ on: Bool) {
     factsWanted = on
+    worstLoad = 0
     if on { readFacts() }
   }
 
@@ -1051,6 +1053,8 @@ final class Afterglow: ObservableObject {
     engine.pump()
     let r = host.report
     let s = engine.stats
+    let load = GlowAudioUnit.engineLoad(), late = GlowAudioUnit.engineLate()
+    worstLoad = max(worstLoad, load.worst)
     facts = [
       ("Sound", r.asleep ? "asleep" : r.running ? "running" : "stopped"),
       ("Output", r.route.isEmpty ? "none" : r.route),
@@ -1058,6 +1062,8 @@ final class Afterglow: ObservableObject {
       ("Output latency", String(format: "%.1f ms", r.outputLatencyMs)),
       ("Engine", "\(Int(engine.sampleRate)) Hz, \(engine.quantum) frames at a time"),
       ("Longest block asked", "\(s.longest) frames"),
+      ("Engine load", "\(Int((load.now * 100).rounded())) % of its time, \(Int((worstLoad * 100).rounded())) % at worst"),
+      ("Blocks too late", late == 0 ? "none since the app opened" : "\(late) since the app opened"),
       ("Events played", "\(s.events)"),
       ("Events dropped", "\(s.dropped)"),
       ("Your sounds", "\(engine.soundBytes / 1_048_576) MB held, room for \((slots?.limit ?? 0) / 1_048_576) MB")
