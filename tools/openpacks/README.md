@@ -133,6 +133,20 @@ or a wavetable is left out and named.
 | `needs` | the ids of the `samples` packs it cannot do without |
 | `sounds` | in their order: `id` ("the pack's id/the sound's name"), `name`, `category`, `engine`, `tags`, `memory_mb`, `load`, and if one likes `shape` |
 
+## What a library's sounds are like
+
+`soundcheck.py` plays every sound of a folder of zips with the apps' own engine and writes down what it heard: whether it plays at all, the
+memory it takes, how bright and how wide it is, and what a harder strike does. With a roster it plays only the picked ones, fills in
+`memory_mb` and `load`, and makes their pictures for `ownpacks.py --shapes`. `twins.csv` names the pairs that are hard to tell apart, the
+engine's own sounds among them: of two like that, one is enough.
+
+```sh
+python3 tools/openpacks/soundcheck.py "the library's zips" checked --roster roster.csv
+python3 tools/openpacks/ownpacks.py checked/roster.csv packs.csv "the library's zips" out --covers covers --shapes checked/shapes.json
+```
+
+It needs clang and clang++, on Linux, a Mac or in WSL, and builds its program the first time.
+
 ## Who reads it
 
 `ipad/core/packs.js` in the web apps and `apple/Core/glow_packs.c` in the native ones, the same to the last bit. An

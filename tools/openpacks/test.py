@@ -6,7 +6,7 @@ SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky).
 
 Every sound here is made up: sines with a few overtones, and one set of random bytes behind a WAV's header, as scrambled
 data comes."""
-import hashlib, json, os, pathlib, re, struct, subprocess, sys, tempfile, zipfile
+import csv, hashlib, json, os, pathlib, re, shutil, struct, subprocess, sys, tempfile, zipfile
 import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 import openpacks as op
@@ -130,7 +130,7 @@ def own_library(t, run):
     with zipfile.ZipFile(os.path.join(out, 'Built-in Waves.zip')) as z: ok(z.read('glowtables.txt').decode() == BY[1] + ' Wavetables/digital_7.flac\n', "a wave of the synth's own, called by its name, lies in a zip of its own")
     n = subprocess.run(['node', '--input-type=module', '-e', PAGES.replace('ROOT', pathlib.Path(HERE).parents[1].as_uri()), *zips], capture_output=True, text=True); P = [[(p['name'], [s['name'] for s in p['sounds']]) for p in z['packs']] for z in json.loads(n.stdout).values()] if not n.returncode else n.stderr[-400:]
     ok(not n.returncode and P[1][0] == ('Bells: More', ['One Of Before', 'By Name']) and sorted(P[1][1][1]) == ['Hall', 'Low', 'Old'] and sorted(s for p in P[2] for s in p[1]) == ['Hall', 'Kit', 'Thud'], "the apps' reader finds the presets, every sound by itself, and the kit: %s" % (P,))
-    own_packs(t, run, zips)
+    own_packs(t, run, zips); checked(t, run, zips)
 
 def own_packs(t, run, zips):
     """packs of one's own out of the library's zips: what shares a set, what is complete, what is said of the rest"""
@@ -162,6 +162,23 @@ def own_packs(t, run, zips):
     lib.close(); [f.close() for f in z.values()]
     n = subprocess.run(['node', '--input-type=module', '-e', PAGES.replace('ROOT', pathlib.Path(HERE).parents[1].as_uri()), *[os.path.join(out, x) for x in made]], capture_output=True, text=True); P = {os.path.basename(k): {p['name']: [s['name'] for s in p['sounds']] for p in v['packs']} for k, v in json.loads(n.stdout or '{}').items()}
     ok(n.returncode == 0 and 'two' in P['Second.zip'] and ['Kit'] in P['Second.zip'].values() and sorted(s for v in P['First & Last.zip'].values() for s in v) == ['Choir', 'Old Friend'], "and the apps' reader finds them " + str(P) + n.stderr[-300:])
+
+def checked(t, run, zips):
+    """every sound of a library played by the apps' engine: what does not play, two that are one, and the list filled in"""
+    if not (shutil.which('clang') and shutil.which('clang++')): return print('--   soundcheck: no clang here')
+    d = os.path.join(t, 'check'); lib = os.path.dirname(zips[0]); names = [os.path.basename(z) for z in zips]; A, B, C = names[:3]
+    put(os.path.join(d, 'roster.csv'), 'zip,name,pack,shown\n%s,Choir,one,\n%s,Kit,two,My Kit\n%s,Nobody,two,\n' % (A, C, B))
+    r = run(os.path.join(HERE, 'soundcheck.py'), lib, os.path.join(d, 'all'), '--jobs', '2'); ok(r.returncode == 0, 'soundcheck plays a whole library: ' + (r.stdout.split('\n')[0] if r.returncode == 0 else r.stdout[-300:] + r.stderr[-900:]))
+    if r.returncode: return
+    with open(os.path.join(d, 'all', 'sounds.csv'), encoding='utf-8') as f: all_ = {(s['zip'], s['name']): s for s in csv.DictReader(f)}
+    ok(float(all_[(A, 'Choir')]['peak']) > 0.01 and float(all_[(A, 'Choir')]['memory_mb']) > 0 and all_[(C, 'Kit')]['kit'] == '1' and not all_[(A, 'Choir')]['wrong'], 'and says what each is like')
+    r = run(os.path.join(HERE, 'soundcheck.py'), lib, os.path.join(d, 'some'), '--roster', os.path.join(d, 'roster.csv'), '--jobs', '2')
+    with open(os.path.join(d, 'some', 'roster.csv'), encoding='utf-8') as f: got = list(csv.DictReader(f))
+    shapes = json.load(open(os.path.join(d, 'some', 'shapes.json'), encoding='utf-8'))
+    ok('Nobody is not in that zip' in r.stdout and [bool(x['memory_mb']) for x in got] == [True, True, False] and sorted(shapes) == ['one/Choir', 'two/My Kit'] and all(len(s) == 7 and {len(x) for x in s} == {40} and max(map(max, s)) == 99 for s in shapes.values()), 'a list of picked sounds comes back with what they take, and their pictures')
+    put(os.path.join(d, 'twice', 'a.zip'), open(zips[0], 'rb').read()); put(os.path.join(d, 'twice', 'b.zip'), open(zips[0], 'rb').read())
+    run(os.path.join(HERE, 'soundcheck.py'), os.path.join(d, 'twice'), os.path.join(d, 'pairs'), '--jobs', '1')
+    with open(os.path.join(d, 'pairs', 'twins.csv'), encoding='utf-8') as f: ok(any((x['name'], x['name2'], x['zip'], x['zip2'], x['apart_db']) == ('Choir', 'Choir', 'a.zip', 'b.zip', '0.00') for x in csv.DictReader(f)), 'and two sounds that are one are told')
 
 def main():
     with tempfile.TemporaryDirectory() as t:
