@@ -1,0 +1,20 @@
+{
+  "sounds": [
+    {"name": "First Light", "tags": ["warm"]},
+    {"name": "Starling Choir", "family": "voice", "tags": ["choir"], "knobs": {"body": 1, "wave": 0.5, "tone": 0.47, "air": 0.3, "attack": 0.18, "release": 1.2, "vib": 0.45, "spread": 0.6, "sub": 0, "time": 550}},
+    {"name": "Slow Strings", "family": "strings", "tags": ["warm"], "knobs": {"wave": 0.5, "tone": 0.5, "body": 0.45, "spread": 0.55, "vib": 0.5, "attack": 0.25, "release": 0.9, "sub": 0.1, "time": 700, "trail": 40, "glow": 0.35}},
+    {"name": "Glass Wings", "tags": ["glass"], "knobs": {"wave": 0, "tone": 0.55, "ring": 0.6, "body": 0, "air": 0.05, "sub": 0, "attack": 0.01, "release": 2.5, "spread": 0.3, "time": 250, "glow": 0.8, "width": 0.9}},
+    {"name": "Brass Sunrise", "family": "winds", "tags": ["brass"], "knobs": {"wave": 0.5, "tone": 0.42, "body": 0.3, "ring": 0.25, "glow": 1, "attack": 0.07, "release": 0.35, "spread": 0.25, "air": 0.08, "time": 320, "lean": -40}},
+    {"name": "Attic Organ", "family": "keys", "tags": ["organ"], "knobs": {"wave": 0.15, "tone": 0.5, "sub": 0.9, "attack": 0.006, "release": 0.12, "spread": 0.15, "air": 0, "body": 0, "vib": 0.1, "time": 180, "glow": 0.3, "ring": 0}},
+    {"name": "Deep Migration", "family": "bass", "tags": ["bass"], "knobs": {"wave": 0.45, "tone": 0.22, "sub": 1, "ring": 0.35, "attack": 0.015, "release": 0.3, "spread": 0.2, "air": 0, "body": 0, "width": 0.2, "time": 260, "glow": 0.9, "whole": 1}},
+    {"name": "Hollow Reeds", "family": "winds", "tags": ["reed"], "knobs": {"wave": 1, "tone": 0.42, "body": 0.15, "air": 0.35, "sub": 0, "attack": 0.05, "release": 0.4, "spread": 0.1, "vib": 0.35, "time": 300}},
+    {"name": "Breath of Birds", "family": "texture", "tags": ["breath"], "knobs": {"air": 1, "wave": 0, "tone": 0.75, "ring": 0.55, "sub": 0, "attack": 0.5, "release": 2.5, "spread": 0.7, "width": 1, "time": 1400, "glow": 0.7, "ways": 2}},
+    {"name": "Scatter", "tags": ["motion"], "knobs": {"ways": 2, "trail": 70, "time": 900, "wave": 0.7, "tone": 0.45, "ring": 0.5, "glow": 1, "spread": 0.5, "attack": 0.02, "release": 1.5, "width": 1}},
+    {"name": "Crossing Over", "tags": ["motion"], "knobs": {"ways": 1, "time": 1600, "wave": 0.12, "tone": 0.5, "ring": 0.7, "glow": 0.9, "body": 0, "sub": 0.4, "spread": 0.7, "attack": 0.1, "release": 2, "lean": 30}},
+    {"name": "Siren Chorale", "family": "lead", "tags": ["bright"], "knobs": {"wave": 0.55, "tone": 0.58, "ring": 0.3, "body": 0, "spread": 0.9, "time": 150, "whole": 1, "attack": 0.01, "release": 0.35, "glow": 0.4, "air": 0.1, "width": 1, "sub": 0.3}},
+    {"name": "In Step", "tags": ["rhythm"], "knobs": {"sync": 1, "beats": 1, "wave": 0.9, "tone": 0.46, "ring": 0.8, "glow": 1, "attack": 0.008, "release": 0.5, "trail": 100, "body": 0, "spread": 0.3, "sub": 0.5}},
+    {"name": "Dusk Hum", "family": "voice", "tags": ["dark"], "knobs": {"body": 0.9, "wave": 0.2, "tone": 0.35, "air": 0.1, "attack": 0.3, "release": 1.6, "vib": 0.3, "sub": 0.5, "time": 1000, "glow": 0.6}},
+    {"name": "Frozen Lake", "family": "texture", "tags": ["glass", "slow"], "knobs": {"wave": 0, "tone": 0.5, "ring": 1, "body": 0, "air": 0.6, "sub": 0, "attack": 1.2, "release": 4, "time": 3000, "glow": 1, "width": 1, "spread": 0.5, "memory": 3, "level": 0.9}},
+    {"name": "Comet Keys", "family": "keys", "tags": ["pluck"], "knobs": {"wave": 0.6, "tone": 0.38, "ring": 0.45, "attack": 0.004, "release": 0.25, "time": 70, "glow": 1, "body": 0.1, "sub": 0.6, "spread": 0.2, "lean": 60, "air": 0}}
+  ]
+}
