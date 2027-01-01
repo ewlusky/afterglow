@@ -7,7 +7,7 @@
 #include "agm.h"
 
 #define VOICES  24                      /* 16 can be held; the rest ring out, or wait for the next chord */
-#define LEAVING 8                       /* places for voices a new note has taken over: they fade out there */
+#define LEAVING 16                      /* places for voices a new note has taken over: they fade out there */
 #define BIRDS   12
 #define GATHER  0.040f                  /* notes that land within so many seconds are one chord */
 #define TAU     6.2831853f
@@ -21,7 +21,7 @@ static const float BEATS[] = { 0.25f, 0.5f, 1, 2, 3, 4, 8 };
 static const float BODY[3][3] = { { 590, 110, 1.0f }, { 1180, 170, 0.55f }, { 2750, 320, 0.3f } };    /* where a body rings, how wide, how strong */
 
 typedef struct { float now, step; } Ramp;       /* walks evenly through one step */
-typedef struct { int id, held, young; float key, strike, bend, press, slide; } Finger;     /* young: it belongs to the chord that is landing */
+typedef struct { int id, held, young; float key, strike, bend, press, slide; } Finger;     /* young: 1 it belongs to the chord that is landing, 2 it gets its voices back */
 typedef struct {
   int on, finger, leaving, fresh, mine, quickly;      /* finger: -1 let go. mine: 1 flew here in this chord, 2 was born in it. quickly: steps the level follows fast */
   uint32_t age, rng;
@@ -80,6 +80,7 @@ static void say(void *me, const agm_event *e) {
     case AGM_NOTE_ON:
       for (f = m->f; f < m->f + AGM_NOTES && f->held; f++) ;
       if (f == m->f + AGM_NOTES) break;
+      for (int i = 0; i < AGM_NOTES; i++) if (m->f[i].young == 2) { m->f[i].young = 0; m->landing = 0; }        /* a new chord, not more of the one that came back */
       *f = (Finger){ e->id, 1, 1, (float)e->index, clampf(e->v, 0, 1), 0, 0, 0 };
       land(m); break;
     case AGM_NOTE_OFF:
@@ -87,7 +88,7 @@ static void say(void *me, const agm_event *e) {
       f->held = f->young = 0;
       for (int i = 0; i < VOICES; i++) if (m->v[i].on && m->v[i].finger == (int)(f - m->f)) let_go(&m->v[i], clampf(e->v, 0, 1));
       m->dirty = 1; break;
-    case AGM_BEND:  if ((f = find(m, e->id))) f->bend = e->v; break;
+    case AGM_BEND:  if ((f = find(m, e->id)) && fabsf(e->v) < 1000) f->bend = e->v; break;
     case AGM_PRESS: if ((f = find(m, e->id))) f->press = clampf(e->v, 0, 1); break;
     case AGM_SLIDE: if ((f = find(m, e->id))) f->slide = clampf(e->v, -1, 1); break;
     case AGM_KNOB:  if (e->index >= 0 && e->index < K_N) { m->knob[e->index] = e->v; if (e->index == K_WHOLE) m->dirty = 1; } break;
@@ -142,10 +143,11 @@ static void settle(Me *m) {
   const int whole = m->knob[K_WHOLE] > 0.5f, ways = (int)clampf(m->knob[K_WAYS] + 0.5f, 0, 2);
   int nt = 0, ns = 0, fi[AGM_NOTES], vi[VOICES], to[VOICES], got[VOICES], owned = 0, lost = 0;
   float tk[AGM_NOTES], sk[VOICES];
+  const int steps = 1 + (int)(GATHER * m->rate / AGM_STEP);
   m->dirty = 0;
   for (int i = 0; i < AGM_NOTES; i++) if (m->f[i].held) { if (m->f[i].young || voices_of(m, i)) owned++; else lost++; }
   if (lost && (!whole || !owned)) {       /* fingers whose voices had gone on to a newer chord get them back when that is let go */
-    for (int i = 0; i < AGM_NOTES; i++) if (m->f[i].held && !voices_of(m, i)) m->f[i].young = 1;
+    for (int i = 0; i < AGM_NOTES; i++) if (m->f[i].held && !voices_of(m, i) && !m->f[i].young) m->f[i].young = 2;
     land(m); m->dirty = 0;
   }
   if (!m->landing) return;
@@ -154,9 +156,10 @@ static void settle(Me *m) {
     tk[j] = m->f[i].key; fi[j] = i;
   }
   if (!nt) return;
+  const float since = (float)(steps - m->landing) * AGM_STEP / m->rate;         /* Memory counts up to the chord's first note */
   for (int i = 0; i < VOICES; i++) {      /* and the voices that are free to go, from low to high */
     Voice *v = &m->v[i]; if (!v->on || v->leaving || v->mine == 2) continue;
-    if (v->finger < 0 ? v->gone > m->knob[K_MEMORY] + 1e-4f : !(whole || m->f[v->finger].young)) continue;
+    if (v->finger < 0 ? v->gone - since > m->knob[K_MEMORY] + 1e-3f : !(whole || m->f[v->finger].young)) continue;
     if (!v->mine) v->origin = v->pos + v->bend_w;
     int j = ns++; for (; j > 0 && sk[j - 1] > v->origin; j--) { sk[j] = sk[j - 1]; vi[j] = vi[j - 1]; }
     sk[j] = v->origin; vi[j] = i;
@@ -313,7 +316,7 @@ static void step(Me *m, float *l, float *r) {        /* AGM_STEP frames */
     aim(m, v, sec); v->fresh = 0;
     if (v->finger >= 0 || v->env > 1e-4f) { sing(m, v, l, r); power += v->env * v->share_w * (0.3f + 0.7f * v->strike) * (0.7f + 0.5f * v->press_w); if (v->glow * v->env > motion) motion = v->glow * v->env; }
     if (v->finger < 0 && v->env <= 1e-4f) {       /* silent, but it remembers where it was */
-      v->env = 0; if (v->leaving || v->gone > m->knob[K_MEMORY] + GATHER) memset(v, 0, sizeof *v);
+      v->env = 0; if (v->leaving || v->gone > m->knob[K_MEMORY] + 2 * GATHER) memset(v, 0, sizeof *v);
     }
   }
   m->loud += (clampf(power * 0.5f, 0, 1) - m->loud) * w; m->motion += (motion - m->motion) * w;

@@ -55,7 +55,7 @@ about them.
 
 ## Measured, 1 January 2027, on a PC
 
-- `test/flights.c` plays 20 cases of chords in every order and 120,000 random notes: every voice arrives, none is lost or hangs, no pitch jumps.
+- `test/flights.c` plays 24 cases of chords in every order and 120,000 random notes: every voice arrives, none is lost or hangs, no pitch jumps.
 - In flight there is no more above 9 kHz than in the same chords held (within 2.5 dB, Glow at 0), and the loudness stays within 3 dB or so.
 - All sounds lie within 3 dB of each other.
 

@@ -51,6 +51,10 @@ int main(void) {
   fresh(); k(K_TRAIL, 100); chord(1, 3, C, AGM_NOTE_ON); run(0.5f); chord(1, 3, C, AGM_NOTE_OFF); chord(11, 3, F, AGM_NOTE_ON); run(0.35f); expect("Trail: the lowest has set off, the highest waits", "1>60.00 2>64.28 3>67.00"); run(1); expect("  and all arrive", "1>60.00 2>65.00 3>69.00");
   fresh(); k(K_TIME, 2000); chord(1, 1, C, AGM_NOTE_ON); run(0.3f); for (int i = 0; i < 12; i++) { ev(AGM_NOTE_OFF, 1 + i, 0, 0.5f); ev(AGM_NOTE_ON, 2 + i, i % 2 ? 48 : 84, 0.8f); run(i < 11 ? 0.25f : 2.5f); } expect("another chord in mid-flight, twelve times", "1>48.00");
   fresh(); k(K_TIME, 10); k(K_MEMORY, 0); chord(1, 3, C, AGM_NOTE_ON); run(0.3f); chord(1, 3, C, AGM_NOTE_OFF); chord(11, 3, F, AGM_NOTE_ON); run(0.1f); top_jump = 0; expect("Time at its shortest", "1>60.00 2>65.00 3>69.00");
+  fresh(); k(K_MEMORY, 0); chord(1, 2, C, AGM_NOTE_ON); run(0.3f); chord(1, 2, C, AGM_NOTE_OFF); ev(AGM_NOTE_ON, 11, 62, 0.8f); run(0.02f); ev(AGM_NOTE_ON, 12, 65, 0.8f); run(0.6f); expect("Memory at 0, the second note 20 ms later", "1>62.00 2>65.00");
+  fresh(); k(K_WHOLE, 1); ev(AGM_NOTE_ON, 1, 60, 0.8f); run(0.3f); ev(AGM_NOTE_ON, 2, 72, 0.8f); run(0.01f); ev(AGM_NOTE_OFF, 2, 0, 0.5f); run(0.001f); ev(AGM_NOTE_ON, 3, 74, 0.8f); run(0.6f); expect("Whole Chord, a tap and at once another: the held note yields", "1>74.00");
+  ev(AGM_NOTE_OFF, 3, 0, 0.5f); run(0.6f); expect("  and gets its voice back", "1>60.00");
+  fresh(); chord(1, 1, C, AGM_NOTE_ON); ev(AGM_BEND, 1, 0, NAN); run(0.1f); chord(1, 1, C, AGM_NOTE_OFF); chord(11, 1, one, AGM_NOTE_ON); run(0.6f); expect("a bend that is no number", "1>72.00");
   uint32_t r = 7; fresh();                       /* any hands: no voice is lost, doubled or stuck, and the same again every time */
   for (int w = 0; w < 6; w++) { fresh(); k(K_WAYS, (float)(w % 3)); k(K_WHOLE, (float)(w / 3)); int id[16] = { 0 }, next = 1;
     for (int n = 0; n < 20000; n++) { const int f = (int)(dice(&r) % 16); if (id[f]) { ev(AGM_NOTE_OFF, id[f], 0, 0.5f); id[f] = 0; } else { ev(AGM_NOTE_ON, id[f] = next++, 30 + (int)(dice(&r) % 60), 0.7f); } if (dice(&r) % 3 == 0) run(0.02f);
