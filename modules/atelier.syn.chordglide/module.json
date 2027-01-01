@@ -1,0 +1,219 @@
+{
+  "id": "atelier.syn.chordglide",
+  "kind": "sound",
+  "family": "pad",
+  "name": "Murmuration",
+  "version": 1,
+  "about": "Play a chord, then the next: every voice slides to its new note by its own way, and opens up as it flies.",
+  "tags": ["glide", "chords", "pad", "choir", "strings", "portamento"],
+  "caps": {"abi": 1, "loadQ8": 24, "loadFrom": "guess"},
+  "rows": [
+    {"key": "time", "index": 0, "name": "Time", "def": 400, "min": 10, "max": 8000, "unit": "ms", "curve": "log", "main": true},
+    {"key": "glow", "index": 1, "name": "Glow", "def": 0.5, "min": 0, "max": 1, "unit": "norm", "main": true},
+    {"key": "tone", "index": 2, "name": "Tone", "def": 0.52, "min": 0, "max": 1, "unit": "norm", "main": true},
+    {"key": "wave", "index": 3, "name": "Wave", "def": 0.3, "min": 0, "max": 1, "unit": "norm", "main": true},
+    {"key": "trail", "index": 4, "name": "Trail", "def": 0, "min": -100, "max": 100, "unit": "percent", "main": true},
+    {"key": "lean", "index": 5, "name": "Lean", "def": 0, "min": -100, "max": 100, "unit": "percent", "main": true},
+    {"key": "ways", "index": 6, "name": "Ways", "def": 0, "min": 0, "max": 2, "unit": "enum", "choices": ["Near", "Cross", "Wander"], "main": true},
+    {"key": "body", "index": 7, "name": "Body", "def": 0.3, "min": 0, "max": 1, "unit": "norm", "main": true},
+    {"key": "air", "index": 8, "name": "Air", "def": 0.15, "min": 0, "max": 1, "unit": "norm"},
+    {"key": "ring", "index": 9, "name": "Ring", "def": 0.22, "min": 0, "max": 1, "unit": "norm"},
+    {"key": "sub", "index": 10, "name": "Sub", "def": 0.2, "min": 0, "max": 1, "unit": "norm"},
+    {"key": "spread", "index": 11, "name": "Spread", "def": 0.4, "min": 0, "max": 1, "unit": "norm"},
+    {"key": "vib", "index": 12, "name": "Vibrato", "def": 0.2, "min": 0, "max": 1, "unit": "norm"},
+    {"key": "sync", "index": 13, "name": "In Time", "def": 0, "min": 0, "max": 1, "unit": "bool"},
+    {"key": "beats", "index": 14, "name": "Beats", "def": 2, "min": 0, "max": 6, "unit": "enum", "choices": ["1/4", "1/2", "1", "2", "3", "4", "8"]},
+    {"key": "memory", "index": 15, "name": "Memory", "def": 0.7, "min": 0, "max": 6, "unit": "s"},
+    {"key": "whole", "index": 16, "name": "Whole Chord", "def": 0, "min": 0, "max": 1, "unit": "bool"},
+    {"key": "attack", "index": 17, "name": "Attack", "def": 0.06, "min": 0.004, "max": 4, "unit": "s", "curve": "log"},
+    {"key": "release", "index": 18, "name": "Release", "def": 0.8, "min": 0.05, "max": 6, "unit": "s", "curve": "log"},
+    {"key": "width", "index": 19, "name": "Width", "def": 0.6, "min": 0, "max": 1, "unit": "norm"},
+    {"key": "level", "index": 20, "name": "Level", "def": 0.8, "min": 0, "max": 1, "unit": "norm"}
+  ],
+  "ports": [
+    {"key": "notes", "name": "Notes", "kind": "notes", "dir": "in"},
+    {"key": "out", "name": "Out", "kind": "sound", "dir": "out"},
+    {"key": "loud", "name": "Loudness", "kind": "control", "dir": "out", "min": 0},
+    {"key": "motion", "name": "Motion", "kind": "control", "dir": "out", "min": 0}
+  ],
+  "faces": {
+    "panel": [
+      {
+        "name": "Flight",
+        "sections": [
+          {
+            "name": "The way",
+            "items": [
+              {
+                "as": "knob",
+                "row": "time"
+              },
+              {
+                "as": "knob",
+                "row": "lean"
+              },
+              {
+                "as": "knob",
+                "row": "trail"
+              },
+              {
+                "as": "choice",
+                "row": "ways"
+              }
+            ]
+          },
+          {
+            "name": "Chords",
+            "items": [
+              {
+                "as": "knob",
+                "row": "glow"
+              },
+              {
+                "as": "knob",
+                "row": "memory"
+              },
+              {
+                "as": "switch",
+                "row": "whole"
+              },
+              {
+                "as": "switch",
+                "row": "sync"
+              },
+              {
+                "as": "choice",
+                "row": "beats"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "name": "Voice",
+        "sections": [
+          {
+            "name": "Colour",
+            "items": [
+              {
+                "as": "knob",
+                "row": "tone"
+              },
+              {
+                "as": "knob",
+                "row": "wave"
+              },
+              {
+                "as": "knob",
+                "row": "body"
+              },
+              {
+                "as": "knob",
+                "row": "ring"
+              }
+            ]
+          },
+          {
+            "name": "Mix",
+            "items": [
+              {
+                "as": "knob",
+                "row": "air"
+              },
+              {
+                "as": "knob",
+                "row": "sub"
+              },
+              {
+                "as": "knob",
+                "row": "spread"
+              },
+              {
+                "as": "knob",
+                "row": "vib"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "name": "Out",
+        "sections": [
+          {
+            "name": "Times",
+            "items": [
+              {
+                "as": "knob",
+                "row": "attack"
+              },
+              {
+                "as": "knob",
+                "row": "release"
+              }
+            ]
+          },
+          {
+            "name": "Out",
+            "items": [
+              {
+                "as": "knob",
+                "row": "width"
+              },
+              {
+                "as": "knob",
+                "row": "level"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "lightpad": {
+      "as": "field",
+      "x": "time",
+      "y": "glow",
+      "press": "tone"
+    },
+    "pencil": {
+      "press": {
+        "row": "tone",
+        "amount": 0.3
+      },
+      "tilt": {
+        "row": "glow",
+        "amount": 0.5
+      },
+      "roll": {
+        "row": "wave",
+        "amount": 0.5
+      },
+      "squeeze": {
+        "row": "ways"
+      },
+      "assign": true
+    }
+  },
+  "look": {"colors": {"back": "#151a2e", "panel": "#232b47", "ink": "#f3ead8", "accent": "#ff9d6c", "glow": "#ffd9a0"}, "knob": "arc", "letters": "round"},
+  "phrase": [
+    {"at": 0, "len": 1.9, "note": 48, "strike": 0.7, "press": 0.2},
+    {"at": 0, "len": 1.9, "note": 60, "strike": 0.7, "press": 0.2},
+    {"at": 0, "len": 1.9, "note": 64, "strike": 0.7, "press": 0.2},
+    {"at": 0, "len": 1.9, "note": 67, "strike": 0.7, "press": 0.2},
+    {"at": 2, "len": 1.9, "note": 45, "strike": 0.75, "press": 0.4},
+    {"at": 2, "len": 1.9, "note": 60, "strike": 0.75, "press": 0.4},
+    {"at": 2, "len": 1.9, "note": 65, "strike": 0.75, "press": 0.4},
+    {"at": 2, "len": 1.9, "note": 69, "strike": 0.75, "press": 0.4},
+    {"at": 4, "len": 1.9, "note": 50, "strike": 0.8, "press": 0.5},
+    {"at": 4, "len": 1.9, "note": 62, "strike": 0.8, "press": 0.5},
+    {"at": 4, "len": 1.9, "note": 65, "strike": 0.8, "press": 0.5},
+    {"at": 4, "len": 1.9, "note": 72, "strike": 0.8, "press": 0.5},
+    {"at": 6, "len": 1.9, "note": 43, "strike": 0.7, "press": 0.4},
+    {"at": 6, "len": 1.9, "note": 59, "strike": 0.7, "press": 0.4},
+    {"at": 6, "len": 1.9, "note": 67, "strike": 0.7, "press": 0.4},
+    {"at": 6, "len": 1.9, "note": 74, "strike": 0.7, "press": 0.4},
+    {"at": 8, "len": 3, "note": 48, "strike": 0.65, "press": 0.2},
+    {"at": 8, "len": 3, "note": 55, "strike": 0.65, "press": 0.2},
+    {"at": 8, "len": 3, "note": 64, "strike": 0.65, "press": 0.2},
+    {"at": 8, "len": 3, "note": 76, "strike": 0.65, "press": 0.2}
+  ]
+}
