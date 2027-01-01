@@ -1037,9 +1037,10 @@ static int shape_routes(const ag_sound *s, int from, int to)   /* (from -1: anyt
 int ag_shape_has(int sound, int knob)
 {
   const ag_sound *s = SND(sound);
-  const int host = host_at(s), drum = s->kit && s->wa != W_SMP, hiss = s->wa == W_NONE && s->wb == W_NONE;   /* (only noise) */
+  /* (the screens' copy of the engine knows of such an instrument only that its slot has no samples: ag_pcm_slot_host without h) */
+  const int host = host_at(s), other = host >= 0 || (s >= BANK_SND && s < BANK_SND + AGB_SOUNDS && s->wa == W_SMP && !s->nzones), drum = s->kit && s->wa != W_SMP, hiss = s->wa == W_NONE && s->wb == W_NONE;   /* (only noise) */
   if (knob < 0 || knob >= AGK_N) return 0;
-  if (host >= 0) return HS[host].h.fx ? 0 : knob >= AGK_CHORUS && knob <= AGK_ROOM ? 2 : knob >= AGK_STRIKE && knob <= AGK_SLIDE ? 3 : 0;
+  if (other) return host >= 0 && HS[host].h.fx ? 0 : knob >= AGK_CHORUS && knob <= AGK_ROOM ? 2 : knob >= AGK_STRIKE && knob <= AGK_SLIDE ? 3 : 0;
   if (drum) return knob == AGK_DECAY || knob == AGK_STRIKE ? 3 : knob == AGK_ECHO ? 2 | (s->dly > 0) : knob == AGK_ROOM ? 2 | (s->rev > 0) : 0;
   switch (knob) {
   case AGK_BRIGHT: return 1 | (s->ftype != F_OFF ? 2 : 0);

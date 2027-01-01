@@ -1,5 +1,5 @@
-// AFTERGLOW for the iPhone – all the knobs of the sound in front, page by page as its maker sorted them, with pads under them
-// to hear what a knob does while it is turned.
+// AFTERGLOW for the iPhone – all the knobs of the sound in front, page by page: a synth's as its maker sorted them, then those every
+// sound has. With pads under them to hear what a knob does while it is turned.
 // SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
 
 import SwiftUI
@@ -19,7 +19,7 @@ struct KnobsPage: View {
       HStack(spacing: 8) {
         VStack(alignment: .leading, spacing: 0) {
           Text(Said.name(app.looks[t].name)).font(.look(28, .title)).tracking(-0.4).foregroundColor(Ink.cream.color).lineLimit(1).minimumScaleFactor(0.6)
-          Text(app.synth(t)?.name ?? "").font(.look(15, .medium)).foregroundColor(ink.say.color).lineLimit(1)
+          Text(app.synth(t)?.name ?? "Every knob, and the pads to hear it").font(.look(15, .medium)).foregroundColor(ink.say.color).lineLimit(1)
         }
         Spacer(minLength: 0)
         Button { dismiss() } label: {
@@ -30,14 +30,18 @@ struct KnobsPage: View {
       }
       .padding(.leading, 20).padding(.trailing, 12).padding(.bottom, 8)
       if pages.count > 1 {
-        HStack(spacing: 8) {
-          ForEach(pages.indices, id: \.self) { n in
-            Button { page = n } label: { Text(pages[n].name) }
-              .buttonStyle(Chip(on: n == at, height: 44, size: 16, round: 22))
-              .accessibilityAddTraits(n == at ? .isSelected : [])
+        // (side by side as wide as there is room; a synth's and every sound's together are pushed along)
+        ScrollView(.horizontal, showsIndicators: false) {
+          HStack(spacing: 8) {
+            ForEach(pages.indices, id: \.self) { n in
+              Button { page = n } label: { Text(pages[n].name) }
+                .buttonStyle(Chip(on: n == at, height: 44, size: 16, wide: false, round: 22, padding: 20))
+                .fixedSize()
+                .accessibilityAddTraits(n == at ? .isSelected : [])
+            }
           }
+          .padding(.horizontal, 16)
         }
-        .padding(.horizontal, 16)
       }
       // (it scrolls only where the knobs do not fit: a finger that turns one moves nothing else)
       ScrollView {
@@ -73,11 +77,8 @@ struct KnobsPage: View {
     .background(Ink.ground.color.ignoresSafeArea())
     .dynamicTypeSize(...DynamicTypeSize.xLarge)
     .preferredColorScheme(.dark)
-    // (a Lightpad's side button takes the next instrument, also while this is open: one without knobs has nothing here)
-    .onChange(of: app.song.selected) { _, t in
-      page = 0
-      if app.synth(t) == nil { dismiss() }
-    }
+    // (a Lightpad's side button takes the next instrument, also while this is open)
+    .onChange(of: app.song.selected) { _, _ in page = 0 }
     .onDisappear { desk.stopTrying() }
   }
 }

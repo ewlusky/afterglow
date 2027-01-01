@@ -646,6 +646,27 @@ final class LookTests: XCTestCase {
     XCTAssertEqual(SoundKinds.colours(Array(0..<100), most: 4), [0, 25, 50, 75])
   }
 
+  /// The knobs every sound has: what does nothing on a sound is not there, one that only adds begins at nothing, and what stands as
+  /// the sound was made is not kept.
+  func testTheKnobsOfEverySound() {
+    let ways: (Int) -> Int = { $0 == 0 ? 3 : $0 == 1 ? 2 : $0 == 2 ? 1 : $0 == 3 ? 0 : 3 }
+    let made = ShapeKnobs.pages(turned: [:], has: ways)
+    XCTAssertEqual(made.map { $0.name }, ["Sound", "Shape", "Space", "Hand"])
+    XCTAssertEqual(made.flatMap { $0.knobs }.count, ShapeKnobs.count - 1)
+    XCTAssertEqual(made[0].knobs.prefix(3).map { $0.at }, [0.5, 0, 1])
+    XCTAssertFalse(made.flatMap { $0.knobs }.contains { $0.moved || $0.says != "As made" })
+    for n in 0..<ShapeKnobs.count { XCTAssertEqual(ShapeKnobs.key(n).flatMap { ShapeKnobs.number($0) }, n) }
+    var turned = ShapeKnobs.turn("shape.bright", to: 0, ways: 3, turned: [:])
+    turned = ShapeKnobs.turn("shape.res", to: 0.25, ways: 2, turned: turned)
+    turned = ShapeKnobs.turn("shape.drive", to: 0.25, ways: 1, turned: turned)
+    XCTAssertEqual(turned, ["shape.bright": -1, "shape.res": 0.25, "shape.drive": -0.75])
+    XCTAssertEqual(ShapeKnobs.pages(turned: turned, has: ways)[0].knobs.prefix(3).map { $0.at }, [0, 0.25, 0.25])
+    XCTAssertEqual(ShapeKnobs.pages(turned: turned, has: ways)[0].knobs.prefix(3).map { $0.says }, ["−100", "+25", "−75"])
+    for (k, w) in [("shape.bright", 3), ("shape.res", 2), ("shape.drive", 1)] { turned = ShapeKnobs.turn(k, to: w == 3 ? 0.5 : w == 2 ? 0 : 1, ways: w, turned: turned) }
+    XCTAssertEqual(turned, [:])
+    XCTAssertEqual(ShapeKnobs.pages(turned: [:], has: { _ in 0 }), [])
+  }
+
   func testASynthsKnobsAreKeptWithTheSong() throws {
     let modules = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("modules")
     var synths = 0

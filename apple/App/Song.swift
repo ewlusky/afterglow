@@ -63,7 +63,7 @@ struct Song: Codable, Equatable {
   /// Only the scale's notes on the grid (NOISE's Hide Notes).
   var hide = false
   var tracks: [TrackSettings]
-  /// What was turned on a synth's sounds, by the sound's id and the knob's own name (SoundKnobs).
+  /// What was turned on a sound, by the sound's name on the shelf or its id and the knob's own name (SoundKnobs, ShapeKnobs).
   var turned: [String: [String: Double]] = [:]
   /// 0: kept by a version whose instruments all started at one level.
   var mix = 1

@@ -18,7 +18,7 @@ struct TouchPage: View {
   /// Which measurement is awaited: an older one that comes late is not shown.
   @State private var asked = 0
   @State private var later: DispatchWorkItem?
-  /// Every knob of a synth (KnobsPage).
+  /// Every knob of the sound (KnobsPage).
   @State private var knobs = false
 
   var body: some View {
@@ -56,7 +56,16 @@ struct TouchPage: View {
           }
           .padding(.horizontal, 20)
           .padding(.top, 14)
-          if app.synth(t) != nil {
+          // (how much of the touch chosen above: the same knob stands on the page of every knob)
+          if let k = depth(t) {
+            VStack(alignment: .leading, spacing: 2) {
+              Text("How much \(hand.name.lowercased())").font(.look(15)).foregroundColor(Ink.cream.color)
+              DotFader(label: "How much \(hand.name.lowercased())", value: k.at, ink: ink, reset: k.made, steps: 24) { app.turn(t, k.key, to: $0) }.frame(height: 40)
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 14)
+          }
+          if !app.knobs(t).isEmpty {
             Button {
               desk.stopTrying()
               knobs = true
@@ -104,6 +113,13 @@ struct TouchPage: View {
     }
     .onDisappear { desk.stopTrying() }
     .fullScreenCover(isPresented: $knobs) { KnobsPage().environmentObject(app).environmentObject(desk) }
+  }
+
+  /// The knob that says how much the chosen touch does.
+  private func depth(_ t: Int) -> SoundKnob? {
+    let n: [SoundPictures.Hand: Int] = [.strike: 15, .press: 16, .slide: 17, .glide: 18, .lift: 19]
+    guard let key = n[hand].flatMap({ ShapeKnobs.key($0) }) else { return nil }
+    return app.knobs(t).lazy.flatMap { $0.knobs }.first { $0.key == key }
   }
 
   /// What the picture shows, in words.
