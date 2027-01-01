@@ -67,7 +67,7 @@ def main():
     found.sort(key=lambda s: (s['zip'], s['id'])); good = [s for s in found if 'wrong' not in s]
     for s in good:
         if s['peak'] < 0.003: s['wrong'] = 'nothing is heard of it'
-    good = [s for s in good if 'wrong' not in s]; cols = ['zip', 'id', 'name', 'pack', 'kit', 'preset', 'memory_mb', 'load', 'seconds', 'level', 'peak', 'strike', 'width', 'bright', 'wrong']
+    good = [s for s in good if 'wrong' not in s]; cols = ['zip', 'id', 'name', 'pack', 'kit', 'preset', 'memory_mb', 'load', 'load_6', 'seconds', 'level', 'peak', 'strike', 'width', 'bright', 'wrong']
     with open(os.path.join(a.out, 'sounds.csv'), 'w', newline='', encoding='utf-8') as f:
         w = csv.DictWriter(f, cols, extrasaction='ignore'); w.writeheader(); w.writerows(found)
     all_ = own + good; pics = [s['fine'].encode() for s in all_]; twins = []

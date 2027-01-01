@@ -137,7 +137,9 @@ or a wavetable is left out and named.
 
 `soundcheck.py` plays every sound of a folder of zips with the apps' own engine and writes down what it heard: whether it plays at all, the
 memory it takes, how bright and how wide it is, and what a harder strike does. With a roster it plays only the picked ones, fills in
-`memory_mb` and `load`, and makes their pictures for `ownpacks.py --shapes`. `twins.csv` names the pairs that are hard to tell apart, the
+`memory_mb` and `load`, and makes their pictures for `ownpacks.py --shapes`. `load` is the part of one processor core that
+one held note takes here and `load_6` what six do, so the difference is what five more notes add; a phone's core has other numbers, but the
+same order. `twins.csv` names the pairs that are hard to tell apart, the
 engine's own sounds among them: of two like that, one is enough.
 
 ```sh

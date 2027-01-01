@@ -26,6 +26,8 @@ static int nzips;
 static char **list; static int nlist;
 
 static double now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (double)t.tv_sec + t.tv_nsec * 1e-9; }
+/* this thread's own time on the processor: what a sound costs, whatever else the machine is doing */
+static double spent(void) { struct timespec t; clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t); return (double)t.tv_sec + t.tv_nsec * 1e-9; }
 static int reads(void *me, uint64_t at, void *to, size_t n)
 {
   size_t done = 0;
@@ -85,14 +87,34 @@ static double play(glow *g, int sound, int strike)
   glow_set(g, GS_PRESS, 0, GLOW_APPS_PRESS); glow_post(g, GLOW_PORT_SCREEN, 0, EV_SELECT, 0, 0);
   glow_set(g, GS_SPACE, 0, 0); glow_set(g, GS_SOUND, 0, (float)sound); glow_set(g, GS_LEVEL, 0, 0.4f);
   for (int i = 0; i < 100; i++) glow_render(g, l, r, BLOCK, 0);
-  const double t0 = now();
+  const double t0 = spent();
   for (int t = 0, h = 0; t < LEN; t += BLOCK) {
     if (kit) { if (h < 4 && t >= h * LEN / 4) glow_render_midi(g, 0, 1, 0x90, HIT[h++], strike); }
     else if (t == 0) glow_render_midi(g, 0, 1, 0x90, note, strike);
     else if (!h && t >= LEN * 5 / 8) { glow_render_midi(g, 0, 1, 0x80, note, 64); h = 1; }
     glow_render(g, L + t, R + t, BLOCK, 0);
   }
-  return (now() - t0) / 2.4;
+  return (spent() - t0) / 2.4;
+}
+
+/* six notes held for two seconds (of a kit four pads, over and over): the part of the time they took. With `load`, one note's, it
+   says what a sound costs by itself and what each further note adds */
+static double chord(glow *g, int sound)
+{
+  static const int HIT[4] = { 36, 39, 42, 38 }, NOTE[6] = { 0, 7, 12, 16, 19, 24 };
+  const glow_names *n = glow_names_of(g); const glow_config cfg = { RATE, 0, 0 };
+  const int kit = n->g_sound_is_kit(sound), low = n->g_sound_cat(sound) == 2 ? 36 : 48; float l[BLOCK], r[BLOCK];
+  glow_reopen(g, &cfg);
+  glow_set(g, GS_PRESS, 0, GLOW_APPS_PRESS); glow_post(g, GLOW_PORT_SCREEN, 0, EV_SELECT, 0, 0);
+  glow_set(g, GS_SPACE, 0, 0); glow_set(g, GS_SOUND, 0, (float)sound); glow_set(g, GS_LEVEL, 0, 0.4f);
+  for (int i = 0; i < 100; i++) glow_render(g, l, r, BLOCK, 0);
+  const double t0 = spent();
+  for (int t = 0, h = 0; t < 2 * RATE; t += BLOCK) {
+    if (kit) { if (t >= h * RATE / 8) { glow_render_midi(g, 0, 1, 0x90, HIT[h & 3], 100); h++; } }
+    else if (t == 0) for (int i = 0; i < 6; i++) glow_render_midi(g, 0, 1, 0x90, low + NOTE[i], 100);
+    glow_render(g, l, r, BLOCK, 0);
+  }
+  return (spent() - t0) / 2;
 }
 
 /* how loud each band is over the time: band-passes from `lo` up by `step`, `cuts` pieces of the time */
@@ -133,10 +155,10 @@ static void report(glow *g, int n, double bytes, double load, double took)
   static const float ROW[ROWS] = { 90, 200, 420, 900, 1900, 4200, 9000 };
   static double d[FINE * CUTS]; float fine[FINE];
   play(g, n, 30); const double soft = loud(); play(g, n, 120); const double hard = loud();
-  const double cost = play(g, n, 100), level = loud(); if (cost > load) load = cost;
+  const double six = chord(g, n), cost = play(g, n, 100), level = loud(); if (cost > load) load = cost;
   float peak = 0; double side = 0, mid = 0;
   for (int t = 0; t < LEN; t++) { const float a = fabsf(L[t]), b = fabsf(R[t]); if (a > peak) peak = a; if (b > peak) peak = b; side += (L[t] - R[t]) * (L[t] - R[t]); mid += (L[t] + R[t]) * (L[t] + R[t]); }
-  printf(",\"memory_mb\":%.1f,\"load\":%.4f,\"seconds\":%.2f,\"level\":%.1f,\"peak\":%.3f,\"strike\":%.1f,\"width\":%.2f", bytes / 1048576, load, took, level, peak, hard - soft, sqrt(side / (side + mid + 1e-12)));
+  printf(",\"memory_mb\":%.1f,\"load\":%.4f,\"load_6\":%.4f,\"seconds\":%.2f,\"level\":%.1f,\"peak\":%.3f,\"strike\":%.1f,\"width\":%.2f", bytes / 1048576, load, six, took, level, peak, hard - soft, sqrt(side / (side + mid + 1e-12)));
   for (int i = 0; i < FINE; i++) fine[i] = 50.0f * powf(2.0f, (float)i * 8.0f / (FINE - 1));
   bands(FINE, fine, 3.0f, CUTS, d); double top = 1e-9, sum = 0, at = 0;
   for (int i = 0; i < FINE * CUTS; i++) { if (d[i] > top) top = d[i]; }
