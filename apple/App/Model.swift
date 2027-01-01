@@ -114,6 +114,11 @@ final class Afterglow: ObservableObject {
   @Published private(set) var packs: [GlowPack] = [] { didSet { libraryAge += 1 } }
   /// Another number whenever `packs` is another: what was made ready from them is out of date then.
   private(set) var libraryAge = 0
+  /// The sounds that were picked out of a person's packs (roster.csv beside the zips), in the list's order, and the zips it
+  /// names that are not here, each with how many of its sounds wait.
+  struct Picked { let pick: Pick, sound: GlowPackSound }
+  private(set) var picked: [Picked] = []
+  private(set) var waiting: [(zip: String, sounds: Int)] = []
   @Published private(set) var unread: [GlowLibrary.Unread] = []
   /// The library's effects, curves and modulators.
   @Published private(set) var modules: [GlowModule] = []
@@ -792,6 +797,11 @@ final class Afterglow: ObservableObject {
   }
 
   private func readLibrary() {
+    // (first: who is told of new packs finds the picks that go with them)
+    let list = (try? Data(contentsOf: library.folder.appendingPathComponent(Roster.file))).map { Roster(String(decoding: $0, as: UTF8.self)) } ?? Roster()
+    let met = list.meet(library.packs.flatMap { p in p.sounds.map { (zip: p.file, id: String($0.id.dropFirst(p.file.count + 1)), name: $0.name, sound: $0) } })
+    picked = met.here.map { Picked(pick: $0.pick, sound: $0.sound) }
+    waiting = met.waiting
     packs = library.packs
     unread = library.unread
     modules = library.modules

@@ -12,8 +12,8 @@ struct SoundsPage: View {
   @EnvironmentObject private var app: Afterglow
   @EnvironmentObject private var desk: Desk
   @Environment(\.dismiss) private var dismiss
-  /// What is on view: everything, a person's own, or one of the engine's kinds.
-  private enum Kind: Hashable { case all, loved, recent, synths, mine, addOns, category(Int) }
+  /// What is on view: everything, a person's own, or one shelf.
+  private enum Kind: Hashable { case all, loved, recent, synths, mine, addOns, shelf(Shelf) }
   @State private var kind = Kind.all
   @State private var pack = ""
   @State private var search = ""
@@ -156,8 +156,9 @@ struct SoundsPage: View {
   private var found: [FoundSound] {
     // (every sound there is, the app's own first)
     index.read(at: app.libraryAge) {
-      app.builtIns.map { SoundIndex.Entry(id: SoundShelf.own($0.name), name: Said.name($0.name), about: word($0.category), sound: .own($0)) }
-        + (app.synths + packs).flatMap { $0.sounds }.map { SoundIndex.Entry(id: SoundShelf.mine($0.id), name: $0.name, about: "\($0.pack) \(word($0.category)) \($0.tags)", sound: .mine($0)) }
+      let said = Dictionary(app.picked.map { ($0.sound.id, "\($0.pick.shelf.rawValue) \($0.pick.engine) \($0.pick.tags.joined(separator: " "))") }, uniquingKeysWith: { a, _ in a })
+      return app.builtIns.map { SoundIndex.Entry(id: SoundShelf.own($0.name), name: Said.name($0.name), about: word($0.category), sound: .own($0)) }
+        + (app.synths + packs).flatMap { $0.sounds }.map { SoundIndex.Entry(id: SoundShelf.mine($0.id), name: $0.name, about: "\($0.pack) \(word($0.category)) \($0.tags) \(said[$0.id] ?? "")", sound: .mine($0)) }
     }
     return (searching ? index.find(search) : index.of(kind == .loved ? desk.finds.loved : desk.finds.recent)).map { e in
       switch e.sound {
@@ -177,10 +178,12 @@ struct SoundsPage: View {
     guard c >= 0, c < app.categories.count else { return "" }
     return SoundsPage.words[app.categories[c]] ?? Said.name(app.categories[c])
   }
-  private var used: [Int] {
-    let have = Set(app.builtIns.map { $0.category } + app.synths.flatMap { $0.sounds }.map { $0.category })
-    return app.categories.indices.filter { have.contains($0) }
+  /// What stands on a shelf: the built-in sounds, the synths', then the ones picked out of a person's packs in their list's order.
+  private func own(_ s: Shelf) -> [BuiltIn] { app.builtIns.filter { Shelf.own($0.name, category: $0.category) == s } }
+  private func made(_ s: Shelf) -> [GlowPackSound] {
+    app.synths.flatMap { $0.sounds }.filter { Shelf.synth($0.instrument?.of.id ?? "", category: $0.category) == s } + app.picked.filter { $0.pick.shelf == s }.map { $0.sound }
   }
+  private var used: [Shelf] { Shelf.allCases.filter { !own($0).isEmpty || !made($0).isEmpty } }
 
   private var kinds: some View {
     ScrollView(.horizontal, showsIndicators: false) {
@@ -191,7 +194,7 @@ struct SoundsPage: View {
         if !app.synths.isEmpty { chip("Synths", .synths) }
         chip("Mine", .mine)
         if !app.modules.isEmpty { chip("Add-ons", .addOns) }
-        ForEach(used, id: \.self) { c in chip(word(c), .category(c)) }
+        ForEach(used, id: \.self) { s in chip(s.rawValue, .shelf(s)) }
       }
       .padding(.horizontal, 16)
     }
@@ -211,23 +214,23 @@ struct SoundsPage: View {
 
   private var library: some View {
     LazyVGrid(columns: SoundsPage.columns, alignment: .leading, spacing: 4) {
-      ForEach(used.filter { kind == .all || kind == .category($0) }, id: \.self) { c in
+      ForEach(used.filter { kind == .all || kind == .shelf($0) }, id: \.self) { c in
         Section {
-          ForEach(app.builtIns.filter { $0.category == c }) { s in
+          ForEach(own(c)) { s in
             Button { pick(builtIn: s.id) } label: {
               SoundTile(name: Said.name(s.name), key: .builtIn(s.id), ink: Ink.track(app.song.selected), kit: s.isKit, chosen: app.plays(builtIn: s.id, track: app.song.selected), loading: false)
             }
             .buttonStyle(Dims())
             .id(s.id)
           }
-          ForEach(app.synths.flatMap { $0.sounds }.filter { $0.category == c }) { s in tile(s) }
+          ForEach(made(c)) { s in tile(s) }
         } header: {
-          if kind == .all { title(word(c)) }
+          if kind == .all { title(c.rawValue) }
         }
-        // (one kind asked for: the person's own of it too, pack by pack)
-        if kind != .all {
+        // (one shelf asked for, and nothing picked: the person's own sounds of that kind, pack by pack)
+        if kind != .all, app.picked.isEmpty {
           ForEach(packs) { p in
-            let of = p.sounds.filter { $0.category == c }
+            let of = p.sounds.filter { Shelf(category: $0.category) == c }
             if !of.isEmpty { Section { ForEach(of) { s in tile(s) } } header: { title(p.name) } }
           }
         }
@@ -302,6 +305,7 @@ struct SoundsPage: View {
         NoPacks(app: Brand.name, ink: Ink.track(t)).padding(.horizontal, 20).padding(.top, 8)
       }
       UnreadPacks(files: app.unread.map { ($0.id, $0.why) }, ink: Ink.track(t)).padding(.horizontal, 20)
+      ForEach(app.waiting, id: \.zip) { w in small("\(w.sounds == 1 ? "One picked sound waits" : "\(w.sounds) picked sounds wait") for \(w.zip). Add that zip too.") }
       if let p = one { inside(p) } else {
         LazyVGrid(columns: SoundsPage.columns, alignment: .leading, spacing: 4) {
           ForEach(all) { p in
@@ -340,7 +344,7 @@ struct SoundsPage: View {
       HStack(spacing: 8) {
         VStack(alignment: .leading, spacing: 1) {
           Text(Said.name(look.name)).font(.look(24, .title)).tracking(-0.3).foregroundColor(Ink.cream.color).lineLimit(1).minimumScaleFactor(0.6)
-          Text(look.loading ? "On its way" : look.isKit ? "Tap a few of its drums." : "Try it here. Press harder and it answers.")
+          Text(look.loading ? "On its way" : from(t) ?? (look.isKit ? "Tap a few of its drums." : "Try it here. Press harder and it answers."))
             .font(.look(16, .medium)).foregroundColor(ink.say.color).lineLimit(1).minimumScaleFactor(0.7)
         }
         Spacer(minLength: 0)
@@ -365,6 +369,14 @@ struct SoundsPage: View {
     .background(UnevenRoundedRectangle(topLeadingRadius: 24, topTrailingRadius: 24, style: .continuous).fill(ink.panel.color).ignoresSafeArea(edges: .bottom))
   }
 
+  /// Who plays the sound that is on, and which pack it is from: nothing for a built-in one.
+  private func from(_ t: Int) -> String? {
+    guard let id = app.song.tracks[t].mine.map({ GlowPackSound.base(of: $0) }), let s = app.mine(id) else { return nil }
+    guard s.instrument == nil else { return "Played by \(s.pack)" }
+    guard let engine = app.picked.first(where: { $0.sound.id == id })?.pick.engine, !engine.isEmpty else { return "From \(s.pack)" }
+    return "\(engine), from \(s.pack)"
+  }
+
   /// Any other sound of what is on view.
   private func surprise() {
     let t = app.song.selected
@@ -377,8 +389,9 @@ struct SoundsPage: View {
       if let s = from.randomElement() { pick(mine: s) }
       return
     }
-    let own = kind == .synths ? [] : app.builtIns.filter { (kind == .all || kind == .category($0.category)) && !app.plays(builtIn: $0.id, track: t) }
-    let synths = app.synths.flatMap { $0.sounds }.filter { (kind == .all || kind == .synths || kind == .category($0.category)) && !app.plays(mine: $0.id, track: t) }
+    let shelves = used.filter { kind == .all || kind == .shelf($0) }
+    let own = shelves.flatMap { self.own($0) }.filter { !app.plays(builtIn: $0.id, track: t) }
+    let synths = (kind == .synths ? app.synths.flatMap { $0.sounds } : shelves.flatMap { made($0) }).filter { !app.plays(mine: $0.id, track: t) }
     guard let n = (0..<(own.count + synths.count)).randomElement() else { return }
     if n < own.count { pick(builtIn: own[n].id) } else { pick(mine: synths[n - own.count]) }
   }

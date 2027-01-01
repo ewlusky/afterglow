@@ -623,6 +623,36 @@ final class LookTests: XCTestCase {
     XCTAssertEqual(made, 2)
   }
 
+  /// The list of picked sounds as a spreadsheet writes it, and the sounds it means.
+  func testThePickedSoundsAreReadAndFound() {
+    let text = "\u{FEFF}zip,id,name,category,engine,tags,memory_mb,load,why\r\n"
+      + "One.zip,One/Sub,Sub,Bass,Equator2,warm; deep,12,0.01,\"low, and \"\"round\"\"\"\r\n"
+      + "One.zip,,AIR,pad,Samples,,,,\r\nTwo.zip,Two/Bell,Bell,Mallets,Cypher2,,,,\"two\nlines\"\r\n"
+      + "One.zip,One/Odd,Odd,Kazoo,Equator2,,,,\r\n,,,,,,,,\r\nTwo.zip,Two/Gong,Gong,Mallets,Equator,,,,"
+    let r = Roster(text)
+    XCTAssertEqual(r.picks.map { $0.name }, ["Sub", "AIR", "Bell", "Gong"])
+    XCTAssertEqual(r.picks.map { $0.shelf }, [.bass, .pads, .mallets, .mallets])
+    XCTAssertEqual(r.picks[0].tags, ["warm", "deep"])
+    XCTAssertEqual(r.picks[0].engine, "Equator2")
+    XCTAssertEqual(r.left, 1)
+    let met = r.meet([(zip: "one.zip", id: "One/Sub", name: "Sub", sound: 1), (zip: "One.zip", id: "One/Air", name: "Air", sound: 2), (zip: "Three.zip", id: "Two/Bell", name: "Bell", sound: 3)])
+    XCTAssertEqual(met.here.map { $0.sound }, [1, 2])
+    XCTAssertEqual(met.waiting.map { $0.zip }, ["Two.zip"])
+    XCTAssertEqual(met.waiting.map { $0.sounds }, [2])
+    XCTAssertEqual(Roster("").picks, [])
+    XCTAssertEqual(Roster("no list at all").picks, [])
+  }
+
+  func testEverySoundHasAShelf() {
+    XCTAssertEqual((0..<7).map { Shelf(category: $0) }, [.keys, .plucks, .bass, .leads, .pads, .textures, .drums])
+    XCTAssertEqual(Shelf.own("STRINGS", category: 4), .strings)
+    XCTAssertEqual(Shelf.own("REESE", category: 2), .bass)
+    XCTAssertEqual(Shelf.synth("atelier.syn.larynx", category: 3), .voices)
+    XCTAssertEqual(Shelf.synth("atelier.syn.prism", category: 4), .pads)
+    XCTAssertEqual(Shelf(said: " lead"), .leads)
+    XCTAssertNil(Shelf(said: "Kazoo"))
+  }
+
   func testAPacksSoundsStandByTheirKinds() {
     let shelves = SoundKinds.shelves([("Sub 10", 2), ("Sub 9", 2), ("Air", 4), ("Bell", 0)], kind: { $0.1 }, name: { $0.0 })
     XCTAssertEqual(shelves.map { $0.kind }, [0, 2, 4])
