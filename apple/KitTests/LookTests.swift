@@ -641,8 +641,8 @@ final class LookTests: XCTestCase {
   /// The packs as their page shows them: on, off, lent to the song, and what a player waits for.
   func testThePacksOnTheirPage() throws {
     func pack(_ json: String) throws -> GlowPackFile { try GlowPackFile(Data(json.utf8)) }
-    let low = try pack(#"{"glowpack":1,"id":"low-end","name":"Low End","line":"Basses","version":2,"colours":["#112233","#445566"],"cover":"cover.jpg","needs":["shared","gone"],"sounds":[{"id":"low-end/Sub","name":"Sub One","category":"Bass","engine":"Equator2","tags":["warm"]},{"id":"low-end/Odd","name":"Odd","category":"Kazoo"}]}"#)
-    let air = try pack(#"{"glowpack":1,"id":"air","name":"Air"}"#), shared = try pack(#"{"glowpack":1,"id":"shared","name":"Shared sets","kind":"samples"}"#)
+    let low = try pack(##"{"glowpack":1,"id":"low-end","name":"Low End","line":"Basses","version":2,"colours":["#112233","#445566"],"cover":"cover.jpg","needs":["shared","gone"],"sounds":[{"id":"low-end/Sub","name":"Sub One","category":"Bass","engine":"Equator2","tags":["warm"]},{"id":"low-end/Odd","name":"Odd","category":"Kazoo"}]}"##)
+    let air = try pack(##"{"glowpack":1,"id":"air","name":"Air"}"##), shared = try pack(##"{"glowpack":1,"id":"shared","name":"Shared sets","kind":"samples"}"##)
     var rack = PackRack()
     rack.here = [PackRack.Here(pack: low, file: "Low End.zip", bytes: 9, isOpen: false, why: nil), PackRack.Here(pack: air, file: "Air.zip", bytes: 5, isOpen: true, why: nil),
                  PackRack.Here(pack: shared, file: "s.zip", bytes: 7, isOpen: true, why: nil)]
