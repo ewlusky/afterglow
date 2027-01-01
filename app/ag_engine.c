@@ -24,7 +24,7 @@ float ag_mod[AGM_N];                                  /* the hub's live offsets,
 uint32_t ag_mod_n;
 #endif
 ag_state_t ag_st;
-volatile int32_t ag_voice_limit = AG_VOICES;
+volatile int32_t ag_voice_limit = AG_VOICES_FIRST;
 const char *const AG_CAT_NAME[CAT_N] = { "KEYS", "PLUCK", "BASS", "LEAD", "PAD", "FX", "DRUMS" };
 
 #ifndef AG_BIG
@@ -995,12 +995,12 @@ static void host_on(int k, uint32_t id, int track, int note, float strike)
 {
   hslot *q = &HS[k];
   hnote *n = 0, *old = 0, *own = 0;
-  int ch = 0, used = 0;
+  int ch = 0, used = 0, lim = ag_voice_limit; if (lim < 1) lim = 1;
   if (!id) return;
   for (int i = 0; i < AG_VOICES; i++) {
     hnote *h = &HN[i];
     if (h->id == id) host_off(h, 0.5f);
-    if (!h->id) { if (!n) n = h; continue; }
+    if (!h->id) { if (!n && i < lim) n = h; continue; }
     if (!old || (int32_t)(h->age - old->age) < 0) old = h;
     if (h->slot == k) { used |= 1 << h->ch; if (!own || (int32_t)(h->age - own->age) < 0) own = h; }
   }
@@ -2096,7 +2096,7 @@ void ag_engine_init(float sr)
   ag_prm.space = 0.5f; ag_prm.volume = 0.8f; ag_prm.feel = 0; ag_prm.tempo = 100.0f; ag_prm.room = 1.0f;
   beat_len = sr * 60.0f / 100.0f;
   ec_time = beat_len * 0.375f; while (ec_time > AG_ECHO_N - 8) ec_time *= 0.5f;
-  ag_voice_limit = AG_VOICES;
+  ag_voice_limit = AG_VOICES_FIRST;
 #ifdef AG_PARTS
   for (int t = 0; t < AG_TRACKS; t++) { parts_reset(t); PT_ON[t] = 0; }
 #endif

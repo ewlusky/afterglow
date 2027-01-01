@@ -176,9 +176,9 @@ static void preview_equals_write(void)
   static glow_note nt[GLOW_LOOP_MAX_NOTES];
   int n = twin(g, 2, nt, GLOW_LOOP_MAX_NOTES);
   int put = glow_loop_put(g, 0, 0, 2, nt, n, 0);
-  static float s[512];
+  static float s[1024];
   blocks(g, 1);
-  int got_snap = glow_snapshot(g, s, 512);
+  int got_snap = glow_snapshot(g, s, 1024);
   int written = got_snap && (int)s[SNAP_SAY(B)] == SAY_WRITTEN && (int)s[SNAP_ARG(B)] == (0 | 0 << 4 | 2 << 8) &&
                 (int)s[SNAP_SBARS(B, 0, 0)] == 2 && (int)s[SNAP_UNDO(B)] == 1 && (int)s[SNAP_REDO(B)] == 0 &&
                 (int)s[SNAP_M(B)] == 2;
@@ -218,8 +218,8 @@ static void handover(void)
   int first_bar = nhit;
   int put = glow_loop_put(g, 0, 0, 2, nt, n, GLOW_LOOP_HANDOVER);
   blocks(g, BLOCKS_PER_BAR);
-  static float s[512];
-  int snap = glow_snapshot(g, s, 512);
+  static float s[1024];
+  int snap = glow_snapshot(g, s, 1024);
   int stopped = snap && (int)s[SNAP_GV_RUN(B)] == 0 && (int)s[SNAP_TP_RUN(B)] == 1 &&
                 (int)s[SNAP_SBARS(B, 0, 0)] == 2 && (int)s[SNAP_SAY(B)] == SAY_WRITTEN &&
                 (int)s[SNAP_ARG(B)] == (0 | 0 << 4 | 2 << 8);
@@ -233,7 +233,7 @@ static void handover(void)
 static int snap_after_block(glow *g, float *s, int B)
 {
   blocks(g, 1);
-  return glow_snapshot(g, s, 512) && (int)s[SNAP_SAY(B)] != 0 ? (int)s[SNAP_SAY(B)] : 0;
+  return glow_snapshot(g, s, 1024) && (int)s[SNAP_SAY(B)] != 0 ? (int)s[SNAP_SAY(B)] : 0;
 }
 
 /* 4. a write is one undo step; a full slot is refused safely (no history step used); invalid notes touch nothing */
@@ -244,7 +244,7 @@ static void full_and_undo(void)
   const int B = SNAP_AFTER_FX(g);
   static glow_note nt[GLOW_LOOP_MAX_NOTES];
   int n = twin(g, 2, nt, GLOW_LOOP_MAX_NOTES);
-  static float s[512];
+  static float s[1024];
   int say;
 
   OK(glow_loop_put(g, 0, 0, 2, nt, n, 0) == 1, "write A into the live slot is taken");
@@ -278,7 +278,7 @@ static void full_and_undo(void)
   say_n = (int)s[SNAP_SAYN(B)];
   OK(glow_loop_put(g, 0, 2, 2, bad, n, 0) == 1, "write with a bad note (128) into slot 2 is sent");
   blocks(g, 1);
-  glow_snapshot(g, s, 512);
+  glow_snapshot(g, s, 1024);
   int bad_ok = (int)s[SNAP_SBARS(B, 0, 2)] == 0 && (int)s[SNAP_SAYN(B)] == say_n;
   OK(bad_ok, "a bad note leaves slot 2 empty and says nothing");
 
@@ -325,12 +325,12 @@ static void arguments(void)
      "glow_loop_put refuses no engine, bad track, slot, bars, notes, count");
   /* a bar count that is not M x {1,2,4,8} is refused by the player (nothing laid); then a valid write still works */
   const int B = SNAP_AFTER_FX(g);
-  static float s[512];
+  static float s[1024];
   OK(glow_loop_put(g, 0, 0, 4, nt, n, 0) == 1 && snap_after_block(g, s, B) == SAY_WRITTEN && (int)s[SNAP_SBARS(B, 0, 0)] == 4,
      "a 4-bar write into the empty live slot is the first loop (M 4)");
   OK(glow_loop_put(g, 0, 1, 2, nt, n, 0) == 1, "a 2-bar write with M 4 is sent");
   int say_n = (int)s[SNAP_SAYN(B)];
-  blocks(g, 1); glow_snapshot(g, s, 512);
+  blocks(g, 1); glow_snapshot(g, s, 1024);
   OK((int)s[SNAP_SBARS(B, 0, 1)] == 0 && (int)s[SNAP_SAYN(B)] == say_n, "with M 4 a 2-bar loop is not M x {1,2,4,8}: refused, slot 1 stays empty");
   OK(glow_loop_put(g, 0, 1, 8, nt, n, 0) == 1 && snap_after_block(g, s, B) == SAY_WRITTEN && (int)s[SNAP_SBARS(B, 0, 1)] == 8,
      "an 8-bar write is M x 2: laid in slot 1");
@@ -350,14 +350,14 @@ static void burst_four(void)
   for (int s = 0; s < 4; s++) if (glow_loop_put(g, 0, s, 2, nt, n, 0) != 1) all = 0;
   int fifth = glow_loop_put(g, 0, 4, 2, nt, n, 0);
   blocks(g, 1);
-  static float s[512];
-  int snap = glow_snapshot(g, s, 512);
+  static float s[1024];
+  int snap = glow_snapshot(g, s, 1024);
   int four = snap && (int)s[SNAP_SBARS(B, 0, 0)] == 2 && (int)s[SNAP_SBARS(B, 0, 1)] == 2 &&
              (int)s[SNAP_SBARS(B, 0, 2)] == 2 && (int)s[SNAP_SBARS(B, 0, 3)] == 2 && (int)s[SNAP_SBARS(B, 0, 4)] == 0 &&
              (int)s[SNAP_SAY(B)] == SAY_WRITTEN && (int)s[SNAP_ARG(B)] == (0 | 3 << 4 | 2 << 8);
   int again = glow_loop_put(g, 0, 4, 2, nt, n, 0) == 1;
   blocks(g, 1);
-  snap = glow_snapshot(g, s, 512);
+  snap = glow_snapshot(g, s, 1024);
   int fifth_ok = again && snap && (int)s[SNAP_SBARS(B, 0, 4)] == 2;
   OK(all && fifth == 0, "four writes are sent before a block runs; the fifth is refused (busy) until one has");
   OK(four, "one block takes all four: slots 0..3 hold 2 bars each, the last SAY_WRITTEN is slot 3");

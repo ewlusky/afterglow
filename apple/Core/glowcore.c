@@ -12,7 +12,7 @@
 #define Q_MAX 256                       /* AG_BLOCK */
 #define RING 1024                       /* events a port holds between two blocks (a power of two) */
 #define RT_EVENTS 512                   /* messages of the host's own list in one block */
-#define SNAP_MAX 512                    /* floats in a picture, at most (g_snap_len says how many: 278 now) */
+#define SNAP_MAX 1024                   /* floats in a picture, at most (g_snap_len says how many) */
 #define CACHE 128                       /* bytes no two threads' counters share (Apple's chips: 128) */
 #define FAR_NS 2000000000ull            /* an event stamped further ahead than this is not on our clock: it plays at once */
 #define POSTS 120                       /* the player's events the engine takes before a block (ag_play.c holds 128 and

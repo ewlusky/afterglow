@@ -20,10 +20,10 @@
 static int fails;
 #define OK(c, ...) do { const int ok_ = (c); printf(ok_ ? "ok   " : "FAIL "); printf(__VA_ARGS__); printf("\n"); if (!ok_) fails++; } while (0)
 
-static float LB[32], RB[32], S[512];
+static float LB[32], RB[32], S[1024];
 static void blocks(glow *g, int n) { for (int i = 0; i < n; i++) glow_render(g, LB, RB, 32, 0); }
 static glow *open_g(void) { glow_config cfg = { 48000.0f, 0, 32 }; return glow_open_views(&cfg, 1); }
-static void look(glow *g) { blocks(g, 2); glow_snapshot(g, S, 512); }
+static void look(glow *g) { blocks(g, 2); glow_snapshot(g, S, 1024); }
 static float hub(glow *g, int i) { return S[glow_snap_len(g) - HUB_FLOATS + i]; }                    /* macros first */
 static int bars_of(glow *g, int t, int s) { return (int)S[16 + (int)glow_get(g, GS_N_VOICES, 0) * 8 + (int)glow_get(g, GS_N_FX_SLOTS, 0) * 2 + 52 + t * 14 + 2 + s]; }
 static void midi(glow *g, int src, int st, int a, int b) { glow_midi_from(g, GLOW_PORT_MIDI, src, 0, 1, st, a, b); }

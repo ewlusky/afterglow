@@ -37,9 +37,9 @@ static glow *open_g(void)
 
 static int snap_now(glow *g, float *s)
 {
-  if (glow_snapshot(g, s, 512)) return 1;
+  if (glow_snapshot(g, s, 1024)) return 1;
   blocks(g, 1);
-  return glow_snapshot(g, s, 512);
+  return glow_snapshot(g, s, 1024);
 }
 
 static int near0(float v) { return fabsf(v) < 1.5e-4f; }
@@ -51,7 +51,7 @@ static void mod_offsets(void)
   glow *g = open_g();
   if (!g) { OK(0, "engine opens"); return; }
   const int sl = glow_snap_len(g), HB = sl - HUB_FLOATS;
-  static float s[512];
+  static float s[1024];
   OK(sl == 16 + (int)glow_get(g, GS_N_VOICES, 0) * 8 + (int)glow_get(g, GS_N_FX_SLOTS, 0) * 2 + 52 + 4 * 14 + 9 + 4 + AGL_SNAP + HUB_FLOATS,
      "the picture is %d floats; the hub's %d are last", sl, HUB_FLOATS);
 
@@ -154,7 +154,7 @@ static void drive_source(void)
   glow *g = open_g();
   if (!g) { OK(0, "engine opens for the drive check"); return; }
   const int sl = glow_snap_len(g), HB = sl - HUB_FLOATS;
-  static float s[512];
+  static float s[1024];
   const int SRC = 6;
   const int d0 = AGM_MACRO + 0, d1 = AGM_LEVEL + 1, d2 = AGM_PAN + 2;
   const int i0 = H_MACRO + 0, i1 = H_LEVEL + 1, i2 = H_PAN + 2;   /* (the same offsets' places in the picture) */

@@ -5,7 +5,9 @@
  * groove), and with what only a native host asks for. Every file of a copy of the engine is compiled with these. */
 #ifndef GLOW_BUILD_H
 #define GLOW_BUILD_H
-#define AG_VOICES 24
+/* room for 64 voices, of which an engine uses 24 until its app asks for more (GS_VOICE_LIMIT) */
+#define AG_VOICES 64
+#define AG_VOICES_FIRST 24
 #define AG_SPLIT 12
 #define AG_PCM
 #define AG_PARTS

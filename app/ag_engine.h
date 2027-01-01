@@ -24,6 +24,9 @@
 #ifndef AG_VOICES
 #define AG_VOICES  10                 /* voices that may sound at once */
 #endif
+#ifndef AG_VOICES_FIRST
+#define AG_VOICES_FIRST AG_VOICES     /* of them, those an engine begins with (ag_voice_limit) */
+#endif
 #ifndef AG_SPLIT
 #define AG_SPLIT   4                  /* voices 0..AG_SPLIT-1 are the first core's (it also runs the effects) */
 #endif

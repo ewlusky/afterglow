@@ -293,6 +293,8 @@ final class Afterglow: ObservableObject {
     engine.set(GS_VOLUME, 0, Float(song.volume))
     engine.set(GS_PAD_NOTES, 0, song.hide ? 1 : 0)
     engine.set(GS_CLICK, 0, Float(song.click))
+    // (every voice there is: four players with pads and long tails need more than the 24 an engine begins with)
+    engine.set(GS_VOICE_LIMIT, 0, engine.get(GS_N_VOICES, 0))
     engine.set(GS_ROOM_DENSE, 0, smoothRoom ? 1 : 0)
     engine.select(track: song.selected)
     for t in 0..<Afterglow.tracks { readLook(t) }

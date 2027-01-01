@@ -921,8 +921,28 @@ static int struck_thrice(int spare)
   glow_close(g);
   return pk > 0.02 ? n : -1;                            /* (and it was heard) */
 }
+/* keys held on a pad's sound by four players, ten each: how many voices sound, with room asked for that many (0: as it starts) */
+static int many_held(int room, int after)
+{
+  static float s[1024];
+  glow_config cfg = { 48000.0f, 0, 0 };
+  glow *g = glow_open(&cfg); int n = 0;
+  if (!g) return -1;
+  if (room) glow_set(g, GS_VOICE_LIMIT, 0, (float)room);
+  for (int t = 0; t < 4; t++) { glow_set(g, GS_SOUND, t, 21); glow_source(g, 1 + t, 1); glow_source_track(g, 1 + t, t); }
+  render(g, 4800);
+  for (int t = 0; t < 4; t++, render(g, 480)) for (int k = 0; k < 10; k++) glow_midi_from(g, GLOW_PORT_MIDI, 1 + t, 0, 0, 0x90, 36 + 12 * t + k, 100);
+  render(g, 24000);
+  if (after) { glow_set(g, GS_VOICE_LIMIT, 0, (float)after); render(g, 24000); }
+  while (glow_snapshot(g, s, 1024)) { }
+  for (int v = 0, nv = (int)glow_get(g, GS_N_VOICES, 0); v < nv; v++) n += s[16 + v * 8] >= 0.0f && s[16 + v * 8 + 5] > 0.0f;
+  glow_close(g);
+  return n;
+}
 static void kept_back(void)
 {
+  const int first = many_held(0, 0), all = many_held(64, 0), fewer = many_held(64, 24);
+  OK(first == 24 && all == 40 && fewer > 0 && fewer <= 24, "forty keys held by four players: an engine begins with 24 voices (%d), plays all of them when 64 are asked for (%d), and lets go again (%d)", first, all, fewer);
   int on0, on4;
   const uint32_t never = crowded(-1, 0), off = crowded(0, &on0), four = crowded(4, &on4);
   OK(never && never == off, "no voice is kept back until it is set: 26 keys held on 24 voices are the same sound, to the last bit");
