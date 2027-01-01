@@ -68,6 +68,9 @@ public struct GlowPackSound: Identifiable {
   /// A setting of an effect: silent by itself.
   public var isEffect: Bool { instrument?.of.isEffect ?? false }
 
+  /// Why it did not get ready, in words a person can act on.
+  public func says(_ error: Error) -> String { GlowPackWords.cannotPlay(error.localizedDescription, names: zip?.names ?? []) }
+
   /// What was put into it, in that order. `id` names them too, so a sound with them is another sound than the one without.
   public let modules: [GlowModule]
   /// The id of the sound itself, whatever was put into it.
@@ -394,6 +397,9 @@ final class GlowZip {
     }
   }
 
+  /// The files in it.
+  var names: [String] { (0..<glow_zip_count(zip)).map { GlowLibrary.text(glow_zip_name(zip, $0)) } }
+
   /// Its packs, as the library lists them.
   func packs() -> [GlowPack] {
     var out: [GlowPack] = []
@@ -631,7 +637,8 @@ public final class GlowLibrary {
         do {
           zip = try GlowZip(url: url, size: size, changed: changed)
         } catch {
-          shelf.unread.append(Unread(id: name, why: error.localizedDescription))
+          let head = (try? FileHandle(forReadingFrom: url)).flatMap { try? $0.read(upToCount: 8) } ?? Data()
+          shelf.unread.append(Unread(id: name, why: GlowPackWords.unread(error.localizedDescription, head: [UInt8](head), size: size)))
           continue
         }
         // (a pack can be added again from where it came: it does not have to fill a backup of the device)
@@ -645,7 +652,7 @@ public final class GlowLibrary {
       let packs = read.packs(), modules = read.modules()
       shelf.modules.append(contentsOf: modules)
       if packs.isEmpty && modules.isEmpty {
-        shelf.unread.append(Unread(id: name, why: "nothing in it plays here"))
+        shelf.unread.append(Unread(id: name, why: GlowPackWords.nothing(in: read.names)))
       }
       shelf.packs.append(contentsOf: packs)
     }
