@@ -891,7 +891,11 @@ static void voice_start(voice *v, const ag_sound *s, int track, int note, float 
     smp_start(v, z);
     v->drum = v->kit ? (int8_t)drum_of(note) : (int8_t)-1;
   } else if (v->kit) { drum_hit(v, drum_of(note), v->strike); return; }
-  v->pha = ph[0]; v->pha2 = ph[1] + 0.37f; v->phb = ph[2]; v->phs = ph[3];
+  ph[1] += 0.37f; if (ph[1] >= 2.0f) ph[1] -= (float)((int)ph[1] - 1);   /* (into the turn that the first step takes off: a
+                                                              sound with no pair never runs this phase, so it grew with every
+                                                              note in this voice, and the next pair began thousands of times
+                                                              over full level: bench/phasetest.c) */
+  v->pha = ph[0]; v->pha2 = ph[1]; v->phb = ph[2]; v->phs = ph[3];
   v->pitch = v->target = (float)(note + s->oct);
   v->e1 = keep; v->st1 = 1; v->st2 = 1;
 #ifdef AG_PRESS
@@ -1986,6 +1990,16 @@ static inline float hr_knee(float u)
   if (u < -HR_KNEE) return -HR_KNEE - (1.0f - HR_KNEE) * f_tanh((-u - HR_KNEE) * (1.0f / (1.0f - HR_KNEE)));
   return u;
 }
+/* (ag_prm.mix_db) Four players are heard together, and at the level where one chord alone fills the output the four come to
+   three times it: then the gain above never rests, every player is as loud as the others let it be, and a fader moves the
+   rest instead of its own (apple/Core/test/mixtest.c). So much the mix is taken down before it gets here. */
+static float mix_g = 1.0f, mix_at;                         /* the gain, and the dB it was made from */
+static float mix_gain(void)
+{
+  float db = f_clamp(ag_prm.mix_db, 0.0f, 24.0f);
+  if (db != mix_at) { mix_at = db; mix_g = db > 0 ? f_exp2(-db * (1.0f / 6.0206f)) : 1.0f; }
+  return mix_g;
+}
 static float hr_g = 1.0f, hr_q = 1.0f, hr_s = 1.0f; static int hr_hold;
 static void headroom_reset(void) { hr_g = hr_q = hr_s = 1.0f; hr_hold = 0; }
 static void headroom_sub(float *l, float *r)
@@ -2601,7 +2615,12 @@ static void click_sub(float *dl, float *dr, int o)
     ck_ph += ck_inc; if (ck_ph >= 1.0f) ck_ph -= 1.0f;
     ck_env *= ck_dec;
 #ifdef AG_CLICK_APART
-    if (ck_to) { ck_to[o + k] = x * 1.1f * f_clamp(ag_prm.volume, 0.0f, 1.0f); continue; }   /* (as loud as the output makes it) */
+#ifdef AG_HEADROOM
+    const float mg = ag_prm.headroom && !ag_prm.speaker ? mix_gain() : 1.0f;
+#else
+    const float mg = 1.0f;
+#endif
+    if (ck_to) { ck_to[o + k] = x * 1.1f * mg * f_clamp(ag_prm.volume, 0.0f, 1.0f); continue; }   /* (as loud as the output makes it) */
 #endif
     dl[k] += x; dr[k] += x;
   }
@@ -2777,7 +2796,11 @@ void ag_block_end(float *out_l, float *out_r)
       dc_y[1] = xr - dc_x[1] + 0.9995f * dc_y[1]; dc_x[1] = xr; dr[k] = dc_y[1] = snap0(dc_y[1]);
     }
 #ifdef AG_HEADROOM
-    if (ag_prm.headroom && !spk) headroom_sub(dl, dr); else headroom_reset();
+    if (ag_prm.headroom && !spk) {
+      const float mg = mix_gain();
+      if (mg != 1.0f) for (int k = 0; k < AG_SUB; k++) { dl[k] *= mg; dr[k] *= mg; }
+      headroom_sub(dl, dr);
+    } else headroom_reset();
 #endif
     if (spk || spk_mix > 0.0005f) {
       float vx[AG_SUB], room = ag_prm.room < 1.0f ? 1.0f : ag_prm.room > 16.0f ? 16.0f : ag_prm.room, ir = 1.0f / room;

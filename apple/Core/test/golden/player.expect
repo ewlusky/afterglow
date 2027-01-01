@@ -8,8 +8,8 @@ chords3 062388fe458ba96e rms=244706 peak=579300
 arp3 df6fefaaafbc627d rms=173404 peak=598887
 chords4 119f10a5e89ac48c rms=291927 peak=600000
 arp4 9b4bbf5be77bad27 rms=277326 peak=599999
-chords5 43e22696c9c84194 rms=133307 peak=456992
-arp5 a0d716d94cad49df rms=216344 peak=589939
-keyboard-sustain ccd19b16d060c7ce rms=251947 peak=593140
-phrase 201ace0bc999e513 rms=159323 peak=575939
-quiet 0a03d273247c6242 rms=26837 peak=303813
+chords5 2d5d3c8df1817838 rms=133319 peak=456992
+arp5 9e26e11c9326174b rms=216345 peak=589939
+keyboard-sustain de573421e9faeb56 rms=251947 peak=593138
+phrase 3ccf7d7543cd80f6 rms=159323 peak=575939
+quiet 39fd7dc1b66c9ae6 rms=26837 peak=303844

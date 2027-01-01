@@ -70,6 +70,9 @@ $CC $FLAGS -Wno-unused-function -Wno-error=unused-function -include "$core/glow_
 # a sample that glides down from far above its own key, with the engine included whole
 # shellcheck disable=SC2086
 $CC $FLAGS -Wno-unused-function -Wno-error=unused-function -include "$core/glow_build.h" -I "$root/app" -o "$out/glidetest" "$root/bench/glidetest.c" "$root/app/ag_bank.c" $LIBS
+# a pair of oscillators in a voice that others have played in, the same way
+# shellcheck disable=SC2086
+$CC $FLAGS -Wno-unused-function -Wno-error=unused-function -include "$core/glow_build.h" -I "$root/app" -o "$out/phasetest" "$root/bench/phasetest.c" "$root/app/ag_bank.c" $LIBS
 # what the arrangement does to the mix, with the engine included whole; and what each letter has of its own, with the glue
 # shellcheck disable=SC2086
 $CC $FLAGS -Wno-unused-function -Wno-error=unused-function -include "$core/glow_build.h" -I "$root/app" -o "$out/ridetest" "$here/ridetest.c" "$root/app/ag_bank.c" $LIBS
@@ -140,6 +143,7 @@ if [ "$kind" != tsan ]; then
   $RUN "$out/ridetest" || fails=$((fails + 1))
   $RUN "$out/jamtest" || fails=$((fails + 1))
   $RUN "$out/glidetest" || fails=$((fails + 1))
+  $RUN "$out/phasetest" || fails=$((fails + 1))
 fi
 if [ "$kind" != tsan ]; then
   # a Lightpad and a LUMI keyboard, each a pretend one, through the native layer (rolitest.c)
@@ -285,6 +289,10 @@ if [ "$kind" = plain ] || [ "$kind" = asan ]; then
   # shellcheck disable=SC2086
   $CC $FLAGS -I "$core" -I "$core/include" -I "$root/app" -I "$root/ipad/core" -o "$out/knocktest" "$here/knocktest.c" "$e"/*.o $LIBS
   $RUN "$out/knocktest" || fails=$((fails + 1))
+  # Four players at once: each as loud as its own fader has it, whatever the others do (GS_MIX_DB).
+  # shellcheck disable=SC2086
+  $CC $FLAGS -I "$core" -I "$core/include" -I "$root/app" -I "$root/ipad/core" -o "$out/mixtest" "$here/mixtest.c" "$e"/*.o $LIBS
+  $RUN "$out/mixtest" || fails=$((fails + 1))
   # The module hub's first path (AG_HUB, ADR-001 Slice 1a): the groove's twin and a written loop from its notes. The
   # engine's copies are built again with the note hook (AG_NOTE_HOOK) so every note-on and note-off played is seen.
   eh="$out/hub"; rm -rf "$eh"; mkdir -p "$eh"; pids=

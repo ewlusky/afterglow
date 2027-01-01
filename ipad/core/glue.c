@@ -158,6 +158,7 @@ static void set_one(int what, int a, float v)
 #endif
 #ifdef AG_HEADROOM
   case GS_HEADROOM: ag_prm.headroom = iv != 0; break;
+  case GS_MIX_DB: ag_prm.mix_db = v >= 0 && v <= 24 ? v : 0; break;
 #endif
 #ifdef AG_FX_LINE
   case GS_FX_LINE: ag_prm.fx_line = iv != 0; break;
@@ -378,6 +379,7 @@ EXPORT("g_get") float g_get(int what, int a)
 #endif
 #ifdef AG_HEADROOM
   case GS_HEADROOM: return (float)ag_prm.headroom;
+  case GS_MIX_DB: return ag_prm.mix_db;
 #endif
 #ifdef AG_FX_LINE
   case GS_FX_LINE: return (float)ag_prm.fx_line;
