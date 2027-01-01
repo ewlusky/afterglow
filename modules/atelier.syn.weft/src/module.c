@@ -6,7 +6,7 @@
 #include "agm.h"
 
 #define VOICES  20                      /* 16 can be held; the rest ring out */
-#define LEAVING 4                       /* places for voices a new note has taken over: they fade out there */
+#define LEAVING 16                      /* places for voices a new note has taken over: they fade out there */
 #define GRAINS  8                       /* pieces of one thread in one note, at most */
 #define THREADS 8
 #define CYCLE   184                     /* a thread's own note: so many samples at 24 kHz, 130.43 Hz */
@@ -28,7 +28,7 @@ typedef struct {
   int id, held, on, leaving, fresh, quickly;
   uint32_t age, rng;
   float key, strike, bend, press, slide, lift, bend_w, press_w, slide_w;
-  float env, phase, next[2], wander[2], wander_to[2], power, hz;
+  float env, phase[2], next[2], wander[2], wander_to[2], power, hz;
   Ramp a1, a2, a3, gain;
   float z1[2], z2[2];
   Grain g[2][GRAINS];
@@ -180,12 +180,12 @@ static void say(void *me, const agm_event *e) {
       v->wander_to[0] = noise(&v->rng); v->wander_to[1] = noise(&v->rng);
       break;
     case AGM_NOTE_OFF: if ((v = find(m, e->id))) { v->held = 0; v->lift = clampf(e->v, 0, 1); } break;
-    case AGM_BEND:     if ((v = find(m, e->id))) v->bend = e->v; break;
+    case AGM_BEND:     if ((v = find(m, e->id)) && fabsf(e->v) < 1000) v->bend = e->v; break;
     case AGM_PRESS:    if ((v = find(m, e->id))) v->press = clampf(e->v, 0, 1); break;
     case AGM_SLIDE:    if ((v = find(m, e->id))) v->slide = clampf(e->v, -1, 1); break;
-    case AGM_KNOB:     if (e->index >= 0 && e->index < K_N) m->knob[e->index] = e->v; break;
+    case AGM_KNOB:     if (e->index >= 0 && e->index < K_N && fabsf(e->v) < 1e6f) m->knob[e->index] = e->v; break;
     case AGM_TEMPO:    m->tempo = clampf(e->v, 20, 400); break;
-    case AGM_BEAT:     m->beat = e->v; break;
+    case AGM_BEAT:     m->beat = fabsf(e->v) < 1e6f ? e->v - floorf(e->v) : 0; break;        /* only the place in the beat counts */
     case AGM_QUIET:    for (int i = 0; i < VOICES + LEAVING; i++) { m->v[i].held = 0; m->v[i].leaving = 2; } break;
     default: break;
   }
@@ -208,9 +208,8 @@ static void cut(Me *m, Voice *v, int side, float sec, float late) {
   const float need = rate * sec * m->rate * 1.5f + 2 * CYCLE, free_ = LONG - need;
   float from = place(m, v, side) * (free_ > 0 ? free_ : 0) + 0.10f * scatter * noise(&v->rng) * LONG;
   from = floorf(clampf(from, 0, free_ > CYCLE ? free_ : 0) / CYCLE) + 1;
-  const float turn = v->phase * g->bent;      /* (a thread that is tuned away has its own cycle: near enough, its pieces are heard as a choir) */
-  g->at = (from + (turn - floorf(turn))) * CYCLE * g->scale; g->end = (float)(LONG >> l) - 3;
-  g->x = level_of(m, which, l);
+  const float at0 = from * CYCLE * g->scale, turn = (at0 - floorf(at0)) + v->phase[side] * CYCLE * g->scale;     /* `at` counts from x, and x moves along: a big number would be too coarse for a low note */
+  g->x = level_of(m, which, l) + (int)at0; g->at = turn; g->end = (float)((LONG >> l) - 3 - (int)at0);
   g->dt = 1 / (sec * m->rate); g->t = late * g->dt;
   const float pan = 0.85f * k[K_WIDTH] * noise(&v->rng); g->l = sqrtf(0.5f * (1 - pan)); g->r = sqrtf(0.5f * (1 + pan));
   const int at = (int)clampf(from * CYCLE / LONG * 48, 0, 47); m->glint[side][at] = clampf(m->glint[side][at] + 0.5f * v->env, 0, 1);
@@ -240,9 +239,10 @@ static void sing(Me *m, Voice *v, float *l, float *r, Two was, Two is) {
   const float goal = v->held ? 1 : 0, rate_env = 1 - expf(-1 / (clampf(sec, 0.0009f, 8) * 0.4f * rate)), down = 1 - expf(-1 / ((v->quickly > 0 ? 0.03f : 0.20f) * rate)), up = 1 - expf(-1 / ((v->quickly > 0 ? 0.004f : 0.02f) * rate));
   if (v->quickly > 0) v->quickly--;
   float buf[2][AGM_STEP] = { { 0 } };
-  const float length = k[K_GRAIN] * 0.001f, over = 1.15f + 2.6f * hold * hold + 1.6f * hold;       /* how many pieces lie on each other */
+  const float over = 1.15f + 2.6f * hold * hold + 1.6f * hold;       /* how many pieces lie on each other */
   for (int s = 0; s < 2; s++) {
     const float a = s ? was.b : was.a, b = s ? is.b : is.a, d = (b - a) * (1.0f / AGM_STEP);
+    const float most = LONG / (1.7f * v->hz * CYCLE * exp2f(k[s ? K_TUNE2 : K_TUNE1] * (1.0f / 12))), want = k[K_GRAIN] * 0.001f, length = want < most ? want : most;        /* a high note runs through a thread fast: its pieces are shorter */
     for (v->next[s] -= AGM_STEP; v->next[s] <= 0;) {         /* the next one is due in this step */
       const float gap = length * rate / over * (1 + 0.6f * k[K_SCATTER] * (1 - 0.5f * hold) * noise(&v->rng));
       if (v->leaving < 2) { cut(m, v, s, length, 0); if (v->fresh) for (int q = 1; q < (int)over; q++) cut(m, v, s, length, (float)q * length * rate / over); }     /* a note starts with its cloth whole */
@@ -252,8 +252,9 @@ static void sing(Me *m, Voice *v, float *l, float *r, Two was, Two is) {
     for (int i = 0; i < GRAINS; i++) {
       Grain *g = &v->g[s][i]; if (!g->x) continue;
       const float inc = pitch * g->bent * g->scale; float at = g->at, t = g->t;
-      if (a <= 1e-4f && b <= 1e-4f) { g->at += AGM_STEP * inc; g->t += AGM_STEP * g->dt; if (g->t >= 1) g->x = 0; continue; }
-      int todo = AGM_STEP; const float left = (1 - t) / g->dt, room = (g->end - at) / inc;
+      if (a <= 1e-4f && b <= 1e-4f) { g->at += AGM_STEP * inc; g->t += AGM_STEP * g->dt; if (g->t >= 1 || g->at >= g->end) g->x = 0; continue; }
+      int todo = AGM_STEP; const float room = (g->end - at) / inc; float left = (1 - t) / g->dt;
+      if (room < left && room > 1) { g->dt = (1 - t) / room; left = room; }         /* bent up on the way, it would run out of thread: it fades sooner */
       if (left < AGM_STEP) todo = (int)left;
       if (room < (float)todo) todo = room > 0 ? (int)room : 0;
       for (int n = 0; n < todo; n++) {
@@ -262,10 +263,10 @@ static void sing(Me *m, Voice *v, float *l, float *r, Two was, Two is) {
         const float w = 4 * t * (1 - t), y = (((c3 * f + c2) * f + c1) * f + x[0]) * w * w * (a + d * (float)(n + 1));
         buf[0][n] += y * g->l; buf[1][n] += y * g->r; at += inc; t += g->dt;
       }
-      g->at = at; g->t = t; if (todo < AGM_STEP) g->x = 0;
+      const int whole = (int)at; g->x += whole; g->at = at - (float)whole; g->end -= (float)whole; g->t = t; if (todo < AGM_STEP) g->x = 0;
     }
   }
-  v->phase += AGM_STEP * v->hz / rate; if (v->phase > 4096) v->phase -= 4096;
+  for (int s = 0; s < 2; s++) { v->phase[s] += AGM_STEP * v->hz / rate * exp2f(k[s ? K_TUNE2 : K_TUNE1] * (1.0f / 12)); v->phase[s] -= floorf(v->phase[s]); }      /* each thread's own cycle */
   for (int i = 0; i < AGM_STEP; i++) {
     float lvl = 0, x[2];
     v->a1.now += v->a1.step; v->a2.now += v->a2.step; v->a3.now += v->a3.step; v->gain.now += v->gain.step; v->env += rate_env * (goal - v->env);
@@ -286,8 +287,8 @@ static void step(Me *m, float *l, float *r) {        /* AGM_STEP frames */
   memcpy(m->was, m->now, sizeof m->was);
   for (int i = 0; i < K_N; i++) { const float d = m->knob[i] - m->now[i]; if (i == K_FIRST || i == K_SECOND || fabsf(d) < 1e-5f) m->now[i] = m->knob[i]; else m->now[i] += d * w; }
   const float o0 = m->over;
-  m->beat += AGM_STEP / m->rate * m->tempo / 60; if (!(fabsf(m->beat) < 1e6f)) m->beat = 0;
-  m->over += (1.3f * sinf(TAU * (m->beat - floorf(m->beat))) - m->over) * walkf(0.02f, m->rate);        /* over and under once a beat */
+  m->beat += AGM_STEP / m->rate * m->tempo / 60; m->beat -= floorf(m->beat);
+  m->over += (1.3f * sinf(TAU * m->beat) - m->over) * walkf(0.02f, m->rate);        /* over and under once a beat */
   const Two was = share(m->was, clampf(o0, -1, 1)), is = share(m->now, clampf(m->over, -1, 1));
   float power = 0; const Voice *top = 0;
   for (int i = 0; i < AGM_STEP; i++) l[i] = r[i] = 0;

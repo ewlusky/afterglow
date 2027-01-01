@@ -6,7 +6,7 @@
   "version": 1,
   "about": "Two sounds lie across each other like threads. A finger travels through both; where it stops, that moment goes on.",
   "tags": ["grains", "texture", "pad", "travel", "freeze", "morph"],
-  "caps": {"abi": 1, "loadQ8": 30, "loadFrom": "guess"},
+  "caps": {"abi": 1, "loadQ8": 20, "loadFrom": "guess"},
   "rows": [
     {"key": "across", "index": 0, "name": "Across", "def": 0.3, "min": 0, "max": 1, "unit": "norm", "main": true},
     {"key": "up", "index": 1, "name": "Up", "def": 0.5, "min": 0, "max": 1, "unit": "norm", "main": true},
