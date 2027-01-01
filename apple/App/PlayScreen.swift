@@ -32,7 +32,7 @@ struct PlayLayout {
     line = small ? 50 : 58
     gap = small ? 6 : 10
     under = small ? 5 : 0
-    let rest = PlayLayout.top + 6 + PlayLayout.names + 3 + 8 + under + PlayLayout.title + line + 8 + gap + PlayLayout.switches + gap + PlayLayout.foot
+    let rest = PlayLayout.top + 6 + PlayLayout.names + 3 + 8 + under + PlayLayout.title + line + 8 + gap + PlayLayout.switches + gap + LengthRow.high + PlayLayout.foot
     if wide {
       pads = max(240, min(size.height - 24, size.width * 0.56))
       disc = max(48, min(120, (size.width - pads - 40) / 4 - 14, size.height - rest - 40))
@@ -119,6 +119,7 @@ struct PlayScreen: View {
         }
       }
       .padding(.top, 6)
+      LengthRow().padding(.horizontal, 16)
       FootBar().frame(height: PlayLayout.foot).padding(.horizontal, 14).padding(.bottom, l.under)
     }
     // (a take began from the loops, and nothing but the glass is there to play: the pads come back for it)
@@ -158,6 +159,7 @@ struct PlayScreen: View {
           }
         }
         .padding(.top, 6)
+        LengthRow().padding(.horizontal, 16)
         FootBar().frame(height: PlayLayout.foot)
       }
       .frame(width: left)
@@ -698,7 +700,7 @@ struct FootBar: View {
         app.showMixer.toggle()
       }
       .accessibilityHint(app.showMixer ? "Back to the pads" : "Each instrument's loop, and the mix")
-      FootButton(icon: "bookmark.fill", word: "Keep that") { app.keep(app.song.selected) }
+      FootButton(icon: "bookmark.fill", word: "Keep that") { app.keep(app.song.selected, bars: app.song.length) }
         .disabled(tp.recording == app.song.selected)
         .accessibilityHint("Makes a loop of what you just played")
       // (it counts from the moment the finger is down, however long it stays)

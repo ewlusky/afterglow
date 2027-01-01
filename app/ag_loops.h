@@ -10,7 +10,8 @@
  *
  * The time: the loops' clock counts units of 1/256 of the arp's tick (96 a beat): 24576 a beat, a bar of four beats
  * 98304, so a loop follows the TEMPO knob. Every loop is whole bars. The first one laid sets the bars (M) the others go
- * round in: each later one is M, 2M, 4M or 8M bars, the multiple nearest to how long it was laid. Each event keeps its
+ * round in: each later one is M, 2M, 4M or 8M bars, the multiple nearest to how long it was laid (or, native, as many as
+ * it was asked to be before it was laid, PE_REC's b: fewer than M too, see lp_fits). Each event keeps its
  * place in its loop (its phase). A layer laid over a loop, or a first take that went on past its end, is kept in laps:
  * a lap is one time round, its events in order; a lap being laid is not played (its notes were just heard).
  *
@@ -127,6 +128,9 @@ typedef struct {
   int target;                                        /* a first take that closes on a bar: its bars (0: open) */
   uint16_t ser;                                      /* the layer being laid: its next touch's number */
   uint8_t full;                                      /* the layer being laid ran out of room */
+#ifdef AG_LOOP_SLOTS
+  uint8_t asked;                                     /* (native) target was asked for before the take: REC can still close it sooner */
+#endif
 #ifdef AG_LOOP_SLOTS
   int16_t tr0[AGL_LAYERS];                           /* (native) each layer: lp_tr as it was laid */
 #ifdef AG_TWO
@@ -544,6 +548,21 @@ static void lay_forget(int t)                        /* (a layer called off: its
 #endif
   for (int s = 0; s < AG_TOUCH; s++) if (LR[s].t == t) LR[s].ser = -1;
 }
+#ifdef AG_LOOP_SLOTS
+static int rec_want;                                 /* (PE_REC's b) the bars the next first take closes on; 0: nobody said */
+/* What M has to be for a loop of so many bars: every loop has to go a whole number of times into 8 M, where the clock's place
+   goes round. 0: it cannot be had. (A loop of 1 or 2 bars under a first one of 4 leaves M as it is, and so does any 2M, 4M
+   or 8M; 16 bars beside a first loop of 1 want an M of 2.) */
+static int lp_fits(int bars)
+{
+  if (bars < 1) return 0;
+  if (LETTERS) return bars <= AGL_LETTER_BARS ? 1 : 0;
+  int m = M ? M : bars;
+  while (!M && m > AGL_MAX_BARS && !(m & 1)) m >>= 1;
+  while (8 * m % bars && m <= AGL_MAX_BARS) m <<= 1;
+  return m <= AGL_MAX_BARS ? m : 0;
+}
+#endif
 static void lay_begin(int t)
 {
   ltrack *k = &LK[t];
@@ -569,6 +588,11 @@ static void lay_begin(int t)
 #endif
   k->st = dub ? AGL_DUB : AGL_REC;
   rec_t = t;
+#ifdef AG_LOOP_SLOTS
+  k->asked = 0;
+  if (!dub && rec_want && lp_fits(rec_want)) { k->target = rec_want; k->asked = 1; }
+  rec_want = 0;
+#endif
 #ifdef AG_LOOP_SLOTS
   lay_early(t);
 #endif
@@ -977,6 +1001,15 @@ static int take_bars(const ltrack *k)
   return bars;
 }
 #ifdef AG_LOOP_SLOTS
+/* the bars a take closes on when REC, or the clock's stop, comes before the line it was asked to close on: the nearest it can
+   have, and that line at most */
+static int take_short(const ltrack *k)
+{
+  const float x = (float)k->rel * (1.0f / (float)U_BAR);
+  int bars = k->target; float best = f_absf(x - (float)bars);
+  for (int b = bars - 1; b >= 1; b--) { const float e = f_absf(x - (float)b); if (e < best && lp_fits(b) && (!M || lp_fits(b) == M)) { best = e; bars = b; } }
+  return bars;
+}
 static void lp_rec(int t);
 static void hi_open(void);
 static struct hist *hi_came(int t, int sl, int whole, int m);
@@ -1054,14 +1087,21 @@ static void take_finalize(int t, int bars)
   k->bars = bars; k->ph = now; k->st = AGL_PLAY; k->target = 0; rec_t = -1;
   LP_CHANGED();
 #ifdef AG_LOOP_SLOTS
-  hi_open(); hi_came(t, lk_slot[t], k->nl == 1, LETTERS ? 1 : M ? M : bars);
+  const int fits = lp_fits(bars);
+  k->asked = 0;
+  hi_open(); hi_came(t, lk_slot[t], k->nl == 1, fits ? fits : M ? M : bars);
+  if (M && fits > M) M = fits;
   if (LETTERS) {                                     /* (the letter goes on where it is; a take that made it longer: where that is) */
     M = 1;
     if (L > others) { tp_pos = now; lt_off[t] = 0; }
   }
 #endif
   if (!M) {                                          /* the first loop: the clock's top is where it began */
+#ifdef AG_LOOP_SLOTS
+    M = fits ? fits : bars; tp_pos = k->rel;
+#else
     M = bars; tp_pos = k->rel;
+#endif
     while (tp_pos >= 8 * M * U_BAR) tp_pos -= 8 * M * U_BAR;
   }
   laps_seek(k, first, now + 1);                      /* (what was just laid was just heard: from the next time round) */
@@ -1152,6 +1192,9 @@ static void clock_stop(void)
     ltrack *k = &LK[r];
     if (k->st == AGL_ARMED) lay_cancel(r);
     else if (k->st == AGL_DUB) dub_close(r, SAY_LAYER_DONE);
+#ifdef AG_LOOP_SLOTS
+    else if (k->st == AGL_REC && k->asked) take_finalize(r, take_short(k));
+#endif
     else if (k->st == AGL_REC) take_finalize(r, k->target ? k->target : take_bars(k));
   }
   tp_run = 0; tp_cin = 0;
@@ -1194,8 +1237,15 @@ static void lp_rec(int t)                            /* REC: what is being laid 
     if (k->st == AGL_ARMED) { lay_cancel(r); say(SAY_CANCELLED, r); }
     else if (k->st == AGL_DUB) dub_close(r, SAY_LAYER_DONE);
     else if (k->st == AGL_REC) {
+#ifdef AG_LOOP_SLOTS
+      const int soon = k->asked ? take_short(k) : 0; /* (the line it was asked to close on is still to come: it closes now) */
+      if (soon) k->asked = 0;
+      if (k->target && !soon) { say(SAY_CLOSES, r | k->target << 4); return; }
+      int bars = soon ? soon : take_bars(k);
+#else
       if (k->target) { say(SAY_CLOSES, r | k->target << 4); return; }
       int bars = take_bars(k);
+#endif
       if (k->rel >= bars * U_BAR) take_finalize(r, bars);
       else { k->target = bars; say(SAY_CLOSES, r | bars << 4); }
     }
@@ -1215,6 +1265,23 @@ static void lp_rec(int t)                            /* REC: what is being laid 
   say(SAY_ARMED, t);
 }
 #ifdef AG_LOOP_SLOTS
+/* PE_REC with a length: b = the bars the take closes on by itself (0: when REC comes again). 128 + bars, while one is laid or
+   counted in: that one's length is another now (128: open again), nothing else. */
+static void lp_rec_for(int t, int b)
+{
+  const int bars = b & 127;
+  if (b < 128) {
+    if (rec_t < 0 || rec_t != (t & 3)) rec_want = bars;   /* (REC that closes a take begins none) */
+    lp_rec(t);
+    return;
+  }
+  if (rec_t < 0) return;
+  ltrack *k = &LK[rec_t];
+  if (k->st == AGL_ARMED) { rec_want = bars; return; }
+  if (k->st != AGL_REC || (k->target && !k->asked) || (bars && (!lp_fits(bars) || k->rel >= bars * U_BAR))) return;   /* (REC
+                                                        closes it already; or it is longer than that by now) */
+  k->target = bars; k->asked = bars > 0;
+}
 static int kp_undo(int t);
 #endif
 static void lp_undo(int t)
@@ -1543,6 +1610,7 @@ static int hi_in(hist *e)                            /* and comes back; 0: it ca
   }
   memset(x, 0, sizeof *x);
   if (!M) M = e->m;
+  if (lp_fits(k->bars) > M) M = lp_fits(k->bars);
   if (none && e->run && !tp_run) { demo_stop(); clock_start(); }   /* (the last one's going had stopped the clock) */
   if (!live) return 1;
   if (!tp_run) { k->ph = 0; laps_top(k); return 1; }
@@ -1838,7 +1906,7 @@ static int kp_keep(int t, int ask)
     if (same && at != w) { need = x; stop = at; }
     break;
   }
-  int bars = kp_bars(ask > 0 ? ask : need);
+  int bars = ask > 0 && lp_fits(ask) && !LETTERS ? ask : kp_bars(ask > 0 ? ask : need);
   if (need > bars) S += (need - bars) * U_BAR;       /* (longer than it can be: its last bars) */
   int32_t L = bars * U_BAR;
   /* the room it needs: its notes all, and as many of its moves as there is room for (every one, or every second ...) */
@@ -1930,7 +1998,8 @@ static int kp_keep(int t, int ask)
   nk.st = AGL_PLAY;
   kp_prev[t] = kr_from[t]; kr_from[t] = kr_id[t]; kp_last[t] = (int8_t)slot;
   const int32_t others = LETTERS ? lt_len() : 0;
-  if (!M) M = LETTERS ? 1 : bars;
+  const int fits = lp_fits(bars);
+  if (!M || fits > M) M = fits ? fits : bars;
   LP_CHANGED();
   hi_open();
   hist *h = hi_came(t, slot, 1, M);
@@ -2140,6 +2209,10 @@ static void lp_advance(void)
       int cap = M ? 8 * M : AGL_MAX_BARS;
 #ifdef AG_LOOP_SLOTS
       if (LETTERS) cap = AGL_LETTER_BARS;
+      if (k->target > cap) cap = k->target;          /* (asked for: longer than one left alone gets) */
+#endif
+#ifdef AG_LOOP_SLOTS
+      if (k->full && k->asked) { k->full = 0; k->asked = 0; say(SAY_FULL, t); }   /* (it is as long as it was asked to be) */
 #endif
       if (k->full && !k->target) { k->full = 0; k->target = take_bars(k); say(SAY_FULL, t); }
       if (k->target && k->rel >= k->target * U_BAR) take_finalize(t, k->target);
@@ -2857,6 +2930,7 @@ static int kp_track(int t, int m, agp_keep_get get, void *ctx, uint32_t n, uint3
   int bars = (int)(w[0] & 255u), nl = (int)(w[0] >> 8 & 255u), nlap = (int)(w[0] >> 16 & 255u), nv = (int)w[1], ok = 0;
   for (int x = 1; x <= 8; x <<= 1) if (bars == m * x) ok = 1;   /* (M, 2M, 4M or 8M bars, as a loop gets them) */
 #ifdef AG_LOOP_SLOTS
+  if (m && bars >= 1 && 8 * m % bars == 0) ok = 1;   /* (or as it was asked to be: lp_fits) */
   if (!m && bars >= 1 && bars <= 8 * AGL_MAX_BARS) ok = 1;
 #endif
   if (!ok || w[0] >> 24 || w[1] > (uint32_t)(LP_PIECES * LP_CH) || w[2] != place || w[3] || nl < 1 || nl > AGL_LAYERS ||

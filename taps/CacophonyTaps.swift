@@ -5,6 +5,7 @@
 //   pads              testPads, testNoFingerLeavesANote, testFirstLoop
 //   chords, arp       testChordsPage, testChordsCanBeHit; testArpPage
 //   effects, beat     testEffectsPage; testBeat
+//   a loop's length   testALoopOfSoManyBars
 //   loops and mixer   testMixer, testMuteAndClear, testUndoAndRedo,
 //                     testALoopIsClearedWhileItGoes
 //   sounds            testLovedSounds, testClosingSoundsKeepsTheChoice, testFindingASoundByAWord, testRecentHasEverySoundOneStayedWith
@@ -75,6 +76,35 @@ final class CacophonyTaps: Taps {
     try tap("Loop it now")
     XCTAssertTrue(state(kit, within: 25, goes))
     picture("loop")
+  }
+
+  /// A length chosen first: the take closes by itself. A longer one chosen while it is recorded counts too, a bar of drums goes
+  /// under eight bars of something else, and Auto is as it was.
+  func testALoopOfSoManyBars() throws {
+    try open()
+    XCTAssertTrue(try see("Loop length, as long as you play").chosen, "Auto is not what a new song has")
+    try tap("Loop length, 4 bars")
+    try front(0)
+    try tap("Record")
+    try see("Recording, 4 bars left", within: 20)
+    picture("four bars")
+    try tap("Loop length, 8 bars")
+    try see("8 bars long", within: 5)
+    try play(3)
+    XCTAssertTrue(state(0, within: 40) { $0.hasSuffix(" of 8") }, "it did not close on its eighth bar: \(states)")
+    picture("eight bars")
+    try tap("Loop length, 1 bar")
+    try front(kit)
+    try tap("Record")
+    try play(1)
+    XCTAssertTrue(state(kit, within: 15) { $0 == "1 bar" }, "no loop of one bar beside eight: \(states)")
+    XCTAssertTrue(states[0].hasSuffix(" of 8"), "the first loop is another: \(states)")
+    try tap("Loop length, as long as you play")
+    try front(1)
+    try tap("Record")
+    try see("Recording, bar 2", within: 20)
+    try tap("Loop it now")
+    XCTAssertTrue(state(1, within: 35, goes), "Auto does not close with Loop it: \(states)")
   }
 
   /// B2 of the first round: a long finger on Record took the loop off for good.
@@ -744,6 +774,7 @@ final class CacophonyTaps: Taps {
     try slide(tabs[1].label + ", how loud", to: 0.3, upright: true)
     try tap("Mute " + tabs[2].label)
     try tap("Pads")
+    try tap("Loop length, 8 bars")
   }
 
   /// All that the app says of the song that is open, page by page, with its loops stopped.
@@ -821,7 +852,7 @@ final class CacophonyTaps: Taps {
     try fill()
     let was = try reading()
     for line in was { note(line) }
-    for what in ["Key F♯ dorian, speed 103", "Chords as = the seven of the key", ", changed", "Inversion = 1st", "Show the strings", "beat: The beat: Funk", ", Left on", "loop 2 = Plays", "= Muted"] {
+    for what in ["Key F♯ dorian, speed 103", "Chords as = the seven of the key", ", changed", "Inversion = 1st", "Loop length, 8 bars, chosen", "Show the strings", "beat: The beat: Funk", ", Left on", "loop 2 = Plays", "= Muted"] {
       XCTAssertTrue(was.contains { $0.contains(what) }, "“\(what)” is nowhere: the test sets it, or does not read it")
     }
     wait(3)

@@ -542,7 +542,14 @@ final class Afterglow: ObservableObject {
     guard let engine = engine else { return }
     let t = t ?? song.selected
     if t != song.selected { select(t) }
-    engine.post(.screen, PE.rec, t, 0)
+    engine.post(.screen, PE.rec, t, song.length)
+  }
+
+  /// How many bars the next loop gets (0: as many as it is played). One that is being recorded, or counted in, gets them too.
+  func setLength(_ bars: Int) {
+    guard LoopLength.all.contains(bars) else { return }
+    if bars != song.length { change { $0.length = bars } }
+    if transport.recording >= 0 { engine?.post(.screen, PE.rec, transport.recording, 128 + bars) }
   }
 
   /// The last change to the loops is taken back, whichever instrument's it was: one laid, kept, taken off or cleared (all
