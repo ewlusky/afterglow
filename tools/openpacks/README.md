@@ -103,6 +103,33 @@ and another zip has, the id, a space, that zip's name without its ending. Equato
 zip has all they play. Whoever reads the zips has to look an id up in every zip that is open: the native apps do for the
 presets that TROPIC plays (`glow_tropic.h`), the pages do not.
 
+## Packs of one's own
+
+`ownpacks.py` makes small packs out of a library's zips: 12 to 30 picked sounds each, with a picture, a line that says what it is, and two
+colours. Two lists say what goes where. `roster.csv` has a picked sound a line: `zip`, `name`, `pack`, `category` (Bass, Leads, Pads, Keys,
+Plucks, Strings, Brass, Winds, Voices, Mallets, World, Textures or Drums), `engine`, and if one likes `tags` (with `;` between them),
+`memory_mb`, `load` and `shown`, another name for it. `packs.csv` has a pack a line: `id`, `name`, `line`, `version`, `colour1`, `colour2`,
+`cover`.
+
+```sh
+python3 tools/openpacks/ownpacks.py roster.csv packs.csv "the library's zips" --covers covers --check    # what is wrong, and how large it gets
+python3 tools/openpacks/ownpacks.py roster.csv packs.csv "the library's zips" out --covers covers
+```
+
+Each pack's zip has a `glowpack.json` as its first entry and `cover.jpg` as its second, neither of them packed, so that an app can show many
+packs without reading what is in them. The rest is as in any zip of ours. A sample set that one pack plays lies in that pack, under its
+manifest's folder; one that two or more play lies once, in a zip of kind `samples` whose id the packs name in `needs`. A sound that lacks a set
+or a wavetable is left out and named.
+
+| in glowpack.json | |
+|---|---|
+| `glowpack` | 1: the format |
+| `id` | small letters, digits and -; songs remember a sound by it, so it never changes |
+| `name`, `line`, `version`, `colours` | what a page shows; a higher version takes the place of a lower one |
+| `kind` | `sounds`, or `samples`: recordings that other packs share, never shown by itself |
+| `needs` | the ids of the `samples` packs it cannot do without |
+| `sounds` | in their order: `id` ("the pack's id/the sound's name"), `name`, `category`, `engine`, `tags`, `memory_mb`, `load` |
+
 ## Who reads it
 
 `ipad/core/packs.js` in the web apps and `apple/Core/glow_packs.c` in the native ones, the same to the last bit. An

@@ -130,6 +130,37 @@ def own_library(t, run):
     with zipfile.ZipFile(os.path.join(out, 'Built-in Waves.zip')) as z: ok(z.read('glowtables.txt').decode() == BY[1] + ' Wavetables/digital_7.flac\n', "a wave of the synth's own, called by its name, lies in a zip of its own")
     n = subprocess.run(['node', '--input-type=module', '-e', PAGES.replace('ROOT', pathlib.Path(HERE).parents[1].as_uri()), *zips], capture_output=True, text=True); P = [[(p['name'], [s['name'] for s in p['sounds']]) for p in z['packs']] for z in json.loads(n.stdout).values()] if not n.returncode else n.stderr[-400:]
     ok(not n.returncode and P[1][0] == ('Bells: More', ['One Of Before', 'By Name']) and sorted(P[1][1][1]) == ['Hall', 'Low', 'Old'] and sorted(s for p in P[2] for s in p[1]) == ['Hall', 'Kit', 'Thud'], "the apps' reader finds the presets, every sound by itself, and the kit: %s" % (P,))
+    own_packs(t, run, zips)
+
+def own_packs(t, run, zips):
+    """packs of one's own out of the library's zips: what shares a set, what is complete, what is said of the rest"""
+    jpeg = lambda w, h: b'\xff\xd8\xff\xe0\0\x10JFIF' + bytes(10) + b'\xff\xc0\0\x11\x08' + struct.pack('>HH', h, w) + bytes(12) + b'\xff\xd9'
+    d = os.path.join(t, 'own'); out = os.path.join(d, 'out'); put(os.path.join(d, 'a.jpg'), jpeg(1024, 1024)); put(os.path.join(d, 'b.jpg'), jpeg(900, 1024))
+    put(os.path.join(d, 'packs.csv'), 'id,name,line,version,colour1,colour2,cover\none,First & Last,"Low, and lower",2,#112233,#445566,a.jpg\ntwo,Second,,1,#112233,nothing,b.jpg\nNo Id,Third,,,,,\n')
+    names = [os.path.basename(z) for z in zips]; A, B, C = names[:3]
+    row = lambda zip, name, pack, kind, engine, more='': '%s,"%s",%s,%s,%s,warm; low,12,%s\n' % (zip, name, pack, kind, engine, more)
+    put(os.path.join(d, 'roster.csv'), '\ufeffzip,name,pack,category,engine,tags,memory_mb,shown\n' + row(A, 'Both', 'one', 'Pads', 'Equator2') + row(B, 'By Name', 'one', 'bass', 'Equator2', 'Old Friend') + row(A, 'Choir', 'one', 'Voices', 'Samples')
+        + row(B, 'One Of Before', 'two', 'Keys', 'Equator') + row(C[:-4], 'Kit', 'two', 'Drums', 'Kit') + row(B, 'Lost', 'two', 'Keys', 'Equator2') + row(B, 'Nobody', 'two', 'Keys', 'Equator2') + row(A, 'Both', 'two', 'Kazoo', 'Equator2') + row(A, 'Both', '', 'Pads', 'Equator2'))
+    args = [os.path.join(HERE, 'ownpacks.py'), os.path.join(d, 'roster.csv'), os.path.join(d, 'packs.csv'), os.path.dirname(zips[0])]
+    r = run(*args, '--check'); ok(r.returncode == 0 and not os.path.exists(out) and all(x in r.stdout for x in ('No Id', 'pack two: its colours', 'Lost: left out, nobody has 1', 'Nobody: it is not in that zip', "no category 'Kazoo'", 'its cover is 900 x 1024')), "own packs: what is wrong with a list is said " + r.stdout + r.stderr[-400:])
+    r = run(*args, out); made = sorted(os.listdir(out)) if r.returncode == 0 else []
+    shared = 'shared-' + re.sub('[^a-z0-9]+', '-', B[:-4].lower()).strip('-')
+    ok(made == sorted(['First & Last.zip', 'Second.zip', shared + '.zip']), 'a zip a pack, and one for the sets that two of them play: ' + ', '.join(made) + r.stderr[-400:])
+    if len(made) != 3: return
+    z = {n: zipfile.ZipFile(os.path.join(out, n)) for n in made}; say = {n: json.loads(f.read('glowpack.json')) for n, f in z.items()}; one, two, both = say['First & Last.zip'], say['Second.zip'], say[shared + '.zip']
+    ok([i.filename for i in z['First & Last.zip'].infolist()[:2]] == ['glowpack.json', 'cover.jpg'] and z['First & Last.zip'].infolist()[0].compress_type == 0, 'what it is stands first, as it is')
+    ok((one['id'], one['name'], one['line'], one['version'], one['kind'], one['needs'], one['cover']) == ('one', 'First & Last', 'Low, and lower', 2, 'sounds', [shared], 'cover.jpg') and both['kind'] == 'samples' and not both['sounds'] and two['needs'] == [shared], 'and says what the pack is and needs')
+    ok([(s['id'], s['category'], s['engine'], s['tags'], s['memory_mb']) for s in one['sounds']] == [('one/Both', 'Pads', 'Equator2', ['warm', 'low'], 12), ('one/Old Friend', 'Bass', 'Equator2', ['warm', 'low'], 12), ('one/Choir', 'Voices', 'Samples', ['warm', 'low'], 12)], 'its sounds in their order, by the names they get')
+    ids = {n: dict(l.split(' ', 1) for l in f.read('glowsets.txt').decode().split('\n') if l) if 'glowsets.txt' in f.namelist() else {} for n, f in z.items()}; have = lambda n: {**ids[n], **ids[shared + '.zip']}
+    ok(ID['Hall'] in ids[shared + '.zip'] and ID['Hall'] not in ids['First & Last.zip'] and not ids['Second.zip'] and ID['Low'] in ids['First & Last.zip'], 'a set of two packs lies in the shared one alone, a set of one pack with it')
+    asked = {n: [i.lower() for p in f.namelist() if p.endswith('.equatorpreset') for i, _ in op.asks(f.read(p).decode())[1]] for n, f in z.items()}
+    ok(all(i in have(n) for n in z for i in asked[n]) and sum(map(len, asked.values())) == 4, 'every set that a preset plays is in its pack or in the one it needs')
+    ok(all(p in f.namelist() for n, f in z.items() for p in ids[n].values()) and all(f.testzip() is None for f in z.values()), 'and where the list says')
+    lib = zipfile.ZipFile(os.path.join(os.path.dirname(zips[0]), B)); hall = ids[shared + '.zip'][ID['Hall']]; lie = lambda f, sfz: {x.split('/')[-1]: f.read(x) for x in f.namelist() if x.startswith(sfz.rsplit('/', 1)[0] + '/')}
+    ok(lie(z[shared + '.zip'], hall) == lie(lib, 'Sounds/Hall/Hall.sfz') and len(lie(lib, 'Sounds/Hall/Hall.sfz')) > 1, 'its samples to the last bit')
+    lib.close(); [f.close() for f in z.values()]
+    n = subprocess.run(['node', '--input-type=module', '-e', PAGES.replace('ROOT', pathlib.Path(HERE).parents[1].as_uri()), *[os.path.join(out, x) for x in made]], capture_output=True, text=True); P = {os.path.basename(k): {p['name']: [s['name'] for s in p['sounds']] for p in v['packs']} for k, v in json.loads(n.stdout or '{}').items()}
+    ok(n.returncode == 0 and 'two' in P['Second.zip'] and ['Kit'] in P['Second.zip'].values() and sorted(s for v in P['First & Last.zip'].values() for s in v) == ['Choir', 'Old Friend'], "and the apps' reader finds them " + str(P) + n.stderr[-300:])
 
 def main():
     with tempfile.TemporaryDirectory() as t:
