@@ -303,7 +303,12 @@ samples pass the room there is, the sound asked for longest ago that no track pl
 decoded (what it will take is known from its files' first bytes). The room is four tenths of what iOS lets the app
 take, between 256 MB and 2 GB. A sound takes at most 128 MB, the pages' limit, and is cut to fit exactly as a page cuts
 it. A file GlowCore does not decode goes through iOS's own decoders (`AVAudioFile`), a piece at a time. The zips are
-left out of the device's backups: a pack can be added again.
+left out of the device's backups: a pack can be added again. They may lie in folders of the folder, one deep.
+
+A zip with a `glowpack.json` is a pack of one's own (`tools/openpacks/README.md`): the library lists it as a card by that file alone, with its
+picture (`cards`, `cover`), and reads what is in it only when it is `wanted`, together with the packs of recordings it needs. Its sounds
+have the ids it gives them, whatever its file is called. `lend` reads one that is not wanted for a song that plays it, or to hear it.
+An app that sets no `wanted` reads every one.
 
 A zip is somebody's file and may be damaged, so nothing a file says is believed before it is checked: no size is asked
 of memory that the file's own bytes could not fill.
