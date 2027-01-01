@@ -707,7 +707,7 @@ final class Afterglow: ObservableObject {
         self.engine?.set(GS_SOUND, t, Float(self.song.tracks[t].sound))
         self.readLook(t)
         if t == self.song.selected { self.readGrid() }
-        if !quiet { self.say("\(s.name) could not load: \(error.localizedDescription)") }
+        if !quiet { self.say("\(s.name) could not load. \(s.says(error))") }
       }
     }
   }

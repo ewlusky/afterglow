@@ -95,7 +95,7 @@ final class LibraryTests: XCTestCase {
     XCTAssertEqual(library.packs.filter { $0.file == "Odd.zip" }.count, 3, "one zip may hold several packs")
 
     XCTAssertEqual(library.unread.map { $0.id }.sorted(), ["Not A Zip.zip", "Nothing.zip"], "what is no zip, and a zip with nothing to play")
-    XCTAssertTrue(library.unread.allSatisfy { !$0.why.isEmpty }, "each says why")
+    XCTAssertEqual(library.unread.map { $0.why }, ["It is not a zip, or not the first part of one. If the pack came in several files, put them together on a computer first.", "There is no sound in it that can be played here."], "each says what to do")
 
     // a zip taken out of the folder: its packs go with it
     try library.remove(file: "Odd.zip")
@@ -131,7 +131,7 @@ final class LibraryTests: XCTestCase {
     wait(for: [added], timeout: 30)
     XCTAssertEqual(library.packs.map { $0.name }.sorted(), ["Loose Sfz", "Test Pack"])
     XCTAssertEqual(problems.count, 1, "the zip that is cut short is said to be: \(problems)")
-    XCTAssertTrue(problems.first?.hasPrefix("Cut Short.zip: ") ?? false)
+    XCTAssertEqual(problems.first, "Cut Short.zip: Part of it is missing. Copy or download it again. If the pack came in several files, put them together on a computer first.")
   }
 
   func testAPacksSoundsPlayThroughTheUnit() throws {
