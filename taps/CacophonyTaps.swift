@@ -7,7 +7,7 @@
 //   effects, beat     testEffectsPage; testBeat
 //   loops and mixer   testMixer, testMuteAndClear, testUndoAndRedo,
 //                     testALoopIsClearedWhileItGoes
-//   sounds            testASynthsKnobs, testLovedSounds, testClosingSoundsKeepsTheChoice, testFindingASoundByAWord, testRecentHasEverySoundOneStayedWith
+//   sounds            testASynthsKnobs, testEverySoundsKnobs, testLovedSounds, testClosingSoundsKeepsTheChoice, testFindingASoundByAWord, testRecentHasEverySoundOneStayedWith
 //   touch             testTouchPage
 //   the song          testSongPage; its songs testTwoSongsKeepTheirLoops, testNamingCopyingAndDeletingASong
 //   a recording       testRecordingTheSoundHasACountInAndNoClick, testARecordingThatWasCutOffIsKept
@@ -494,6 +494,7 @@ final class CacophonyTaps: Taps {
 
   func testEffectsPage() throws {
     try open()
+    let bass = tabs[2].label
     try tap("Effects")
     XCTAssertTrue(until(10) { cards.count == 4 }, "\(cards.map { $0.label })")
     for i in 0..<4 {
@@ -505,6 +506,14 @@ final class CacophonyTaps: Taps {
       XCTAssertTrue(cards[i].label.hasSuffix("Off"), "it stays on without being left on: \(cards[i].label)")
     }
     note("the effects: \(cards.map { $0.label })")
+    // on one instrument, and on everything again
+    try tap("Change what it works on")
+    try tap(bass)
+    XCTAssertTrue(sees("Works on " + bass, within: 5))
+    picture("effect-on-one")
+    try tap("Change what it works on")
+    try tap("The whole mix")
+    XCTAssertTrue(sees("Works on the whole mix", within: 5))
     try tap("Leave on")
     XCTAssertTrue(until(5) { cards[3].label.hasSuffix("Left on") })
     picture("left on")
@@ -970,6 +979,39 @@ final class CacophonyTaps: Taps {
     XCTAssertEqual(look().first { $0.label == one.label && !$0.value.isEmpty }?.value, now, "it was not kept")
     try tap("Back to how it was made")
     XCTAssertTrue(until(5) { look().first { $0.label == one.label && !$0.value.isEmpty }?.value == one.value })
+    try tap("Close the knobs")
+    try tap("Back to the pads")
+    try see("Keep that")
+  }
+
+  /// Every built-in sound has knobs too: one is turned, kept, and put back; and the chosen touch has its own on the page before.
+  func testEverySoundsKnobs() throws {
+    try open()
+    try front(0)
+    try tap("Touch")
+    try see("Back to the pads")
+    XCTAssertTrue(look().contains { $0.label.hasPrefix("How much ") }, "the touch has no knob of its own")
+    spot(try reach("All ").middle).tap()
+    try see("Close the knobs")
+    wait(1)
+    picture("every-knob")
+    for page in ["Shape", "Space", "Hand", "Sound"] {
+      try tap(page)
+      wait(0.5)
+      note("\(page): \(look().filter { $0.frame.width > 90 && $0.frame.height > 100 && $0.frame.height < 150 && !$0.value.isEmpty }.map { $0.label + " " + $0.value })")
+    }
+    let one = try XCTUnwrap(look().first { $0.label == "Brightness" && !$0.value.isEmpty })
+    spot(one.middle).press(forDuration: 0.05, thenDragTo: spot(CGPoint(x: one.middle.x, y: one.middle.y + 60)))
+    let now = try XCTUnwrap(look().first { $0.label == "Brightness" && !$0.value.isEmpty }).value
+    note("Brightness: \(one.value), then \(now)")
+    XCTAssertNotEqual(now, one.value, "the knob did not turn")
+    picture("every-knob-turned")
+    try tap("Close the knobs")
+    spot(try reach("All ").middle).tap()
+    try see("Close the knobs")
+    XCTAssertEqual(look().first { $0.label == "Brightness" && !$0.value.isEmpty }?.value, now, "it was not kept")
+    try tap("Back to how it was made")
+    XCTAssertTrue(until(5) { look().first { $0.label == "Brightness" && !$0.value.isEmpty }?.value == one.value })
     try tap("Close the knobs")
     try tap("Back to the pads")
     try see("Keep that")

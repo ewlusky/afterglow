@@ -299,9 +299,12 @@ final class Afterglow: ObservableObject {
     engine.set(GS_SCALE, 0, Float(song.scale))
     engine.set(GS_TEMPO, 0, Float(song.tempo))
     engine.set(GS_VOLUME, 0, Float(song.volume))
+    // (room for four players: a fader moves its own alone, and nobody pushes the rest away: glowcore.h)
+    engine.set(GS_MIX_DB, 0, Float(GLOW_APPS_MIX_DB))
     engine.set(GS_PAD_NOTES, 0, song.hide ? 1 : 0)
     engine.set(GS_CLICK, 0, Float(song.click))
     engine.set(GS_ROOM_DENSE, 0, smoothRoom ? 1 : 0)
+    shaped = Array(repeating: [], count: Afterglow.tracks)        // (all of them: it may be an engine that was told nothing)
     wearKnobs()
     engine.select(track: song.selected)
     for t in 0..<Afterglow.tracks { readLook(t) }
@@ -668,6 +671,7 @@ final class Afterglow: ObservableObject {
     if !keepMacros { change { $0.tracks[t].macros = [0.5, 0.5, 0.5] } }
     engine.set(GS_SOUND, t, Float(number))
     for i in 0..<3 { engine.set(GS_MACRO, t | (i << 2), Float(song.tracks[t].macros[i])) }
+    wearShape(t)
     engine.post(.screen, PE.trackOff, t, 0)
     readLook(t)
     if t == song.selected { readGrid() }
@@ -678,6 +682,29 @@ final class Afterglow: ObservableObject {
   /// Each with its sounds. (Atelier has the same ones.)
   let synths = GlowLibrary.instruments.filter { !($0.sounds.first?.isEffect ?? true) }
 
+  // MARK: every knob of a sound
+
+  /// What a sound is called in what the song keeps of it: one of a synth or a pack by its id, a built-in one by its name.
+  private func kept(_ t: Int) -> String? {
+    if let id = song.tracks[t].mine { return GlowPackSound.base(of: id) }
+    let n = song.tracks[t].sound
+    return builtIns.indices.contains(n) ? SoundShelf.own(builtIns[n].name) : nil
+  }
+  /// Which of the knobs that every sound has do something on a track's: 1 turned down, 2 turned up.
+  private func ways(_ t: Int, _ k: Int) -> Int {
+    guard let engine = engine else { return 0 }
+    return Int(engine.get(GS_SHAPE_HAS, Int(engine.get(GS_SOUND, t)) | (k << 8)))
+  }
+  /// What the engine was last told of them: only what is another is said again.
+  private var shaped = [[Float]](repeating: [], count: Afterglow.tracks)
+  private func wearShape(_ t: Int) {
+    guard let engine = engine else { return }
+    let turned = kept(t).flatMap { song.turned[$0] } ?? [:]
+    let new = (0..<ShapeKnobs.count).map { k in Float(ShapeKnobs.key(k).flatMap { turned[$0] } ?? 0) }
+    for k in new.indices where shaped[t].count != new.count || shaped[t][k] != new[k] { engine.set(GS_SHAPE, t | (k << 2), new[k]) }
+    shaped[t] = new
+  }
+
   /// The synth that plays on a track; nil: a built-in sound or one of a pack.
   func synth(_ t: Int) -> GlowInstrument? { synthSound(t)?.instrument?.of }
   private func synthSound(_ t: Int) -> GlowPackSound? {
@@ -687,23 +714,30 @@ final class Afterglow: ObservableObject {
 
   /// All its knobs, as they stand.
   func knobs(_ t: Int) -> [SoundKnobs.Page] {
-    guard let s = synthSound(t), let i = s.instrument else { return [] }
-    return SoundKnobs.pages(i.of, sound: i.sound, turned: song.turned[s.base] ?? [:])
+    guard let sound = kept(t) else { return [] }
+    let turned = song.turned[sound] ?? [:], own = synthSound(t)?.instrument
+    return (own.map { SoundKnobs.pages($0.of, sound: $0.sound, turned: turned) } ?? []) + ShapeKnobs.pages(turned: turned) { ways(t, $0) }
   }
-  /// One of them, now. (Two tracks that play one sound play one copy of it, so it turns for both.)
+  /// One of them, now. (It is the sound's: two tracks that play one sound have it turned on both.)
   func turn(_ t: Int, _ key: String, to p: Double) {
-    guard let s = synthSound(t), let i = s.instrument else { return }
-    let new = SoundKnobs.turn(key, to: p, i.of, sound: i.sound, turned: song.turned[s.base] ?? [:])
-    change { $0.turned[s.base] = new.isEmpty ? nil : new }
+    guard let sound = kept(t) else { return }
+    var new = song.turned[sound] ?? [:]
+    if let k = ShapeKnobs.number(key) {
+      new = ShapeKnobs.turn(key, to: p, ways: ways(t, k), turned: new)
+    } else if let i = synthSound(t)?.instrument {
+      new = SoundKnobs.turn(key, to: p, i.of, sound: i.sound, turned: new)
+    }
+    change { $0.turned[sound] = new.isEmpty ? nil : new }
     wearKnobs()
   }
   func straighten(_ t: Int) {
-    guard let s = synthSound(t) else { return }
-    change { $0.turned[s.base] = nil }
+    guard let sound = kept(t) else { return }
+    change { $0.turned[sound] = nil }
     wearKnobs()
   }
   /// The copies in the slots stand as the song says.
   private func wearKnobs() {
+    for t in 0..<Afterglow.tracks { wearShape(t) }
     for case let h? in slots?.held ?? [] { h.hand?.wear(song.turned[GlowPackSound.base(of: h.id)] ?? [:]) }
   }
 
@@ -748,6 +782,7 @@ final class Afterglow: ObservableObject {
           if keepMacros { $0.tracks[t].missing = s.id }            // (it was on its way back: it is not forgotten)
         }
         self.engine?.set(GS_SOUND, t, Float(self.song.tracks[t].sound))
+        self.wearShape(t)
         self.readLook(t)
         if t == self.song.selected { self.readGrid() }
         if !quiet { self.say("\(s.name) could not load: \(error.localizedDescription)") }

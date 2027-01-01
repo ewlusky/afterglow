@@ -113,6 +113,20 @@ void ag_says(float *to);
 #endif
 void ag_pcm_clear(int slot);
 #endif
+#ifdef AG_SHAPE
+/* (the native apps' build) What a person makes of a sound, whichever it is: twenty knobs a track, -1 .. 1, 0 as the sound was
+   made. Each is an offset on something the matrix moves already, a share of what the sound sends to the chorus, the echo and
+   the room, or how much one of the five touches does: at -1 nothing, at 1 twice as much and something that it does to every
+   sound. All at 0 nothing is changed, to the last bit. They are the track's first sound's, as its macros are, and glide as
+   those do; attack, decay and hold are read as a note starts, release as it ends. */
+enum { AGK_BRIGHT, AGK_RES, AGK_DRIVE, AGK_SUB, AGK_AIR, AGK_DETUNE,          /* the sound */
+       AGK_ATTACK, AGK_DECAY, AGK_HOLD, AGK_RELEASE, AGK_VIBRATO, AGK_TREMOLO,   /* how it goes */
+       AGK_CHORUS, AGK_ECHO, AGK_ROOM,                                         /* where it stands */
+       AGK_STRIKE, AGK_PRESS, AGK_SLIDE, AGK_GLIDE, AGK_LIFT,                  /* what a hand does */
+       AGK_N };
+/* what a knob does for a sound: 1 turned down changes something, 2 turned up does (3 both, 0 neither) */
+int ag_shape_has(int sound, int knob);
+#endif
 #ifdef AG_PARTS
 /* (the iPad's build, ATELIER Drums) a kit track's sixteen pads as parts: each pad plays any kit's pad (its sound and
    its pad there), with a pitch, a decay, a tone and a level of its own, and a role (what kind of drum it is: the groove
@@ -176,10 +190,18 @@ typedef struct {
 #ifdef AG_HEADROOM
   int32_t headroom;                   /* 1: a mix too loud for the output's soft knee is turned down before it gets there
                                          (ag_engine.c headroom_sub) */
+  float mix_db;                       /* with headroom: so many dB the whole mix is kept under it, 0 (as it comes) .. 24, so that
+                                         four players have room beside each other and a fader moves its own alone */
 #endif
 #ifdef AG_HOST_SLOTS
   int32_t fx_aim[AG_TRACKS];          /* what the effect on this track works on (ag_host.fx): 0 everything, 1 .. 4 that player */
   uint32_t fx_off;                    /* the effects in places of their own that are passed by, a bit each (ag_fx_place) */
+#endif
+#ifdef AG_SHAPE
+  float shape[AG_TRACKS][AGK_N];      /* (AGK_*) */
+#endif
+#ifdef AG_FX_TO
+  int32_t fx_to[AG_FX_SLOTS];         /* whom a slot of the FX pad works on: 0 everything, as it comes, 1 .. 4 that player */
 #endif
 #ifdef AG_FX_LINE
   int32_t fx_line;                    /* 1: EMULSION's and WOBBLER's delays listen while they are off, so that they are full

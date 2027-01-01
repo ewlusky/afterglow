@@ -510,6 +510,7 @@ final class LookTests: XCTestCase {
       (was.tracks[t].chords, was.tracks[t].arp, was.tracks[t].knobs) = (true, true, [0.25, 0.25, 0.25])
     }
     was.cards[1] = EffectDial(kind: 5, x: 0.25, y: 0.75, z: 0.125, stays: true)
+    was.cards[2].to = 3
     was.keep(in: store)
     let second = try XCTUnwrap(GlowEngine())
     second.set(GS_CH_ON, 2, 1)                       // (what the song put there)
@@ -523,6 +524,20 @@ final class LookTests: XCTestCase {
       (want.chords, want.arp, want.knobs) = (t == 2, false, [0.5, 0.5, t == 1 ? 0.75 : 0.5])
       XCTAssertEqual(back.tracks[t], want, "\(t)")
     }
+    XCTAssertEqual(second.get(GS_FX_TO, 2), 4, "the third effect is the fourth player's alone")
+    XCTAssertEqual(second.get(GS_FX_TO, 1), 0)
+    // two of one family take turns, unless each has a player of its own
+    var two = [EffectDial(kind: 1, stays: true), EffectDial(kind: 2, to: 1)]
+    let shares = { Effects.shares($0, $1, second) }
+    XCTAssertTrue(shares(1, 2))
+    two.leave(1, on: true, shares: shares)
+    XCTAssertTrue(two[0].stays && two[1].stays)
+    two[0].to = 1
+    two.leave(1, on: true, shares: shares)
+    XCTAssertFalse(two[0].stays)
+    // a song from before there was this: on everything
+    let old = Data("{\"kind\":3,\"x\":0.5,\"y\":0.5,\"z\":0.5,\"stays\":false}".utf8)
+    XCTAssertNil(try JSONDecoder().decode(EffectDial.self, from: old).to)
     store.set(Data("{\"tracks\":[]}".utf8), forKey: "afterglow.extras.v1")
     XCTAssertNil(Extras.kept(in: store), "what makes no sense is left")
   }
@@ -659,6 +674,27 @@ final class LookTests: XCTestCase {
     XCTAssertEqual(shelves[1].sounds.map { $0.0 }, ["Sub 9", "Sub 10"])
     XCTAssertEqual(SoundKinds.colours([1, 2, 3], most: 24), [1, 2, 3])
     XCTAssertEqual(SoundKinds.colours(Array(0..<100), most: 4), [0, 25, 50, 75])
+  }
+
+  /// The knobs every sound has: what does nothing on a sound is not there, one that only adds begins at nothing, and what stands as
+  /// the sound was made is not kept.
+  func testTheKnobsOfEverySound() {
+    let ways: (Int) -> Int = { $0 == 0 ? 3 : $0 == 1 ? 2 : $0 == 2 ? 1 : $0 == 3 ? 0 : 3 }
+    let made = ShapeKnobs.pages(turned: [:], has: ways)
+    XCTAssertEqual(made.map { $0.name }, ["Sound", "Shape", "Space", "Hand"])
+    XCTAssertEqual(made.flatMap { $0.knobs }.count, ShapeKnobs.count - 1)
+    XCTAssertEqual(made[0].knobs.prefix(3).map { $0.at }, [0.5, 0, 1])
+    XCTAssertFalse(made.flatMap { $0.knobs }.contains { $0.moved || $0.says != "As made" })
+    for n in 0..<ShapeKnobs.count { XCTAssertEqual(ShapeKnobs.key(n).flatMap { ShapeKnobs.number($0) }, n) }
+    var turned = ShapeKnobs.turn("shape.bright", to: 0, ways: 3, turned: [:])
+    turned = ShapeKnobs.turn("shape.res", to: 0.25, ways: 2, turned: turned)
+    turned = ShapeKnobs.turn("shape.drive", to: 0.25, ways: 1, turned: turned)
+    XCTAssertEqual(turned, ["shape.bright": -1, "shape.res": 0.25, "shape.drive": -0.75])
+    XCTAssertEqual(ShapeKnobs.pages(turned: turned, has: ways)[0].knobs.prefix(3).map { $0.at }, [0, 0.25, 0.25])
+    XCTAssertEqual(ShapeKnobs.pages(turned: turned, has: ways)[0].knobs.prefix(3).map { $0.says }, ["−100", "+25", "−75"])
+    for (k, w) in [("shape.bright", 3), ("shape.res", 2), ("shape.drive", 1)] { turned = ShapeKnobs.turn(k, to: w == 3 ? 0.5 : w == 2 ? 0 : 1, ways: w, turned: turned) }
+    XCTAssertEqual(turned, [:])
+    XCTAssertEqual(ShapeKnobs.pages(turned: [:], has: { _ in 0 }), [])
   }
 
   func testASynthsKnobsAreKeptWithTheSong() throws {

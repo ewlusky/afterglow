@@ -76,7 +76,12 @@ enum {
   GS_TWO_MACRO = 88, GS_TWO_LEVEL = 89,
   GS_NOW_SOUND = 94,           /* g_get only: the sound the fingers play now, the first or the second */
   GS_NOW_MACRO = 95,           /* a macro of that one, as GS_MACRO */
+  GS_MIX_DB = 96,              /* (AG_HEADROOM: the native apps) so many dB the whole mix is kept under GS_HEADROOM's limit, 0..24 */
+  GS_FX_TO = 97,               /* (AG_FX_TO: the native apps) whom the FX slot a works on: 0 everything, 1 .. 4 that player. One that
+                                  is given to another rings out where it was */
+  GS_SHAPE = 98,               /* (AG_SHAPE: the native apps) a = track | knob << 2 (ag_engine.h AGK_*), -1 .. 1, 0 as the sound was made */
   /* g_get only: what this build has */
+  GS_SHAPE_HAS = 99,           /* a = sound | knob << 8: 1 turned down changes something, 2 turned up does */
   GS_N_VOICES = 90, GS_N_FX_SLOTS = 91, GS_N_GROOVE_STYLES = 92, GS_PE_LAST = 93
 };
 

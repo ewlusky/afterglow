@@ -43,6 +43,12 @@
 #define AG_HEADROOM
 /* Emulsion and Wobbler come on without a click (ag_fx_dsp.h fxmd_listen, glue.h GS_FX_LINE): a switch, off until it is set */
 #define AG_FX_LINE
+/* a slot of the FX pad can work on one player instead of everything (ag_fx_dsp.h fx_who, glue.h GS_FX_TO): none does until
+   it is told to */
+#define AG_FX_TO
+/* every sound has the same twenty knobs beside its own three (ag_engine.h AGK_*, glue.h GS_SHAPE): all in the middle until
+   they are turned */
+#define AG_SHAPE
 /* the loops' click can be had apart from the mix (ag_engine.h ag_click_to): a player hears it, a sound file does not
    (glowcore.c glow_heard) */
 #define AG_CLICK_APART
