@@ -205,6 +205,7 @@ final class Afterglow: ObservableObject {
 
     let slots = GlowSlots(engine: engine)
     slots.tracks = Afterglow.tracks
+    slots.turned = { [weak self] in self?.song.turned[GlowPackSound.base(of: $0)] ?? [:] }
     slots.onChange = { [weak self] in self?.say("Memory was short: sounds no track plays were let go") }
     self.slots = slots
 
@@ -294,6 +295,7 @@ final class Afterglow: ObservableObject {
     engine.set(GS_PAD_NOTES, 0, song.hide ? 1 : 0)
     engine.set(GS_CLICK, 0, Float(song.click))
     engine.set(GS_ROOM_DENSE, 0, smoothRoom ? 1 : 0)
+    wearKnobs()
     engine.select(track: song.selected)
     for t in 0..<Afterglow.tracks { readLook(t) }
     readGrid()
@@ -637,11 +639,11 @@ final class Afterglow: ObservableObject {
     use(t, number: id, keepMacros: false)
   }
 
-  /// ◀ ▶: the next sound for the track on view (one's own: the next of them).
+  /// ◀ ▶: the next sound for the track on view (one's own: the next of them; a synth's: the synths').
   func step(_ d: Int) {
     let t = song.selected
     if let mine = song.tracks[t].mine.map({ GlowPackSound.base(of: $0) }) {
-      let all = mySounds
+      let all = GlowPackSound.isInstrument(mine) ? synths.flatMap { $0.sounds } : mySounds
       guard !all.isEmpty else { return }
       let i = all.firstIndex { $0.id == mine } ?? -1
       choose(mine: all[((i + d) % all.count + all.count) % all.count])
@@ -662,6 +664,40 @@ final class Afterglow: ObservableObject {
     engine.post(.screen, PE.trackOff, t, 0)
     readLook(t)
     if t == song.selected { readGrid() }
+  }
+
+  // MARK: the synths that are built in (modules/)
+
+  /// Each with its sounds. (Atelier has the same ones.)
+  let synths = GlowLibrary.instruments.filter { !($0.sounds.first?.isEffect ?? true) }
+
+  /// The synth that plays on a track; nil: a built-in sound or one of a pack.
+  func synth(_ t: Int) -> GlowInstrument? { synthSound(t)?.instrument?.of }
+  private func synthSound(_ t: Int) -> GlowPackSound? {
+    guard let id = song.tracks[t].mine, GlowPackSound.isInstrument(id) else { return nil }
+    return mine(id)
+  }
+
+  /// All its knobs, as they stand.
+  func knobs(_ t: Int) -> [SoundKnobs.Page] {
+    guard let s = synthSound(t), let i = s.instrument else { return [] }
+    return SoundKnobs.pages(i.of, sound: i.sound, turned: song.turned[s.base] ?? [:])
+  }
+  /// One of them, now. (Two tracks that play one sound play one copy of it, so it turns for both.)
+  func turn(_ t: Int, _ key: String, to p: Double) {
+    guard let s = synthSound(t), let i = s.instrument else { return }
+    let new = SoundKnobs.turn(key, to: p, i.of, sound: i.sound, turned: song.turned[s.base] ?? [:])
+    change { $0.turned[s.base] = new.isEmpty ? nil : new }
+    wearKnobs()
+  }
+  func straighten(_ t: Int) {
+    guard let s = synthSound(t) else { return }
+    change { $0.turned[s.base] = nil }
+    wearKnobs()
+  }
+  /// The copies in the slots stand as the song says.
+  private func wearKnobs() {
+    for case let h? in slots?.held ?? [] { h.hand?.wear(song.turned[GlowPackSound.base(of: h.id)] ?? [:]) }
   }
 
   /// Every sound of the library, by pack and name.

@@ -7,7 +7,7 @@
 //   effects, beat     testEffectsPage; testBeat
 //   loops and mixer   testMixer, testMuteAndClear, testUndoAndRedo,
 //                     testALoopIsClearedWhileItGoes
-//   sounds            testLovedSounds, testClosingSoundsKeepsTheChoice, testFindingASoundByAWord, testRecentHasEverySoundOneStayedWith
+//   sounds            testASynthsKnobs, testLovedSounds, testClosingSoundsKeepsTheChoice, testFindingASoundByAWord, testRecentHasEverySoundOneStayedWith
 //   touch             testTouchPage
 //   the song          testSongPage; its songs testTwoSongsKeepTheirLoops, testNamingCopyingAndDeletingASong
 //   a recording       testRecordingTheSoundHasACountInAndNoClick, testARecordingThatWasCutOffIsKept
@@ -929,6 +929,50 @@ final class CacophonyTaps: Taps {
     note("was \(was), is \(now)")
     XCTAssertNotEqual(now, was, "closing put the old sound back")
     XCTAssertTrue(sees(now + ". All sounds"))
+  }
+
+  /// A synth's sound from their own list, and its knobs: turned, kept when the page is closed, and put back.
+  func testASynthsKnobs() throws {
+    try open()
+    try front(0)
+    try tap(". All sounds")
+    try tap("Synths")
+    wait(2)
+    picture("synths")
+    let all = tiles
+    note("the synths' sounds on view: \(all)")
+    XCTAssertFalse(all.isEmpty, "no synth's sound")
+    guard !all.isEmpty else { return }
+    try tap(all[all.count / 2])
+    wait(1.5)
+    try tap("Close")
+    try see("Keep that")
+    try tap("Touch")
+    try see("Back to the pads")
+    spot(try reach("All ").middle).tap()
+    try see("Close the knobs")
+    wait(1)
+    picture("knobs")
+    XCTAssertFalse(try see("Back to how it was made").enabled, "nothing was turned yet")
+    let knobs = look().filter { $0.frame.width > 90 && $0.frame.height > 100 && $0.frame.height < 150 && !$0.value.isEmpty }
+    note("knobs: \(knobs.map { $0.label + " " + $0.value })")
+    let one = try XCTUnwrap(knobs.first)
+    spot(one.middle).press(forDuration: 0.05, thenDragTo: spot(CGPoint(x: one.middle.x, y: one.middle.y + 70)))
+    wait(0.6)                                          // (two quick touches would put it back)
+    spot(one.middle).press(forDuration: 0.05, thenDragTo: spot(CGPoint(x: one.middle.x, y: one.middle.y - 35)))
+    let now = try XCTUnwrap(look().first { $0.label == one.label && !$0.value.isEmpty }).value
+    note("\(one.label): \(one.value), then \(now)")
+    XCTAssertNotEqual(now, one.value, "the knob did not turn")
+    picture("knobs-turned")
+    try tap("Close the knobs")
+    spot(try reach("All ").middle).tap()
+    try see("Close the knobs")
+    XCTAssertEqual(look().first { $0.label == one.label && !$0.value.isEmpty }?.value, now, "it was not kept")
+    try tap("Back to how it was made")
+    XCTAssertTrue(until(5) { look().first { $0.label == one.label && !$0.value.isEmpty }?.value == one.value })
+    try tap("Close the knobs")
+    try tap("Back to the pads")
+    try see("Keep that")
   }
 
   func testFindingASoundByAWord() throws {

@@ -183,6 +183,11 @@ targets:
     sources:
       - path: App
       - path: Look            # (colours, type, sound pictures, loop rings, lit pads: the same for both apps)
+    postCompileScripts: &modules
+      # (into the app beside its other resources: Kit/GlowLibrary.swift `instruments`)
+      - name: What the modules say of themselves, and their pictures
+        script: python3 "$SRCROOT/tools/modules.py" --into "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/modules" "$CONFIGURATION"
+        basedOnDependencyAnalysis: false
     info:
       path: App/Info.plist
       properties:
@@ -205,11 +210,7 @@ targets:
       - path: Arrange         # (the letters and the arrangement on the loops' page)
       - path: Look            # (the same look as AFTERGLOW's, with its type)
       - path: App/PrivacyInfo.xcprivacy       # (one manifest: both apps are the same Kit and Core)
-    postCompileScripts:
-      # (into the app beside its other resources: Kit/GlowLibrary.swift `instruments`)
-      - name: What the modules say of themselves, and their pictures
-        script: python3 "$SRCROOT/tools/modules.py" --into "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/modules" "$CONFIGURATION"
-        basedOnDependencyAnalysis: false
+    postCompileScripts: *modules
     info:
       path: Made/Atelier-Info.plist
       properties:

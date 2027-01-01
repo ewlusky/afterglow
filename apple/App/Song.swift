@@ -63,6 +63,8 @@ struct Song: Codable, Equatable {
   /// Only the scale's notes on the grid (NOISE's Hide Notes).
   var hide = false
   var tracks: [TrackSettings]
+  /// What was turned on a synth's sounds, by the sound's id and the knob's own name (SoundKnobs).
+  var turned: [String: [String: Double]] = [:]
   /// 0: kept by a version whose instruments all started at one level.
   var mix = 1
 
@@ -84,6 +86,7 @@ struct Song: Codable, Equatable {
     click = try c.decodeIfPresent(Int.self, forKey: .click) ?? 0
     hide = try c.decodeIfPresent(Bool.self, forKey: .hide) ?? false
     tracks = try c.decodeIfPresent([TrackSettings].self, forKey: .tracks) ?? []
+    turned = try c.decodeIfPresent([String: [String: Double]].self, forKey: .turned) ?? [:]
     mix = try c.decodeIfPresent(Int.self, forKey: .mix) ?? 0
   }
 

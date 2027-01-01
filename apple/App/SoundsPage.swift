@@ -1,6 +1,7 @@
 // AFTERGLOW for the iPhone – every sound for the instrument in front, each by its picture: a touch puts it on, a few
 // pads try it, closing keeps it, and "Put back" brings the one before. Mine: the person's own packs, with a
-// way to add more and to take one out.
+// way to add more and to take one out. The synths that are built in stand among the rest, each sound under its kind, and by
+// themselves under Synths.
 // SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
 
 import SwiftUI
@@ -12,7 +13,7 @@ struct SoundsPage: View {
   @EnvironmentObject private var desk: Desk
   @Environment(\.dismiss) private var dismiss
   /// What is on view: everything, a person's own, or one of the engine's kinds.
-  private enum Kind: Hashable { case all, loved, recent, mine, addOns, category(Int) }
+  private enum Kind: Hashable { case all, loved, recent, synths, mine, addOns, category(Int) }
   @State private var kind = Kind.all
   @State private var pack = ""
   @State private var search = ""
@@ -31,7 +32,7 @@ struct SoundsPage: View {
         ScrollView {
           if searching || kind == .loved || kind == .recent {
             FoundSounds(sounds: found, columns: SoundsPage.columns, ink: ink, on: ref(t), loading: app.looks[t].loading ? ref(t) : nil, none: nothing).padding(.horizontal, 12).padding(.bottom, 12)
-          } else if kind == .mine { mine } else if kind == .addOns { addOns } else { library }
+          } else if kind == .synths { synths } else if kind == .mine { mine } else if kind == .addOns { addOns } else { library }
         }
         .scrollIndicators(.hidden)
         .scrollDismissesKeyboard(.immediately)
@@ -44,7 +45,7 @@ struct SoundsPage: View {
           }
           #endif
           if let id = app.song.tracks[t].mine.map({ GlowPackSound.base(of: $0) }) {
-            kind = .mine
+            kind = GlowPackSound.isInstrument(id) ? .synths : .mine
             DispatchQueue.main.async { reader.scrollTo(id, anchor: .center) }
           } else {
             reader.scrollTo(app.song.tracks[t].sound, anchor: .center)
@@ -152,7 +153,7 @@ struct SoundsPage: View {
   private var every: [FoundSound] {
     app.builtIns.map { s in
       FoundSound(id: SoundShelf.own(s.name), name: Said.name(s.name), about: word(s.category), key: .builtIn(s.id), kit: s.isKit) { pick(builtIn: s.id) }
-    } + packs.flatMap { $0.sounds }.map { s in
+    } + (app.synths + packs).flatMap { $0.sounds }.map { s in
       FoundSound(id: SoundShelf.mine(s.id), name: s.name, about: "\(s.pack) \(word(s.category)) \(s.tags)", key: .mine(s.id), kit: s.isKit, choose: { pick(mine: s) },
                  seen: { if !s.isTropic { desk.pictures.want(s) } })
     }
@@ -175,7 +176,7 @@ struct SoundsPage: View {
     return SoundsPage.words[app.categories[c]] ?? Said.name(app.categories[c])
   }
   private var used: [Int] {
-    let have = Set(app.builtIns.map { $0.category })
+    let have = Set(app.builtIns.map { $0.category } + app.synths.flatMap { $0.sounds }.map { $0.category })
     return app.categories.indices.filter { have.contains($0) }
   }
 
@@ -185,6 +186,7 @@ struct SoundsPage: View {
         chip("All", .all)
         chip("Loved", .loved)
         chip("Recent", .recent)
+        if !app.synths.isEmpty { chip("Synths", .synths) }
         chip("Mine", .mine)
         if !app.modules.isEmpty { chip("Add-ons", .addOns) }
         ForEach(used, id: \.self) { c in chip(word(c), .category(c)) }
@@ -216,6 +218,7 @@ struct SoundsPage: View {
             .buttonStyle(Dims())
             .id(s.id)
           }
+          ForEach(app.synths.flatMap { $0.sounds }.filter { $0.category == c }) { s in tile(s) }
         } header: {
           if kind == .all { title(word(c)) }
         }
@@ -235,6 +238,35 @@ struct SoundsPage: View {
   private var addOns: some View {
     let t = app.song.selected
     return AddOns(sound: app.song.tracks[t].mine.flatMap { app.mine($0) }, all: app.modules, ink: Ink.track(t), busy: app.looks[t].loading) { app.choose(mine: $0, track: t, keepMacros: true) }
+  }
+
+  /// A sound of a pack or of a synth.
+  private func tile(_ s: GlowPackSound) -> some View {
+    let t = app.song.selected, on = app.plays(mine: s.id, track: t)
+    return Button { pick(mine: s) } label: {
+      SoundTile(name: s.name, key: .mine(s.id), ink: Ink.track(t), kit: s.isKit, chosen: on, loading: app.looks[t].loading && on)
+    }
+    .buttonStyle(Dims())
+    .id(s.id)
+    .onAppear { if !s.isTropic { desk.pictures.want(s) } }   // (thousands of presets: drawn once one is on a track)
+  }
+
+  /// The synths, each with what it is and all its sounds.
+  private var synths: some View {
+    LazyVGrid(columns: SoundsPage.columns, alignment: .leading, spacing: 4) {
+      ForEach(app.synths) { p in
+        Section {
+          ForEach(p.sounds) { s in tile(s) }
+        } header: {
+          VStack(alignment: .leading, spacing: 2) {
+            title(p.name)
+            Text(p.sounds.first?.about ?? "").font(.look(15, .medium)).foregroundColor(Ink.quiet.color).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 8).padding(.bottom, 4)
+          }
+        }
+      }
+    }
+    .padding(.horizontal, 12)
+    .padding(.bottom, 12)
   }
 
   private var mine: some View {
@@ -270,13 +302,7 @@ struct SoundsPage: View {
         ForEach(one.map { [$0] } ?? all) { p in
           Section {
             ForEach(p.sounds.sorted { $0.name < $1.name }) { s in
-              Button { pick(mine: s) } label: {
-                SoundTile(name: s.name, key: .mine(s.id), ink: Ink.track(t), kit: s.isKit, chosen: app.plays(mine: s.id, track: t),
-                          loading: app.looks[t].loading && app.plays(mine: s.id, track: t))
-              }
-              .buttonStyle(Dims())
-              .id(s.id)
-              .onAppear { if !s.isTropic { desk.pictures.want(s) } }   // (thousands of presets: drawn once one is on a track)
+              tile(s)
             }
           } header: { title(p.name) }
         }
@@ -338,7 +364,9 @@ struct SoundsPage: View {
       if let s = from.randomElement() { pick(mine: s) }
       return
     }
-    let from = app.builtIns.filter { (kind == .all || kind == .category($0.category)) && !app.plays(builtIn: $0.id, track: t) }
-    if let s = from.randomElement() { pick(builtIn: s.id) }
+    let own = kind == .synths ? [] : app.builtIns.filter { (kind == .all || kind == .category($0.category)) && !app.plays(builtIn: $0.id, track: t) }
+    let synths = app.synths.flatMap { $0.sounds }.filter { (kind == .all || kind == .synths || kind == .category($0.category)) && !app.plays(mine: $0.id, track: t) }
+    guard let n = (0..<(own.count + synths.count)).randomElement() else { return }
+    if n < own.count { pick(builtIn: own[n].id) } else { pick(mine: synths[n - own.count]) }
   }
 }

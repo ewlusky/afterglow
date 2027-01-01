@@ -597,6 +597,42 @@ final class LookTests: XCTestCase {
     XCTAssertEqual(Extras.wear(.new, engine), first)
   }
 
+  /// Every knob of every synth that is built in: on a page once, turned all the way, put back, and the same after the song was
+  /// closed and opened.
+  func testASynthsKnobsAreKeptWithTheSong() throws {
+    let modules = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("modules")
+    var synths = 0
+    for id in try FileManager.default.contentsOfDirectory(atPath: modules.path).sorted() {
+      let at = modules.appendingPathComponent(id)
+      guard let m = try? Data(contentsOf: at.appendingPathComponent("module.json")), let s = try? Data(contentsOf: at.appendingPathComponent("sounds.json")),
+            let i = GlowInstrument(module: m, sounds: s), !i.isEffect else { continue }
+      synths += 1
+      for n in i.sounds.indices {
+        let made = SoundKnobs.pages(i, sound: n, turned: [:]).flatMap { $0.knobs }
+        XCTAssertEqual(Set(made.map { $0.key }), Set(i.rows.map { $0.key }), "\(i.name): every knob is somewhere")
+        XCTAssertFalse(made.contains { $0.moved }, "\(i.name), \(i.sounds[n].name): as it was made")
+        var song = Song(defaults: [0, 1, 2, 3])
+        for k in made { song.turned["x", default: [:]] = SoundKnobs.turn(k.key, to: k.made < 0.5 ? 1 : 0, i, sound: n, turned: song.turned["x"] ?? [:]) }
+        let again = try JSONDecoder().decode(Song.self, from: JSONEncoder().encode(song))
+        XCTAssertEqual(again, song)
+        let now = SoundKnobs.pages(i, sound: n, turned: again.turned["x"] ?? [:]).flatMap { $0.knobs }
+        for (a, b) in zip(made, now) {
+          XCTAssertEqual(b.at, a.made < 0.5 ? 1 : 0, accuracy: 1e-9, "\(i.name), \(a.name)")
+          XCTAssertTrue(b.moved)
+          XCTAssertFalse(b.says.isEmpty)
+        }
+        var back = again.turned["x"] ?? [:]
+        for k in made { back = SoundKnobs.turn(k.key, to: k.made, i, sound: n, turned: back) }
+        XCTAssertEqual(back, [:], "\(i.name), \(i.sounds[n].name): a knob that is back where it was is not kept")
+      }
+    }
+    XCTAssertGreaterThan(synths, 4)
+    // (a song from before there was this)
+    var old = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(Song(defaults: [0, 1, 2, 3]))) as? [String: Any])
+    old["turned"] = nil
+    XCTAssertEqual(try JSONDecoder().decode(Song.self, from: JSONSerialization.data(withJSONObject: old)).turned, [:])
+  }
+
   /// The songs a person has: each comes back as it was put away, and one that cannot be read harms no other.
   func testSongsAreKeptWhole() throws {
     let folder = FileManager.default.temporaryDirectory.appendingPathComponent("shelf-\(UUID().uuidString)")
