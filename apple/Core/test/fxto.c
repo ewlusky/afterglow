@@ -108,6 +108,8 @@ int main(void)
   }
   const double left = power(q[1], q[0]), given = power(q[2], q[0]);
   OK(left > 1e-3 && fabs(dB(given, left)) < 1, "a delay given to another rings out: %.1f dB from one that is let go", dB(given, left));
+  snd *const mine[] = { dry1, dry2, one1, one2, all2, b1, b2, l1, o, q[0], q[1], q[2] };
+  for (size_t i = 0; i < sizeof mine / sizeof *mine; i++) free(mine[i]);
   printf(fails ? "fxto: %d FAILED\n" : "fxto: all passed\n", fails);
   return fails != 0;
 }
