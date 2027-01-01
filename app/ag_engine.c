@@ -315,6 +315,10 @@ typedef struct {
   float sfr, smpk, sgain, sbuf[64];
 #endif
   float amp;                                              /* for the screen */
+#ifdef AG_SHAPE
+  uint8_t hold;                                           /* it began with AGK_HOLD turned */
+  float pair, snd[3];                                     /* how far the pair is in that AGK_DETUNE brings; the last step's sends */
+#endif
   uint8_t wait;                                           /* (0.4) control steps of its first block it waits before it sounds */
 #ifdef AG_PARTS
   uint8_t part, dj;                                       /* the pad it plays as (0: none, else the pad + 1); its TONE's
@@ -631,7 +635,12 @@ static int nt_two;                                        /* the notes started n
 static held_t HELD[KNOBS][AG_HELD];
 static int held_n[KNOBS];
 
-typedef struct { float mb[3], lvl, pan, gain; } trk_t;   /* a track's knobs as the block sees them (glided) */
+typedef struct {
+  float mb[3], lvl, pan, gain;                            /* a track's knobs as the block sees them (glided) */
+#ifdef AG_SHAPE
+  float sh[AGK_N]; int shaped;                            /* (ag_engine.h AGK_*) shaped 0: every one is in the middle */
+#endif
+} trk_t;
 static trk_t TR[KNOBS];
 static float beat_len = 26460.0f;                         /* frames a beat (the tempo) */
 static float space_g = 1.0f;                              /* SPACE: the sends' scale */
@@ -671,6 +680,26 @@ static float route_sum(const ag_sound *s, int dst, const float *src)   /* one de
   }
   return d;
 }
+#ifdef AG_SHAPE
+/* A touch does less, or up to twice as much: a hard strike differs less from a soft one, or more. */
+static float shape_strike(float v, float k) { return k < 0 ? v - (v - 0.72f) * -k : v; }
+static void shape_src(const trk_t *t, float *src)
+{
+  src[S_STRIKE] = shape_strike(src[S_STRIKE], t->sh[AGK_STRIKE]);
+  src[S_PRESS] *= 1.0f + t->sh[AGK_PRESS]; src[S_SLIDE] *= 1.0f + t->sh[AGK_SLIDE];
+  src[S_GLIDE] *= 1.0f + t->sh[AGK_GLIDE]; src[S_LIFT] *= 1.0f + t->sh[AGK_LIFT];
+#ifdef AG_PRESS
+  src[S_LEAN] *= 1.0f + t->sh[AGK_PRESS];
+#endif
+}
+static int shape_routes(const ag_sound *s, int from, int to);
+static float shape_send(float x, float k, float most) { return k < 0 ? x * (1.0f + k) : x + k * (most > x ? most : x); }
+/* (turned past the middle a touch also does what it does to every sound: a soft strike is darker, pressing drives, sliding
+   opens and bites, gliding shakes, and a quick lift lets it ring) */
+static inline float up(float k) { return k > 0 ? k : 0.0f; }
+/* something a sound may have of its own (made, and what moves it): less of all of it, or more */
+static inline float shape_of(float moved, float made, float k, float most) { return k < 0 ? moved + (moved + made) * k : moved + k * most; }
+#endif
 static void note_sources(const voice *v, float *src)       /* what is known when a note starts */
 {
   const trk_t *t = &TR[KN(v)];
@@ -681,14 +710,26 @@ static void note_sources(const voice *v, float *src)       /* what is known when
 static void env_times(voice *v)                            /* the envelopes' rates, with ATTACK and DECAY from the matrix */
 {
   const ag_sound *s = v->s; float src[S_N]; note_sources(v, src);
+#ifdef AG_SHAPE
+  const trk_t *t = &TR[KN(v)];
+  if (t->shaped) shape_src(t, src);
+  v->hold = t->shaped && t->sh[AGK_HOLD] != 0;
+  const float slow = up(t->sh[AGK_ATTACK]), ka = f_exp2(4.0f * (route_sum(s, D_ATK, src) + (slow > 0 || s->a <= 0.003f ? 0.0f : t->sh[AGK_ATTACK]))), kd = f_exp2(4.0f * (route_sum(s, D_DEC, src) + t->sh[AGK_DECAY]));
+  float a = s->a * ka; if (a < 0.0005f) a = 0.0005f;
+  if (slow > 0) a += 2.0f * slow * slow * slow;            /* (up to two seconds, however quick it was made) */
+#else
   float ka = f_exp2(4.0f * route_sum(s, D_ATK, src)), kd = f_exp2(4.0f * route_sum(s, D_DEC, src));
   float a = s->a * ka; if (a < 0.0005f) a = 0.0005f;
+#endif
   v->a1i = 1.0f / (a * SR);
   v->d1c = f_coef((s->d > 0 ? s->d : 0.5f) * kd * 0.4f, SR);
   v->sus1 = s->s;
   v->r1c = f_coef((s->r < 0.004f ? 0.004f : s->r) * 0.4f, SR);
 #ifdef AG_SYNTH_SLOTS
   v->q1 = 1.0f; v->susn = f_clamp(s->s + route_sum(s, D_SUS, src), 0.0f, 1.0f);
+#ifdef AG_SHAPE
+  if (v->hold) v->susn = f_clamp(s->s + route_sum(s, D_SUS, src) + t->sh[AGK_HOLD], 0.0f, 1.0f);
+#endif
   v->fl = s->fall; v->rl = 0;
   if (v->fl) v->d1c = 1.0f / ((s->d > 0.002f ? s->d : 0.002f) * kd * SR);   /* (so much of the fall a sample) */
 #endif
@@ -711,7 +752,13 @@ static void voice_release(voice *v, float lift)
 #ifdef AG_SYNTH_SLOTS
   src[S_PRESS] = v->press; src[S_SLIDE] = v->slide;        /* (a synth voice's release may go by where the finger was when it left) */
 #endif
+#ifdef AG_SHAPE
+  const trk_t *t = &TR[KN(v)];
+  if (t->shaped) shape_src(t, src);
+  float r = v->s->r * f_exp2(4.0f * (route_sum(v->s, D_REL, src) + t->sh[AGK_RELEASE] + (shape_routes(v->s, S_LIFT, D_REL) ? 0.0f : 0.5f * up(t->sh[AGK_LIFT]) * v->lift))); if (r < 0.004f) r = 0.004f;
+#else
   float r = v->s->r * f_exp2(4.0f * route_sum(v->s, D_REL, src)); if (r < 0.004f) r = 0.004f;
+#endif
   v->r1c = f_coef(r * 0.4f, SR);
 #ifdef AG_SYNTH_SLOTS
   if (v->s->rel) { v->rl = v->s->rel; v->r0 = v->e1; v->q1 = 1.0f; v->r1c = 1.0f / (r * SR); }   /* (from where it is to nothing, on time) */
@@ -981,6 +1028,47 @@ static int host_at(const ag_sound *s)                      /* the slot whose ins
   int k = (int)(s - BANK_SND);
   return HS[k].on ? k : -1;
 }
+#ifdef AG_SHAPE
+static int shape_routes(const ag_sound *s, int from, int to)   /* (from -1: anything but the three macros) */
+{
+  for (int r = 0; r < AG_ROUTES + AG_LEANS; r++) if (s->rt[r].amt && (from < 0 ? s->rt[r].src < S_M1 || s->rt[r].src > S_M3 : s->rt[r].src == from) && (to < 0 || s->rt[r].dst == to)) return 1;
+  return 0;
+}
+int ag_shape_has(int sound, int knob)
+{
+  const ag_sound *s = SND(sound);
+  const int host = host_at(s), drum = s->kit && s->wa != W_SMP, hiss = s->wa == W_NONE && s->wb == W_NONE;   /* (only noise) */
+  if (knob < 0 || knob >= AGK_N) return 0;
+  if (host >= 0) return HS[host].h.fx ? 0 : knob >= AGK_CHORUS && knob <= AGK_ROOM ? 2 : knob >= AGK_STRIKE && knob <= AGK_SLIDE ? 3 : 0;
+  if (drum) return knob == AGK_DECAY || knob == AGK_STRIKE ? 3 : knob == AGK_ECHO ? 2 | (s->dly > 0) : knob == AGK_ROOM ? 2 | (s->rev > 0) : 0;
+  switch (knob) {
+  case AGK_BRIGHT: return 1 | (s->ftype != F_OFF ? 2 : 0);
+  case AGK_RES: return 2 | (s->res > 0 || shape_routes(s, -1, D_RES));
+  case AGK_DRIVE: return 2 | (s->drive > 0 || shape_routes(s, -1, D_DRIVE));
+  case AGK_SUB: return 2 | (s->sub > 0 || shape_routes(s, -1, D_SUB));
+  case AGK_AIR: return hiss ? 0 : 2 | (s->noise > 0 || shape_routes(s, -1, D_NOISE));
+  case AGK_DETUNE: return s->wa == W_SMP || s->wa == W_NONE ? 0 : 2 | (s->spread > 0 || s->det > 0);
+  case AGK_ATTACK: return 2 | (s->a > 0.003f);
+  case AGK_DECAY: return s->s < 1.0f ? 3 : 0;
+  case AGK_HOLD: return (s->s > 0 || shape_routes(s, -1, D_SUS)) | (s->s < 1.0f ? 2 : 0);
+  case AGK_RELEASE: return 3;
+  case AGK_VIBRATO: return hiss ? 0 : 2 | (s->lvib > 0 || shape_routes(s, -1, D_VIB));
+  case AGK_TREMOLO: return 2 | (s->lamp > 0 || shape_routes(s, -1, D_TREM));
+  case AGK_CHORUS: return 2 | (s->cho > 0);
+  case AGK_ECHO: return 2 | (s->dly > 0);
+  case AGK_ROOM: return 2 | (s->rev > 0);
+  case AGK_STRIKE: return 3;
+#ifdef AG_PRESS
+  case AGK_PRESS: return 2 | (shape_routes(s, S_PRESS, -1) || shape_routes(s, S_LEAN, -1));
+#else
+  case AGK_PRESS: return 2 | shape_routes(s, S_PRESS, -1);
+#endif
+  case AGK_SLIDE: return 2 | shape_routes(s, S_SLIDE, -1);
+  case AGK_GLIDE: return hiss ? 0 : 2 | shape_routes(s, S_GLIDE, -1);
+  default: return 2 | shape_routes(s, S_LIFT, -1);
+  }
+}
+#endif
 static hnote *host_note(uint32_t id)
 {
   if (id) for (int i = 0; i < AG_VOICES; i++) if (HN[i].id == id) return &HN[i];
@@ -1020,6 +1108,9 @@ static void host_on(int k, uint32_t id, int track, int note, float strike)
   q->held++; q->live = (int)(HOST_TAIL * SR);
   int at = host_when(q);                                   /* (what the finger of the note before left on the channel goes first) */
   q->h.say(q->h.ctx, AGH_BEND, at, ch, 0, 0); q->h.say(q->h.ctx, AGH_PRESS, at, ch, 0, 0); q->h.say(q->h.ctx, AGH_SLIDE, at, ch, 0, 0);
+#ifdef AG_SHAPE
+  if (TR[KN(n)].shaped) { const float k = TR[KN(n)].sh[AGK_STRIKE]; strike = f_clamp(strike, 0.0f, 1.0f); strike = k < 0 ? shape_strike(strike, k) : strike * (1.0f - k * (1.0f - strike)); }
+#endif
   q->h.say(q->h.ctx, AGH_ON, at, ch, note, f_clamp(strike, 0.0f, 1.0f));
 }
 static void host_all_off(int track, int two, int hard)     /* a track's notes, those of its second sound or of its first (track -1: every one) */
@@ -1177,7 +1268,16 @@ void ag_note_on_from(uint32_t id, int track, int note, float strike, int from, f
   v->sl_from = v->sl = off; v->sl_q = 1.0f; v->sl_i = (float)AG_SUB / (secs * SR);
 }
 #ifdef AG_HOST_SLOTS
-#define HOST_TOUCH(what, field, value) { hnote *n = host_note(id); if (n) { n->field = (value); HS[n->slot].h.say(HS[n->slot].h.ctx, what, HS[n->slot].at, n->ch, n->note, n->field); return; } }
+#ifdef AG_SHAPE
+static float host_touch(const hnote *n, int what, float v)
+{
+  const trk_t *t = &TR[KN(n)];
+  return !t->shaped ? v : what == AGH_PRESS ? f_clamp(v * (1.0f + t->sh[AGK_PRESS]), 0.0f, 1.0f) : what == AGH_SLIDE ? f_clamp(v * (1.0f + t->sh[AGK_SLIDE]), -1.0f, 1.0f) : v;
+}
+#else
+#define host_touch(n, what, v) (v)
+#endif
+#define HOST_TOUCH(what, field, value) { hnote *n = host_note(id); if (n) { n->field = (value); HS[n->slot].h.say(HS[n->slot].h.ctx, what, HS[n->slot].at, n->ch, n->note, host_touch(n, what, n->field)); return; } }
 #else
 #define HOST_TOUCH(what, field, value)
 #endif
@@ -1455,6 +1555,10 @@ static void voice_synth(voice *v, bus_t *b, int o, int n)
 #ifdef AG_PRESS
   src[S_LEAN] = v->lean;
 #endif
+#ifdef AG_SHAPE
+  const float *sh = t->shaped ? t->sh : 0;
+  if (sh) shape_src(t, src);
+#endif
   float lr = s->lrate, lfo = 0;
   if (lr > 0) {                                            /* (its rate can be moved by the matrix: read it first) */
     float lrm = 0, ldm;
@@ -1502,6 +1606,21 @@ static void voice_synth(voice *v, bus_t *b, int o, int n)
     if (rt->dst == D_SUS) holds = 1;
 #endif
   }
+#ifdef AG_SHAPE
+  float lowers = 1.0f;                                     /* (a knob turned down takes away what the sound has of it) */
+  if (sh) {
+    D[D_CUT] += (s->ftype == F_HP || s->ftype == F_LHP12 || s->ftype == F_LHP24 || s->ftype == F_BP ? 0.25f : 0.6f) * sh[AGK_BRIGHT] + 0.5f * up(sh[AGK_STRIKE]) * (src[S_STRIKE] - 0.75f) + 0.3f * up(sh[AGK_SLIDE]) * v->slide;
+    D[D_RES] = shape_of(D[D_RES], s->res, sh[AGK_RES], 0.5f) + 0.25f * up(sh[AGK_SLIDE]) * f_abs(v->slide);
+    D[D_DRIVE] = shape_of(D[D_DRIVE], s->drive, sh[AGK_DRIVE], 1.0f) + 0.5f * up(sh[AGK_PRESS]) * v->press;
+    D[D_SUB] = shape_of(D[D_SUB], s->sub, sh[AGK_SUB], 0.6f);
+    if (s->wa != W_NONE || s->wb != W_NONE) D[D_NOISE] = shape_of(D[D_NOISE], s->noise, sh[AGK_AIR], 0.5f);   /* (a sound that is only noise keeps it) */
+    D[D_DET] += sh[AGK_DETUNE] > 0 ? sh[AGK_DETUNE] : sh[AGK_DETUNE] * 0.02f * (s->spread > s->det ? s->spread : s->det);
+    D[D_VIB] = shape_of(D[D_VIB], 0, sh[AGK_VIBRATO], 0.6f) + 0.4f * up(sh[AGK_GLIDE]) * f_clamp(f_abs(v->bend) * (1.0f / 12.0f), 0.0f, 1.0f);
+    D[D_TREM] = shape_of(D[D_TREM], 0, sh[AGK_TREMOLO], 1.0f);
+    D[D_SUS] += sh[AGK_HOLD]; if (v->hold) holds = 1;
+    if (sh[AGK_STRIKE] > 0) lowers = f_exp2(-2.0f * sh[AGK_STRIKE] * (1.0f - f_sqrt(f_clamp(v->strike, 0.0f, 1.0f))));   /* (up to 12 dB more between soft and hard) */
+  }
+#endif
 #ifdef AG_SYNTH_SLOTS
   float ld = 1.0f - s->lzero + D[D_LDEPTH]; if (ld < 0) ld = 0;
   float e2s = 1.0f - s->e2zero + D[D_E2]; if (e2s < 0) e2s = 0;
@@ -1517,7 +1636,12 @@ static void voice_synth(voice *v, bus_t *b, int o, int n)
     if (f_abs(v->target - v->pitch) < 0.001f) v->pitch = v->target;
   } else v->pitch = v->target;
   float vib = f_clamp(D[D_VIB], 0.0f, 2.0f) * fsin(v->vph);
-  float p = v->pitch + v->sl + v->bend + s->e2pitch * e2 + s->lvib * ld * lfo + D[D_PITCH] * 12.0f + D[D_FINE] + vib;
+#ifdef AG_SHAPE
+  const float lvib = sh && sh[AGK_VIBRATO] < 0 ? s->lvib * (1.0f + sh[AGK_VIBRATO]) : s->lvib;
+#else
+  const float lvib = s->lvib;
+#endif
+  float p = v->pitch + v->sl + v->bend + s->e2pitch * e2 + lvib * ld * lfo + D[D_PITCH] * 12.0f + D[D_FINE] + vib;
 #ifdef AG_PARTS
   if (pp) p += pp->pitch;
 #endif
@@ -1547,6 +1671,15 @@ static void voice_synth(voice *v, bus_t *b, int o, int n)
 #endif
   } else if (s->wa != W_NONE) {
     osc_fill(s->wa, v->pos0, pos, &v->pha, v->dta, dta, hasb && fm > 0.0005f ? ob : 0, fm * 0.25f, oa, n);
+#ifdef AG_SHAPE
+    if (s->spread <= 0 && sh && sh[AGK_DETUNE] > 0) {      /* (a sound that has no pair gets one, which comes in over the knob's first fifth) */
+      float r2 = f_exp2(spread * (1.0f / 1200.0f)), w = v->cset ? v->pair : f_clamp(5.0f * sh[AGK_DETUNE], 0.0f, 1.0f), a2[AG_SUB];
+      const float dw = (f_clamp(5.0f * sh[AGK_DETUNE], 0.0f, 1.0f) - w) * (1.0f / (float)n);
+      osc_fill(s->wa, v->pos0, pos, &v->pha2, v->dta * r2, dta * r2, hasb && fm > 0.0005f ? ob : 0, fm * 0.25f, a2, n);
+      for (i = 0; i < n; i++) { w += dw; oa[i] = (oa[i] + a2[i] * w) * (1.0f - 0.3f * w); }
+      v->pair = w;
+    }
+#endif
     if (s->spread > 0) {                                   /* the unison pair: a second A, spread cents above */
       float r2 = f_exp2(spread * (1.0f / 1200.0f)), a2[AG_SUB];
       osc_fill(s->wa, v->pos0, pos, &v->pha2, v->dta * r2, dta * r2, hasb && fm > 0.0005f ? ob : 0, fm * 0.25f, a2, n);
@@ -1581,19 +1714,40 @@ static void voice_synth(voice *v, bus_t *b, int o, int n)
   float cutn = s->cut + s->ktrk * ((float)v->note - 60.0f) + s->e2cut * e2 + s->lcut * ld * lfo + D[D_CUT] * 60.0f;
   float res = f_clamp(s->res + D[D_RES], 0.0f, 1.0f);
   svfc c; int ft = s->ftype;
+#ifdef AG_SHAPE
+  if (ft == F_OFF && sh && (sh[AGK_BRIGHT] < 0 || sh[AGK_RES] > 0 || sh[AGK_SLIDE] > 0 || sh[AGK_STRIKE] > 0)) { ft = F_LP; cutn = 132.0f + D[D_CUT] * 60.0f; }   /* (open as it was made) */
+#endif
   if (ft != F_OFF) {
 #ifdef AG_SYNTH_SLOTS
     if (ft >= F_LAD12) lad_set(&c, ft, f_mtof(f_clamp(cutn, 0.0f, 136.0f)), res); else
 #endif
     svf_set(&c, f_mtof(f_clamp(cutn, 0.0f, 136.0f)), 0.5f * f_exp2(res * 4.3f));
+#ifdef AG_SHAPE
+    if (v->cset && v->ck == 0) {                           /* (it gets a filter while it sounds: from wide open, with the sound in it) */
+      svfc w; svf_set(&w, f_mtof(136.0f), 0.5f);
+      v->ck = w.k; v->ca1 = w.a1; v->ca2 = w.a2; v->ca3 = w.a3; v->f1 = 0; v->f2 = x[0];
+#ifdef AG_PCM
+      v->j1 = 0; v->j2 = two ? xR[0] : 0;
+#endif
+    }
+#endif
     if (!v->cset) { v->ck = c.k; v->ca1 = c.a1; v->ca2 = c.a2; v->ca3 = c.a3; }
   }
+#ifdef AG_SHAPE
+  const int was = v->cset;                                 /* (not its first step) */
+#endif
   v->cset = 1;
   /* the level: the envelope a frame at a time, the gain gliding across the step */
   float trem = 1.0f - f_clamp(D[D_TREM], 0.0f, 1.0f) * 0.5f * (1.0f + fsin(v->tph));
+#ifdef AG_SHAPE
+  if (sh && sh[AGK_TREMOLO] < 0) ld *= 1.0f + sh[AGK_TREMOLO];   /* (its LFO's share of it, which comes last) */
+#endif
   float lamp = 1.0f - f_clamp(s->lamp * ld, 0.0f, 1.0f) * 0.5f * (1.0f + lfo);
 #ifdef AG_PRESS
   float hit = strike_gain(v->strike);
+#ifdef AG_SHAPE
+  if (sh) hit = strike_gain(src[S_STRIKE]) * lowers;
+#endif
   if (leans) hit += (1.0f - hit) * 0.7f * v->lean * v->lean;   /* (a note struck softly swells nearly as far as a hard one) */
   float g = s->gain * hit * lvl * trem * lamp * t->gain;
 #else
@@ -1604,6 +1758,9 @@ static void voice_synth(voice *v, bus_t *b, int o, int n)
   float gl = fsin((pan + 1.0f) * 0.125f + 0.25f) * 1.41421f, gr = fsin((pan + 1.0f) * 0.125f) * 1.41421f;
   float sp = 1.0f + D[D_SPACE]; if (sp < 0) sp = 0;
   float sc = s->cho, sd = s->dly * sp * space_g, sr = s->rev * sp * space_g;
+#ifdef AG_SHAPE
+  if (sh) { sc = shape_send(sc, sh[AGK_CHORUS], 0.6f); sd = shape_send(s->dly * sp, sh[AGK_ECHO], 0.4f) * space_g; sr = shape_send(s->rev * sp, sh[AGK_ROOM], 0.6f) * space_g; }
+#endif
   float g0 = v->g, dg = (g - g0) * (1.0f / (float)n);
   float gl0 = v->gl, dgl = (gl - gl0) * (1.0f / (float)n), gr0 = v->gr, dgr = (gr - gr0) * (1.0f / (float)n);
   float e1 = v->e1, sus = v->sus1, a1i = v->a1i, d1c = v->d1c, r1c = v->r1c; int st = v->st1;
@@ -1709,6 +1866,20 @@ static void voice_synth(voice *v, bus_t *b, int o, int n)
   } else
 #endif
   for (i = 0; i < n; i++) { gl0 += dgl; gr0 += dgr; L[i] += y[i] * gl0; R[i] += y[i] * gr0; }
+#ifdef AG_SHAPE
+  if (sh) {                                                /* (the sends glide with their knobs) */
+    const float to[3] = { sc, sd, sr };
+    for (int j = 0; j < 3; j++) {
+      float q = was ? v->snd[j] : to[j]; const float dq = (to[j] - q) * (1.0f / (float)n);
+      v->snd[j] = to[j];
+      if (q <= 0.001f && to[j] <= 0.001f) continue;
+      const int bus = TO(v->track, B_CHO + j); float *S = b->x[bus] + o;
+      for (i = 0; i < n; i++) { q += dq; S[i] += y[i] * q; }
+      b->used[bus] = 1;
+    }
+    sc = sd = sr = 0;
+  } else { v->snd[0] = sc; v->snd[1] = sd; v->snd[2] = sr; }
+#endif
   if (sc > 0.001f) { int k = TO(v->track, B_CHO); float *C = b->x[k] + o; for (i = 0; i < n; i++) C[i] += y[i] * sc; b->used[k] = 1; }
   if (sd > 0.001f) { int k = TO(v->track, B_DLY); float *E = b->x[k] + o; for (i = 0; i < n; i++) E[i] += y[i] * sd; b->used[k] = 1; }
   if (sr > 0.001f) { int k = TO(v->track, B_REV); float *Q = b->x[k] + o; for (i = 0; i < n; i++) Q[i] += y[i] * sr; b->used[k] = 1; }
@@ -1745,6 +1916,10 @@ static void voice_drum(voice *v, bus_t *b, int o, int n)
   touch_step(v);
   float decm = kt->decay * f_exp2(v->slide * 1.6f + t->mb[1] * 1.3f) * (v->choke ? 0.12f : 1.0f);
   float pr = f_exp2((v->bend + t->mb[0] * 7.0f) * (1.0f / 12.0f)) * kt->pitch;
+#ifdef AG_SHAPE
+  const float *sh = t->shaped ? t->sh : 0;
+  if (sh) decm *= f_exp2(2.0f * sh[AGK_DECAY]);
+#endif
 #ifdef AG_PARTS
   const part_t *pp = v->part ? &PT[v->track][v->part - 1] : 0;
   if (pp) { decm *= f_exp2(pp->decay < 0 ? 3.0f * pp->decay : 2.0f * pp->decay); pr *= f_exp2(pp->pitch * (1.0f / 12.0f)); }
@@ -1770,6 +1945,12 @@ static void voice_drum(voice *v, bus_t *b, int o, int n)
   float ic1 = v->f1, ic2 = v->f2, d_ta = v->d_ta, d_na = v->d_na, d_ph = v->d_ph; uint32_t nz = v->nz;
   int nm = d->metal == 1 ? 4 : 2, clapn = (int)(0.011f * SR);
   float y[AG_SUB], g = s->gain * strike_gain(v->strike > 0.05f ? 0.35f + 0.65f * v->strike : v->strike) * t->gain * f_exp2(d->db * (1.0f / 6.0206f));
+#ifdef AG_SHAPE
+  if (sh) {
+    const float k = shape_strike(v->strike, sh[AGK_STRIKE]);
+    g = s->gain * strike_gain(k > 0.05f ? 0.35f + 0.65f * k : k) * t->gain * f_exp2(d->db * (1.0f / 6.0206f) - 2.0f * up(sh[AGK_STRIKE]) * (1.0f - f_sqrt(f_clamp(k, 0.0f, 1.0f))));
+  }
+#endif
   for (int i = 0; i < n; i++) {
     float out = 0;
     if (d_ta > 0.0002f) { d_ph += f0 * (1.0f + swv); if (d_ph >= 1) d_ph -= 1; out += fsin(d_ph) * d_ta; d_ta *= tco; swv *= swc; }
@@ -1797,6 +1978,9 @@ static void voice_drum(voice *v, bus_t *b, int o, int n)
   float pan = f_clamp(t->pan + (float)((v->drum & 3) - 1.5f) * 0.12f, -1.0f, 1.0f);
   float gl = fsin((pan + 1.0f) * 0.125f + 0.25f) * 1.41421f, gr = fsin((pan + 1.0f) * 0.125f) * 1.41421f;
   float *L = b->x[FX_L(v->track)] + o, *R = b->x[FX_R(v->track)] + o, sd = s->dly * space_g, sr = s->rev * space_g;
+#ifdef AG_SHAPE
+  if (sh) { sd = shape_send(s->dly, sh[AGK_ECHO], 0.4f) * space_g; sr = shape_send(s->rev, sh[AGK_ROOM], 0.6f) * space_g; }
+#endif
   for (int i = 0; i < n; i++) { L[i] += y[i] * gl; R[i] += y[i] * gr; }
   if (sd > 0.001f) { int k = TO(v->track, B_DLY); float *E = b->x[k] + o; for (int i = 0; i < n; i++) E[i] += y[i] * sd; b->used[k] = 1; }
   if (sr > 0.001f) { int k = TO(v->track, B_REV); float *Q = b->x[k] + o; for (int i = 0; i < n; i++) Q[i] += y[i] * sr; b->used[k] = 1; }
@@ -1837,6 +2021,16 @@ static void host_render(bus_t *b, int nf)
     q->h.render(q->h.ctx, l, r, nf); q->at = 0;
     float al = q->gl, ar = q->gr, dl = (gl - al) * (1.0f / (float)nf), dr = (gr - ar) * (1.0f / (float)nf), raw = 0;
     float *L = b->x[FX_L(q->track)], *R = b->x[FX_R(q->track)];
+#ifdef AG_SHAPE
+    if (t->shaped) for (int j = 0; j < 3; j++) {           /* (it has its own room in it: these are the shared ones) */
+      const float k = up(t->sh[AGK_CHORUS + j]) * (j == 1 ? 0.4f : 0.6f) * (j ? space_g : 1.0f);
+      if (k <= 0.001f) continue;
+      const int to = TO(q->track, B_CHO + j);
+      float *S = b->x[to], x0 = q->gl, y0 = q->gr;
+      for (int i = 0; i < nf; i++) { x0 += dl; y0 += dr; S[i] += 0.5f * (l[i] * x0 + r[i] * y0) * k; }
+      b->used[to] = 1;
+    }
+#endif
     for (int i = 0; i < nf; i++) {
       float x = l[i], y = r[i], m = f_abs(x) > f_abs(y) ? f_abs(x) : f_abs(y);
       if (m > raw) raw = m;
@@ -2387,6 +2581,18 @@ void ag_block_begin(int frames)
 #endif
 #ifdef AG_LOOP_SLOTS
     lv *= ag_prm.ride.part[t];                             /* (how loud its block of the arrangement has it) */
+#endif
+#ifdef AG_SHAPE
+    if (k < AG_TRACKS) {
+      int any = 0;
+      for (int m = 0; m < AGK_N; m++) {
+        const float want = ag_prm.shape[t][m];
+        q->sh[m] += (want - q->sh[m]) * BLK_GLIDE;
+        if (f_abs(want - q->sh[m]) < 1e-4f) q->sh[m] = want;
+        any |= q->sh[m] != 0;
+      }
+      q->shaped = any;
+    }
 #endif
     q->lvl += (lv - q->lvl) * BLK_GLIDE; q->lvl = snap0(q->lvl);
     q->gain = q->lvl * q->lvl * 1.5625f;                   /* (0.8, the default, is unity) */
