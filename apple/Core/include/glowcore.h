@@ -80,6 +80,10 @@ glow *GLOW_NULLABLE glow_open(const glow_config *cfg);
    (glow_picture.c): the built-in sounds that hardly answered to pressing answer to a finger that leans in. 0 here takes
    it back everywhere. */
 #define GLOW_APPS_PRESS 1
+/* How many dB an app keeps its whole mix under the output's limit (GS_MIX_DB), so that four players have room beside each other:
+   Cacophony's. Atelier's engine starts without (0) until it is judged there. Less than 7, and the limit works on every chord;
+   more than 9, and the mix only gets quieter (test/mixtest.c). */
+#define GLOW_APPS_MIX_DB 8
 glow *GLOW_NULLABLE glow_open_views(const glow_config *cfg, int views);
 int glow_views(const glow *g);
 /* The same engine at another rate, where it is: everyone who holds g holds it still. It starts again as glow_open
