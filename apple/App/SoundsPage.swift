@@ -1,6 +1,6 @@
 // AFTERGLOW for the iPhone – every sound for the instrument in front, each by its picture: a touch puts it on, a few
 // pads try it, closing keeps it, and "Put back" brings the one before. Mine: the person's own packs, with a
-// way to add more and to take one out. The synths that are built in stand among the rest, each sound under its kind, and by
+// way to add more and to take one out: pack by pack, and a pack's sounds by their kinds. The synths that are built in stand among the rest, each sound under its kind, and by
 // themselves under Synths.
 // SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
 
@@ -21,6 +21,9 @@ struct SoundsPage: View {
   @State private var removing: GlowPack?
   /// The instrument's sound and its knobs as they were when this opened.
   @State private var before: TrackSettings?
+  /// What the sounds are found by, and what one of them is.
+  private enum Known { case own(Afterglow.BuiltIn), mine(GlowPackSound) }
+  @State private var index = SoundIndex<Known>()
 
   var body: some View {
     let t = app.song.selected, ink = Ink.track(t)
@@ -46,6 +49,7 @@ struct SoundsPage: View {
           #endif
           if let id = app.song.tracks[t].mine.map({ GlowPackSound.base(of: $0) }) {
             kind = GlowPackSound.isInstrument(id) ? .synths : .mine
+            pack = app.packs.first { $0.sounds.contains { $0.id == id } }?.id ?? ""
             DispatchQueue.main.async { reader.scrollTo(id, anchor: .center) }
           } else {
             reader.scrollTo(app.song.tracks[t].sound, anchor: .center)
@@ -149,20 +153,18 @@ struct SoundsPage: View {
     if let id = now.mine { return SoundShelf.mine(GlowPackSound.base(of: id)) }
     return SoundShelf.own(now.sound < app.builtIns.count ? app.builtIns[now.sound].name : "")
   }
-  /// Every sound there is, the app's own first.
-  private var every: [FoundSound] {
-    app.builtIns.map { s in
-      FoundSound(id: SoundShelf.own(s.name), name: Said.name(s.name), about: word(s.category), key: .builtIn(s.id), kit: s.isKit) { pick(builtIn: s.id) }
-    } + (app.synths + packs).flatMap { $0.sounds }.map { s in
-      FoundSound(id: SoundShelf.mine(s.id), name: s.name, about: "\(s.pack) \(word(s.category)) \(s.tags)", key: .mine(s.id), kit: s.isKit, choose: { pick(mine: s) },
-                 seen: { if !s.isTropic { desk.pictures.want(s) } })
-    }
-  }
   private var found: [FoundSound] {
-    let all = every
-    if searching { return SoundFinder.find(search, in: all.map { ($0.name, $0.about) }).map { all[$0] } }
-    let by = Dictionary(all.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-    return (kind == .loved ? desk.finds.loved : desk.finds.recent).compactMap { by[$0] }
+    // (every sound there is, the app's own first)
+    index.read(at: app.libraryAge) {
+      app.builtIns.map { SoundIndex.Entry(id: SoundShelf.own($0.name), name: Said.name($0.name), about: word($0.category), sound: .own($0)) }
+        + (app.synths + packs).flatMap { $0.sounds }.map { SoundIndex.Entry(id: SoundShelf.mine($0.id), name: $0.name, about: "\($0.pack) \(word($0.category)) \($0.tags)", sound: .mine($0)) }
+    }
+    return (searching ? index.find(search) : index.of(kind == .loved ? desk.finds.loved : desk.finds.recent)).map { e in
+      switch e.sound {
+      case .own(let s): return FoundSound(id: e.id, name: e.name, about: e.about, key: .builtIn(s.id), kit: s.isKit) { pick(builtIn: s.id) }
+      case .mine(let s): return FoundSound(id: e.id, name: e.name, about: e.about, key: .mine(s.id), kit: s.isKit, choose: { pick(mine: s) }, seen: { see(s) })
+      }
+    }
   }
   private var nothing: String {
     searching ? "No sound of that name. A pack’s name or a kind, like bass, finds them too." : kind == .loved ? "Tap the heart beside a sound’s name, and it stands here." : "The sounds you stay with stand here."
@@ -222,6 +224,13 @@ struct SoundsPage: View {
         } header: {
           if kind == .all { title(word(c)) }
         }
+        // (one kind asked for: the person's own of it too, pack by pack)
+        if kind != .all {
+          ForEach(packs) { p in
+            let of = p.sounds.filter { $0.category == c }
+            if !of.isEmpty { Section { ForEach(of) { s in tile(s) } } header: { title(p.name) } }
+          }
+        }
       }
     }
     .padding(.horizontal, 12)
@@ -248,8 +257,10 @@ struct SoundsPage: View {
     }
     .buttonStyle(Dims())
     .id(s.id)
-    .onAppear { if !s.isTropic { desk.pictures.want(s) } }   // (thousands of presets: drawn once one is on a track)
+    .onAppear { see(s) }
   }
+  /// (thousands of presets: one is drawn once it is on a track)
+  private func see(_ s: GlowPackSound) { if !s.isTropic { desk.pictures.want(s) } }
 
   /// The synths, each with what it is and all its sounds.
   private var synths: some View {
@@ -270,23 +281,16 @@ struct SoundsPage: View {
   }
 
   private var mine: some View {
-    let all = packs, one = all.first { $0.id == pack }, t = app.song.selected
+    let all = packs, one = all.count == 1 ? all.first : all.first { $0.id == pack }, t = app.song.selected
     return VStack(alignment: .leading, spacing: 8) {
-      ScrollView(.horizontal, showsIndicators: false) {
-        HStack(spacing: 8) {
-          Button { adding = true } label: { Label("Add a pack", systemImage: "plus") }
-            .buttonStyle(Chip(size: 14.5, wide: false, round: 22, padding: 14)).fixedSize().disabled(app.adding)
-          if all.count > 1 {
-            Button { pack = "" } label: { Text("Every pack") }
-              .buttonStyle(Chip(on: one == nil, height: 44, size: 14.5, wide: false, round: 22, padding: 14)).fixedSize()
-            ForEach(all) { p in
-              Button { pack = p.id } label: { Text(p.name) }
-                .buttonStyle(Chip(on: p.id == pack, height: 44, size: 14.5, wide: false, round: 22, padding: 14)).fixedSize()
-            }
-          }
+      HStack(spacing: 8) {
+        if one != nil, all.count > 1 {
+          Button { pack = "" } label: { Label("All packs", systemImage: "chevron.left") }.buttonStyle(Chip(size: 14.5, wide: false, round: 22, padding: 14)).fixedSize()
         }
-        .padding(.horizontal, 16)
+        Button { adding = true } label: { Label("Add a pack", systemImage: "plus") }
+          .buttonStyle(Chip(size: 14.5, wide: false, round: 22, padding: 14)).fixedSize().disabled(app.adding)
       }
+      .padding(.horizontal, 16)
       if app.adding || !app.libraryNote.isEmpty {
         HStack(spacing: 8) {
           if app.adding { ProgressView().tint(Ink.cream.color) }
@@ -298,23 +302,32 @@ struct SoundsPage: View {
         NoPacks(app: Brand.name, ink: Ink.track(t)).padding(.horizontal, 20).padding(.top, 8)
       }
       UnreadPacks(files: app.unread.map { ($0.id, $0.why) }, ink: Ink.track(t)).padding(.horizontal, 20)
-      LazyVGrid(columns: SoundsPage.columns, alignment: .leading, spacing: 4) {
-        ForEach(one.map { [$0] } ?? all) { p in
-          Section {
-            ForEach(p.sounds.sorted { $0.name < $1.name }) { s in
-              tile(s)
-            }
-          } header: { title(p.name) }
+      if let p = one { inside(p) } else {
+        LazyVGrid(columns: SoundsPage.columns, alignment: .leading, spacing: 4) {
+          ForEach(all) { p in
+            Button { pack = p.id } label: { PackTile(name: p.name, count: p.sounds.count, colours: SoundKinds.colours(p.sounds.map { $0.colours.first ?? 0xFFFFFF }, most: 24)) }.buttonStyle(Dims())
+          }
         }
-      }
-      .padding(.horizontal, 12)
-      if let p = one {
-        ForEach(p.skipped) { x in small("\(x.name): \(x.why)") }
-        Button(role: .destructive) { removing = p } label: { Text("Remove \(p.file)").font(.look(15)).foregroundColor(Ink.redWord.color) }
-          .buttonStyle(Dims()).frame(minHeight: 44).padding(.horizontal, 20)
+        .padding(.horizontal, 12)
       }
     }
     .padding(.bottom, 12)
+  }
+
+  /// One pack: its sounds by their kinds, what of it does not play, and the way out.
+  private func inside(_ p: GlowPack) -> some View {
+    VStack(alignment: .leading, spacing: 8) {
+      Text(p.name).font(.look(21, .title)).foregroundColor(Ink.cream.color).padding(.horizontal, 20).accessibilityAddTraits(.isHeader)
+      LazyVGrid(columns: SoundsPage.columns, alignment: .leading, spacing: 4) {
+        ForEach(SoundKinds.shelves(p.sounds, kind: { $0.category }, name: { $0.name }), id: \.kind) { shelf in
+          Section { ForEach(shelf.sounds) { s in tile(s) } } header: { title(word(shelf.kind)) }
+        }
+      }
+      .padding(.horizontal, 12)
+      ForEach(p.skipped) { x in small("\(x.name): \(x.why)") }
+      Button(role: .destructive) { removing = p } label: { Text("Remove \(p.file)").font(.look(15)).foregroundColor(Ink.redWord.color) }
+        .buttonStyle(Dims()).frame(minHeight: 44).padding(.horizontal, 20)
+    }
   }
 
   private func small(_ s: String) -> some View { Text(s).font(.look(13.5, .medium)).foregroundColor(Ink.dim.color).padding(.horizontal, 20) }
@@ -368,5 +381,36 @@ struct SoundsPage: View {
     let synths = app.synths.flatMap { $0.sounds }.filter { (kind == .all || kind == .synths || kind == .category($0.category)) && !app.plays(mine: $0.id, track: t) }
     guard let n = (0..<(own.count + synths.count)).randomElement() else { return }
     if n < own.count { pick(builtIn: own[n].id) } else { pick(mine: synths[n - own.count]) }
+  }
+}
+
+/// A pack among others: a ring with a stroke for each of its sounds (of a large one, for some), in that sound's own colour.
+private struct PackTile: View {
+  let name: String
+  let count: Int
+  let colours: [UInt32]
+
+  var body: some View {
+    VStack(spacing: 3) {
+      Canvas { g, size in
+        let c = CGPoint(x: size.width / 2, y: size.height / 2), r = min(size.width, size.height) / 2
+        for (i, colour) in colours.enumerated() {
+          let a = Double(i) / Double(max(colours.count, 1)) * 2 * .pi - .pi / 2, long = 0.56 + 0.34 * abs(sin(Double(i) * 2.4))
+          var stroke = Path()
+          stroke.move(to: CGPoint(x: c.x + cos(a) * r * 0.3, y: c.y + sin(a) * r * 0.3))
+          stroke.addLine(to: CGPoint(x: c.x + cos(a) * r * long, y: c.y + sin(a) * r * long))
+          g.stroke(stroke, with: .color(RGB(colour).color), style: StrokeStyle(lineWidth: 5, lineCap: .round))
+        }
+      }
+      .frame(width: 92, height: 92)
+      Text(name).font(.look(15)).foregroundColor(Ink.cream.color).lineLimit(2).multilineTextAlignment(.center).minimumScaleFactor(0.8)
+      Text(count == 1 ? "1 sound" : "\(count) sounds").font(.look(13.5, .medium)).foregroundColor(Ink.quiet.color)
+    }
+    .padding(.vertical, 6)
+    .padding(.horizontal, 4)
+    .frame(maxWidth: .infinity)
+    .contentShape(Rectangle())
+    .accessibilityElement(children: .combine)
+    .accessibilityAddTraits(.isButton)
   }
 }

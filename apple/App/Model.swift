@@ -111,7 +111,9 @@ final class Afterglow: ObservableObject {
   private(set) lazy var takes = Takes(host) { [weak self] in self?.say($0) }
 
   // the library
-  @Published private(set) var packs: [GlowPack] = []
+  @Published private(set) var packs: [GlowPack] = [] { didSet { libraryAge += 1 } }
+  /// Another number whenever `packs` is another: what was made ready from them is out of date then.
+  private(set) var libraryAge = 0
   @Published private(set) var unread: [GlowLibrary.Unread] = []
   /// The library's effects, curves and modulators.
   @Published private(set) var modules: [GlowModule] = []
