@@ -17,6 +17,15 @@
 
 enum { BR_SEEN_LEFT = 128, BR_SEEN_RIGHT = 128 + BR_SEEN_BANDS };
 
+/* one frame of the reverb alone, kept for br_look. A number that is broken or far too large is kept as silence, so that the
+   bands' filters never have to carry it */
+static void br_hear(br_state *st, int i)
+{
+    const float l = (float)st->seen_l, r = (float)st->seen_r;
+    st->seen.wet[0][i] = l > -64.0f && l < 64.0f ? l : 0.0f;
+    st->seen.wet[1][i] = r > -64.0f && r < 64.0f ? r : 0.0f;
+}
+
 static void br_look(br_state *st, const agm_io *io)
 {
     br_seen *f = &st->seen;

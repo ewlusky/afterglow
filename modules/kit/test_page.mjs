@@ -33,7 +33,7 @@ function frame() {
 }
 for (let n = 0; n < 120; n++) frame()
 ok(most > 10 && !bad && !over, `two seconds: ${most} entries at the most, ${bad} not good, ${over} too many`)
-const view = new Float32Array(X.memory.buffer, X.page_view(), 128)
+const view = new Float32Array(X.memory.buffer, X.page_view(), 256)
 ok(view.some(v => v > 0.01), 'its render wrote what is heard for the face')
 
 // what a player reads is what the app writes (apple/Kit/GlowInstrument.swift, `says`): the example's rows as they start

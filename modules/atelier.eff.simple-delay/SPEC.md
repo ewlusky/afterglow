@@ -59,4 +59,5 @@ a second on each side, from what was just played to 2.4 seconds ago. A face that
 still on its way, ping-pong included, at its true loudness. The face the module has today uses none of them.
 
 The sound did not change: `python modules/kit/same.py modules/atelier.eff.simple-delay --from 899c810` says it is the same to the last bit
-in all nine ways of playing it.
+in all nine ways of playing it. The numbers are held against a sound whose answer is known by `modules/kit/test_seen.py`: a short tone lies in the line
+where its age puts it, its echo goes in 300 ms after it at the Feedback's strength, and with Ping-pong on the other side.

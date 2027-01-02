@@ -228,4 +228,5 @@ the places, the bands and the scale. The bands are 40 small filters that run onl
 not move beyond what it varies by from run to run. The face the module has today uses none of them.
 
 The sound did not change: `python modules/kit/same.py modules/atelier.eff.big-reverb --from 899c810` says it is the same to the last bit
-in all nine ways of playing it.
+in all nine ways of playing it. The numbers are held against a sound whose answer is known by `modules/kit/test_seen.py`: 200 Hz and 3 kHz stand in
+bands 5 and 14 with a valley between them, whatever Mix lets through.

@@ -12,7 +12,8 @@
         + 3   how loud it is in what comes out just now: (dB + 60) / 60. It rises at once and falls in a twentieth of a second
         + 4   its side: 0 left, 0.5 the middle, 1 right
         + 5   which way it plays: 0 backwards (what this delay does by itself), 1 forwards (the Forward row)
-        + 6   how far through it is: 0 just begun, 1 over. A place whose grain is over keeps its other numbers as they were
+        + 6   how far through it is: 0 just begun, 1 over. A place whose grain is over keeps its other numbers as they were,
+              but for its loudness, which falls to nothing
 
    A grain keeps its place as long as it sounds. A new one takes the place that has been free the longest, so a face has time to
    let the old one go. Two grains begin at a time, one more to each side; with Rate and Density at their most about ten sound at

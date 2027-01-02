@@ -99,6 +99,7 @@ static int play(int blocks, int looked) {
     for (int i = 0; i < MAXS * 2; i++) for (int k = 0; k < n; k++) { in[i][k] = i < N_SOUND_IN * 2 ? made_up(frame + k, i & 1) * (i < 2 ? 1.0f : 0.5f) : 0; out[i][k] = 0; }
     for (int i = 0; i < MAXS; i++) ctl[i] = 0;
     if (c.playing) say(&c, AGM_BEAT, 0, 0, (float)c.beat);
+    if (look) memset(view, 0, AGM_VIEW * sizeof *view);            /* as every host hands it over */
     { agm_io io = { sizeof io, n, ip, op, ctl, &c, on_emit, look ? light : 0, look ? view : 0 }; M.render(c.me, &io); }
     for (int k = 0; k < n; k++) {
       for (int s = 0; s < N_SOUND_OUT * 2; s++) { add(&out[s][k], sizeof(float)); if (fabsf(out[s][k]) > peak) peak = fabsf(out[s][k]); }

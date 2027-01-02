@@ -199,6 +199,7 @@ static void dl_say(void *me, const agm_event *e)
         dl_settle(st);
         st->head = 0;
         st->valid = 0;
+        st->seen.looked = 0;            /* the line is empty now, and so is the picture of it */
         break;
     default:
         break;

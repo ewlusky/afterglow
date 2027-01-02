@@ -14,6 +14,11 @@
   comes round, the level going in, and the line itself in 48 pieces a side), Noise Gate (the level as the gate hears it, what it keeps,
   where it opens and shuts), Big Reverb (the reverb alone in 20 bands a side), Grain Delay (fifteen grains, seven numbers each). None of
   them sounds different: `same.py` holds each against 899c810.
+- **`kit/seen.py` prints what an effect tells its face** while a made-up sound goes through it, with knobs where you put them, and
+  `kit/test_seen.py` holds the four effects' numbers against sounds whose answer is known: a short tone must lie in the delay's line
+  where its age puts it, a growing tone must open the gate as it passes the threshold, two tones must stand in their two bands. CI runs
+  it, and now the modules' own tests too (Chops, the punch-ins, Chord Glide): nothing ran those, and Chord Glide's had counted on 128
+  numbers. A test that hands `render` a `view` clears it first, as every host does.
 
 ## 1 January 2027
 

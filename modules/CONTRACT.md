@@ -270,6 +270,7 @@ Optional, and wanted: every module may have an art style of its own.
   for a face you draw yourself: a wave, a level, a playhead. The app shows the newest about 30 times a second. It is 0 when the face is not on screen.
   The screen looks far less often than `render` runs, so a level that only shows the last block misses what came between: keep the highest in your
   own memory and let it fall. What is heard must never depend on whether `view` is there: `kit/same.py` says when it does.
+  Every host hands it over all zero, so what you do not write is 0. `kit/seen.py` prints what an effect writes.
 - **What the app keeps the same everywhere:** the thin frame round the face with the module's name, the sound's name with back and next, the way to the
   browser and the slots; how a knob turns under a finger, and the value it shows; the cables; the devices' own lights. Leave those out of your drawing.
 - When there is little room, the app shows the standard pages in your colours. So never put a knob only on the face.

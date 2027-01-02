@@ -123,4 +123,5 @@ one scale, the Threshold row's, so they can be drawn against one another: the ga
 This is the idea from review in the open items above.
 
 The sound did not change: `python modules/kit/same.py modules/atelier.eff.noise-gate --from 899c810` says it is the same to the last bit
-in all nine ways of playing it.
+in all nine ways of playing it. The numbers are held against a sound whose answer is known by `modules/kit/test_seen.py`: a tone that grows 14 dB a
+second reads as the level it has, and the gate is shut until that level has passed where it opens.

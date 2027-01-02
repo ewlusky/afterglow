@@ -165,7 +165,8 @@ and on the owner's MacBook with real touches (2 January 2027, in the simulator: 
 example is small: time a face of several hundred shapes before many are built that large.
 Four effects already tell such a face true numbers, each in its `src/seen.h`: Simple Delay (the line itself, so every echo on its way can be drawn), Noise Gate, Big Reverb (20 bands a side)
 and Grain Delay (fifteen grains). For that `view` grew to 256 numbers. `python3 modules/kit/same.py modules/<id> --from main` plays a module as it is and as it was and says whether the sound
-is the same to the last bit; use it for every change of this kind.
+is the same to the last bit; use it for every change of this kind. `python3 modules/kit/seen.py modules/<id> 128 8` prints what an effect writes, and `modules/kit/test_seen.py` holds the four
+effects' numbers against sounds whose answer is known (CI runs it, and since then the modules' own tests as well).
 
 Two branches are not merged and have no pull request: `claude/modular-screens` (panels that can be arranged, and saved arrangements) and `claude/chords-by-hand` (kinds and inversions of chords, and a piano that
 names what you build). Both are behind `main`. Look at them before drawing Atelier's modules or chords again. The first one changes the same four pages as the punch-ins (`EffectsPage.swift`,

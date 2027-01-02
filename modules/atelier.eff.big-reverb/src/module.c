@@ -796,7 +796,7 @@ static void br_render(void *me, const agm_io *io)
             int i = done + sy;
             for (int k = 0; k < BR_WALKS; ++k) if (st->walk_step[k] != 0.0) *br_walked(st, k) += st->walk_step[k];
             br_process_frame(st, ring, in_l[i], in_r[i], &out_l[i], &out_r[i]);
-            if (io->view && i < AGM_BLOCK) { st->seen.wet[0][i] = (float)st->seen_l; st->seen.wet[1][i] = (float)st->seen_r; }
+            if (io->view && i < AGM_BLOCK) br_hear(st, i);
         }
         for (int k = 0; k < BR_WALKS; ++k) *br_walked(st, k) = st->walk_was[k] = st->walk_to[k];
         done += n;

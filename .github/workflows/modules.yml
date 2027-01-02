@@ -50,3 +50,14 @@ jobs:
         run: python3 modules/kit/test_kit.py
       - name: The faces can be drawn
         run: for m in modules/*/module.json; do python3 modules/kit/face.py "$(dirname "$m")" "$RUNNER_TEMP/face.html"; done
+      # (what a module's render writes for a face it draws itself, held against sounds whose answer is known)
+      - name: What the effects tell their faces is true
+        run: python3 modules/kit/test_seen.py
+      # (nothing else runs these, and one of them broke unseen when a face got more numbers)
+      - name: The modules' own tests
+        run: |
+          python3 modules/atelier.drum.chops/test/run.py
+          python3 modules/atelier.eff.punch/test/run.py
+          clang -std=c11 -O2 -ffp-contract=off -I modules -o "$RUNNER_TEMP/flights" modules/atelier.syn.chordglide/test/flights.c -lm
+          "$RUNNER_TEMP/flights" > "$RUNNER_TEMP/flights.txt" || { cat "$RUNNER_TEMP/flights.txt"; exit 1; }
+          tail -n 1 "$RUNNER_TEMP/flights.txt"

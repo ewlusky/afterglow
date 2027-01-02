@@ -178,4 +178,4 @@ the face it has today (`src/face.h`).
 
 Each grain now carries a number of its own, counted from 1, which only the picture reads. The sound did not change:
 `python modules/kit/same.py modules/atelier.eff.grain-delay --from 899c810` says it is the same to the last bit in all nine ways of
-playing it.
+playing it. The numbers are held against what the knobs give by `modules/kit/test_seen.py`: each grain says the pitch and the way its rows give it.
