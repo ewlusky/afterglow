@@ -1,4 +1,4 @@
-# atelier.eff.eq - EQ (module spec, version 1)
+# atelier.eff.eq - EQ (module spec, version 3)
 
 - **Kind:** effect (sound input -> sound output), family `tone`.
 - **Folder:** `modules/atelier.eff.eq/` (`module.json`, `sounds.json`, `SPEC.md`,
@@ -74,6 +74,20 @@ return limit(finiteSample(out))
   `band1.gain` across and `band5.gain` up. `main` marks the five gain rows.
 - Declared `loadQ8 = 16` is a provisional guess; measure on iPad mini 7 at 48 kHz, 128-frame host
   buffer before default-on. No listening test yet.
+
+## Face
+
+An organ of glass, 32 pipes from 20 Hz to 15 kHz. Each stands as tall as the EQ lifts that pitch, and light rises in it as loud as that pitch comes out. A drag
+on the pipes, up or down, sets a band's gain: the first fifth of the width band 1, the last band 5. The beads on the rail show where each band works. What
+`src/face.h` writes into `io->view`, after the curve (0 to 63):
+
+| view | what |
+|---|---|
+| 64 to 95 | the light in the 32 pipes, 1 at the top of the tallest there can be |
+| 96 to 127 | how far each has sunk from there: 1 less number 2k of the curve |
+
+The pictures were made for this module (drawn by a program; dials and frames modelled and rendered in Blender). Nothing in `src/face.h` is read by the sound:
+the output of every sound is the same, sample for sample, as in version 2.
 
 ## Tests and local probe (30 Dec 2026)
 

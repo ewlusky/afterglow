@@ -1,4 +1,4 @@
-# atelier.eff.compressor - Compressor (module spec, version 2)
+# atelier.eff.compressor - Compressor (module spec, version 4)
 
 - **Kind:** effect (sound input -> sound output), family `dynamics`.
 - **Folder:** `modules/atelier.eff.compressor/` (`module.json`, `sounds.json`, `SPEC.md`,
@@ -87,6 +87,21 @@ two sides are opposite polarity.
 Warm charcoal/amber console: `look.colors` dark brown-black back, burnt orange accent, cream glow;
 `knob: cap`, `letters: mono`; own face art (`art/face.svg` compression curve and bars,
 `art/emblem.svg` curve emblem) and six knobs on the face; panel pages carry every row.
+
+## Face
+
+A press with a lump of glowing jelly in it. The ram comes down as far as the compressor holds the sound down now, the pump included, by a scale in dB at its
+side, and the jelly shines with what comes out. A finger on it sets Ratio (across) and Threshold (up). What `src/face.h` writes into `io->view`, after the wave
+(0 to 63), the loudness (64) and the reduction (65, whole at 24 dB):
+
+| view | what |
+|---|---|
+| 66 | the ram: 1 at the top, 0 at 24 dB |
+| 67 to 75 | the jelly in nine shapes from round to flat: how solid each stands over the one before |
+| 76 to 84 | its light in each shape |
+
+The pictures were made for this module (drawn by a program; dials and frames modelled and rendered in Blender). Nothing in `src/face.h` is read by the sound:
+the output of every sound is the same, sample for sample, as in version 3.
 
 ## Open items
 

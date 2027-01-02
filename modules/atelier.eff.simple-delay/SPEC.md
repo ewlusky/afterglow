@@ -1,4 +1,4 @@
-# atelier.eff.simple-delay - Simple Delay (module spec, version 2)
+# atelier.eff.simple-delay - Simple Delay (module spec, version 3)
 
 Effect, family `echo`. MIT, Copyright (c) 2026 Evan (ewlusky). C11 with the standard library only; no samples, no
 presets of anyone's. It grew out of the effect rack of TROPIC, part of Solstice (MIT, Copyright (c) 2026 Ahmed Sabbour).
@@ -33,6 +33,25 @@ you play.
 - Step Back: `1 / (1 + 7.6 duck far^2)`, `far = loud / (loud + 0.06)`.
 - Rows walk to their new value in about 20 ms, worked out once in 32 frames. Output is held within 15.999; what is not a number counts as 0.
 - AGM_QUIET empties everything.
+
+## Face
+
+Paper lanterns on a lake at night, a row on the left and one on the right. How far out a lantern floats is how late its echo comes, so a short Length lights
+lanterns near by and a long one far ones; rings run out from each a moment later, and the northern light is as bright as the playing. A finger on the left
+half sets Length L (up) and Feedback L (across), on the right half those of the right side; while Link is on, the right side says that it follows. What
+`src/face.h` writes into `io->view`, after the wave (0 to 63) and the loudness (64):
+
+| view | what |
+|---|---|
+| 65 to 76, 77 to 88 | the twelve lanterns on the left, the nearest first, and on the right |
+| 89 to 97, 98 to 106 | the rings round the nearest nine, left and right |
+| 107 | the northern light |
+
+Lantern k shows the echoes whose time t gives log(1 + t / 0.6 s) / log(1.25) - 0.5 = k, cut to a whole number: 0.13 s, 0.3, 0.5, 0.8 ... to 7 s and later.
+What Tone and Low Cut take away is not in the lanterns.
+
+The pictures were made for this module (drawn by a program; dials and frames modelled and rendered in Blender). Nothing in `src/face.h` is read by the sound:
+the output of every sound is the same, sample for sample, as in version 2.
 
 ## Changes
 

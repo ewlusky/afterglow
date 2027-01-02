@@ -1,4 +1,4 @@
-# atelier.eff.big-reverb - Big Reverb (module spec, version 2)
+# atelier.eff.big-reverb - Big Reverb (module spec, version 4)
 
 - **Kind:** effect (sound input -> sound output), family `space`.
 - **Folder:** `modules/atelier.eff.big-reverb/` (`module.json`, `sounds.json`, `SPEC.md`,
@@ -163,6 +163,23 @@ Rows 0 to 9 follow source config order; new rows go at the end.
   Face is 1000x520 with the ten original knobs in a 5x2 grid; the five new rows live on the
   "Motion & Air" panel page, which the contract allows. Lightpad field drives `size` across and
   `decay` up. `main` marks size, decay, density, dampgain, predelay, early, late and mix.
+
+## Face
+
+The nave of a cathedral at night. The windows light up with what the reverb adds: those along the aisles with its low tones, those under the vault with its
+high ones, left and right. The light walks from bay to bay towards the rose at the far end, in 20 ms a bay at Size 0 and 80 ms at 100. Gold dust hangs in the
+air as far as Shimmer is up. A finger on it sets Size (across) and Decay (up). What `src/face.h` writes into `io->view`, after the wave (0 to 63) and the
+loudness (64):
+
+| view | what |
+|---|---|
+| 65 to 71, 72 to 78 | the low windows on the left, from the nearest bay to the farthest, and on the right: up to about 350 Hz |
+| 79 to 85, 86 to 92 | the high windows, left and right: from about 1.8 kHz |
+| 93 | the rose |
+| 94 to 96 | the dust |
+
+The pictures were made for this module (drawn by a program; dials and frames modelled and rendered in Blender). Nothing in `src/face.h` is read by the sound:
+the output of every sound is the same, sample for sample, as in version 3.
 
 ## Changes, 31 Dec 2026
 

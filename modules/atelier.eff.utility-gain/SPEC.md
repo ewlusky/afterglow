@@ -1,4 +1,4 @@
-# atelier.eff.utility-gain - Utility Gain (module spec, version 1)
+# atelier.eff.utility-gain - Utility Gain (module spec, version 3)
 
 - **Kind:** effect (sound input -> sound output), family `tone`.
 - **Folder:** `modules/atelier.eff.utility-gain/` (`module.json`, `sounds.json`, `SPEC.md`,
@@ -91,6 +91,20 @@ Utility Gain has its own dark green console look (`look.colors`; `knob: bar`, `l
 own face art (`art/face.svg` level bars and `art/emblem.svg` fader panel), a live output waveform
 curve (10 ms scope history from a rising zero crossing) and six controls. `io->view` carries the
 waveform (0..63) and a peak meter (64); `io->light` is zeroed. The panel still carries every row.
+
+## Face
+
+A balance at night. It leans to the louder side, all the way when the two are 12 dB apart, and behind each of its pans a moon shines as loud as that side comes
+out. In silence it comes to rest level. A drag on it sets Pan. What `src/face.h` writes into `io->view`, after the wave (0 to 63) and the loudness (64):
+
+| view | what |
+|---|---|
+| 65 | the beam: 0 all the way down on the left, 0.5 level, 1 on the right |
+| 66, 67 | how high the left and the right pan hang |
+| 68, 69 | the left and the right moon |
+
+The pictures were made for this module (drawn by a program; dials and frames modelled and rendered in Blender). Nothing in `src/face.h` is read by the sound:
+the output of every sound is the same, sample for sample, as in version 2.
 
 ## Open items
 

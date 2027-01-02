@@ -22,6 +22,11 @@ enum {
     DL_TONE = 8, DL_CUT = 9, DL_CROSS = 10, DL_DUCK = 11, DL_LEVEL = 12
 };
 
+#define DL_PLACES 12
+#define DL_ROUNDS 20              /* so many echoes of one sound the face follows */
+#define DL_KEPT 512               /* steps of 5 ms: longer than the longest echo */
+typedef struct { float way[DL_ROUNDS][2][DL_KEPT], peak[2], lit[2][DL_PLACES], ring[2][DL_PLACES], heard; double time; int at; } dl_face;      /* what the picture keeps: face.h */
+
 typedef struct {
     double sr;
     int started;
@@ -38,6 +43,7 @@ typedef struct {
     size_t valid;
     float scope_x[DL_SCOPE_KEPT];
     int scope_at;
+    dl_face face;
 } dl_state;
 
 static const float dl_defaults[DL_ROWS] = { 500.0f, 0.1f, 0.6f, 500.0f, 0.1f, 0.6f, 0.0f, 1.0f, 15000.0f, 20.0f, 0.0f, 0.0f, 0.0f };
@@ -195,6 +201,7 @@ static void dl_say(void *me, const agm_event *e)
         dl_settle(st);
         st->head = 0;
         st->valid = 0;
+        memset(&st->face, 0, sizeof st->face);
         break;
     default:
         break;
@@ -301,6 +308,8 @@ static void dl_scope(dl_state *st, const float *l, const float *r, int frames, f
 #undef DL_SCOPE_X
 }
 
+#include "face.h"
+
 static void dl_render(void *me, const agm_io *io)
 {
     dl_state *st = (dl_state *)me;
@@ -340,7 +349,7 @@ static void dl_render(void *me, const agm_io *io)
     }
 
     if (io->light) for (int i = 0; i < AGM_SQUARES; ++i) io->light[i] = 0.0f;
-    if (io->view) dl_scope(st, out_l, out_r, frames, io->view);
+    if (io->view) { dl_scope(st, out_l, out_r, frames, io->view); dl_look(st, io); }
 }
 
 AGM_EXPORT(atelier_eff_simple_delay) = {

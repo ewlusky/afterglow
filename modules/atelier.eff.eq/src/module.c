@@ -22,6 +22,9 @@ typedef struct {
     double z1, z2;
 } eq_hist;
 
+#define EQ_PIPES 32
+typedef struct { float k[EQ_PIPES], low[EQ_PIPES], band[EQ_PIPES], low2[EQ_PIPES], band2[EQ_PIPES], lit[EQ_PIPES]; int made; } eq_face;      /* what the picture keeps: face.h */
+
 typedef struct {
     double sr;
     int started;
@@ -32,6 +35,7 @@ typedef struct {
     eq_hist hist[2][EQ_BANDS];
     float curve[EQ_CURVE];
     double curve_cw[EQ_CURVE], curve_sw[EQ_CURVE];
+    eq_face face;
 } eq_state;
 
 /* Real-unit defaults and ranges: band frequency Hz (20 * 750^(n/6)), gain dB, Q. */
@@ -250,6 +254,8 @@ static float eq_process_sample(eq_state *st, const eq_biquad *coeff, float raw, 
     return y;
 }
 
+#include "face.h"
+
 static void eq_render(void *me, const agm_io *io)
 {
     eq_state *st = (eq_state *)me;
@@ -321,6 +327,7 @@ static void eq_render(void *me, const agm_io *io)
     if (io->view) {
         for (int i = 0; i < EQ_CURVE; ++i) io->view[i] = st->curve[i];
         for (int i = EQ_CURVE; i < AGM_VIEW; ++i) io->view[i] = 0.0f;
+        eq_look(st, io);
     }
 }
 

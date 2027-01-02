@@ -56,6 +56,7 @@ typedef struct {
     double level_want, floor_want;
     float scope_x[NG_SCOPE_KEPT];
     int scope_at;
+    float face_open[2], face_lit[3];    /* what the picture keeps: face.h */
 } ng_state;
 
 static const float ng_defaults[NG_ROWS] = { 0.0102248f, 0.0001f, 0.496215f, -30.0f, -12.0f, 0.5f, 20000.0f, 20.0f,
@@ -284,6 +285,8 @@ static void ng_scope(ng_state *st, const float *l, const float *r, int frames, f
 #undef NG_SCOPE_X
 }
 
+#include "face.h"
+
 static void ng_render(void *me, const agm_io *io)
 {
     ng_state *st = (ng_state *)me;
@@ -384,6 +387,7 @@ static void ng_render(void *me, const agm_io *io)
         io->view[65] = (float)st->gain;                             /* the gate */
         io->view[66] = (float)(1.0 - st->depth * (1.0 - st->chop[0]));   /* the rhythm, left and right */
         io->view[67] = (float)(1.0 - st->depth * (1.0 - st->chop[1]));
+        ng_look(st, io);
     }
 }
 

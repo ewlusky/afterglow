@@ -1,4 +1,4 @@
-# atelier.eff.grain-delay - Grain Delay (module spec, version 4)
+# atelier.eff.grain-delay - Grain Delay (module spec, version 5)
 
 - **Kind:** effect (sound input -> sound output), family `echo`.
 - **Folder:** `modules/atelier.eff.grain-delay/` (`module.json`, `sounds.json`, `SPEC.md`,

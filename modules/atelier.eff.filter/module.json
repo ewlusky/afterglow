@@ -3,7 +3,7 @@
   "kind": "effect",
   "family": "tone",
   "name": "Filter",
-  "version": 2,
+  "version": 3,
   "about": "A stereo multimode filter with 15 types, drive, comb, waveshaper and tone stages.",
   "tags": ["filter", "tone", "ladder", "comb", "waveshaper"],
   "caps": { "abi": 1, "loadQ8": 16, "loadFrom": "guess" },
