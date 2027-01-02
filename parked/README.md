@@ -146,6 +146,26 @@ shows that the page's own code holds together and names an expression that takes
 To take it up: the look (Duet's draft: its scene, its camera and its fibers are still to be ported), a fiber that steers with a knob and a depth of its own, so that it can be made on the table,
 and a player with no sound in the engine.
 
+## The wiring table's drawing
+
+`wiring-table/draft/` is the drawing code of the table that Duet draws, as the app's port is held against it. Look and feel are
+decided in the page, which stays outside this repository; when they change there, these files change after it.
+
+| File | What |
+|---|---|
+| `gl.js` | the light: one list of quads, one shader, one call |
+| `wire.js` | the 31 shapes, and `GRIP`: where the mark sits that says a thing can be dragged |
+| `rope.js` | a fiber: sixteen points |
+| `cat.js` | what can stand on the table: names, colours, sizes |
+| `table.js` | the camera (`see`, `touch`), sky, ground and sun, the hands, springs and throws |
+| `things.json` | the 31 shapes at rest as points, faces and lines, made from `wire.js` |
+
+The mark itself (an amber bead here, `bead()` in `table.js`) is being drawn anew: keep it one function, and leave it empty for now.
+
+`table.js` is there to be read and measured, not run: the page, its rules, its sound and the compiled modules are not here. Three checks
+run alone: `node parked/wiring-table/draft/names.test.cjs` (every file reads in strict mode, so no name is taken twice), `node parked/wiring-table/draft/shapes.test.cjs` (`things.json` is what `wire.js` draws, line for line) and
+`node parked/wiring-table/draft/rope.test.cjs` (a fiber comes to rest, holds when it is torn about, and is reeled in).
+
 ## The clean sawtooth
 
 `clean-saw.patch` applies to ed9f8dc on main (22 December 2026) and no longer to today's: `ag_engine.c`, `ag_engine.h`, `glow_build.h` and the pages'
