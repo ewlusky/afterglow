@@ -22,6 +22,8 @@ struct DotKnob: View {
 
   @State private var from: Double?
   @State private var lastDown = Date.distantPast
+  @Environment(\.fewWords) private var few
+  @Environment(\.touchedControl) private var touched
   @GestureState private var touching = false
   private static let steps = 17, travel = 220.0
 
@@ -30,11 +32,14 @@ struct DotKnob: View {
       Canvas { gc, size in draw(gc, size) }
         .frame(width: 104, height: 92)
         .overlay {
-          Text(says ?? "\(Int((value * 100).rounded()))").font(.look(says == nil ? 23 : 19, .title).monospacedDigit()).foregroundColor(hot ? .white : words.color)
-            .lineLimit(1).minimumScaleFactor(0.55).frame(maxWidth: 58).offset(y: 2)
+          if few {
+            TraceSign(plot: TracePlot.of(label), at: value, ink: hot ? .white : words).frame(width: 40, height: 26).offset(y: 2)
+          } else { Text(says ?? "\(Int((value * 100).rounded()))").font(.look(says == nil ? 23 : 19, .title).monospacedDigit()).foregroundColor(hot ? .white : words.color)
+            .lineLimit(1).minimumScaleFactor(0.55).frame(maxWidth: 58).offset(y: 2) }
         }
-      Text(label).font(.look(17, hot ? .title : .strong)).foregroundColor(hot ? .white : words.color).lineLimit(1).minimumScaleFactor(0.7)
-      if !note.isEmpty { Text(note).font(.look(13.5, .medium)).foregroundColor(ink.say.color).lineLimit(1).minimumScaleFactor(0.8) }
+      // (a name goes where the drawing says it; the readout has it as soon as a finger comes)
+      if !few || TracePlot.known(label) == nil { Text(label).font(.look(17, hot ? .title : .strong)).foregroundColor(hot ? .white : words.color).lineLimit(1).minimumScaleFactor(0.7) }
+      if !note.isEmpty, !few { Text(note).font(.look(13.5, .medium)).foregroundColor(ink.say.color).lineLimit(1).minimumScaleFactor(0.8) }
     }
     .contentShape(Rectangle())
     .gesture(
@@ -60,6 +65,7 @@ struct DotKnob: View {
   private func turn(_ v: DragGesture.Value) {
     if from == nil {
       held(true)
+      touched(label, value, says)
       let now = Date()
       if let reset = reset, now.timeIntervalSince(lastDown) < 0.3 {
         lastDown = .distantPast

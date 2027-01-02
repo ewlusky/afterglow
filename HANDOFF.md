@@ -54,6 +54,13 @@ On purpose not kept with a song: the "Smoother room" switch, which is a trial, a
 drawings `EffectScene.swift`, a sound's landscape `TerrainLight.swift`, chords made by hand `ChordHand.swift`. The owner chose these from mockups on
 26 December: depth or a little glow instead of flat shapes, a colour says what a part is, the effects between cute and weird. Ask before one is taken away.
 
+**Atelier's readout** (2 January 2027; the owner chose it from five): the bar in the middle of the top, on every page. What is turned anywhere is said there,
+with a line that draws what it does to the sound before and after, and so are the player's messages; at rest it shows whose sound is in front. That is why a
+control has a small drawing or a sign beside it and no words or number. `Look/Trace.swift` has the lines, `TraceViews.swift` draws them, `Atelier/Told.swift`
+says what of the settings was changed, and `StageDesk.tell` is the one way in: a new control that goes through `desk.turn` is said without any work.
+Its letters are `Look/Fonts/AfterglowTrace-*.ttf`, the signs `Look/Signs.swift`, both our own. What a page is for is still read aloud by VoiceOver (`StageGuide.line`).
+In Cacophony nothing changed.
+
 **Nobody has listened yet** to the glide and to how built-in sounds answer to pressure: they were measured. Nor to the punch-ins inside
 Atelier, and no real Lightpad or Pencil has played them.
 The rest is in ["Not checked yet"](apple/README.md#not-checked-yet); the trials that need real instruments are in

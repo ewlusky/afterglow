@@ -467,7 +467,21 @@ private struct BenchEffects: View {
     let word = Said.name(Effects.knob(desk.dials.slots[i].kind, k, engine))
     return DotFader(label: word, value: v, ink: ink, steps: 8, set: set)
       .frame(minHeight: 44, maxHeight: 56)            // (its word stands by it, however high the row is)
-      .overlay(alignment: .bottom) { Text(word).font(.look(11.5, .medium)).foregroundColor(Ink.dim.color).lineLimit(1).minimumScaleFactor(0.7).allowsHitTesting(false).accessibilityHidden(true) }
+      .overlay(alignment: .bottom) { Foot(word: word, at: v) }
+  }
+}
+
+/// What a fader turns, at its foot: its drawing, or its name where there is none. The readout says the rest.
+private struct Foot: View {
+  let word: String
+  let at: Double
+  var body: some View {
+    Group {
+      if let plot = TracePlot.known(word) { TraceSign(plot: plot, at: at, ink: Ink.quiet).frame(width: 34, height: 15) }
+      else { Text(word).font(.look(11.5, .medium)).foregroundColor(Ink.dim.color).lineLimit(1).minimumScaleFactor(0.7) }
+    }
+    .allowsHitTesting(false)
+    .accessibilityHidden(true)
   }
 }
 
@@ -603,10 +617,7 @@ private struct BenchDrums: View {
     DotFader(label: word, value: value, ink: ink, upright: up, steps: 9, set: set)
       .padding(.bottom, up ? 18 : 0)
       .frame(minHeight: 44, maxHeight: up ? 260 : 56)
-      .overlay(alignment: .bottom) {
-        Text(word).font(.look(11.5, .medium)).foregroundColor(Ink.dim.color).lineLimit(1).minimumScaleFactor(0.7)
-          .allowsHitTesting(false).accessibilityHidden(true)
-      }
+      .overlay(alignment: .bottom) { Foot(word: word, at: value) }
   }
 
   @ViewBuilder private func lanes(sound: Int, ink: Ink, kit: Bool, busy: Bool) -> some View {

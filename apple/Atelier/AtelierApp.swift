@@ -448,8 +448,11 @@ final class AtelierModel: ObservableObject {
     stage.touch(seat, finger: finger, note: note, on: on)
   }
 
+  /// A player was made louder or softer by a person: which, from where, to where (the readout says it).
+  var leveled: ((Int, Double, Double) -> Void)?
   /// `second`: of its second sound, or of its first; nil: of the one that is up.
   func setLevel(_ level: Double, track: Int, second: Bool? = nil) {
+    if track < picture.strips.count { leveled?(track, Double(picture.strips[track].level), level) }
     stage?.setLevel(Float(level), track: track, second: second)
     frame()
   }

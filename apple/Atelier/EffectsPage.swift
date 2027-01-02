@@ -108,21 +108,18 @@ struct EffectCards: View {
   /// What the whole mix always goes through: how bright it is, and how much room there is round it.
   private var whole: some View {
     HStack(spacing: 24) {
-      slim("Tone", "darker", "brighter", desk.dials.tone) { v in desk.turn { $0.tone = v } }
-      slim("Room", "dry", "wide", desk.dials.space) { v in desk.turn { $0.space = v } }
+      slim("Tone", .cut, desk.dials.tone) { v in desk.turn { $0.tone = v } }
+      slim("Room", .tail, desk.dials.space) { v in desk.turn { $0.space = v } }
     }
     .frame(height: 48)
     .padding(.horizontal, 6)
   }
 
-  private func slim(_ name: String, _ low: String, _ high: String, _ value: Double, _ set: @escaping (Double) -> Void) -> some View {
+  private func slim(_ name: String, _ plot: TracePlot, _ value: Double, _ set: @escaping (Double) -> Void) -> some View {
     HStack(spacing: 12) {
-      Text(name).font(.look(16)).foregroundColor(Ink.cream.color)
-      Text(low).font(.look(13.5, .medium)).foregroundColor(Ink.dim.color)
+      TraceSign(plot: plot, at: value, ink: Ink.quiet).frame(width: 40, height: 26)
       DotFader(label: "\(name) of the whole mix", value: value, ink: .bone, reset: 0.5, steps: 17, set: set)
-      Text(high).font(.look(13.5, .medium)).foregroundColor(Ink.dim.color)
     }
-    .lineLimit(1)
   }
 }
 
@@ -147,15 +144,14 @@ private struct EffectCard: View {
             Spacer(minLength: 4)
             Text(touched ? "On" : s.stays ? "Left on" : "Off").font(.look(16)).foregroundColor((on ? Ink.cream : Ink.dim).color).fixedSize()
           }
-          Text(twin == nil ? Effects.says(s.kind) : "Takes turns with \(Said.name(Effects.name(desk.dials.slots[twin ?? 0].kind, engine)))")
-            .font(.look(14.5, .medium)).foregroundColor(Ink.quiet.color).lineLimit(1).minimumScaleFactor(0.7).padding(.top, 2)
-          HStack(spacing: 0) {
-            value("arrow.right", Said.name(Effects.knob(s.kind, 0, engine)), s.x)
-            value("arrow.up", Said.name(Effects.knob(s.kind, 1, engine)), s.y)
+          // (what it does is heard and seen in its field; that another one silences it is not)
+          if let twin = twin { Text("Takes turns with \(Said.name(Effects.name(desk.dials.slots[twin].kind, engine)))")
+            .font(.look(14.5, .medium)).foregroundColor(Ink.quiet.color).lineLimit(1).minimumScaleFactor(0.7).padding(.top, 2) }
+          HStack(spacing: 10) {
+            TraceSign(plot: TracePlot.of(Said.name(Effects.knob(s.kind, 2, engine))), at: s.z, ink: Ink.cream).frame(width: 36, height: 24)
+            DotFader(label: Said.name(Effects.knob(s.kind, 2, engine)), value: s.z, ink: ink, steps: 14) { v in desk.turn { $0.slots[index].z = v } }.frame(height: 40)
           }
-          .padding(.top, 10)
-          Text(Said.name(Effects.knob(s.kind, 2, engine))).font(.look(15)).foregroundColor(Ink.cream.color).padding(.top, 10)
-          DotFader(label: Said.name(Effects.knob(s.kind, 2, engine)), value: s.z, ink: ink, steps: 14) { v in desk.turn { $0.slots[index].z = v } }.frame(height: 40)
+          .padding(.top, 8)
           HStack(spacing: 8) {
             Button { desk.leave(card: index, on: !s.stays) } label: { Text(s.stays ? "Left on" : "Leave on") }
               .buttonStyle(Chip(on: s.stays, fill: ink.button, height: 48, size: 15.5, round: 18, padding: 6))
@@ -182,18 +178,5 @@ private struct EffectCard: View {
       .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
       .animation(.easeOut(duration: 0.12), value: on)
     }
-  }
-
-  private func value(_ icon: String, _ name: String, _ v: Double) -> some View {
-    VStack(alignment: .leading, spacing: 1) {
-      HStack(spacing: 5) {
-        Image(systemName: icon).font(.system(size: 11, weight: .bold))
-        Text(name).font(.look(14.5, .medium)).lineLimit(1).minimumScaleFactor(0.7)
-      }
-      .foregroundColor(Ink.quiet.color)
-      Text("\(Int((v * 100).rounded()))").font(.look(22, .title).monospacedDigit()).foregroundColor(Ink.cream.color)
-    }
-    .frame(maxWidth: .infinity, alignment: .leading)
-    .accessibilityElement(children: .combine)
   }
 }

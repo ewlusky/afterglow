@@ -274,12 +274,12 @@ final class DeskTests: XCTestCase {
       }
       let beside = (inside - l.footButtons) / 2
       XCTAssertLessThanOrEqual(l.footWords, beside - 10, "the bars \(at)")
-      if let mix = l.footMix {
-        XCTAssertLessThanOrEqual(mix.fader + (mix.named ? StageLayout.mixName : StageLayout.mixSign), beside - 19, "the whole mix \(at)")
-        XCTAssertGreaterThanOrEqual(mix.fader, 110, at)
+      if let fader = l.footMix {
+        XCTAssertLessThanOrEqual(fader + StageLayout.mixSign, beside - 19, "the whole mix \(at)")
+        XCTAssertGreaterThanOrEqual(fader, 110, at)
       }
     }
-    XCTAssertEqual(StageLayout(width: 1133, height: 700, touched: true).footMix?.named, true, "an iPad mini has room for the name")
+    XCTAssertNotNil(StageLayout(width: 1133, height: 700, touched: true).footMix, "an iPad mini has room for the whole mix")
   }
 
   func testTheLoopsPageFitsInEveryWindow() {
@@ -2170,5 +2170,80 @@ final class DeskTests: XCTestCase {
       }
       XCTAssertEqual(Keys.follow(55, low: 48, whites: whites), 48, "what is in sight stays")
     }
+  }
+
+  // MARK: the readout at the top
+
+  func testTheReadoutStandsInTheMiddle() {
+    for (w, h) in DeskTests.windows {
+      let l = StageLayout(width: w, height: h, touched: true), inside = w - 2 * l.margin, at = "\(Int(w))x\(Int(h))"
+      if l.lineBelow {
+        XCTAssertLessThanOrEqual(l.readout, inside, at)
+      } else {
+        XCTAssertLessThanOrEqual(Double(StagePage.allCases.count) * StageLayout.tab, (inside - l.readout) / 2 - 11, "the pages' signs \(at)")
+      }
+      XCTAssertGreaterThanOrEqual(l.readout, 320, at)
+    }
+    XCTAssertEqual(Set(StagePage.allCases.map { $0.sign }).count, StagePage.allCases.count, "each page has a sign of its own")
+    for sign in Sign.allCases {
+      XCTAssertEqual(sign.layers.count, 4, sign.rawValue)
+      XCTAssertFalse(sign.layers.allSatisfy { $0.isEmpty }, sign.rawValue)
+      XCTAssertFalse(sign.says.isEmpty, sign.rawValue)
+    }
+  }
+
+  func testEveryLineOfTheReadoutStaysInside() {
+    for plot in TracePlot.allCases {
+      for k in 0...20 {
+        let p = Double(k) / 20, all = (0...200).map { plot.line(Double($0) / 200, p) }, ring = plot.ring(p)
+        XCTAssertTrue(all.allSatisfy { $0 >= 0 && $0 <= 1 }, "\(plot) at \(p)")
+        XCTAssertTrue((0...1).contains(ring.u) && (0...1).contains(ring.v), "\(plot)'s ring at \(p)")
+      }
+      let low = (0...200).map { plot.line(Double($0) / 200, 0.2) }, high = (0...200).map { plot.line(Double($0) / 200, 0.8) }
+      XCTAssertTrue(zip(low, high).contains { abs($0 - $1) > 0.1 }, "what \(plot) does is seen")
+    }
+    XCTAssertEqual(TracePlot.of("Cutoff"), .cut)
+    XCTAssertEqual(TracePlot.of("Growl"), .growl)
+    XCTAssertEqual(TracePlot.of("Glide"), .glide)
+    XCTAssertNil(TracePlot.known("Xyz"), "a name that says nothing stays beside its knob")
+  }
+
+  func testTheReadoutSaysWhatWasTurned() throws {
+    let names = Told.Names(knob: { t, i in "Knob \(t)\(i)" }, effect: { "Effect \($0)" }, effectKnob: { "Part \($1) of \($0)" }, key: { "Key \($0)" }, scale: { "Scale \($0)" })
+    let old = Dials.plain
+    XCTAssertNil(Told.change(old, old, names))
+    func said(_ change: (inout Dials) -> Void) throws -> TraceReading {
+      var new = old
+      change(&new)
+      return try XCTUnwrap(Told.change(old, new, names)).reading
+    }
+    XCTAssertEqual(try said { $0.tracks[2].knobs[1] = 0.8 }, TraceReading(name: "Knob 21", value: "80", unit: "%", at: 0.8))
+    XCTAssertEqual(try said { $0.tempo = 120 }.value, "120")
+    XCTAssertEqual(try said { $0.tracks[0].arp = true }, TraceReading.flag("Arp", true))
+    XCTAssertEqual(try said { $0.tracks[0].rhythm = 1 }.value, HandWords.rhythm[1])
+    XCTAssertEqual(try said { $0.key = 3 }.value, "Key 3")
+    // (a finger on a field moves two: the one that went farther is said)
+    XCTAssertEqual(try said { ($0.slots[0].x, $0.slots[0].y) = ($0.slots[0].x + 0.05, $0.slots[0].y + 0.2) }.name, "Part 1 of \(old.slots[0].kind)")
+  }
+
+  func testTheReadoutRemembersWhereAKnobStood() {
+    func at(_ v: Double) -> TraceReading { .percent("Bright", v) }
+    let first = TraceTold.next(at(0.4), from: 0.3, after: nil, at: 10), then = TraceTold.next(at(0.6), from: 0.4, after: first, at: 10.5)
+    XCTAssertEqual(then.was, 0.3, "the same turn goes on")
+    XCTAssertEqual(TraceTold.next(at(0.7), from: 0.6, after: then, at: 13).was, 0.6, "a new one begins where the knob stands")
+    XCTAssertEqual(TraceTold.next(.percent("Room", 0.7), from: 0.5, after: then, at: 10.6).was, 0.5)
+    XCTAssertEqual(TraceReading(name: "Cutoff", said: "1.8 kHz", at: 0.5).unit, "kHz")
+    XCTAssertEqual(TraceReading(name: "Shape", said: "Slow up", at: 0.5).value, "Slow up")
+  }
+
+  func testTheReadoutRestsWhenThereIsNothingToKnow() {
+    var m = StageGuide.Moment()
+    for page in StagePage.allCases {
+      m.page = page
+      XCTAssertNil(StageGuide.news(m), "\(page): what a page is for is not news")
+      XCTAssertFalse(StageGuide.line(m).small.isEmpty, "\(page): a screen reader still hears it")
+    }
+    m.note = "Something happened."
+    XCTAssertEqual(StageGuide.news(m)?.small, "Something happened.")
   }
 }

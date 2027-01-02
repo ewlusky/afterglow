@@ -136,27 +136,33 @@ struct OfferButton: View {
 /// A picture with a word under it: the bar at the foot of a screen.
 struct FootButton: View {
   /// A symbol of the system's; "wave" is our own (Wave).
-  let icon: String
+  var icon = ""
+  /// Or one of our own signs (Signs.swift).
+  var sign: Sign?
   let word: String
   let act: () -> Void
+  @Environment(\.fewWords) private var few
   var body: some View {
     Button(action: act) {
       VStack(spacing: 6) {
         Group {
-          if icon == "wave" {
+          if let sign = sign {
+            SignView(sign, size: 28).accessibilityHidden(true)
+          } else if icon == "wave" {
             Wave().stroke(Ink.cream.color, style: StrokeStyle(lineWidth: 2.6, lineCap: .round, lineJoin: .round)).frame(width: 23, height: 15)
           } else {
             Image(systemName: icon).font(.system(size: 22, weight: .semibold))
           }
         }
         .frame(height: 28)
-        Text(word).font(.look(13)).lineLimit(1).minimumScaleFactor(0.8)
+        if !few { Text(word).font(.look(13)).lineLimit(1).minimumScaleFactor(0.8) }
       }
       .foregroundColor(Ink.cream.color)
       .frame(maxWidth: .infinity, minHeight: 66)
       .contentShape(Rectangle())
     }
     .buttonStyle(Dims())
+    .accessibilityLabel(word)
   }
 }
 

@@ -197,7 +197,8 @@ targets:
         NSBluetoothAlwaysUsageDescription: Cacophony plays and lights your Bluetooth MIDI instruments.
         # the grid is drawn at the display's own rate: 120 a second on a ProMotion iPhone (60 without this key)
         CADisableMinimumFrameDurationOnPhone: true
-        UIAppFonts: [InstrumentSans-Regular.ttf, InstrumentSans-Medium.ttf, InstrumentSans-SemiBold.ttf, InstrumentSans-Bold.ttf]
+        UIAppFonts: [InstrumentSans-Regular.ttf, InstrumentSans-Medium.ttf, InstrumentSans-SemiBold.ttf, InstrumentSans-Bold.ttf,
+                     AfterglowTrace-Light.ttf, AfterglowTrace-Regular.ttf, AfterglowTrace-Medium.ttf, AfterglowTrace-SemiBold.ttf, AfterglowTrace-Bold.ttf]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.evanlusky.afterglow
@@ -218,7 +219,8 @@ targets:
       properties:
         CFBundleDisplayName: Atelier
         NSBluetoothAlwaysUsageDescription: Atelier plays and lights your Bluetooth MIDI instruments.
-        UIAppFonts: [InstrumentSans-Regular.ttf, InstrumentSans-Medium.ttf, InstrumentSans-SemiBold.ttf, InstrumentSans-Bold.ttf]
+        UIAppFonts: [InstrumentSans-Regular.ttf, InstrumentSans-Medium.ttf, InstrumentSans-SemiBold.ttf, InstrumentSans-Bold.ttf,
+                     AfterglowTrace-Light.ttf, AfterglowTrace-Regular.ttf, AfterglowTrace-Medium.ttf, AfterglowTrace-SemiBold.ttf, AfterglowTrace-Bold.ttf]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.evanlusky.atelier
