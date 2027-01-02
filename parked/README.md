@@ -12,7 +12,7 @@ folder; when it is settled that nobody will need it, delete it.
 | `synth-mac-window.patch` | ATELIER Synth's first window on a Mac opens in the middle of the screen, not at the left edge (three lines) | someone with a Mac to try it: `sh apple/Synth/mac.sh` | `git am parked/synth-mac-window.patch` |
 | `fm1-release/` | what a signed release of the FM-1 firmware needs: The Firmware Hub's card, `release.sh`, the workflow and the picture | the owner playing AFTERGLOW 0.10 on the FM-1 and saying "release it" | see below |
 | `synth-helpers/` | scripts for work on ATELIER Synth without a Mac: stand-ins for Apple's modules, a script that breaks the code on purpose to see whether the tests notice, pictures of the screen | nothing; they are tools | put your own paths in place of `/tmp/wt` (a checkout of this repo) and `/tmp/swift` (Swift for Linux). Make the folders first: `build/w` (run `core_go.sh`, then `core_breaks.py`, from inside it), `build/stub` (copy `stub/` there), `build/face/svg`; `swift_breaks.py` needs one run of `apple/Synth/KitTests/linux.sh` before it |
-| `wiring-table/` | the rules of Atelier's wiring table as code with nothing of a screen in it (`rules.js`: what a fiber between two things means, what a song keeps of it), and 22 tests, nine of them named after the owner's own sentences | the owner playing the table that Duet draws ([#344](https://github.com/ewlusky/afterglow/issues/344)) and saying that the links feel right | see below |
+| `wiring-table/` | the rules of Atelier's wiring table as code with nothing of a screen in it (`rules.js`: what a fiber between two things means, what a song keeps of it), and 25 tests, nine of them named after the owner's own sentences. The app has the same rules in Swift (`apple/Atelier/Wiring.swift`), and no screen uses them yet | the owner playing the table that Duet draws ([#344](https://github.com/ewlusky/afterglow/issues/344)) and saying that the links feel right | see below |
 
 ## The Lightpad's rectangles
 
@@ -34,7 +34,7 @@ arrives, not on the screens' thread; and give `glow_play_touch` the packet's tim
 The owner wants Atelier's wiring as a table: instruments, sounds and effects stand on it as things, a fiber of light is pulled from
 one to another, there are no ports, and the two things decide what the link means. What cannot work does not connect. Duet draws
 that table; `rules.js` is only the deciding, so that a draft, the app and a saved song mean the same by a link.
-`node parked/wiring-table/rules.test.js` (22 tests, on the real modules of `modules/`; nine are named after the owner's sentences).
+`node parked/wiring-table/rules.test.js` (25 tests, on the real modules of `modules/`; nine are named after the owner's sentences).
 
 A fiber stays between the two things it was pulled between. The table keeps only things, rows of effects and fibers, and
 `read` says what they mean together: who plays what, through which row. So instrument, effect and synth can be linked in any
@@ -65,8 +65,16 @@ the effect.
 Not in it yet: which knob a "steers" or "gives" fiber turns and how far (today's cables have a row and a depth from -1 to 1); the
 waves (Swing, Rise, Chance) as things; which of an instrument's two sounds is the first, once a fiber is pulled out and put back.
 
-To take it up: the same rules in Swift beside `apple/Atelier/Cables.swift` and `Chains.swift`, importing nothing of Apple's so that
-`apple/KitTests/linux.sh` tests them, under these tests' names, with `fromSong` and `toSong` on the real `SongBody`.
+The app has the same rules in Swift: `apple/Atelier/Wiring.swift`, beside `Cables.swift` and `Chains.swift`, importing nothing of
+Apple's, with these tests one for one and in their order (`apple/KitTests/WiringTests.swift`, run by `apple/KitTests/linux.sh`). The
+two say the same to every hand: random hands on a table (linking, pulling out, lifting out, setting down, putting away, a song out
+and in again) were replayed on both and every answer compared, 1.7 million lines over four seeds. What one of the two is taught,
+the other has to learn, and gets the same test. `rules.js` stays here for a draft in a web page; no screen of the app uses
+`Wiring` yet.
+
+To take it up: `fromSong` and `toSong` on the real `SongBody` (its players, chains, cables and Steer), then the table's movement
+(things that are dragged, fibers that stretch and reel back, effects that snap into a row) with nothing of a screen in it, and a
+screen for Duet to dress.
 
 ## The clean sawtooth
 

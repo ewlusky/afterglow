@@ -336,4 +336,56 @@ test("an old song in which two players have the same sound, each with a chain, o
   assert.ok(R.inWords(s).includes("Lightpad 2 goes through Compressor, and still needs a sound."));
 });
 
+test("the players of a song come in the order of their seats, whatever came to the table first", () => {
+  const s = R.create();
+  const screen = R.add(s, def("screen")), pad = R.add(s, def("pad-left")), prism = R.add(s, def("prism")), knell = R.add(s, def("knell"));
+  R.connect(s, screen, knell);
+  R.connect(s, pad, prism);
+  R.connect(s, screen, prism);   // the screen plays what the pad plays, as its second sound
+  assert.deepEqual(R.toSong(s, SEATS), {
+    players: [{ instrument: "pad-left", sounds: ["prism"], effects: [] }, { instrument: "screen", sounds: ["knell", "prism"], effects: [] }],
+    everything: [], moves: []
+  });
+  assert.equal(R.connect(s, screen, prism).does, "steers");
+  assert.deepEqual(R.toSong(s, SEATS).moves, [{ from: { player: 1 }, to: { player: 0, sound: "prism" } }]);
+});
+
+test("an effect moved along its own row lands where it was set down", () => {
+  const t = table();
+  R.connect(t.s, t.pad, t.prism);
+  for (const f of [t.chorus, t.filter, t.eq]) R.connect(t.s, f, t.prism);
+  const row = R.rowOf(t.s, t.chorus).id;
+  // (the place is a gap of the row as it stands, the moved effect still in it: 0 is before the first)
+  assert.ok(R.insert(t.s, t.chorus, row, 2));   // from the first place into the gap between the other two
+  assert.deepEqual(players(t)[0].effects, ["filter", "chorus", "eq"]);
+  assert.ok(R.insert(t.s, t.chorus, row, 3));   // behind the last
+  assert.deepEqual(players(t)[0].effects, ["filter", "eq", "chorus"]);
+  assert.ok(R.insert(t.s, t.chorus, row, 1));   // and back between the two
+  assert.deepEqual(players(t)[0].effects, ["filter", "chorus", "eq"]);
+  for (const at of [1, 2]) {                    // set down in the gap before itself or behind itself: nothing moves
+    assert.ok(R.insert(t.s, t.chorus, row, at));
+    assert.deepEqual(players(t)[0].effects, ["filter", "chorus", "eq"]);
+  }
+  assert.deepEqual(waits(t), []);
+});
+
+test("what the table says stays true at its edges: a name is nobody else's, no fiber says a thing twice, a row names what it hangs on", () => {
+  const t = table();
+  const second = R.add(t.s, def("chorus"));
+  assert.equal(t.s.things[second].name, "Chorus 2");
+  R.remove(t.s, t.chorus);
+  assert.equal(t.s.things[R.add(t.s, def("chorus"))].name, "Chorus", "a name that was put away is free again");
+  // the fiber that plays is told to steer, where one steers already: one fiber that steers is left
+  const plays = R.connect(t.s, t.pad, t.prism).fiber, steers = R.connect(t.s, t.pad, t.prism).fiber;
+  assert.equal(R.alter(t.s, plays), steers);
+  assert.equal(t.s.links.filter(l => l.kind === "steers").length, 1);
+  // a row that waits on a sound whose player has a row already says what it hangs on
+  R.connect(t.s, t.keys, t.knell);
+  R.connect(t.s, t.knell, t.filter);
+  R.connect(t.s, t.screen, t.knell);
+  R.connect(t.s, t.screen, t.eq);
+  R.cut(t.s, t.s.links.find(l => l.a === t.keys && l.b === t.knell).id);
+  assert.equal(R.verdict(t.s, t.filter, "out").why, "Filter hangs on Knell. Pull that fiber out first.");
+});
+
 console.log(passed + " passed" + (process.exitCode ? ", some FAILED" : ""));

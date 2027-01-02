@@ -29,8 +29,11 @@
   /// A thing onto the table. An effect is always in a row, also when it stands alone.
   function add(s, def, id) {
     id = id || def.kind + s.n++;
-    const same = s.order.filter(i => s.things[i].type === def.type).length;
-    s.things[id] = { id, kind: def.kind, type: def.type, name: same ? def.name + " " + (same + 1) : def.name };
+    // (the second of a type is "Chorus 2"; a name that was put away is free again)
+    const taken = s.order.map(i => s.things[i].name);
+    let name = def.name;
+    for (let k = 2; taken.includes(name); k++) name = def.name + " " + k;
+    s.things[id] = { id, kind: def.kind, type: def.type, name };
     if (def.gives && def.gives.length) s.things[id].gives = def.gives.slice();
     s.order.push(id);
     if (def.kind === "fx") s.rows.push({ id: "row" + s.n++, fx: [id] });
@@ -103,6 +106,12 @@
       if (x.kind === "snd" && y.kind === "fx" && r.fx.includes(y.id) && !got.includes(x.id) && !d.plays.some(p => p.snd === x.id)) got.push(x.id);
     }
     return got;
+  }
+  /// What a row that is nobody's hangs on: the first sound nobody plays; or, when whoever plays its sound has a row
+  /// already, what its oldest fiber comes from.
+  function holder(s, d, r) {
+    const l = holds(s).find(z => r.fx.includes(z.a) || r.fx.includes(z.b));
+    return waitingOn(s, d, r)[0] || (r.fx.includes(l.a) ? l.b : l.a);
   }
   /// The row that hangs on a sound and is nobody's yet.
   function waitingRow(s, d, snd) {
@@ -249,7 +258,7 @@
         const r = rowOf(s, x.id), o = d.owner[r.id], out = outRow(s);
         if (o === "out") return no(x.name + " already works on everything.", "already");
         if (o !== undefined) return no(x.name + " already reaches Out, with what " + name(o) + " plays. Lift it out of its row to put it on everything.", "already");
-        if (!loose(s, r)) return no(names(r) + (r.fx.length > 1 ? " hang" : " hangs") + " on " + name(waitingOn(s, d, r)[0]) + ". Pull that fiber out first.");
+        if (!loose(s, r)) return no(names(r) + (r.fx.length > 1 ? " hang" : " hangs") + " on " + name(holder(s, d, r)) + ". Pull that fiber out first.");
         const say = names(r) + (r.fx.length > 1 ? " work" : " works") + " on everything, just before Out";
         if (!out) return yes("everything", say, { link: { a, b } });
         if (out.fx.length + r.fx.length > MAX_ROW) return no(FULL);
@@ -400,10 +409,8 @@
       return null;
     }
     if (l.kind !== "steers") return null;
-    // (what a plain fiber between them would mean, were this one not there)
-    const t = JSON.parse(JSON.stringify(s));
-    t.links = t.links.filter(z => z.id !== id);
-    const v = verdict(t, l.a, l.b);
+    // (what a plain fiber between them would mean: one that steers changes nothing of that)
+    const v = verdict(s, l.a, l.b);
     return v.ok && (v.does === "plays" || v.does === "through") ? { does: v.does, say: v.say } : null;
   }
   /// The fiber means the other thing from now on. What comes back is the id of the fiber there is then (null: the effect
@@ -413,6 +420,9 @@
     if (!o) return null;
     const l = cut(s, id);
     if (o.does === "steers" || o.does === "gives") {
+      // (one that says so is there already: that one is it)
+      const same = s.links.find(z => z.kind === o.does && z.a === o.from && z.b === o.to);
+      if (same) return same.id;
       const made = "link" + s.n++;
       s.links.push({ id: made, a: o.from, b: o.to, kind: o.does });
       return made;
