@@ -39,8 +39,8 @@ What has to be changed in two places:
 What must not be changed by hand or at all:
 
 - `apple/Core/tropic/engine` is written by a script on the owner's PC: an edit there is lost with its next run.
-- `apple/tools/table/wire.js` and `gl.js` are the files of the wiring table's draft, a page outside this repo where its look is decided. A change is
-  made there and the file brought here anew; then `node apple/tools/table/gold.mjs --write`, and the Swift follows (`HANDOFF.md`).
+- `parked/wiring-table/draft/` holds the files of the wiring table's draft, a page outside this repo where its look is decided. A change is made
+  there and the files brought here anew; then `node apple/tools/table/gold.mjs --write`, and the Swift follows (`HANDOFF.md`).
 - Numbers, keys and choices of the synth's parameters: a person's projects hold them.
 
 ## Branches, builds, Macs

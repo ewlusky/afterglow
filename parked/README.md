@@ -162,9 +162,14 @@ decided in the page, which stays outside this repository; when they change there
 
 The mark itself (an amber bead here, `bead()` in `table.js`) is being drawn anew: keep it one function, and leave it empty for now.
 
-`table.js` is there to be read and measured, not run: the page, its rules, its sound and the compiled modules are not here. Three checks
+`table.js` is there to be read and measured, not run: the page, its rules, its sound and the compiled modules are not here. (One statement of
+it is run: the loop that paints a thing's parts, which the judge below takes out of the file as it stands.) Three checks
 run alone: `node parked/wiring-table/draft/names.test.cjs` (every file reads in strict mode, so no name is taken twice), `node parked/wiring-table/draft/shapes.test.cjs` (`things.json` is what `wire.js` draws, line for line) and
 `node parked/wiring-table/draft/rope.test.cjs` (a fiber comes to rest, holds when it is torn about, and is reeled in).
+
+The app's port is held against these files by `apple/tools/table/gold.mjs`, which writes what they draw and what the app's Swift must
+draw as well. After new files: `node apple/tools/table/gold.mjs --write`, and the Swift follows until its tests pass
+([HANDOFF.md](../HANDOFF.md)). `table.yml` runs the three checks and that judge whenever these files change.
 
 ## The clean sawtooth
 

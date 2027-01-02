@@ -182,19 +182,27 @@ goes by theirs, and they were written only while something played or when the ap
 letters with the rest, a moment after a sound comes or goes (`StageDesk.look` and `keepNow`). A change to the arrangement made in silence still waits for the next note or for
 the app to leave the screen.
 **The table's look comes from a draft of it,** a page outside this repository on which its look and feel are decided (Duet's). The app follows the draft by a port that tests hold against the draft's own files, so that nobody has to judge by eye whether the Swift draws the same:
-- `apple/tools/table/wire.js` and `gl.js` are the draft's wireframes and its light, byte for byte. Never edit them: a shape or the light is changed in the draft, its file is brought
-  here anew, `node apple/tools/table/gold.mjs --write` writes what it draws now (`wire.expect`, `light.expect`), and the Swift is made to follow. `gold.mjs` says how the expectations
-  read, and why its four lives have the numbers they have.
+- `parked/wiring-table/draft/` holds the draft's drawing code as its maker hands it over (`parked/README.md` says what each file is). Never edit it here: a shape or the light is
+  changed in the draft, its files are brought here anew, `node apple/tools/table/gold.mjs --write` writes what they draw now (`apple/tools/table/wire.expect`, `light.expect`), and
+  the Swift is made to follow until its tests pass. (Done once: the fourth instrument became the Pencil on a sheet of glass, and the tests named the seven drawings that no longer
+  agreed.) `gold.mjs` says how the expectations read and why its six lives have the numbers they have. `table.yml` runs it and the draft's own checks when the draft's files change.
 - `apple/Atelier/WiringWire.swift` and `WiringShapes.swift` are the wireframe kit and the thirty shapes, `WiringLight.swift` is a frame as the list of corners and triangles the GPU
-  gets, and how a wireframe is painted into it. They are plain Swift, held number for number against the draft on Linux (`WiringWireTests.swift`: every shape in four lives and three
-  places, 210 drawings; `WiringLightTests.swift`).
+  gets, and how a wireframe is painted into it. They are plain Swift, held number for number against the draft on Linux: `WiringWireTests.swift` (every shape in six lives and three
+  places, 270 drawings, and what the kit can do that no shape asks of it yet) and `WiringLightTests.swift` (every call of the light corner by corner; painted things and three whole
+  cards by sums that see one corner move). The loop in which the draft's table paints a thing is taken out of its `table.js` and run as it stands: the painter's judge is the draft's
+  own line, not a copy of it.
 - `WiringLight.metal` and `WiringSurface.swift` draw that list: the draft's shader by hand, which nothing but a Mac runs. So there is one card of every shape and of what the light is
-  made of, in Swift (`WiringCard.swift`) and for the draft's own files (`apple/tools/table/card.html`, in any browser). `screens.yml` with the state `tablecard:12:whole` prints the
-  app's card as it is, not shrunk, and the two pictures are held against each other.
+  made of, in Swift (`WiringCard.swift`) and for the draft's own files (`apple/tools/table/card.html`, in any browser, opened from the repository). `screens.yml` with the state
+  `tablecard:12:whole` prints the app's card as it is, not shrunk; `node apple/tools/table/shot.mjs` takes the draft's picture, and `apple/tools/table/compare.py` holds the two against
+  each other and says how to read what it prints. To read a later comparison by: the first one (an iPad mini's simulator against WebGL in software, 3 million pixels) had 91 in 100
+  pixels the same to the last step, 99.25 within 2 steps of 255 and 99.99 within 8, and the light of each of 72 parts of the card within half a hundredth of the draft's. The two
+  hundred pixels farther apart lay on rims (of a flat face, of the quad a line is drawn in), where two rasterizers may differ by a pixel; no part of the picture was off as a whole.
+- The mark that says "this can be dragged" was an amber bead and is being drawn anew in the draft. The app draws none until it is handed over: `WireShape.grip` says where it sits.
 - Not yet: the page itself. Next, in this order: the draft's sky, ground and sun and its camera under the page (its table is a scene that recedes to a horizon, not shapes on a flat
   sheet, so `Tabletop`'s flat camera gives way, and the tap tests' measures with it), its rope for the fibers and the light that runs along one, its springs in place of
-  `Tabletop.Feel`, the list with wireframes in it, and which shape and colour each module has. The draft's `table.js` is a page's code: it has to be run under Node with a stand-in
-  for the page before it can judge a whole frame. The rules, what a song keeps and the desk stay as they are.
+  `Tabletop.Feel`, the list with wireframes in it, and which shape and colour each module has (`cat.js`). The draft's `table.js` is a page's code: it has to be run under Node with a
+  stand-in for the page before it can judge a whole frame. The draft's maker has written down what the camera changes and every number of the feel (issue 344, 2 January 2027). The
+  rules, what a song keeps and the desk stay as they are.
 
 Still to do: a fiber that steers a knob cannot be made on the table (the cables on a module's back do that, and the table shows a song's). Ask the owner before the back of a
 module is taken away for it.
