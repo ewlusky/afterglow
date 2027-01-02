@@ -11,8 +11,8 @@
  * 2. It lists what is to be seen, from the back to the front, with the agm_... helpers of agm.h.
  * 3. A thing that can be taken is an agm_handle with a number of its own. While a finger holds it (agm_held), say what that
  *    does with agm_set: the app turns the row, and the next frame has it in now->row.
- * 4. Whatever moves by itself (the reel, the bead) stands still when now->calm is set. What is heard, what a finger does and
- *    where the song is still move.
+ * 4. Whatever moves by itself stands still when now->calm is set: the reel stops, and the bead, which is only there to move, is
+ *    left out. What is heard, what a finger does and where the song is still move.
  * 5. It is whole from its first frame, when nothing has been heard yet and view is all zero: the check fails a face that shows
  *    nothing then.
  * What each kind of entry is for is tried here once: a shape, a line, a line of many strokes (the tape's scale), an oval with a

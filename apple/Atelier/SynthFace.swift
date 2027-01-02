@@ -244,6 +244,7 @@ private struct DrawnFace: View {
         }
       }
       .accessibilityHidden(true)
+      .allowsHitTesting(false)      // (or the drawing takes a touch where nothing can be taken, and what lies under the face never gets it)
       DrawnTouch(life: life, asked: { asked($0) }).accessibilityHidden(true)
       // what a finger can take, for VoiceOver and for a switch: each row of each handle where the handle lies (looked for twice a second)
       TimelineView(.periodic(from: .now, by: 0.5)) { _ in
@@ -482,6 +483,8 @@ private final class DrawnLife {
 
 /// Fingers on a drawn face: each one that comes down where the face says something can be taken holds that until it goes up.
 /// Where nothing can be taken the touch is not the face's, and goes to what lies under it.
+/// Give no view that holds a live face a tap gesture of its own: it takes the taps (a switch, the two taps that bring a knob home)
+/// and leaves the face only the drags. Seen on the MacBook, 2 January 2027, with a gesture a test added; the app has none there.
 private struct DrawnTouch: UIViewRepresentable {
   let life: DrawnLife
   let asked: (GlowDrawnFace.Asked) -> Void

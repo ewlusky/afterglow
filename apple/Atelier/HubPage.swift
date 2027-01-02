@@ -360,7 +360,7 @@ private struct RackPlayer: View {
     Button(action: tap) {
       Cartridge(colour: over ? .white : chosen ? ink.main : of?.look.map { Ink($0).main } ?? ink.rest.mix(Ink.edge, 0.5)) {
         ZStack(alignment: .bottomLeading) {
-          if of?.face?.art != nil {
+          if of?.face?.art != nil || of?.face?.draws != nil {
             HubArt(of: of, sign: "", ink: ink)
           } else {
             ink.panel.color
