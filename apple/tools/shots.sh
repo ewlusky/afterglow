@@ -15,7 +15,9 @@
 # prints them as they come; it waits SHOTS_LIMIT seconds at most (600, by the clock: on a Mac out of breath a sleep of
 # five seconds takes ten), then stops what is left of the work. Each simulator command has a time of its own as well.
 # (A simulator that will not boot once held a job until its last minute.) An app has SHOTS_WAIT seconds (9) from its
-# launch to its picture: longer where it plays itself something first (NAME:SECONDS for one of them).
+# launch to its picture: longer where it plays itself something first (NAME:SECONDS for one of them). A picture is
+# made smaller and JPEG, so that a log holds many of them; NAME:SECONDS:whole prints that one as it is, as PNG, for a
+# picture that is measured and not only looked at.
 #
 # A simulator that has just been made is busy with itself for minutes after it says it has booted, and on a runner of
 # three cores nothing else gets through meanwhile (no install, no picture). So it is given time to calm down:
@@ -96,6 +98,8 @@ work() {
   missed=0
   for shot in "$@"; do
     pause="${SHOTS_WAIT:-9}"
+    whole=""
+    case "$shot" in *:whole) whole=1; shot="${shot%:whole}" ;; esac
     case "$shot" in *:*) pause="${shot##*:}"; shot="${shot%:*}" ;; esac
     echo "$sim: $shot"
     within 60 xcrun simctl terminate "$dev" "$bundle" 2>/dev/null || true
@@ -104,7 +108,7 @@ work() {
     sleep "$pause"
     f="$tmp/$shot"
     within 120 xcrun simctl io "$dev" screenshot "$f.png" > /dev/null 2>&1 || { echo "  no picture"; missed=$((missed + 1)); continue; }
-    sips -s format jpeg -s formatOptions 60 --resampleHeightWidthMax 1200 "$f.png" --out "$f.jpg" > /dev/null
+    if [ -n "$whole" ]; then cp "$f.png" "$f.jpg"; else sips -s format jpeg -s formatOptions 60 --resampleHeightWidthMax 1200 "$f.png" --out "$f.jpg" > /dev/null; fi
     echo "@@SHOT $(echo "$scheme" | tr '[:upper:]' '[:lower:]') $shot $(sips -g pixelWidth -g pixelHeight "$f.png" | awk '/pixel/ {printf "%s ", $2}')"
     base64 -b 120 -i "$f.jpg"
     echo "@@END"

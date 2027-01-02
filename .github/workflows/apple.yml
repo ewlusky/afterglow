@@ -79,6 +79,9 @@ jobs:
       - name: Every required-reason API the app calls is in its privacy manifest
         if: matrix.part == 'plain'
         run: sh apple/tools/privacy.sh
+      - name: The draft of the wiring table (the judge of its shapes and its light) still draws the committed expectations
+        if: matrix.part == 'plain'
+        run: node apple/tools/table/gold.mjs
       - name: The native core against the page's engine
         if: matrix.part != 'sanitizers'
         run: sh apple/Core/test/run.sh plain
