@@ -238,6 +238,17 @@ static int copy_fresh(int k)
   return 1;
 }
 
+/* (for the layer's own files, glow_engine.h: copies by themselves, with no queue and no screens round them) */
+const glow_engine *glow_copy_take_(int *which)
+{
+  if (!copies_take(1, which)) return 0;
+  if (copy_fresh(*which)) return glow_copies[*which];
+  copies_give(which, 1);
+  return 0;
+}
+void glow_copy_again_(int which) { copy_fresh(which); }
+void glow_copy_give_(int which) { copies_give(&which, 1); }
+
 static int sane(const glow_config *cfg)
 {
   if (!cfg || !(cfg->sample_rate >= 8000.0f && cfg->sample_rate <= 192000.0f)) return 0;
@@ -290,6 +301,7 @@ glow *glow_open(const glow_config *cfg) { return glow_open_views(cfg, 1); }
 int glow_views(const glow *g) { return g->views; }
 
 static void sound_free(glow_sound *s);
+static int sound_sane(const glow_sound *s);
 static void unlist(glow *g, glow_sound *s);
 /* The same engine at another rate, where it is: whoever holds g holds it still. Each slot keeps the sound last put
    there; a sound that only waited for the audio thread's word is freed, for no audio thread is left to give it. */
@@ -301,6 +313,11 @@ static int slot_in(const glow_engine *e, int slot, const glow_sound *s, int audi
   if (s->synth) return e->pcm_synth(slot, &s->b, &s->o);
   return e->pcm_slot(slot, &s->b, s->z, s->nz, audio ? s->sm : 0, s->ns);
 }
+int glow_copy_slot_(const glow_engine *e, int slot, const glow_sound *s, float sr)
+{
+  return sound_sane(s) && (!s->rate || s->rate(s->h.ctx, sr)) && slot_in(e, slot, s, 1);
+}
+int glow_sound_alone_(const glow_sound *s) { return s->h.render != 0; }
 /* and into every screens' copy, or out of them all */
 static int slot_views(glow *g, int slot, const glow_sound *s)
 {

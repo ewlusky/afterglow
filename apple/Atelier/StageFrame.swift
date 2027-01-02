@@ -47,6 +47,7 @@ struct StageFrame: View {
         case .song: SongPanel(mix: l.width < 900)
         case .songs: SongsPanel()
         case .instruments: InstrumentsPanel()
+        case .settings: SettingsPanel()
         case .steer(let place): SteerPanel(place: place)
         }
       }
@@ -153,6 +154,9 @@ struct HeaderBar: View {
       .buttonStyle(Chip(on: desk.panel == .instruments, wide: false))
       .accessibilityLabel("Instruments")
       .accessibilityValue(model.sources.isEmpty ? "none connected" : "\(model.sources.count) connected")
+      Button { flip(.settings) } label: { Image(systemName: "gearshape.fill").font(.system(size: 18, weight: .semibold)).frame(width: 20) }
+        .buttonStyle(Chip(on: desk.panel == .settings, wide: false))
+        .accessibilityLabel("Settings")
     }
   }
 
@@ -169,7 +173,7 @@ struct ClickMenu: View {
   @EnvironmentObject private var model: AtelierModel
   @EnvironmentObject private var desk: StageDesk
   /// The engine's numbers (GS_CLICK), in the order a person thinks of them.
-  private static let ways: [(mode: Int, words: String)] = [(2, "Count me in, then stay quiet"), (0, "Click while I record"), (1, "Click all the time"), (3, "No click, start at once")]
+  static let ways: [(mode: Int, words: String)] = [(2, "Count me in, then stay quiet"), (0, "Click while I record"), (1, "Click all the time"), (3, "No click, start at once")]
 
   var body: some View {
     Menu {

@@ -1,242 +1,508 @@
-// ATELIER for the iPad – a player's sound: its picture in the middle, its three knobs beside it, and what the five touches
-// do to it. White is what a knob or a touch adds, measured on the sound itself; a touch is played as it is shown.
+// ATELIER for the iPad – a player's sound as a place: its land, which moves as it is played, its three knobs as the sun, a planet
+// and a moon over it, the five touches with what each does and how much of it, and keys in rows. Warm light is the sound, cool light
+// is what a hand adds.
 // SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
 
 import SwiftUI
 import GlowKit
+import GlowCore
+
+/// Where the page's parts are, in a window so wide and high (points).
+struct SoundLayout: Equatable {
+  static let gap = 8.0, side = 10.0, rail = 96.0
+  let land: Double, cells: Double, keys: Double
+  /// How many rows the keys have room for.
+  let rows: Int
+
+  init(width: Double, height: Double, rows wanted: Int, keys has: Bool) {
+    let wide = width > height * 1.05, h = height - 2 * SoundLayout.gap
+    let part = has ? (wide ? [0.28, 0.37, 0.45] : [0.2, 0.29, 0.37])[max(1, min(3, wanted)) - 1] : 0
+    keys = (h * part).rounded()
+    rows = max(1, min(wanted, Int((keys - 18) / 66)))
+    cells = min(wide ? 126 : 158, max(84, h * (wide ? 0.17 : 0.14))).rounded()
+    land = h - keys - cells - SoundLayout.gap
+  }
+}
 
 struct SoundPage: View {
   @EnvironmentObject private var model: AtelierModel
   @EnvironmentObject private var desk: StageDesk
-
-  /// What the picture shows in white.
-  private enum Shown: Equatable { case hand(SoundPictures.Hand), knob(Int) }
-  @State private var shown = Shown.hand(.press)
+  @State private var ear = LandEar()
+  /// What each touch does to this sound, as it was measured: its words.
   @State private var hands: [SoundPictures.Hand: SoundPictures.Answer] = [:]
-  @State private var knob: SoundPictures.Answer?
-  @State private var turning = -1
-  /// Which measurement is awaited: an older one that comes late is not shown.
   @State private var asked = 0
-  /// Which sound and knob the picture is about: an answer for the one before is not shown.
-  @State private var about = 0
+  @State private var worn = 0
   @State private var later: DispatchWorkItem?
+  @State private var chord: [Int] = []
 
-  /// All that the measurements depend on.
+  /// All that the land depends on.
   private struct Of: Equatable {
-    var key: SoundKey
+    var sound: LandEar.Sound
     var knobs: [Double]
+    var ways: [GlowWay]
   }
 
   var body: some View {
-    let t = desk.front, ink = Ink.track(t), kit = desk.strip(t)?.kit ?? false, of = Of(key: desk.key(t), knobs: desk.dials.tracks[t].knobs)
+    let t = desk.front, strip = desk.strip(t), kit = strip?.kit ?? false
     GeometryReader { geo in
-      let wide = geo.size.width > 760
-      VStack(spacing: 0) {
-        SoundTitle()
-        if wide {
-          HStack(spacing: 0) {
-            VStack(spacing: 0) {
-              HStack(spacing: 4) {
-                knobs(t, ink, across: false).frame(width: 132)
-                picture(ink)
-              }
-              TryPads(notes: desk.tryNotes(), ink: ink) { desk.tries($0, finger: $1, on: $2) }.frame(height: min(76, geo.size.height * 0.13)).padding(.top, 6)
-            }
-            .frame(maxWidth: .infinity)
-            VStack(alignment: .leading, spacing: 4) {
-              Text("What your hands do").font(.look(20)).foregroundColor(Ink.cream.color).padding(.leading, 10).accessibilityAddTraits(.isHeader)
-              rows(kit, ink)
-              Spacer(minLength: 0)
-            }
-            .frame(width: min(380, geo.size.width * 0.37))
-            .padding(.leading, 18)
-          }
-        } else {
-          // (a window that is neither wide nor high: the picture stands beside what the hands do)
-          let short = geo.size.height < 640
-          if short {
-            HStack(spacing: 8) {
-              picture(ink)
-              list(kit, ink)
-            }
-          } else { picture(ink).frame(height: max(180, geo.size.height * 0.34)) }
-          TryPads(notes: desk.tryNotes(), ink: ink) { desk.tries($0, finger: $1, on: $2) }.frame(height: 64).padding(.vertical, 6)
-          knobs(t, ink, across: true)
-          if !short { list(kit, ink) }
-        }
+      if strip?.sound == GlowEngine.punchIns { punches(t) } else if let engine = model.engine {
+        page(t, kit, NoteLook(engine: engine, track: t), width: Double(geo.size.width), height: Double(geo.size.height))
       }
-      .padding(.horizontal, 22)
-      .padding(.top, 14)
-      .padding(.bottom, 16)
     }
-    .onChange(of: of, initial: true) { old, new in
-      // (the first time both are the same)
-      if old.key != new.key || old == new {
-        hands = [:]
-        knob = nil
-        shown = .hand(kit ? .strike : .press)
-        turning = -1
-        about += 1
-      }
-      // (while a knob is turned its own picture follows it; what the hands do is measured once it rests)
-      if turning >= 0, case .knob(let i) = shown { follow(new, i) } else { measure(new, kit, after: 0.12) }
-      say()
-    }
+    .background(LandColour.page.color)
+    .clipShape(RoundedRectangle(cornerRadius: RailShape.round - 6, style: .continuous))
+    .padding(6)
+    .onChange(of: now(t), initial: true) { old, new in wear(new, another: old.sound != new.sound || old == new) }
     .onDisappear {
       later?.cancel()
       desk.stopTrying()
       desk.shown = ""
+      ear.close()
     }
   }
 
-  // MARK: the picture
+  private func now(_ t: Int) -> Of {
+    let key = desk.key(t)
+    var turned: [String: Double] = [:]
+    if case .mine(let id) = key { turned = desk.synthKnobs.of[id] ?? [:] }
+    return Of(sound: LandEar.Sound(key: key, turned: turned), knobs: desk.dials.tracks[t].knobs, ways: desk.ways(t))
+  }
 
-  private func picture(_ ink: Ink) -> some View {
-    let answer: SoundPictures.Answer?
-    switch shown {
-    case .hand(let h): answer = hands[h]
-    case .knob: answer = knob
+  /// The land is that of the sound as it stands now. Another sound shows itself at once; while a knob is turned, a moment after.
+  private func wear(_ of: Of, another: Bool) {
+    let mine = desk.mineOn(desk.front)
+    ear.wear(of.sound, mine: mine, knobs: of.knobs, ways: of.ways, portrait: another)
+    worn += 1
+    later?.cancel()
+    if another {
+      chord = []
+      hands = [:]
+      desk.shown = ""
+      return measure(of, mine)
     }
-    return VStack(spacing: 4) {
-      ZStack {
-        AnswerHost(answer: answer, ink: ink, ground: ink.panel, margin: 26, player: desk.player) {
-          desk.answer = $0
-          desk.shows($0)
-        }
-        PictureWords(ink: ink, margin: 26)
+    let w = DispatchWorkItem {
+      ear.wear(of.sound, mine: mine, knobs: of.knobs, ways: of.ways, portrait: true)
+      worn += 1
+      measure(of, mine)
+    }
+    later = w
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.12, execute: w)
+  }
+  private func measure(_ of: Of, _ mine: GlowPackSound?) {
+    asked += 1
+    let my = asked, kit = desk.strip(desk.front)?.kit ?? false
+    desk.pictures.answers(of.sound.key, mine: mine, knobs: of.knobs, hands: SoundPictures.Hand.of(kit: kit)) { got in if my == asked { hands = got } }
+  }
+
+  // MARK: the page
+
+  private func page(_ t: Int, _ kit: Bool, _ look: NoteLook, width: Double, height: Double) -> some View {
+    let l = SoundLayout(width: width, height: height, rows: kit ? 1 : desk.keyLook.rows, keys: true)
+    let inside = width - 2 * SoundLayout.side, most = KeyLook.most(width: inside - SoundLayout.rail, rows: l.rows), octaves = min(desk.keyLook.octaves, most)
+    let board = Keys.board(low: desk.low, whites: 7 * octaves, ink: Ink.track(t), look: look, as: desk.keyLook, rows: l.rows, chords: desk.dials.tracks[t].chords)
+    return VStack(spacing: SoundLayout.gap) {
+      land(t, kit, look, board, LandLayout(width: width, height: l.land)).frame(height: l.land)
+      TouchCells(kit: kit, hands: hands).frame(height: l.cells).padding(.horizontal, SoundLayout.side)
+      HStack(spacing: 0) {
+        if !kit { KeyRail(rows: l.rows, most: most, octaves: octaves, low: board.low).frame(width: SoundLayout.rail) }
+        KeysHost(board: board, track: t, up: true, seated: false) { chord = $0 }
+          .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
       }
-      PictureWords.key(ink)
-    }
-    .foregroundColor(ink.say.mix(ink.panel, 0.25).color)
-    .frame(maxWidth: .infinity, maxHeight: .infinity)
-    .accessibilityElement(children: .ignore)
-    .accessibilityLabel("The picture of this sound. " + words())
-  }
-
-  private func words() -> String {
-    switch shown {
-    case .hand(let h): return h.white
-    case .knob(let i): return SoundPictures.Answer.says(knob: label(i), at: desk.dials.tracks[desk.front].knobs[i], knob)
+      .frame(height: l.keys)
+      .padding(.horizontal, SoundLayout.side)
+      .padding(.bottom, SoundLayout.gap)
     }
   }
-  private func say() { desk.shown = words() }
 
-  // MARK: the knobs
+  private func land(_ t: Int, _ kit: Bool, _ look: NoteLook, _ board: KeyBoard, _ l: LandLayout) -> some View {
+    let knobs = desk.dials.tracks[t].knobs
+    return ZStack(alignment: .topLeading) {
+      LandSky(layout: l)
+      ForEach(0..<3, id: \.self) { i in
+        SkyThing(which: i).frame(width: 4 * l.skyRadius, height: 4 * l.skyRadius).position(x: l.skyX(i), y: l.skyY(knobs[i]))
+      }
+      .accessibilityHidden(true)
+      LandHost(ear: ear, track: t, look: look, keys: kit ? nil : board.low...board.high, worn: worn)
+      ForEach(0..<3, id: \.self) { i in SkyKnob(which: i, name: knob(i), value: knobs[i], layout: l) }
+      // (a finger that holds one while the player goes to its other sound turns nothing more)
+      .id(desk.strip(t)?.second ?? false)
+      SoundTitle(short: true).frame(maxWidth: l.skyX(0) - 2 * l.skyRadius, alignment: .leading).padding(.leading, 4).padding(.top, 2)
+      if desk.dials.tracks[t].chords, let words = chordWords(look) {
+        Text(words).font(.look(46, .title)).foregroundColor(LandColour.cream.color).shadow(color: LandColour.night.color, radius: 3)
+          .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing).padding(.trailing, 20).padding(.bottom, LandLayout.foot + 4)
+          .allowsHitTesting(false)
+      }
+    }
+    .clipped()
+  }
 
-  private func label(_ i: Int) -> String {
+  /// "Am7": what the keys' chord is called.
+  private func chordWords(_ look: NoteLook) -> String? {
+    guard let low = chord.first, let c = ChordName.of(chord, root: low % 12) else { return nil }
+    let name = { Said.key(look.engine.keyName($0)) }
+    return name(c.root) + c.sign + (low % 12 == c.root ? "" : "/" + name(low % 12))
+  }
+
+  private func knob(_ i: Int) -> String {
     guard let engine = model.engine, let s = desk.strip(desk.front) else { return "" }
     return Said.name(engine.macroName(s.sound, i))
   }
 
-  @ViewBuilder private func knobs(_ t: Int, _ ink: Ink, across: Bool) -> some View {
-    let kit = desk.strip(t)?.kit ?? false
-    let all = ForEach(0..<3, id: \.self) { i in
-      if i > 0 && !across { Spacer(minLength: 2).frame(maxHeight: 26) }
-      DotKnob(label: label(i), value: desk.dials.tracks[t].knobs[i], ink: ink, reset: 0.5, hot: shown == .knob(i), set: { v in
-        desk.turnTrack { $0.knobs[i] = v }
-      }, held: { on in
-        turning = on ? i : -1
-        if on, shown != .knob(i) {
-          shown = .knob(i)
-          knob = nil
-          about += 1
-          follow(Of(key: desk.key(t), knobs: desk.dials.tracks[t].knobs), i)
-          say()
-        }
-        // (let go: now what the hands do is measured with the knob where it stands)
-        if !on { measure(Of(key: desk.key(t), knobs: desk.dials.tracks[t].knobs), kit, after: 0.12) }
-      })
-      // (a finger that holds it while the player goes to its other sound turns nothing more)
-      .id(desk.strip(t)?.second ?? false)
-      .frame(maxWidth: .infinity)
+  /// The punch-ins make no sound of their own: no land, but the sixteen to play.
+  private func punches(_ t: Int) -> some View {
+    VStack(spacing: 10) {
+      SoundTitle()
+      Text("They make no sound of their own: each does something to all that plays while you hold it. Press harder or slide up for more of it.")
+        .font(.look(15, .medium)).foregroundColor(Ink.track(t).say.color).frame(maxWidth: .infinity, alignment: .leading)
+      PunchPads(track: t)
     }
-    if across { HStack(spacing: 8) { all } } else {
-      VStack(spacing: 0) {
-        Spacer(minLength: 0)
-        all
-        Spacer(minLength: 0)
+    .padding(16)
+  }
+}
+
+// MARK: the sky
+
+/// What stands still behind the land.
+private struct LandSky: View {
+  let layout: LandLayout
+  var body: some View {
+    Canvas { g, size in
+      let w = size.width, back = CGFloat(layout.back)
+      g.fill(Path(CGRect(x: 0, y: 0, width: w, height: back + 1)), with: .linearGradient(Gradient(stops: LandColour.sky.map { .init(color: $0.colour.color, location: $0.at) }),
+                                                                                       startPoint: .zero, endPoint: CGPoint(x: 0, y: back)))
+      g.fill(Path(CGRect(x: 0, y: back, width: w, height: size.height - back)), with: .linearGradient(Gradient(colors: [LandColour.floor.0.color, LandColour.floor.1.color]),
+                                                                                                    startPoint: CGPoint(x: 0, y: back), endPoint: CGPoint(x: 0, y: size.height)))
+      var seed = 7
+      func next() -> CGFloat {
+        seed = seed * 16807 % 2_147_483_647
+        return CGFloat(seed) / 2_147_483_647
+      }
+      for _ in 0..<80 {
+        let y = next() * back * 0.6, bright = 0.25 + 0.6 * next(), r: CGFloat = next() > 0.9 ? 2.2 : 1.2
+        g.fill(Path(CGRect(x: next() * w, y: y, width: r, height: r)), with: .color(LandColour.cream.color.opacity(Double(bright * (1 - y / back)))))
+      }
+    }
+    .accessibilityHidden(true)
+  }
+}
+
+/// The sun, a planet with its ring, the moon: one for each knob. In a square four of its radii wide.
+private struct SkyThing: View {
+  let which: Int
+  var body: some View {
+    Canvas { g, size in
+      let r = size.width / 4, c = CGPoint(x: size.width / 2, y: size.height / 2)
+      func disc(_ r: CGFloat, _ dx: CGFloat = 0, _ dy: CGFloat = 0) -> Path { Path(ellipseIn: CGRect(x: c.x + dx - r, y: c.y + dy - r, width: 2 * r, height: 2 * r)) }
+      switch which {
+      case 0:
+        g.fill(disc(1.35 * r), with: .color(RGB(0xFFB46A).color.opacity(0.15)))
+        g.clip(to: disc(r))
+        g.fill(disc(r), with: .linearGradient(Gradient(colors: [RGB(0xFFE37A).color, RGB(0xFF8A5B).color, RGB(0xF0409A).color]), startPoint: CGPoint(x: 0, y: c.y - r), endPoint: CGPoint(x: 0, y: c.y + r)))
+        for k in 0..<5 { g.fill(Path(CGRect(x: c.x - r, y: c.y + r * (0.18 + CGFloat(k) * 0.17), width: 2 * r, height: 1.2 + CGFloat(k) * 1.1)), with: .color(RGB(0x8A2A8C).color)) }
+      case 1:
+        let a = 0.8 * r
+        func half(_ front: Bool) -> Path {
+          Path { p in p.addArc(center: .zero, radius: 1, startAngle: .radians(front ? 0 : .pi), endAngle: .radians(front ? .pi : 2 * .pi), clockwise: false) }
+            .applying(CGAffineTransform(translationX: c.x, y: c.y).rotated(by: -0.32).scaledBy(x: 1.95 * a, y: 0.48 * a))
+        }
+        g.stroke(half(false), with: .color(RGB(0xFFD9A0).color), lineWidth: 0.2 * a)
+        g.drawLayer { q in
+          q.clip(to: disc(a))
+          q.fill(disc(a), with: .color(RGB(0xFF7FB8).color))
+          q.translateBy(x: c.x, y: c.y)
+          q.rotate(by: .radians(-0.32))
+          q.fill(Path(CGRect(x: -a, y: -0.62 * a, width: 2 * a, height: 0.3 * a)), with: .color(RGB(0xFFB0D2).color))
+          q.fill(Path(CGRect(x: -a, y: 0.08 * a, width: 2 * a, height: 0.18 * a)), with: .color(RGB(0xFFB0D2).color))
+          q.fill(Path(CGRect(x: -a, y: 0.5 * a, width: 2 * a, height: 0.6 * a)), with: .color(RGB(0xD24B9C).color))
+        }
+        g.stroke(half(true), with: .color(RGB(0xFFD9A0).color), lineWidth: 0.2 * a)
+      default:
+        let a = 0.78 * r
+        g.clip(to: disc(a))
+        g.fill(disc(a), with: .color(RGB(0xF3E6FF).color))
+        g.fill(disc(1.05 * a, 0.5 * a, 0.25 * a), with: .color(RGB(0xC9A9F0).color))
+        for (x, y, k) in [(-0.35, -0.3, 0.2), (0.3, -0.1, 0.26), (-0.05, 0.45, 0.18), (0.5, 0.5, 0.14), (0.1, -0.65, 0.12)] as [(CGFloat, CGFloat, CGFloat)] {
+          g.fill(disc(k * a, x * a, y * a), with: .color(RGB(0xA583DB).color))
+        }
+      }
+    }
+  }
+}
+
+/// What can be dragged has an amber bead.
+struct Bead: View {
+  let held: Bool
+  var body: some View {
+    Circle().fill(LandColour.amber.color).overlay(Circle().strokeBorder(Color(red: 0.11, green: 0.04, blue: 0.16), lineWidth: 2.5)).frame(width: held ? 25 : 19, height: held ? 25 : 19)
+  }
+}
+
+private struct SkyKnob: View {
+  @EnvironmentObject private var desk: StageDesk
+  let which: Int
+  let name: String
+  let value: Double
+  let layout: LandLayout
+  @State private var from: Double?
+
+  var body: some View {
+    let r = CGFloat(layout.skyRadius), x = CGFloat(layout.skyX(which)), y = CGFloat(layout.skyY(value)), small = layout.width < 620
+    let said = Int(((value - 0.5) * 100).rounded())
+    ZStack(alignment: .topLeading) {
+      Color.clear.contentShape(Rectangle()).frame(width: max(68, 2.6 * r), height: max(68, 2.6 * r)).overlay { Bead(held: from != nil) }
+        .gesture(
+          DragGesture(minimumDistance: 0)
+            .onChanged { d in
+              if from == nil {
+                from = value
+                desk.leans(on: true)
+              }
+              let sky = layout.sky, v = min(1, max(0, (from ?? value) - Double(d.translation.height) / (sky.low - sky.high)))
+              set(abs(v - 0.5) < 0.025 ? 0.5 : v)
+            }
+            .onEnded { _ in
+              from = nil
+              desk.leans(on: false)
+            })
+        .position(x: x, y: y)
+      VStack(alignment: small ? .center : .leading, spacing: 0) {
+        Text(name).font(.look(small ? 14 : 16)).foregroundColor(LandColour.cream.color)
+        Text(said > 0 ? "+\(said)" : "\(said)").font(.look(from != nil ? 20 : 14, .title).monospacedDigit()).foregroundColor(RGB(0xFFD9A0).color)
+      }
+      .lineLimit(1).fixedSize()
+      .shadow(color: LandColour.night.color, radius: 2).shadow(color: LandColour.night.color, radius: 2)
+      .frame(width: 1, height: 1, alignment: small ? .top : .leading)
+      .position(x: small ? x : x + r * (which == 1 ? 1.75 : 1.1) + 8, y: small ? y + r + 2 : y)
+      .allowsHitTesting(false)
+    }
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel(name)
+    .accessibilityValue("\(said)")
+    .accessibilityAdjustableAction { d in set(min(1, max(0, value + (d == .increment ? 0.05 : -0.05)))) }
+  }
+
+  private func set(_ v: Double) { if v != value { desk.turnTrack { $0.knobs[which] = v } } }
+}
+
+// MARK: the five touches
+
+/// Where a touch can go, as a screen says it.
+struct TouchTarget: Identifiable {
+  let id: Int
+  let name: String
+  let icon: String
+
+  /// By the sound's knobs (ag_engine.h AGK_*).
+  static let all = [
+    TouchTarget(id: 0, name: "Brightness", icon: "sun.max"), TouchTarget(id: 1, name: "Ring", icon: "bell"), TouchTarget(id: 2, name: "Drive", icon: "bolt"),
+    TouchTarget(id: 3, name: "Sub", icon: "water.waves"), TouchTarget(id: 4, name: "Breath", icon: "wind"), TouchTarget(id: 5, name: "Wider", icon: "arrow.left.and.right"),
+    TouchTarget(id: 10, name: "Vibrato", icon: "waveform.path"), TouchTarget(id: 11, name: "Tremolo", icon: "waveform"), TouchTarget(id: 12, name: "Chorus", icon: "person.3"),
+    TouchTarget(id: 13, name: "Echo", icon: "dot.radiowaves.right"), TouchTarget(id: 14, name: "Room", icon: "square.inset.filled")
+  ]
+  static func of(_ knob: Int) -> TouchTarget? { all.first { $0.id == knob } }
+}
+
+private struct TouchCells: View {
+  @EnvironmentObject private var model: AtelierModel
+  @EnvironmentObject private var desk: StageDesk
+  let kit: Bool
+  let hands: [SoundPictures.Hand: SoundPictures.Answer]
+
+  /// Their places among the engine's five.
+  private static let order: [SoundPictures.Hand] = [.strike, .press, .glide, .slide, .lift]
+  static func limit(_ w: GlowWay) -> Double { w.to < 0 ? (1 + w.amount) / 2 : w.amount }
+
+  var body: some View {
+    let all = SoundPictures.Hand.of(kit: kit), ways = desk.ways(desk.front)
+    let shown = all.compactMap { h in TouchCells.order.firstIndex(of: h).map { (touch: $0, limit: TouchCells.limit(ways[$0])) } }
+    GeometryReader { geo in
+      let cells = TouchCell.row(all.count, width: Double(geo.size.width), height: Double(geo.size.height))
+      ZStack(alignment: .topLeading) {
+        TouchesHost(touches: shown)
+        ForEach(shown.indices, id: \.self) { i in
+          OneTouch(hand: all[i], touch: shown[i].touch, way: ways[shown[i].touch], cell: cells[i], does: hands[all[i]], targets: targets(shown[i].touch))
+            .id(desk.strip(desk.front)?.second ?? false)
+        }
       }
     }
   }
 
-  // MARK: what the hands do
+  /// The knobs this sound has (GS_SHAPE_HAS); a lift comes too late for what goes on only while a note is held.
+  private func targets(_ touch: Int) -> [TouchTarget] {
+    guard let engine = model.engine, let s = desk.strip(desk.front) else { return [] }
+    return TouchTarget.all.filter { t in (touch != 4 || [10, 12, 13, 14].contains(t.id)) && Int(engine.get(GS_SHAPE_HAS, s.sound | t.id << 8)) & 2 != 0 }
+  }
+}
 
-  private func list(_ kit: Bool, _ ink: Ink) -> some View { ScrollView { rows(kit, ink) }.scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize) }
+private struct OneTouch: View {
+  @EnvironmentObject private var desk: StageDesk
+  let hand: SoundPictures.Hand
+  let touch: Int
+  let way: GlowWay
+  let cell: TouchCell
+  let does: SoundPictures.Answer?
+  let targets: [TouchTarget]
+  @State private var from: Double?
 
-  private func rows(_ kit: Bool, _ ink: Ink) -> some View {
-    let punches = desk.strip(desk.front)?.sound == GlowEngine.punchIns
-    return VStack(spacing: 2) {
-      if punches {
-        Text("They make no sound of their own: each does something to all that plays while you hold it. Press harder or slide up for more of it.")
-          .font(.look(15, .medium)).foregroundColor(ink.say.color).padding(.horizontal, 10).padding(.top, 6)
-      } else { ForEach(SoundPictures.Hand.of(kit: kit), id: \.self) { h in row(h, ink) } }
-      if kit && !punches { Text("Drums answer to how hard you hit them, and to nothing else.").font(.look(15, .medium)).foregroundColor(ink.say.color).padding(.horizontal, 10).padding(.top, 6) }
+  var body: some View {
+    let cool = LandColour.cool[touch], limit = TouchCells.limit(way), y = cell.bead(limit), target = TouchTarget.of(way.to)
+    let word = target?.name ?? (touch == 2 ? "Bends" : does.map { $0.words.first.map { $0.prefix(1).uppercased() + $0.dropFirst() } ?? ($0.changes ? "Its tone" : "Little") } ?? " ")
+    let percent = Int((100 * (way.to < 0 ? 1 + way.amount : way.amount)).rounded())
+    ZStack(alignment: .topLeading) {
+      // a tap plays it, so that it is heard as well as seen
+      Button { desk.play(hand) } label: { Color.clear.contentShape(Rectangle()) }
+        .buttonStyle(.plain)
+        .accessibilityLabel(hand.name)
+        .accessibilityHint("Plays it and shows what it adds")
+      HStack(spacing: 6) {
+        TouchSign(hand: hand, colour: cool).frame(width: 34, height: 36)
+        Text(hand.name).font(.look(17, .title)).foregroundColor(LandColour.cream.color).lineLimit(1).fixedSize()
+      }
+      .padding(.leading, 8).padding(.top, 5)
+      .allowsHitTesting(false)
+      .accessibilityHidden(true)
+      Menu {
+        Button { turn(GlowWay()) } label: { Label("As the sound has it", systemImage: way.to < 0 ? "checkmark" : "music.note") }
+        ForEach(targets) { t in Button { turn(GlowWay(to: t.id, amount: 0.7)) } label: { Label(t.name, systemImage: way.to == t.id ? "checkmark" : t.icon) } }
+      } label: {
+        HStack(spacing: 4) {
+          if let t = target { Image(systemName: t.icon).font(.system(size: 13, weight: .semibold)) }
+          Text(word).font(.look(14)).lineLimit(1).minimumScaleFactor(0.75)
+          Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold))
+        }
+        .foregroundColor(cool.mix(.white, 0.35).color)
+        .frame(height: 40)
+        .contentShape(Rectangle())
+      }
+      .frame(maxWidth: cell.roomy ? cell.width - 112 : cell.width - 52, alignment: cell.roomy ? .trailing : .leading)
+      .offset(x: cell.roomy ? 102 : 46, y: cell.roomy ? 3 : 28)
+      .accessibilityLabel("\(hand.name) moves \(word)")
+      .accessibilityHint("Chooses what it moves")
+      Text("\(percent)%").font(.look(from != nil ? 19 : 13, .title).monospacedDigit()).foregroundColor((from != nil ? LandColour.cream : cool.mix(.white, 0.4)).color).lineLimit(1).fixedSize()
+        .frame(width: 1, height: 1, alignment: .trailing)
+        .position(x: cell.right - 14, y: min(cell.base - 2, max(cell.top + 4, y)))
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+      Color.clear.contentShape(Rectangle()).frame(width: 48, height: 48).overlay { Bead(held: from != nil) }
+        .gesture(
+          DragGesture(minimumDistance: 0)
+            .onChanged { d in
+              if from == nil {
+                from = limit
+                desk.play(hand)
+              }
+              set((from ?? limit) - Double(d.translation.height) / (cell.base - cell.top))
+            }
+            .onEnded { _ in from = nil })
+        .position(x: cell.right, y: y)
+        .accessibilityElement()
+        .accessibilityLabel("How much of \(hand.name.lowercased())")
+        .accessibilityValue("\(percent) percent")
+        .accessibilityAdjustableAction { d in set(limit + (d == .increment ? 0.1 : -0.1)) }
     }
+    .frame(width: cell.width, height: cell.height, alignment: .topLeading)
+    .offset(x: cell.x)
   }
 
-  private func row(_ h: SoundPictures.Hand, _ ink: Ink) -> some View {
-    let on = shown == .hand(h)
-    return Button {
-      shown = .hand(h)
-      say()
-      desk.play(h)
-    } label: {
-      HStack(spacing: 14) {
-        LightCanvas(make: { size, list in PadLight.draw(h.gesture, size: Double(min(size.width, size.height)), at: (0, 0), ink: ink, in: &list) }, room: 300)
-          .frame(width: 58, height: 58)
-        VStack(alignment: .leading, spacing: 2) {
-          Text(h.name).font(.look(17)).foregroundColor(Ink.cream.color)
-          Text(h.says(hands[h])).font(.look(15, .medium)).foregroundColor(ink.say.color).lineLimit(2).minimumScaleFactor(0.8).multilineTextAlignment(.leading)
-        }
-        Spacer(minLength: 0)
-        Image(systemName: "play.fill").font(.system(size: 14, weight: .semibold)).foregroundColor((on ? Ink.cream : ink.say.mix(ink.panel, 0.4)).color).padding(.trailing, 8)
+  private func set(_ v: Double) {
+    let u = min(1, max(0, v))
+    var w = way
+    w.amount = way.to < 0 ? (abs(u - 0.5) < 0.04 ? 0 : 2 * u - 1) : u
+    if w != way { desk.turn(touch: touch, to: w) }
+  }
+  private func turn(_ w: GlowWay) {
+    desk.turn(touch: touch, to: w)
+    desk.play(hand)
+  }
+}
+
+/// A little finger that does what the hand does.
+struct TouchSign: View {
+  let hand: SoundPictures.Hand
+  let colour: RGB
+
+  var body: some View {
+    Canvas { g, size in
+      let k = size.width / 42, x = size.width / 2, y = size.height * 0.5
+      var dx: CGFloat = 0, dy: CGFloat = 0, sag: CGFloat = 0, line = y + 15 * k
+      switch hand {
+      case .strike: dy = -6 * k
+      case .press: (sag, dy) = (6 * k, 6 * k)
+      case .glide: dx = 5 * k
+      case .slide: (dy, line) = (-4 * k, y + 22 * k)
+      case .lift: dy = -11 * k
       }
-      .padding(.horizontal, 10)
-      .frame(minHeight: 74)
-      .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(on ? ink.button.color : Color.clear))
+      var marks = Path()
+      marks.move(to: CGPoint(x: x - 17 * k, y: line))
+      marks.addQuadCurve(to: CGPoint(x: x + 17 * k, y: line), control: CGPoint(x: x, y: line + 2 * sag))
+      for s in [-1, 1] as [CGFloat] {
+        switch hand {
+        case .strike:
+          marks.move(to: CGPoint(x: x + s * 10 * k, y: line - 5 * k))
+          marks.addLine(to: CGPoint(x: x + s * 17 * k, y: line - 11 * k))
+        case .glide:
+          marks.addLines([CGPoint(x: x + s * 13 * k, y: line + 4 * k), CGPoint(x: x + s * 17 * k, y: line + 7 * k), CGPoint(x: x + s * 13 * k, y: line + 10 * k)])
+        case .slide:
+          marks.addLines([CGPoint(x: x + 13 * k, y: y + s * 7 * k), CGPoint(x: x + 16.5 * k, y: y + s * 11 * k), CGPoint(x: x + 20 * k, y: y + s * 7 * k)])
+        case .lift:
+          marks.move(to: CGPoint(x: x + s * 4.5 * k, y: line - 3 * k))
+          marks.addLine(to: CGPoint(x: x + s * 4.5 * k, y: line - 9 * k))
+        case .press: break
+        }
+      }
+      let tall = 24 * k, r = 5.5 * k, top = y + 15 * k + dy - tall
+      var finger = Path()
+      finger.move(to: CGPoint(x: x + dx - r, y: top))
+      finger.addLine(to: CGPoint(x: x + dx - r, y: top + tall - r))
+      finger.addArc(center: CGPoint(x: x + dx, y: top + tall - r), radius: r, startAngle: .degrees(180), endAngle: .degrees(0), clockwise: true)
+      finger.addLine(to: CGPoint(x: x + dx + r, y: top))
+      let pen = StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round)
+      g.fill(finger, with: .color(RGB(0x1A0D3A).mix(colour, 0.55).color))
+      g.stroke(finger, with: .color(colour.color), style: pen)
+      g.stroke(marks, with: .color(colour.color), style: pen)
+    }
+  }
+}
+
+// MARK: beside the keys
+
+/// An octave up and down, how many rows, how many octaves in one, and whether a finger plays a chord.
+private struct KeyRail: View {
+  @EnvironmentObject private var desk: StageDesk
+  let rows: Int
+  let most: Int
+  let octaves: Int
+  let low: Int
+
+  var body: some View {
+    let on = desk.dials.tracks[desk.front].chords, top = 108 - 12 * octaves * rows
+    HStack(spacing: 6) {
+      VStack(spacing: 6) {
+        sign("arrow.up.to.line", "An octave up") { desk.low = low + 12 }.disabled(low >= top)
+        sign("arrow.down.to.line", "An octave down") { desk.low = low - 12 }.disabled(low <= Keys.lowest)
+      }
+      VStack(spacing: 6) {
+        sign(rows == 1 ? "rectangle" : rows == 2 ? "rectangle.split.1x2" : "square.split.1x2.fill", "\(rows) \(rows == 1 ? "row" : "rows") of keys", word: "\(desk.keyLook.rows)") { desk.keyLook.rows = desk.keyLook.rows % KeyLook.mostRows + 1 }
+        sign("arrow.left.and.right", "\(octaves) octaves in a row", word: "\(octaves)") { desk.keyLook.octaves = octaves % most + 1 }.disabled(most < 2)
+        sign("pianokeys", on ? "A key plays a chord" : "A key plays one note", lit: on) { desk.turnTrack { $0.chords = !on } }
+      }
+    }
+    .padding(.trailing, 8)
+  }
+
+  private func sign(_ icon: String, _ says: String, word: String? = nil, lit: Bool = false, _ act: @escaping () -> Void) -> some View {
+    Button(action: act) {
+      HStack(spacing: 3) {
+        Image(systemName: icon).font(.system(size: 15, weight: .semibold))
+        if let w = word { Text(w).font(.look(15, .title).monospacedDigit()) }
+      }
+      .foregroundColor((lit ? LandColour.night : LandColour.cream).color)
+      .frame(maxWidth: .infinity, maxHeight: .infinity)
+      .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill((lit ? LandColour.warm[5] : RGB(0x2A1752)).color))
     }
     .buttonStyle(Dims())
-    .accessibilityHint("Plays it and shows what it adds")
-    .accessibilityAddTraits(on ? .isSelected : [])
-  }
-
-  // MARK: measuring
-
-  /// A knob is on its way: its picture goes with it.
-  private func follow(_ of: Of, _ i: Int) {
-    later?.cancel()
-    asked += 1                                       // (what the hands did with the knob where it was comes too late)
-    let my = about
-    var plain = of.knobs
-    plain[i] = 0.5
-    desk.pictures.follow(of.key, mine: desk.mineOn(desk.front), from: plain, to: of.knobs) { got in
-      guard my == about, let got = got else { return }
-      knob = got
-      say()
-    }
-  }
-
-  private func measure(_ of: Of, _ kit: Bool, after: Double) {
-    later?.cancel()
-    let w = DispatchWorkItem { measure(of, kit) }
-    later = w
-    DispatchQueue.main.asyncAfter(deadline: .now() + after, execute: w)
-  }
-
-  private func measure(_ of: Of, _ kit: Bool) {
-    asked += 1
-    let my = asked, mine = desk.mineOn(desk.front)
-    if case .knob(let i) = shown {
-      var plain = of.knobs
-      plain[i] = 0.5
-      desk.pictures.turned(of.key, mine: mine, from: plain, to: of.knobs) { got in
-        guard my == asked, let got = got else { return }
-        knob = got
-        say()
-      }
-      if turning >= 0 { return }
-    }
-    desk.pictures.answers(of.key, mine: mine, knobs: of.knobs, hands: SoundPictures.Hand.of(kit: kit)) { got in if my == asked { hands = got } }
+    .accessibilityLabel(says)
+    .accessibilityAddTraits(lit ? .isSelected : [])
   }
 }
 
@@ -244,14 +510,17 @@ struct SoundPage: View {
 struct SoundTitle: View {
   @EnvironmentObject private var model: AtelierModel
   @EnvironmentObject private var desk: StageDesk
+  /// Where there is little room for it: smaller, and the arrows on either side.
+  var short = false
 
   var body: some View {
     let ink = Ink.track(desk.front)
-    HStack(spacing: 4) {
+    HStack(spacing: short ? 0 : 4) {
+      if short { arrow("chevron.left", "The sound before", -1) }
       Button { desk.openSounds() } label: {
-        HStack(spacing: 12) {
-          Text(desk.names[desk.front]).font(.look(30, .title)).tracking(-0.5).foregroundColor(Ink.cream.color).lineLimit(1).minimumScaleFactor(0.6)
-          Image(systemName: "chevron.down").font(.system(size: 17, weight: .bold)).foregroundColor(ink.high.color)
+        HStack(spacing: short ? 8 : 12) {
+          Text(desk.names[desk.front]).font(.look(short ? 24 : 30, .title)).tracking(-0.5).foregroundColor(Ink.cream.color).lineLimit(1).minimumScaleFactor(0.6)
+          Image(systemName: "chevron.down").font(.system(size: short ? 14 : 17, weight: .bold)).foregroundColor(ink.high.color)
           if desk.isAway(desk.front) { ProgressView().tint(Ink.cream.color) }
         }
         .frame(minHeight: 48)
@@ -259,14 +528,16 @@ struct SoundTitle: View {
       }
       .buttonStyle(Dims())
       .accessibilityHint("Opens the sounds")
-      Spacer(minLength: 0)
-      arrow("chevron.left", "The sound before", -1)
+      if !short {
+        Spacer(minLength: 0)
+        arrow("chevron.left", "The sound before", -1)
+      }
       arrow("chevron.right", "The next sound", 1)
     }
   }
 
   private func arrow(_ icon: String, _ words: String, _ by: Int) -> some View {
-    Button { go(by) } label: { Image(systemName: icon).font(.system(size: 19, weight: .bold)).foregroundColor(Ink.cream.color).frame(width: 48, height: 48) }
+    Button { go(by) } label: { Image(systemName: icon).font(.system(size: 19, weight: .bold)).foregroundColor(Ink.cream.color).frame(width: short ? 40 : 48, height: 48) }
       .buttonStyle(Dims())
       .disabled(model.loading != nil)
       .accessibilityLabel(words)

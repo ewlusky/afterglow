@@ -62,6 +62,16 @@ void glow_hand_say(glow_lanes *GLOW_NONNULL b, int hand, const float *GLOW_NONNU
 extern const glow_engine *GLOW_NONNULL const glow_copies[];   /* copies/glow_copies.c */
 extern const int glow_copies_n;                  /* (two for each engine of one view: 2 * glow_engines()) */
 
+/* a copy by itself, as the program found it, for whoever in the layer plays one that nobody hears (glow_land.c): no queue, no
+   screens' copy, and one thread at a time. 0: every copy of the build is taken. `again`: as it was at the start once more */
+const glow_engine *GLOW_NULLABLE glow_copy_take_(int *GLOW_NONNULL which);
+void glow_copy_again_(int which);
+void glow_copy_give_(int which);
+/* a sound that no engine has into its slot (1), which stays the caller's: it frees it after the copy was given back or started
+   again. Samples may be in several copies at once; an instrument of its own (glow_sound_alone_) only in one */
+int glow_copy_slot_(const glow_engine *GLOW_NONNULL e, int slot, const glow_sound *GLOW_NONNULL s, float sr);
+int glow_sound_alone_(const glow_sound *GLOW_NONNULL s);
+
 /* for the layer's own files (glow_roli.c, touch/glow_play.c), on the screens' thread: an engine's screens' copy, the track glow_view was
    last given, and GS_BEND and GS_MPE as glow_set last had them (the engine keeps them but does not tell) */
 const glow_engine *GLOW_NONNULL glow_ui_(const glow *GLOW_NONNULL g);

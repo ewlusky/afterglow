@@ -79,20 +79,42 @@ enum Layouts {
   }
 }
 
+/// How a person wants the keys on the glass: on every page, and in every song.
+struct KeyLook: Codable, Equatable {
+  var colours = KeyColours.octave
+  var names = KeyNames.homes
+  /// How many rows stand over each other, and how many octaves are in one.
+  var rows = 2
+  var octaves = 2
+
+  static let mostRows = 3
+  /// How many octaves fit in a row so wide: no white key is narrower than a fingertip needs.
+  static func most(width: Double, rows: Int) -> Int { min(rows > 2 ? 2 : rows > 1 ? 3 : 4, max(1, Int(width / 7 / 34))) }
+
+  private static let name = "desk.keylook.v1"
+  static func kept(in store: UserDefaults) -> KeyLook? { store.data(forKey: name).flatMap { try? JSONDecoder().decode(KeyLook.self, from: $0) } }
+  func keep(in store: UserDefaults) { if let data = try? JSONEncoder().encode(self) { store.set(data, forKey: KeyLook.name) } }
+}
+
 /// The keys on the glass: from which C, and how many.
 enum Keys {
   /// A LUMI's own: two octaves.
   static let lumi = 14
   static let lowest = 24, highest = 84
 
-  static func board(low: Int, whites: Int, ink: Ink, look: NoteLook) -> KeyBoard {
+  static func board(low: Int, whites: Int, ink: Ink, look: NoteLook, as keys: KeyLook = KeyLook(colours: .player, names: .none), rows: Int = 1, chords: Bool = false) -> KeyBoard {
     var b = KeyBoard()
-    b.low = look.kit ? NoteLook.drums : low
+    b.rows = look.kit ? 1 : rows
+    b.low = look.kit ? NoteLook.drums : rows > 1 ? Keys.start(low, whites: whites, rows: rows) : low
     b.whites = look.kit ? 10 : whites
+    (b.colours, b.names, b.home, b.chords) = (keys.colours, keys.names, look.key, chords)
     b.ink = ink
     b.tiles = (b.low...max(b.low, b.high)).map { look.tile($0) }
     return b
   }
+
+  /// The C that so many rows can start from, so that they end at C8 at the latest.
+  static func start(_ low: Int, whites: Int, rows: Int) -> Int { max(lowest, min(low, 108 - 12 * (whites / 7) * rows)) }
 
   /// How many white keys fingers can play in so much width.
   static func whites(width: Double) -> Int { min(29, max(8, Int(width / 46))) }

@@ -86,6 +86,7 @@ targets:
       - path: Core/glow_packs.c
       - path: Core/glow_preset.c
       - path: Core/glow_picture.c
+      - path: Core/glow_land.c
       # TROPIC, the engine for Equator2 presets, and what puts it in a slot (EffectRackModulation.cpp has EffectRack.cpp in it)
       - path: Core/glow_tropic.c
       - path: Core/glow_store.c

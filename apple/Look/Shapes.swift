@@ -72,11 +72,13 @@ struct LightList {
 
   /// A strip of cut paper: its upper edge from one point to the next, straight down to `foot`. Strips side by side join
   /// without a seam.
-  mutating func paper(_ x0: Double, _ y0: Double, _ x1: Double, _ y1: Double, foot: Double, _ c: RGB, shade: Double) {
+  mutating func paper(_ x0: Double, _ y0: Double, _ x1: Double, _ y1: Double, foot: Double, _ c: RGB, shade: Double, alpha: Double = 1) {
     let top = min(y0, y1)
     guard x1 > x0, foot > top else { return }
+    var col = c.simd
+    col.w = Float(min(1, max(0, alpha)))
     add(LightShape(centre: SIMD2(Float((x0 + x1) / 2), Float((top + foot) / 2)), extent: SIMD2(Float((x1 - x0) / 2), Float((foot - top) / 2)),
-                   colour: c.simd, radius: Float(y0 - top), kind: LightShape.paper, line: Float(y1 - top), lift: Float(shade)))
+                   colour: col, radius: Float(y0 - top), kind: LightShape.paper, line: Float(y1 - top), lift: Float(shade)))
   }
 
   /// Light that falls off to nothing at its rim.

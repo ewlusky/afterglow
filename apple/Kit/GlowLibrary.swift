@@ -182,6 +182,16 @@ public final class GlowHand {
   }
 }
 
+extension GlowLand {
+  /// A sound of a person's own, made ready for this land alone. false: it cannot be played.
+  @discardableResult
+  public func play(_ ready: GlowReady) -> Bool {
+    guard let mine = ready.raw else { return false }
+    ready.raw = nil
+    return play(raw: mine)
+  }
+}
+
 /// A sound decoded and cut to fit a slot. `GlowEngine.put` gives it to an engine; one never given is freed with this.
 public final class GlowReady {
   public let id: String

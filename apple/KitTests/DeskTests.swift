@@ -449,7 +449,7 @@ final class DeskTests: XCTestCase {
   /// Whatever the state, there is something to read, and it has room: about 60 letters fit beside the tabs of the smallest
   /// iPad on its side.
   func testEveryPageAndPanelHasItsLine() throws {
-    let panels: [StagePanel?] = [nil, .sounds, .layouts(.left), .layouts(.right), .song, .songs, .instruments]
+    let panels: [StagePanel?] = [nil, .sounds, .layouts(.left), .layouts(.right), .song, .songs, .instruments, .settings]
     for page in StagePage.allCases {
       for panel in panels {
         for front in 0..<4 {

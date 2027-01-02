@@ -505,6 +505,9 @@ EXPORT("g_snap") float *g_snap(void)
 #ifdef AG_SNAP_ARPS                              /* (a native host shows every track's arp: its three layers' steps, track by track) */
     if (i < AG_TRACKS * AGA_LAYERS) p[6] = (float)agp_st.arp_pos[i / AGA_LAYERS][i % AGA_LAYERS];
 #endif
+#ifdef AG_SNAP_HANDS                             /* (and what the hand did to each voice: ag_engine.h v_hand) */
+    p[7] = ag_st.v_hand[i];
+#endif
   }
   for (int i = 0; i < AG_FX_SLOTS; i++) { *p++ = ag_st.fx_lvl[i]; *p++ = ag_st.fx_tail[i]; }
   for (int l = 0; l < AGA_LAYERS; l++) *p++ = (float)agp_st.arp_pos[0][l];

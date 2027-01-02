@@ -13,12 +13,20 @@ final class KeySurface: HandSurface {
   var board = KeyBoard() {
     didSet {
       guard board != oldValue else { return }
-      if board.low != oldValue.low || board.whites != oldValue.whites { releaseAll() }
-      ground = board.ink.panel
+      if board.low != oldValue.low || board.whites != oldValue.whites || board.rows != oldValue.rows { releaseAll() }
+      ground = isColoured ? RGB(0x0C0620) : board.ink.panel
       place()
+      write()
       wake()
     }
   }
+  /// The keys have their notes' own colours (KeyColours).
+  private var isColoured: Bool { board.colours != .player && !board.tiles.contains { $0.isDrum } }
+  /// The chord a finger plays, by its notes; empty: none. (Told when it changes.)
+  var onChord: (([Int]) -> Void)?
+  private var chord: Set<Int> = []
+  private var names: [Int: UILabel] = [:]
+  private var dark: Set<Int> = []
   /// The notes that sound on this track, whoever plays them, by how loud (0 ... 1). Read as it draws.
   var sounding: (() -> [Int: Double])?
 
@@ -36,13 +44,59 @@ final class KeySurface: HandSurface {
 
   override func layoutSubviews() {
     place()
+    write()
     super.layoutSubviews()
+  }
+
+  // MARK: what is written on the keys
+
+  /// The names that stand on them for good, and those of the chord that sounds.
+  private func write() {
+    let k = keys, tones = Set(chord.map { ($0 % 12 + 12) % 12 })
+    var left = names
+    if isColoured, k.width > 1, k.height > 1 {
+      for key in board.keys(width: Double(k.width), height: Double(k.height)) where key.w > 17 && key.note < 128 {
+        let n = key.note, c = n % 12 == 0, tone = tones.contains((n % 12 + 12) % 12)
+        let inside = board.tiles.indices.contains(n - board.low) && board.tiles[n - board.low].kind != .outside
+        guard tone || board.names == .homes && c || board.names == .all && (inside || !key.black) else { continue }
+        let label = left.removeValue(forKey: n) ?? names[n] ?? make(n)
+        label.text = KeySurface.names[(n % 12 + 12) % 12] + (c && !tone ? "\(n / 12 - 1)" : "")
+        label.font = UIFont(name: Letters.strong.name, size: CGFloat(min(15, max(11, key.w * 0.42)))) ?? .boldSystemFont(ofSize: 13)
+        label.frame = CGRect(x: k.minX + CGFloat(key.x), y: k.minY + CGFloat(key.y + key.h) - 27, width: CGFloat(key.w), height: 18)
+      }
+    }
+    for (n, label) in left {
+      label.removeFromSuperview()
+      names[n] = nil
+    }
+    ink(held: dark, always: true)
+  }
+  private static let names = ["C", "C♯", "D", "E♭", "E", "F", "F♯", "G", "A♭", "A", "B♭", "B"]
+  private func make(_ n: Int) -> UILabel {
+    let l = UILabel()
+    l.textAlignment = .center
+    l.adjustsFontSizeToFitWidth = true
+    l.minimumScaleFactor = 0.6
+    l.isUserInteractionEnabled = false
+    l.isAccessibilityElement = false
+    addSubview(l)
+    names[n] = l
+    return l
+  }
+  /// Dark letters on a key that is lit.
+  private func ink(held: Set<Int>, always: Bool = false) {
+    guard always || held != dark else { return }
+    dark = held
+    for (n, l) in names {
+      let c = held.contains(n) || chord.contains(n) ? RGB(0x22061A) : LandColour.cream
+      l.textColor = UIColor(red: CGFloat(c.r), green: CGFloat(c.g), blue: CGFloat(c.b), alpha: 1)
+    }
   }
 
   private func place() {
     let white = max(1, keys.width) / CGFloat(max(1, board.whites))
     semitone = white * 7 / 12
-    reach = max(1, keys.height * 0.35)
+    reach = board.rows > 1 ? max(40, CGFloat(board.row(height: Double(keys.height))) * 0.42) : max(1, keys.height * 0.35)
     stride = max(3, white * 0.09)
   }
 
@@ -72,7 +126,7 @@ final class KeySurface: HandSurface {
   override func glided(_ f: Finger) -> Double {
     let k = keys, dead = 0.35
     guard k.width > 1 else { return 0 }
-    let to = board.pitch(atX: Double(f.x - k.minX), width: Double(k.width)), from = board.pitch(atX: Double(f.x0 - k.minX), width: Double(k.width))
+    let to = board.pitch(atX: Double(f.x - k.minX), width: Double(k.width), from: f.note), from = board.pitch(atX: Double(f.x0 - k.minX), width: Double(k.width), from: f.note)
     return (to - Double(f.note)) * min(1, max(0, (abs(to - from) - dead) / (1 - dead)))
   }
 
@@ -83,6 +137,15 @@ final class KeySurface: HandSurface {
       ghosts[n] = v < 0.03 ? nil : v
     }
     let open = opened(now: now, from: corner)
+    if isColoured {
+      let now = KeyLight.chord(board, lit: live, held: held)
+      if now != chord {
+        chord = now
+        write()
+        onChord?(now.sorted())
+      }
+      ink(held: held)
+    }
     KeyLight.draw(board, width: Double(k.width), height: Double(k.height), touches: lights(now: now, from: corner), rings: open, lit: ghosts, held: held,
                   calm: UIAccessibility.isReduceMotionEnabled, at: (x: Double(k.minX), y: Double(k.minY)), in: &list)
     return fingers.isEmpty && ghosts.isEmpty && open.isEmpty

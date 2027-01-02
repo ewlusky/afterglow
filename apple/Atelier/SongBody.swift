@@ -25,6 +25,28 @@ struct SynthKnobs: Codable, Equatable {
   func keep(in store: UserDefaults) { if let data = try? JSONEncoder().encode(self) { store.set(data, forKey: SynthKnobs.name) } }
 }
 
+/// Where a sound's five touches go and how much of them it takes, by the sound (SoundPage.swift). What is not here is as the sound
+/// was made.
+struct TouchWays: Codable, Equatable {
+  private(set) var of: [String: [GlowWay]] = [:]
+  static let plain = [GlowWay](repeating: GlowWay(), count: GlowLand.touches)
+
+  subscript(_ sound: String) -> [GlowWay] { of[sound] ?? TouchWays.plain }
+  mutating func set(_ sound: String, _ touch: Int, _ way: GlowWay) {
+    var all = self[sound]
+    guard all.indices.contains(touch) else { return }
+    all[touch] = way
+    of[sound] = all.allSatisfy { $0.plain } ? nil : all
+  }
+  mutating func reset(_ sound: String) { of[sound] = nil }
+  /// (written by another version of the app, or by hand)
+  var sane: Bool { of.values.allSatisfy { $0.count == GlowLand.touches && $0.allSatisfy { $0.to >= -1 && $0.to < 20 && abs($0.amount) <= 1 } } }
+
+  private static let name = "desk.touches.v1"
+  static func kept(in store: UserDefaults) -> TouchWays? { store.data(forKey: name).flatMap { try? JSONDecoder().decode(TouchWays.self, from: $0) }.flatMap { $0.sane ? $0 : nil } }
+  func keep(in store: UserDefaults) { if let data = try? JSONEncoder().encode(self) { store.set(data, forKey: TouchWays.name) } }
+}
+
 struct SongBody: Codable, Equatable {
   var stage: GlowStage.Kept
   var dials: Dials
@@ -40,8 +62,11 @@ struct SongBody: Codable, Equatable {
   /// The wiring table as the hands left it: what waits on it, and where things lie (WiringSong.swift). (None, in a song
   /// whose table nobody saw.)
   var wiring: Wiring.Kept? = nil
+  /// (nothing, in a song from before there was this)
+  var touches = TouchWays()
 
-  init(stage: GlowStage.Kept, dials: Dials, book: ChordBook, turned: SynthKnobs = SynthKnobs(), jams: JamBook? = nil, chains: EffectChains = EffectChains(), cables: Cables = Cables(), steers: [Int] = [], wiring: Wiring.Kept? = nil) {
+  init(stage: GlowStage.Kept, dials: Dials, book: ChordBook, turned: SynthKnobs = SynthKnobs(), jams: JamBook? = nil, chains: EffectChains = EffectChains(), cables: Cables = Cables(), steers: [Int] = [], wiring: Wiring.Kept? = nil, touches: TouchWays = TouchWays()) {
+    self.touches = touches
     self.steers = steers
     self.wiring = wiring
     (self.stage, self.dials, self.book, self.turned, self.jams, self.chains, self.cables) = (stage, dials, book, turned, jams, chains, cables)
@@ -61,6 +86,7 @@ struct SongBody: Codable, Equatable {
     steers = ((try? c.decode([Int].self, forKey: .steers)) ?? []).filter { $0 >= -1 && $0 < GlowStage.tracks }
     // (a table that makes no sense is none: the song opens with the table it says itself)
     wiring = try? c.decode(Wiring.Kept.self, forKey: .wiring)
+    touches = (try? c.decode(TouchWays.self, forKey: .touches)).flatMap { $0.sane ? $0 : nil } ?? TouchWays()
   }
 
   func encode(to encoder: Encoder) throws {
@@ -75,7 +101,8 @@ struct SongBody: Codable, Equatable {
     // (a song without Steer is what it was before there was any)
     if !steers.isEmpty { try c.encode(steers, forKey: .steers) }
     try c.encodeIfPresent(wiring, forKey: .wiring)
+    if !touches.of.isEmpty { try c.encode(touches, forKey: .touches) }
   }
 
-  private enum CodingKeys: String, CodingKey { case stage, dials, book, turned, jams, chains, cables, steers, wiring }
+  private enum CodingKeys: String, CodingKey { case stage, dials, book, turned, jams, chains, cables, steers, wiring, touches }
 }

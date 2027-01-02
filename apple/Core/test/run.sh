@@ -370,6 +370,12 @@ if [ "$kind" != tsan ]; then
   every=6; [ "$kind" = plain ] && every=1
   # shellcheck disable=SC2086
   $RUN "$out/pictest" $every || fails=$((fails + 1))
+  # The land of a sound while it is played (glow_land.c): it follows an engine that plays, and says what each touch adds.
+  # shellcheck disable=SC2086
+  $CC $FLAGS -I "$core" -I "$core/include" -I "$root/app" -I "$root/ipad/core" -o "$out/landtest" \
+    "$here/landtest.c" "$core/glow_land.c" "$e"/*.o $LIBS
+  # shellcheck disable=SC2086
+  $RUN "$out/landtest" $every || fails=$((fails + 1))
 fi
 if [ "$kind" != arm64 ]; then
   if [ "$kind" != tsan ]; then
