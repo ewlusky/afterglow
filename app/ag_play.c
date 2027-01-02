@@ -777,7 +777,11 @@ void agp_block(int frames)
       if (gw_head != gw_tail) { const gw_t *l = &gw[gw_head++ & 3u]; lp_write_notes(l->track, l->slot, l->flags, l->bars, l->notes, l->n); }
     }
 #endif
+#ifdef AG_LOOP_SLOTS
+    else if (ev == PE_REC) lp_rec_for(a, b);
+#else
     else if (ev == PE_REC) lp_rec(a);
+#endif
     else if (ev == PE_UNDO) lp_undo(a);
     else if (ev == PE_CLEAR) lp_clear(a, 0);
     else if (ev == PE_CLEAR_ALL) lp_clear_all();

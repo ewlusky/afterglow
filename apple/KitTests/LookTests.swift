@@ -26,6 +26,38 @@ final class LookTests: XCTestCase {
     }
   }
 
+  // MARK: how long a loop gets
+
+  /// The lengths that go round together with the loops there are (app/ag_loops.h lp_fits has the same rule).
+  func testALoopsLength() throws {
+    for n in LoopLength.all { XCTAssertTrue(LoopLength.fits(n, first: 0), "\(n) bars for the first one") }
+    for m in 1...8 { for n in LoopLength.all { XCTAssertTrue(LoopLength.fits(n, first: m), "\(n) bars beside \(m)") } }
+    XCTAssertFalse(LoopLength.fits(3, first: 4), "3 bars never come round with 4")
+    XCTAssertTrue(LoopLength.open(0, first: 5, laid: 7))
+    XCTAssertFalse(LoopLength.open(2, first: 0, laid: 3), "its second bar has gone by")
+    XCTAssertTrue(LoopLength.open(4, first: 0, laid: 4))
+
+    var s = Snap()
+    XCTAssertEqual(LoopLength.meter(s.loops[0], s, lays: false, asked: 4), LoopLength.Meter(bars: 4))
+    s.running = true
+    s.beat = 3
+    s.bar = 2
+    s.target = 4
+    s.loops[0].state = .rec
+    XCTAssertEqual(LoopLength.meter(s.loops[0], s, lays: true, asked: 4), LoopLength.Meter(bars: 4, at: 1, part: 0.75, records: true))
+    s.target = 0
+    XCTAssertEqual(LoopLength.meter(s.loops[0], s, lays: true, asked: 0).bars, 2, "as many as were played so far")
+    s.loops[0] = Snap.Loop(state: .play, bars: 8, layers: 1, pos: 0.5)
+    XCTAssertEqual(LoopLength.meter(s.loops[0], s, lays: false, asked: 4), LoopLength.Meter(bars: 8, at: 4, part: 0))
+
+    var song = Song(defaults: [0, 1, 2, 3])
+    song.length = 8
+    XCTAssertEqual(try JSONDecoder().decode(Song.self, from: JSONEncoder().encode(song)).length, 8)
+    song.length = 5
+    song.tidy(sounds: 9, scales: 9, defaults: [0, 1, 2, 3])
+    XCTAssertEqual(song.length, 0)
+  }
+
   // MARK: a loop by ear
 
   /// Four bars laid, one note on the first beat of each: the ring shows it there, and nowhere else.
