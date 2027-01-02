@@ -139,6 +139,8 @@ struct ChordPiano: View {
   let ink: Ink
   let root: Int
   var closed = false
+  /// It stays where it is from chord to chord (ChordKeys.board): only a finger moves it.
+  var stays = false
   let name: (Int) -> String
   let tap: (Int) -> Void
   @State private var moved = 0
@@ -148,7 +150,7 @@ struct ChordPiano: View {
   var body: some View {
     GeometryReader { geo in
       let w = Double(geo.size.width) - 12, h = Double(geo.size.height) - 12
-      let board = ChordKeys.board(chord, width: w, moved: moved), one = max(1, w / Double(board.whites))
+      let board = ChordKeys.board(chord, width: w, moved: moved, stays: stays), one = max(1, w / Double(board.whites))
       ZStack(alignment: .topLeading) {
         RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Ink.ground.mix(ink.panel, 0.4).color)
         ForEach(board.keys(width: w, height: max(1, h)), id: \.note) { k in
@@ -162,7 +164,7 @@ struct ChordPiano: View {
           if let f = from {
             // (it stops at its last keys, and comes back from there at once)
             let want = f - Int(Double(g.translation.width) / one)
-            if ChordKeys.board(chord, width: w, moved: want).low != board.low { moved = want }
+            if ChordKeys.board(chord, width: w, moved: want, stays: stays).low != board.low { moved = want }
           }
         }
         .onEnded { g in

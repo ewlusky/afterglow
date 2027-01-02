@@ -1,9 +1,9 @@
 // ATELIER for the iPad – every sound for the player in front, each by its picture: a tap puts it on, and the instrument
-// itself plays it at once. Mine: the person's own packs, with a way to add more and to take one out.
+// itself plays it at once. Beside the field to find one: the way to add a pack of a person's own, whatever is on view.
+// Mine: those packs, with a way to take one out.
 // SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
 
 import SwiftUI
-import UniformTypeIdentifiers
 import GlowKit
 
 struct SoundsPanel: View {
@@ -18,7 +18,6 @@ struct SoundsPanel: View {
   @State private var kind = Kind.all
   @State private var pack = ""
   @State private var search = ""
-  @State private var adding = false
   @State private var removing: GlowPack?
   /// What the player in front had when it came there.
   @State private var before = ""
@@ -30,6 +29,10 @@ struct SoundsPanel: View {
       HStack(spacing: 8) {
         HeartButton(on: desk.finds.loved.contains(ref), name: desk.names[desk.front]) { desk.shelve { $0.love(ref) } }
         SearchField(text: $search).frame(maxWidth: 420)
+        // (always there, not only among a person's own packs: nobody found it under "Mine")
+        Button { desk.addingPack = true } label: { if module { Image(systemName: "plus") } else { Label("Add a pack", systemImage: "plus") } }
+          .buttonStyle(Chip(fill: ink.button, size: 16, wide: false, round: 22, padding: module ? 14 : 16)).fixedSize()
+          .accessibilityLabel("Add a pack")
         Spacer(minLength: 0)
         if !module { TwoPlaces(track: desk.front) }
       }
@@ -56,6 +59,8 @@ struct SoundsPanel: View {
             } else if let s = desk.strip(desk.front) {
               reader.scrollTo(s.sound, anchor: .center)
             }
+            // (it came up because a pack is being added: see below)
+            if desk.addingPack { kind = .mine }
           }
       }
       HStack(spacing: 14) {
@@ -70,7 +75,13 @@ struct SoundsPanel: View {
     .padding(.top, module ? 0 : 10)
     .padding(.bottom, module ? 0 : 14)
     .ignoresSafeArea(.keyboard, edges: .bottom)
-    .fileImporter(isPresented: $adding, allowedContentTypes: [UTType.zip], allowsMultipleSelection: true) { result in if case .success(let urls) = result { model.add(urls) } }
+    // (a pack is being added, from here or from anywhere else (StageFrame has the files): a person's own packs are on view,
+    // where it says how far that is and where its sounds will stand)
+    .onChange(of: desk.addingPack) { _, on in
+      guard on else { return }
+      kind = .mine
+      search = ""
+    }
     .confirmationDialog("Remove this pack?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible) {
       Button("Remove", role: .destructive) {
         if let p = removing { model.remove(p) }
@@ -236,17 +247,17 @@ struct SoundsPanel: View {
   private func mine(_ ink: Ink) -> some View {
     let all = packs, one = all.first { $0.id == pack }
     return VStack(alignment: .leading, spacing: 8) {
-      ScrollView(.horizontal, showsIndicators: false) {
-        HStack(spacing: 8) {
-          Button { adding = true } label: { Label("Add a pack", systemImage: "plus") }.buttonStyle(Chip(fill: ink.button, size: 14.5, wide: false, round: 22, padding: 14)).fixedSize()
-          if all.count > 1 {
+      // (the way to add one is beside the field to find a sound, on every view)
+      if all.count > 1 {
+        ScrollView(.horizontal, showsIndicators: false) {
+          HStack(spacing: 8) {
             Button { pack = "" } label: { Text("Every pack") }.buttonStyle(Chip(on: one == nil, fill: ink.button, size: 14.5, wide: false, round: 22, padding: 14)).fixedSize()
             ForEach(all) { p in
               Button { pack = p.id } label: { Text(p.name) }.buttonStyle(Chip(on: p.id == pack, fill: ink.button, size: 14.5, wide: false, round: 22, padding: 14)).fixedSize()
             }
           }
+          .padding(.horizontal, module ? 0 : 22)
         }
-        .padding(.horizontal, module ? 0 : 22)
       }
       if !model.note.isEmpty { small(model.note, ink) }
       // (what the sounds ask of this iPad, for as long as that is being found out; a block that came too late is counted

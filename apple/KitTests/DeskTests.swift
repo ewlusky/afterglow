@@ -817,6 +817,93 @@ final class DeskTests: XCTestCase {
     }
   }
 
+  /// ATELIER's piano stays where it is: the same keys from the same first one under every chord the wheel makes, turned any
+  /// way, in any width, so that a chord is learnt by where it lies.
+  func testThePianoStaysWhereItIs() {
+    var boards = Set<[Int]>(), chords = 0
+    for width in [336.0, 430, 700] {
+      for root in 0..<12 {
+        for shape in ChordShape.allCases {
+          guard let kind = shape.kind else { continue }
+          for turn in 0..<kind.notes.count {
+            let chord = ChordWheel.voiced(kind.notes, turn: turn, base: ChordWheel.note(root, from: ChordWheel.base))
+            let b = ChordKeys.board(chord, width: width, stays: true)
+            boards.insert([b.low, b.whites])
+            XCTAssertTrue(Set(chord).isSubset(of: Set(b.keys(width: width, height: 100).map { $0.note })), "\(width) \(chord)")
+            chords += 1
+          }
+        }
+      }
+    }
+    XCTAssertEqual(boards, [[ChordKeys.low, ChordKeys.stay]])
+    XCTAssertEqual(chords, 3 * 12 * 69)
+  }
+
+  /// A chord built by hand above those keys brings more of them, and the first one still stays. One whose highest note is a
+  /// black key gets the white key behind it, or it would not be there.
+  func testAChordAboveThePianoBringsMoreKeys() {
+    for (chord, whites) in [([77], 19), ([59, 62, 78], 19), ([72, 75, 80], 20), ([59, 62, 81], 20), ([48, 88], 24)] {
+      let b = ChordKeys.board(chord, width: 430, stays: true)
+      XCTAssertEqual(b.low, ChordKeys.low, "\(chord)")
+      XCTAssertEqual(b.whites, whites, "\(chord)")
+      XCTAssertTrue(Set(chord).isSubset(of: Set(b.keys(width: 430, height: 100).map { $0.note })), "\(chord)")
+      XCTAssertLessThanOrEqual(b.high, ChordKeys.high)
+    }
+  }
+
+  /// A finger still slides that piano along, by white keys, and no further than its last key.
+  func testAFingerSlidesThePianoThatStays() {
+    XCTAssertEqual(ChordKeys.board([48, 52, 55], width: 430, moved: 3, stays: true).low, 53)
+    for moved in [-30, 3, 30] {
+      let b = ChordKeys.board([48, 52, 55], width: 430, moved: moved, stays: true)
+      XCTAssertEqual(b.whites, ChordKeys.stay)
+      XCTAssertTrue(KeyBoard.isWhite(b.low))
+      XCTAssertGreaterThanOrEqual(b.low, ChordKeys.low)
+      XCTAssertLessThanOrEqual(b.high, ChordKeys.high)
+    }
+    XCTAssertEqual(ChordKeys.board([48, 52, 55], width: 430, moved: 30, stays: true).high, ChordKeys.high)
+  }
+
+  /// On keys that nothing moves, a chord that is not on them is shown whole octaves off, the nearest way, and says how many:
+  /// a mark can tell.
+  func testAChordOutOfReachIsShownOctavesOff() {
+    let board = KeyBoard(low: 48, whites: 14)   // (C3 to B4)
+    XCTAssertEqual(ChordKeys.shown([48, 52, 55], on: board), ChordKeys.Shown(notes: [48, 52, 55]))
+    XCTAssertEqual(ChordKeys.shown([60, 64, 71], on: board), ChordKeys.Shown(notes: [60, 64, 71]))
+    XCTAssertEqual(ChordKeys.shown([67, 71, 74], on: board), ChordKeys.Shown(notes: [55, 59, 62], octaves: -1))
+    XCTAssertEqual(ChordKeys.shown([36, 40, 43], on: board), ChordKeys.Shown(notes: [48, 52, 55], octaves: 1))
+    XCTAssertEqual(ChordKeys.shown([84, 88, 91], on: board), ChordKeys.Shown(notes: [60, 64, 67], octaves: -2))
+    XCTAssertEqual(ChordKeys.shown([55, 52, 48, 52], on: board), ChordKeys.Shown(notes: [48, 52, 55]))
+    XCTAssertEqual(ChordKeys.shown([], on: board), ChordKeys.Shown(notes: []))
+    // (the black key on the last white one's shoulder is not there: C sharp 4 on keys that end with C4)
+    XCTAssertEqual(ChordKeys.shown([57, 61], on: KeyBoard(low: 48, whites: 8)), ChordKeys.Shown(notes: [49, 57], octaves: 0, folded: [49]))
+    XCTAssertEqual(ChordKeys.shown([49, 61], on: KeyBoard(low: 48, whites: 8)), ChordKeys.Shown(notes: [49]))
+    // every chord of the wheel is somewhere on two octaves and a half, and whole
+    for root in 0..<12 {
+      for shape in ChordShape.allCases {
+        guard let kind = shape.kind else { continue }
+        for turn in 0..<kind.notes.count {
+          let chord = ChordWheel.voiced(kind.notes, turn: turn, base: ChordWheel.note(root, from: ChordWheel.base))
+          let s = ChordKeys.shown(chord, on: KeyBoard(low: 48, whites: 17))
+          XCTAssertEqual(s.notes, chord.map { $0 + 12 * s.octaves }, "\(chord)")
+          XCTAssertTrue(s.folded.isEmpty && abs(s.octaves) <= 1, "\(chord)")
+        }
+      }
+    }
+  }
+
+  /// A chord wider than the keys: as much of it as can be stays together, and each note beyond comes onto a key of its name
+  /// by itself, which is told too.
+  func testAChordWiderThanTheKeysIsFolded() {
+    let octave = KeyBoard(low: 48, whites: 7)   // (C3 to B3)
+    XCTAssertEqual(ChordKeys.shown([52, 55, 60], on: octave), ChordKeys.Shown(notes: [48, 52, 55], octaves: 0, folded: [48]))
+    // (as near as both are, down comes first; a note that comes onto a key the chord has anyway is no second one)
+    XCTAssertEqual(ChordKeys.shown([64, 67, 72, 76], on: octave), ChordKeys.Shown(notes: [48, 52, 55], octaves: -1, folded: [48]))
+    XCTAssertEqual(ChordKeys.shown([48, 76], on: KeyBoard(low: 48, whites: 14)), ChordKeys.Shown(notes: [48, 64], octaves: 0, folded: [64]))
+    // (keys that have no key of a note's name: it is left out)
+    XCTAssertEqual(ChordKeys.shown([60, 66], on: KeyBoard(low: 48, whites: 3)), ChordKeys.Shown(notes: [48], octaves: -1))
+  }
+
   /// A fast hand skips no string, a faster one plays harder, and only so many ring at once.
   func testAStrum() {
     XCTAssertEqual(ChordStrings.crossed(from: 1, to: 4), [2, 3, 4])
