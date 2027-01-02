@@ -5,6 +5,11 @@
 - **The effects get faces they draw themselves.** Simple Dist is the first: nine volcanoes that throw lava as high as it is loud in their
   part of the sound, and a dragon for Drive and Tone. Its `src/ink.h` is a small pencil over `agm.h` (sheets that cost no entry, flat
   pieces that leave no gap, runs of colours, a row's travel, the amber bead on what a finger can move). Every drawn effect has the same copy.
+- **Sixteen more modules draw their own faces**: Big Reverb, Chorus, Compressor, Drive Lab, Echo Machine, EQ, Filter, Flanger, Grain Delay, Noise Gate,
+  Phaser, Room Reverb, Simple Delay, Utility Gain, and the instruments Murmuration and Weft. What each shows is under "Face" in its SPEC.md.
+  Where a face needed to know more, `src/face.h` or `src/seen.h` writes it: mostly the level going in, for the EQ the light in its pipes, for
+  Murmuration the place and the way of every voice. Grain Delay no longer writes the 63 splinters of its old face. `same.py` holds each of
+  them against the commit before: the same to the last bit.
 - **`view` has 256 numbers** (`AGM_VIEW`; it had 128). A face that is drawn can show far more than a listed one could, and the first such
   faces needed the room. Nothing else changes: a module that writes 128 still works, and `picture` and `curve` may now name any of the 256.
 - **`kit/same.py` says whether a module still sounds the same to the last bit** after a change that should change nothing a player hears:
