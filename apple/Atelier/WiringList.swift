@@ -140,4 +140,6 @@ struct WiringList: Equatable {
   mutating func cancel(_ finger: Int, plan: inout WiringPlan) {
     if fingers.removeValue(forKey: finger)?.does == .table { plan.cancel(finger) }
   }
+  /// The table is another one now: no finger carries a module, and what a finger that is still down does is nothing.
+  mutating func letGo() { fingers = [:] }
 }

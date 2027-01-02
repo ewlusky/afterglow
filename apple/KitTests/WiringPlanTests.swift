@@ -1258,6 +1258,34 @@ final class WiringPlanTests: XCTestCase {
     XCTAssertFalse(p.follows(elsewhere))
     let relaid = p.again(song: elsewhere, says: says)
     XCTAssertEqual(relaid.line, WiringPlan.Line(text: WiringPlan.notKept, mood: .no), "the table laid from that one says what became of the hand's change")
+    XCTAssertEqual(shape(relaid, "Tape")?.lit, false, "and what waited waits on it still")
+    // (so does what a hand had linked of the things that waited: Tape stood in the keys' row, which no song ever had)
+    var hand = plan(body)
+    XCTAssertNotNil(hand.drop(says(echo), at: Point(x: 300, y: 300)))
+    drag(&hand, from: corner(hand, "Tape", 0), to: mid(hand, "Keys"))
+    for _ in 0..<120 { hand.pass(1.0 / 60) }
+    XCTAssertTrue(hand.changed)
+    XCTAssertEqual(shape(hand, "Tape")?.player, 1)
+    XCTAssertTrue(hand.shapes.allSatisfy { $0.lit })
+    let undone = hand.again(song: elsewhere, says: says)
+    XCTAssertEqual(undone.line, WiringPlan.Line(text: WiringPlan.notKept, mood: .no))
+    XCTAssertEqual(undone.shapes.filter { !$0.lit }.map { $0.name }, ["Tape"])
+    XCTAssertEqual(self.tag(undone, "Tape"), self.tag(hand, "Tape"), "the very one")
+    // (and a song that came to say by another way what the hand made of the table has it: Tape is the keys', where
+    // it lay)
+    func fibers(_ plan: WiringPlan) -> [String] {
+      plan.wiring.links.map { l in [l.a, l.b].compactMap { plan.wiring.things[$0]?.name }.sorted().joined(separator: " + ") + " \(l.kind)" }.sorted()
+    }
+    var met = body, writes = hand
+    XCTAssertNotNil(writes.write(into: &met))
+    XCTAssertTrue(hand.shows(met) && !hand.follows(met))
+    let laid = hand.again(song: met, says: says)
+    XCTAssertTrue(laid.shows(met) && laid.follows(met))
+    XCTAssertEqual(fibers(laid), fibers(plan(met)))
+    XCTAssertEqual(shape(laid, "Tape")?.player, 1)
+    XCTAssertTrue(laid.shapes.allSatisfy { $0.lit })
+    XCTAssertLessThan(try XCTUnwrap(lies(laid, "Tape")).far(from: try XCTUnwrap(lies(hand, "Tape"))), 1e-9)
+    XCTAssertTrue(undone.shows(elsewhere) && undone.follows(elsewhere) && !undone.changed)
     XCTAssertTrue(relaid.follows(elsewhere) && relaid.shows(elsewhere) && !relaid.follows(body))
     XCTAssertFalse(relaid.changed)
     // (what the table does not show is none of its business: a player nobody sits at)
@@ -1301,19 +1329,21 @@ final class WiringPlanTests: XCTestCase {
     sound.stage.packs[1] = knell
     XCTAssertFalse(p.shows(sound))
     XCTAssertFalse(p.follows(sound))
-    // laid again it is that song: what is still there lies where it lay, seen as it was; what waited is gone
+    // laid again it is that song: what is still there lies where it lay, seen as it was, and what waited waits still
     let before = p.shapes
     let q = p.again(song: other, says: says)
     XCTAssertTrue(q.shows(other))
     XCTAssertTrue(q.follows(other) && !q.follows(written))
-    XCTAssertEqual(q.shapes.map { $0.name }.sorted(), ["Glass", "Glue", "Keys", "Left Pad", "Out", "Own \(body.stage.sounds[0])", "Screen"].sorted())
-    XCTAssertEqual(q.line, WiringPlan.Line(text: WiringPlan.putAway), "Tape waited on the old table, and a song does not keep what waits")
-    XCTAssertEqual(plan(written).again(song: other, says: says).line, WiringPlan.Line(text: WiringPlan.rest), "a table on which nothing waited has nothing to say of it")
+    XCTAssertEqual(q.shapes.map { $0.name }.sorted(), ["Glass", "Glue", "Keys", "Left Pad", "Out", "Own \(body.stage.sounds[0])", "Screen", "Tape"].sorted())
+    XCTAssertEqual(q.shapes.filter { !$0.lit }.map { $0.name }, ["Tape"])
+    XCTAssertEqual(q.line, WiringPlan.Line(text: WiringPlan.rest), "nothing of the table was lost: there is nothing to say")
     XCTAssertFalse(q.changed)
     XCTAssertNil(q.picked)
     XCTAssertTrue(q.strands.allSatisfy { $0.does != nil && $0.lit == 1 && $0.pulse == 0 }, "at rest, with no fiber on its way")
     // (its fibers hang as they do on a table that is opened with everything where it lies)
-    let opened = WiringPlan(song: other, seats: WiringPlanTests.seats, says: says, surface: page, layout: q.layout)
+    var keeps = other
+    keeps.wiring = q.kept
+    let opened = WiringPlan(song: keeps, seats: WiringPlanTests.seats, says: says, surface: page, layout: q.layout)
     XCTAssertEqual(opened.shapes, q.shapes)
     for (a, b) in zip(opened.strands, q.strands) {
       XCTAssertEqual(a.points.count, b.points.count)
@@ -1325,7 +1355,7 @@ final class WiringPlanTests: XCTestCase {
     for s in q.shapes { XCTAssertTrue(room.holds(s.frame.corners[0]) && room.holds(s.frame.corners[3]), s.name + " is not all on the page: \(s.frame)") }
     // (where things lie on the table itself, whatever the page sees of it: the same as before for those that were there)
     func lies(_ plan: WiringPlan, _ name: String) -> Point? { plan.wiring.things.first { $0.value.name == name }.flatMap { plan.layout.things[$0.key] } }
-    for s in before where s.name != "Wide" && s.name != "Tape" {
+    for s in before where s.name != "Wide" {
       let was = try XCTUnwrap(lies(p, s.name)), now = try XCTUnwrap(lies(q, s.name))
       XCTAssertLessThan(was.far(from: now), 1e-6, s.name + " lies elsewhere")
     }
@@ -1343,12 +1373,12 @@ final class WiringPlanTests: XCTestCase {
     }
     // the same song laid again is the same table to look at
     let same = p.again(song: written, says: says)
-    XCTAssertEqual(same.shapes.map { $0.name }.sorted(), before.filter { $0.name != "Tape" }.map { $0.name }.sorted())
+    XCTAssertEqual(same.shapes.map { $0.name }.sorted(), before.map { $0.name }.sorted())
     for s in same.shapes {
       let was = try XCTUnwrap(before.first { $0.name == s.name })
       XCTAssertLessThan(was.frame.mid.far(from: s.frame.mid), 1e-6, s.name)
     }
-    // an effect from the list on the new table gets a tag that none had on the old one, though what had it waits no more
+    // an effect from the list on the new table gets a tag that none had on the old one: the one that waits has its own
     var t = q
     let new = try XCTUnwrap(t.drop(says(echo), at: Point(x: 300, y: 300)))
     let now = try XCTUnwrap(t.wiring.things[new].flatMap { Wiring.effect(of: $0.type).tag })
@@ -1363,12 +1393,328 @@ final class WiringPlanTests: XCTestCase {
     var first = plan(body).again(song: lost, says: says)
     let third = try XCTUnwrap(first.drop(says(echo), at: Point(x: 300, y: 300)))
     XCTAssertGreaterThan(try XCTUnwrap(first.wiring.things[third].flatMap { Wiring.effect(of: $0.type).tag }), wide)
+    // (nor one that was given on the old table to an effect that was put away there again)
+    var gave = plan(body)
+    let away = try XCTUnwrap(gave.drop(says(echo), at: Point(x: 300, y: 300)))
+    let given = try XCTUnwrap(gave.wiring.things[away].flatMap { Wiring.effect(of: $0.type).tag })
+    XCTAssertGreaterThan(given, wide)
+    XCTAssertTrue(gave.putAway(away))
+    var after = gave.again(song: lost, says: says)
+    let fourth = try XCTUnwrap(after.drop(says(echo), at: Point(x: 300, y: 300)))
+    XCTAssertGreaterThan(try XCTUnwrap(after.wiring.things[fourth].flatMap { Wiring.effect(of: $0.type).tag }), given)
+    // (nor one that an effect had in the row of a player nobody sits at: that row is not on the table, and the song
+    // that comes has lost it)
+    var hidden = body
+    hidden.chains.put(echo, at: 2 * EffectChains.long)
+    let high = try XCTUnwrap(hidden.chains[2 * EffectChains.long]).tag
+    XCTAssertGreaterThan(high, wide)
+    var unsat = plan(hidden)
+    XCTAssertNil(shape(unsat, "Tape"))
+    unsat = unsat.again(song: lost, says: says)
+    let fifth = try XCTUnwrap(unsat.drop(says(echo), at: Point(x: 300, y: 300)))
+    XCTAssertGreaterThan(try XCTUnwrap(unsat.wiring.things[fifth].flatMap { Wiring.effect(of: $0.type).tag }), high)
     // fingers that were on the old table have hold of nothing on the new one
     var held = p
     held.down(1, at: mid(held, "Keys"), time: 90)
     var fresh = held.again(song: other, says: says)
     XCTAssertTrue(fresh.shapes.allSatisfy { !$0.held })
     XCTAssertEqual(fresh.up(1, at: Point(x: 10, y: 10), time: 91), [])
+  }
+
+  /// A song whose table the hands were on, and the page as they left it: the table is seen from further off and Glass
+  /// lies elsewhere; Glue stands in a row for the pad, hung on the pad itself; Tape and Bell wait, with a fiber
+  /// between them. The song has all that a song says of it, and the table as it was left (`kept`).
+  private func left() throws -> (plan: WiringPlan, song: SongBody) {
+    let body = try song()
+    var p = plan(body)
+    let y = page.h - 20
+    p.down(1, at: Point(x: 400, y: y), time: 0)
+    p.down(2, at: Point(x: 600, y: y), time: 0)
+    p.moved(1, at: Point(x: 420, y: y), time: 0.1)
+    p.moved(2, at: Point(x: 580, y: y), time: 0.1)
+    p.up(1, at: Point(x: 420, y: y), time: 0.2)
+    p.up(2, at: Point(x: 580, y: y), time: 0.2)
+    for _ in 0..<60 { p.pass(1.0 / 60) }
+    XCTAssertEqual(p.zoom, 0.8, accuracy: 1e-9)
+    drag(&p, from: mid(p, "Glass"), to: Point(x: 700, y: 520))
+    for _ in 0..<240 { p.pass(1.0 / 60) }
+    for def in [says(comp), says(echo), says(knell)] { XCTAssertNotNil(p.drop(def, at: p.free(for: def.kind, in: page)), def.name) }
+    XCTAssertFalse(p.changed, "what is only dropped waits: it is in no song")
+    drag(&p, from: corner(p, "Glue", 0), to: mid(p, "Left Pad"))
+    drag(&p, from: corner(p, "Bell", 0), to: mid(p, "Tape"))
+    for _ in 0..<240 { p.pass(1.0 / 60) }
+    XCTAssertTrue(p.changed && p.idle)
+    var written = body
+    let asked = try XCTUnwrap(p.write(into: &written))
+    stand(asked.steps(from: written), in: &written)
+    XCTAssertTrue(p.shows(written) && !p.shows(body))
+    written.wiring = p.kept
+    return (p, written)
+  }
+  /// Where a thing lies on the table itself, by its name.
+  private func lies(_ plan: WiringPlan, _ name: String) -> Point? { plan.wiring.things.first { $0.value.name == name }.flatMap { plan.layout.things[$0.key] } }
+  /// The tag of an effect on the table, by its name.
+  private func tag(_ plan: WiringPlan, _ name: String) -> Int? { plan.wiring.things.values.first { $0.name == name }.flatMap { Wiring.effect(of: $0.type).tag } }
+  /// All of the table is on the page, with a little room round it.
+  private func allSeen(_ plan: WiringPlan, _ what: String = "") {
+    let room = Tabletop.Rect(x: 0, y: 0, w: page.w, h: page.h).grown(by: -20 + 1e-6)
+    for s in plan.shapes { XCTAssertTrue(room.holds(s.frame.corners[0]) && room.holds(s.frame.corners[3]), what + s.name + " is not all on the page: \(s.frame)") }
+  }
+
+  func testASongOpensWithItsTableAsTheHandsLeftIt() throws {
+    let (p, saved) = try left()
+    let kept = try XCTUnwrap(saved.wiring)
+    XCTAssertEqual(kept.table, p.wiring)
+    XCTAssertEqual(kept.lies, p.layout.things)
+    XCTAssertEqual(Set(kept.lies.keys), Set(p.wiring.order), "every thing has its place")
+    XCTAssertEqual(p.shapes.filter { !$0.lit }.map { $0.name }.sorted(), ["Bell", "Tape"])
+    // written and read, the song opens with that table: every thing with the id it had, every fiber between the two
+    // it was pulled between, and what waited
+    let back = try JSONDecoder().decode(SongBody.self, from: JSONEncoder().encode(saved))
+    XCTAssertEqual(back, saved)
+    let o = plan(back)
+    XCTAssertEqual(o.wiring, p.wiring)
+    XCTAssertEqual(o.shapes.filter { !$0.lit }.map { $0.name }.sorted(), ["Bell", "Tape"])
+    XCTAssertEqual(o.strands.filter { $0.does == .waits }.count, 1)
+    func hangs(_ plan: WiringPlan, _ a: String, _ b: String) -> Bool {
+      guard let x = shape(plan, a)?.id, let y = shape(plan, b)?.id else { return false }
+      return plan.wiring.links.contains { $0.kind == .joins && Set([$0.a, $0.b]) == Set([x, y]) }
+    }
+    let own = "Own \(back.stage.sounds[0])"
+    XCTAssertTrue(hangs(o, "Left Pad", "Glue") && !hangs(o, own, "Glue"), "the pad's row hangs on the pad, where the hand hung it")
+    // (a song that kept no table has that row on the pad's sound, and nothing that waits)
+    var bare = back
+    bare.wiring = nil
+    let song = plan(bare)
+    XCTAssertTrue(hangs(song, own, "Glue") && !hangs(song, "Left Pad", "Glue"))
+    XCTAssertEqual(song.shapes.map { $0.name }.sorted(), o.shapes.map { $0.name }.filter { $0 != "Tape" && $0 != "Bell" }.sorted())
+    XCTAssertNotEqual(lies(song, "Glass"), lies(p, "Glass"))
+    // each thing lies where it lay, and all of the table is seen, as big as the page takes: how it was seen is not kept
+    for (id, at) in p.layout.things { XCTAssertLessThan(try XCTUnwrap(o.layout.things[id]).far(from: at), 1e-9, p.wiring.things[id]?.name ?? id) }
+    XCTAssertGreaterThan(o.zoom, 0.8 + 1e-6)
+    XCTAssertLessThanOrEqual(o.zoom, 1)
+    allSeen(o)
+    // (also what lies off the page as a table is first seen: Bell far out at the right, lower than the page is high)
+    let bell = try XCTUnwrap(shape(p, "Bell")).id, out = Point(x: 1700, y: 1000)
+    var far = saved
+    far.wiring = Wiring.Kept(table: kept.table, lies: kept.lies.merging([bell: out]) { $1 })
+    let wide = plan(far)
+    XCTAssertEqual(wide.wiring, p.wiring)
+    XCTAssertLessThan(try XCTUnwrap(wide.layout.things[bell]).far(from: out), 1e-9)
+    XCTAssertLessThan(wide.zoom, 0.8)
+    allSeen(wide, "Bell far out: ")
+    // it is the song's table, at rest, with nothing to write and nothing to say
+    XCTAssertTrue(o.shows(back) && o.follows(back))
+    XCTAssertFalse(o.changed)
+    XCTAssertTrue(o.idle && o.still)
+    XCTAssertNil(o.picked)
+    XCTAssertEqual(o.line, WiringPlan.Line(text: WiringPlan.rest))
+    XCTAssertTrue(o.strands.allSatisfy { $0.does != nil && $0.lit == 1 && $0.pulse == 0 }, "at rest, with no fiber on its way")
+    // what it keeps now is what it was opened with: a song that is only opened is not another
+    XCTAssertEqual(o.kept.table, kept.table)
+    XCTAssertEqual(Set(o.kept.lies.keys), Set(kept.lies.keys))
+    for (id, at) in kept.lies { XCTAssertLessThan(try XCTUnwrap(o.kept.lies[id]).far(from: at), 1e-9) }
+    // an effect from the list gets a tag that no effect on the table has: the one that waits has the highest of them,
+    // which no effect of the song has
+    let tags = [try XCTUnwrap(tag(o, "Wide")), try XCTUnwrap(tag(o, "Glue")), try XCTUnwrap(tag(o, "Tape"))]
+    XCTAssertEqual(Set(tags).count, 3)
+    XCTAssertEqual(tags.max(), tags[2])
+    XCTAssertFalse(back.chains.of.values.contains { $0.tag == tags[2] })
+    var more = o
+    for n in 0..<3 {
+      let new = try XCTUnwrap(more.drop(says(echo), at: more.free(for: .effect, in: page)))
+      XCTAssertEqual(more.wiring.things[new].flatMap { Wiring.effect(of: $0.type).tag }, tags[2] + 1 + n)
+    }
+    XCTAssertEqual(Set(more.wiring.things.values.filter { $0.kind == .effect }.map { $0.type }).count, 6, "each effect has a word of its own")
+  }
+
+  func testWhereThingsLieIsToldWhenNothingMoves() throws {
+    // what a song keeps of where things lie is where they stay: a thing in a hand, or one that slides on after it was
+    // let go, is not there yet
+    let body = try song()
+    var p = plan(body)
+    XCTAssertTrue(p.still)
+    let from = mid(p, "Glass"), to = from + Point(x: 160, y: 60)
+    drag(&p, from: from, to: to, lift: false)
+    XCTAssertFalse(p.still, "a finger has it")
+    p.up(1, at: to, time: 11)
+    XCTAssertTrue(p.idle)
+    XCTAssertFalse(p.still, "it slides on")
+    var n = 0
+    while !p.still, n < 600 {
+      p.pass(1.0 / 60)
+      n += 1
+    }
+    XCTAssertTrue(n > 0 && n < 600, "it comes to rest: \(n)")
+    let kept = p.kept
+    for _ in 0..<60 { p.pass(1.0 / 60) }
+    XCTAssertEqual(p.kept, kept, "and stays where it is")
+    XCTAssertNotEqual(lies(p, "Glass"), lies(plan(body), "Glass"))
+    // (a finger on the empty table: nothing moves, but the hands are not off)
+    p.down(1, at: Point(x: 900, y: 650), time: 20)
+    XCTAssertFalse(p.still)
+    p.up(1, at: Point(x: 900, y: 650), time: 20.05)
+    XCTAssertTrue(p.still)
+  }
+
+  func testASongThatWasChangedSinceOpensAsItIsWithWhatWaited() throws {
+    let (p, saved) = try left()
+    func same(_ o: WiringPlan, _ names: [String], _ what: String) throws {
+      for name in names { XCTAssertLessThan(try XCTUnwrap(lies(o, name), what + name).far(from: try XCTUnwrap(lies(p, name), what + name)), 1e-9, what + name + " lies elsewhere") }
+    }
+    let all = p.shapes.map { $0.name }.sorted(), own = "Own \(saved.stage.sounds[0])"
+    // the screen plays Bell now (another page gave it that sound, or a build that knows no table): the table is the
+    // song's. Bell stands there once, where it lay while it waited, and is the screen's; Tape waits still, but by
+    // itself: the fiber between the two would make it the screen's row, and the song says no such thing
+    var bell = saved
+    bell.stage.packs[3] = knell
+    let o = plan(bell)
+    XCTAssertTrue(o.shows(bell) && o.follows(bell))
+    XCTAssertFalse(o.changed)
+    XCTAssertEqual(o.line, WiringPlan.Line(text: WiringPlan.rest))
+    XCTAssertEqual(o.shapes.map { $0.name }.sorted(), all)
+    XCTAssertEqual(shape(o, "Bell")?.player, 3)
+    XCTAssertEqual(o.shapes.filter { !$0.lit }.map { $0.name }, ["Tape"])
+    XCTAssertTrue(o.strands.allSatisfy { $0.does != nil && $0.does != .waits && $0.lit == 1 && $0.pulse == 0 })
+    XCTAssertEqual(o.strands.count, p.strands.count - 1)
+    try same(o, all, "the screen plays Bell: ")
+    allSeen(o, "the screen plays Bell: ")
+    XCTAssertTrue(o.still)
+    // (what the song says is laid as a song is: the pad's row hangs on the pad's sound)
+    let glue = try XCTUnwrap(shape(o, "Glue")).id, sound = try XCTUnwrap(shape(o, own)).id
+    XCTAssertTrue(o.wiring.links.contains { $0.kind == .joins && Set([$0.a, $0.b]) == Set([glue, sound]) })
+    // Glue was taken out of the pad's row on another page: it did not wait, so it is gone. What waited is all there,
+    // with its fiber
+    var lost = saved
+    let place = try XCTUnwrap(lost.chains.of.first { $0.value.sound == comp }?.key)
+    lost.chains.clear(place)
+    lost.cables.stay(with: lost.chains)
+    let q = plan(lost)
+    XCTAssertTrue(q.shows(lost))
+    XCTAssertEqual(q.shapes.map { $0.name }.sorted(), all.filter { $0 != "Glue" })
+    XCTAssertEqual(q.shapes.filter { !$0.lit }.map { $0.name }.sorted(), ["Bell", "Tape"])
+    XCTAssertEqual(q.strands.filter { $0.does == .waits }.count, 1)
+    try same(q, all.filter { $0 != "Glue" }, "without Glue: ")
+    allSeen(q, "without Glue: ")
+    // (an effect from the list gets a tag that neither the one that waits has nor the one that is gone had)
+    var more = q
+    let new = try XCTUnwrap(more.drop(says(echo), at: more.free(for: .effect, in: page)))
+    XCTAssertGreaterThan(try XCTUnwrap(more.wiring.things[new].flatMap { Wiring.effect(of: $0.type).tag }), max(try XCTUnwrap(tag(p, "Tape")), try XCTUnwrap(tag(p, "Glue"))))
+    // somebody sits at the third player now. The table that was kept has no instrument for it, so it is not this
+    // song's table as it stands, though it says nothing against the song: the song is laid, with the third player and
+    // the Bell it plays, which is the one that waited
+    var four = WiringPlanTests.seats
+    four[2] = Wiring.Def(kind: .instrument, type: "pad-right", name: "Right Pad")
+    let w = WiringPlan(song: saved, seats: four, says: says, surface: page)
+    XCTAssertTrue(w.shows(saved))
+    XCTAssertEqual(w.shapes.map { $0.name }.sorted(), (all + ["Right Pad"]).sorted())
+    XCTAssertEqual(shape(w, "Bell")?.player, 2)
+    XCTAssertEqual(w.shapes.filter { !$0.lit }.map { $0.name }, ["Tape"])
+    XCTAssertNotNil(lies(w, "Right Pad"))
+    allSeen(w, "four players: ")
+    // and nobody sits at the keys: they are not on the table, nor is their row; what waited is
+    var two = WiringPlanTests.seats
+    two[1] = nil
+    let v = WiringPlan(song: saved, seats: two, says: says, surface: page)
+    XCTAssertTrue(v.shows(saved))
+    XCTAssertEqual(v.shapes.map { $0.name }.sorted(), all.filter { $0 != "Keys" && $0 != "Wide" })
+    XCTAssertEqual(v.shapes.filter { !$0.lit }.map { $0.name }.sorted(), ["Bell", "Tape"])
+    XCTAssertEqual(v.strands.filter { $0.does == .waits }.count, 1)
+    // a table that was kept with another song altogether: nothing of what that song said comes, only what waited
+    let engine = try XCTUnwrap(GlowEngine())
+    var kept = GlowStage(engine: engine, keep: nil).kept
+    kept.packs = ["", "", "", ""]
+    kept.sounds = [3, 9, 12, 20]
+    kept.seconds = nil
+    var plain = SongBody(stage: kept, dials: Dials(reading: engine), book: ChordBook())
+    plain.wiring = saved.wiring
+    let u = plan(plain)
+    XCTAssertTrue(u.shows(plain))
+    XCTAssertEqual(u.shapes.map { $0.name }.sorted(), ["Bell", "Keys", "Left Pad", "Out", "Own 20", "Own 3", "Own 9", "Screen", "Tape"])
+    XCTAssertEqual(u.shapes.filter { !$0.lit }.map { $0.name }.sorted(), ["Bell", "Tape"])
+    try same(u, ["Bell", "Keys", "Left Pad", "Out", "Screen", "Tape"], "another song: ")
+  }
+
+  /// A table is kept with each thing's name, its family and what its module gives as they were then. A module that
+  /// was renamed since, taken off this iPad or given another family is what the app says it is now.
+  func testAThingIsWhatTheAppSaysItIsNowWhateverTheKeptTableCalledIt() throws {
+    let (p, saved) = try left()
+    func opened(_ seats: [Wiring.Def?] = WiringPlanTests.seats, _ now: @escaping (Wiring.Def) -> Wiring.Def) -> WiringPlan {
+      WiringPlan(song: saved, seats: seats, says: { now(self.says($0)) }, surface: page)
+    }
+    func thing(_ plan: WiringPlan, _ name: String) -> Wiring.Thing? { plan.wiring.things.values.first { $0.name == name } }
+    /// The song's table, laid as a song is with what waited: all there under these names, each where it lay.
+    func laid(_ o: WiringPlan, _ names: [String: String], _ what: String) throws {
+      XCTAssertNotEqual(o.wiring, p.wiring, what + "it is the table as it was kept")
+      XCTAssertTrue(o.shows(saved) && o.follows(saved), what + "it is not the song's")
+      XCTAssertFalse(o.changed, what)
+      XCTAssertEqual(o.shapes.map { $0.name }.sorted(), p.shapes.map { names[$0.name] ?? $0.name }.sorted(), what)
+      XCTAssertEqual(o.shapes.filter { !$0.lit }.map { $0.name }.sorted(), ["Bell", "Tape"].map { names[$0] ?? $0 }.sorted(), what + "what waited")
+      XCTAssertEqual(o.strands.filter { $0.does == .waits }.count, 1, what + "the fiber between the two that waited")
+      for s in p.shapes {
+        let name = names[s.name] ?? s.name
+        XCTAssertLessThan(try XCTUnwrap(lies(o, name), what + name).far(from: try XCTUnwrap(lies(p, s.name))), 1e-9, what + name + " lies elsewhere")
+      }
+      allSeen(o, what)
+    }
+    // (with nothing said otherwise it is the table as it was left)
+    XCTAssertEqual(opened { $0 }.wiring, p.wiring)
+    // the sound Glass is called Crystal now
+    let renamed = opened { $0.type == self.prism ? Wiring.Def(kind: $0.kind, type: $0.type, name: "Crystal", gives: $0.gives, family: $0.family) : $0 }
+    try laid(renamed, ["Glass": "Crystal"], "a sound with another name: ")
+    XCTAssertNil(thing(renamed, "Glass"))
+    // a name that only begins as the kept one does is another name
+    let shorter = opened { $0.type == self.prism ? Wiring.Def(kind: $0.kind, type: $0.type, name: "Glas", gives: $0.gives, family: $0.family) : $0 }
+    try laid(shorter, ["Glass": "Glas"], "a shorter name: ")
+    // the effect that waits stands elsewhere in a row now, and the sound that waits gives something
+    let moved = opened { Wiring.module(of: $0.type) == "atelier.eff.model-delay" ? Wiring.Def(kind: $0.kind, type: $0.type, name: $0.name, gives: $0.gives, family: "space") : $0 }
+    try laid(moved, [:], "another family: ")
+    XCTAssertEqual(thing(moved, "Tape")?.family, "space")
+    XCTAssertEqual(thing(p, "Tape")?.family, "echo")
+    let gives = opened { $0.type == self.knell ? Wiring.Def(kind: $0.kind, type: $0.type, name: $0.name, gives: ["hits"], family: $0.family) : $0 }
+    try laid(gives, [:], "a sound that gives something now: ")
+    XCTAssertEqual(thing(gives, "Bell")?.gives, ["hits"])
+    XCTAssertEqual(thing(p, "Bell")?.gives, [])
+    // and a seat that is called otherwise
+    var seats = WiringPlanTests.seats
+    seats[1] = Wiring.Def(kind: .instrument, type: "keys", name: "Piano")
+    let piano = opened(seats) { $0 }
+    try laid(piano, ["Keys": "Piano"], "a seat with another name: ")
+    XCTAssertNil(thing(piano, "Keys"))
+
+    // the second of a name keeps its number, also when the first is put away: the app still calls its word so
+    var twice = p
+    let second = try XCTUnwrap(twice.drop(says(echo), at: twice.free(for: .effect, in: page)))
+    XCTAssertEqual(twice.wiring.things[second]?.name, "Tape 2")
+    XCTAssertTrue(twice.putAway(try XCTUnwrap(thing(twice, "Tape")).id))
+    for _ in 0..<240 { twice.pass(1.0 / 60) }
+    XCTAssertNil(thing(twice, "Tape"))
+    var numbered = saved
+    numbered.wiring = twice.kept
+    let o = plan(numbered)
+    XCTAssertEqual(o.wiring, twice.wiring, "the table as it was left")
+    XCTAssertNotNil(thing(o, "Tape 2"))
+    // (called Echo now, it is Echo: the only one of that name on the table)
+    let echoes = WiringPlan(song: numbered, seats: WiringPlanTests.seats, says: { word in
+      let d = self.says(word)
+      return Wiring.module(of: word) == "atelier.eff.model-delay" ? Wiring.Def(kind: d.kind, type: d.type, name: "Echo", gives: d.gives, family: d.family) : d
+    }, surface: page)
+    XCTAssertNotEqual(echoes.wiring, twice.wiring)
+    XCTAssertNil(thing(echoes, "Tape 2"))
+    XCTAssertEqual(echoes.shapes.filter { !$0.lit }.map { $0.name }.sorted(), ["Bell", "Echo"])
+    XCTAssertLessThan(try XCTUnwrap(lies(echoes, "Echo")).far(from: try XCTUnwrap(lies(twice, "Tape 2"))), 1e-9)
+    // a name with a number that no second of a name gets is not the app's name with a number: it is another name
+    var odd = plan(try song())
+    let one = try XCTUnwrap(odd.drop(Wiring.Def(kind: .effect, type: echo, name: "Tape 1", family: "echo"), at: odd.free(for: .effect, in: page)))
+    XCTAssertEqual(odd.wiring.things[one]?.name, "Tape 1")
+    for _ in 0..<240 { odd.pass(1.0 / 60) }
+    var first = try song()
+    first.wiring = odd.kept
+    let q = plan(first)
+    XCTAssertNotEqual(q.wiring, odd.wiring)
+    XCTAssertNil(thing(q, "Tape 1"))
+    XCTAssertEqual(q.shapes.filter { !$0.lit }.map { $0.name }, ["Tape"])
+    XCTAssertLessThan(try XCTUnwrap(lies(q, "Tape")).far(from: try XCTUnwrap(lies(odd, "Tape 1"))), 1e-9)
   }
 
   func testWhatSteeredAnEffectGoesWithItOutOfTheSong() throws {
@@ -1518,8 +1864,10 @@ final class WiringPlanTests: XCTestCase {
       let moves = p.strands.filter { $0.does == .steers || $0.does == .gives }.count
       func spot(_ c: inout Chance) -> Point { Point(x: 30 + c.unit() * (page.w - 60), y: 30 + c.unit() * (page.h - 60)) }
       func rest(_ p: inout WiringPlan, _ seconds: Double) { for _ in 0..<Int(seconds * 60) { p.pass(1.0 / 60) } }
+      /// (what waits on a table, by its words)
+      func waits(_ plan: WiringPlan) -> [String] { plan.shapes.filter { !$0.lit }.compactMap { plan.wiring.things[$0.id]?.type }.sorted() }
       for step in 0..<40 {
-        let shapes = p.shapes, what = "seed \(seed), step \(step)"
+        let shapes = p.shapes, what = "seed \(seed), step \(step)", before = p
         guard let from = shapes.isEmpty ? nil : shapes[chance.next(shapes.count)], let to = shapes.isEmpty ? nil : shapes[chance.next(shapes.count)] else { return XCTFail(what) }
         time += 1
         switch chance.next(12) {
@@ -1570,6 +1918,12 @@ final class WiringPlanTests: XCTestCase {
         XCTAssertFalse(p.line.text.isEmpty, what)
         XCTAssertTrue(p.shapes.allSatisfy { $0.frame.x.isFinite && $0.frame.y.isFinite && !$0.held }, what)
         XCTAssertTrue(p.strands.allSatisfy { s in s.points.allSatisfy { $0.x.isFinite && $0.y.isFinite } }, what)
+        // laid again of the song as it still is (something else changed it, say): whatever the hands did since the
+        // song last had the table, it is that song's, and all that the song never had waits on it
+        let undone = p.again(song: body, says: says), had = before.wiring.sounding()
+        XCTAssertTrue(undone.shows(body) && undone.follows(body) && !undone.changed, what + ": laid again of the song as it was, it is another")
+        XCTAssertEqual(waits(undone), p.wiring.order.filter { !had.contains($0) }.compactMap { p.wiring.things[$0]?.type }.sorted(), what + ": what the song never had")
+        XCTAssertEqual(undone.line.text, p.changed ? WiringPlan.notKept : WiringPlan.rest, what)
         // the song and the stage
         let was = p.changed
         var next = body
@@ -1584,7 +1938,22 @@ final class WiringPlanTests: XCTestCase {
         XCTAssertTrue(p.shows(next), what + ": the table does not show the song it was written into")
         if step % 8 == 7 {
           XCTAssertTrue(plan(next).shows(next), what + ": the song does not open as a table that shows it")
-          XCTAssertTrue(p.again(song: next, says: says).shows(next), what + ": laid again it is another")
+          // with its table it opens as the hands left it, and what waited comes with a song that was changed since
+          // and on to a table that is laid again: always as the song says
+          var keeps = next, bare = next
+          keeps.wiring = p.kept
+          XCTAssertEqual(plan(keeps).wiring, p.wiring, what + ": the song does not open with its table as it was left")
+          bare.chains = EffectChains()
+          bare.cables = Cables()
+          for (song, which) in [(next, "the same song"), (bare, "a song without its effects")] {
+            var kept = song
+            kept.wiring = p.kept
+            for (table, how) in [(p.again(song: song, says: says), "laid again"), (plan(kept), "opened")] {
+              XCTAssertTrue(table.shows(song) && table.follows(song) && !table.changed, what + ", " + which + " " + how + ": it is another")
+              XCTAssertEqual(waits(table), waits(p), what + ", " + which + " " + how + ": what waited")
+              XCTAssertEqual(Set(table.wiring.things.values.map { $0.type }).count, table.wiring.order.count, what + ", " + which + " " + how + ": two things of one word")
+            }
+          }
         }
         XCTAssertEqual(sounds(next), Wiring.Song(next, seats: WiringPlanTests.seats.map { $0?.type }).players.indices.map { i in p.wiring.toSong(seats: WiringPlanTests.seats.compactMap { $0?.type }).players[i].sounds }, what)
         body = next

@@ -31,6 +31,8 @@ final class WiringLifeTests: XCTestCase {
     var rows: [EffectChains] = []
     var strung: [Cables] = []
     var asked: [[Step]] = []
+    /// What it was told the song keeps of the table, each time. (It keeps that whatever else it does or does not.)
+    var tables: [Wiring.Kept] = []
     var does = true
 
     func ownName(_ sound: Int) -> String? { "Own \(sound)" }
@@ -41,6 +43,10 @@ final class WiringLifeTests: XCTestCase {
         song?.chains = rows
         song?.cables = strung
       }
+    }
+    func stand(_ kept: Wiring.Kept) {
+      tables.append(kept)
+      song?.wiring = kept
     }
     func stand(_ steps: [Step]) {
       asked.append(steps)
@@ -122,6 +128,12 @@ final class WiringLifeTests: XCTestCase {
     return SongBody(stage: kept, dials: Dials(reading: engine), book: ChordBook())
   }
   private func sounds(_ body: SongBody?) -> [[String]] { body.map { Wiring.Song($0, seats: WiringLife.seats.map { $0?.type }).players.map { $0.sounds } } ?? [] }
+  /// A song but for what it keeps of the table: all that a song says.
+  private func says(_ body: SongBody?) -> SongBody? {
+    var song = body
+    song?.wiring = nil
+    return song
+  }
 
   func testTheTableIsLaidWhenTheStageIsThere() throws {
     XCTAssertGreaterThan(WiringLifeTests.modules.count, 20, "the modules were not found")
@@ -163,7 +175,7 @@ final class WiringLifeTests: XCTestCase {
     XCTAssertEqual(p.putOff - before, 10)
     XCTAssertEqual(p.desk.lines, [])
     XCTAssertTrue(p.desk.asked.isEmpty && p.desk.rows.isEmpty && p.desk.strung.isEmpty)
-    XCTAssertEqual(p.desk.song, body)
+    XCTAssertEqual(says(p.desk.song), body)
   }
 
   func testWhatTheHandLinksIsToldBetweenTwoPicturesAndOnce() throws {
@@ -184,7 +196,7 @@ final class WiringLifeTests: XCTestCase {
     XCTAssertEqual(p.desk.lines, [line.text], "what it has already is not said again")
     // nothing is written while the hand has it
     XCTAssertTrue(p.desk.asked.isEmpty && p.desk.rows.isEmpty)
-    XCTAssertEqual(p.desk.song, body)
+    XCTAssertEqual(says(p.desk.song), body)
     // the hand lets go on the sound: after the next picture the stage is asked for it, in steps
     p.life.up(1, at: p.mid("Own 9"), time: p.now)
     XCTAssertTrue(p.desk.asked.isEmpty, "not from inside the touch either")
@@ -222,7 +234,7 @@ final class WiringLifeTests: XCTestCase {
     XCTAssertFalse(try XCTUnwrap(p.life.plan).idle)
     p.pictures(120)
     XCTAssertTrue(p.desk.asked.isEmpty && p.desk.rows.isEmpty, "the song waits until the hands are off")
-    XCTAssertEqual(p.desk.song, body)
+    XCTAssertEqual(says(p.desk.song), body)
     // the finger goes: after the next picture the stage is asked
     p.life.up(2, at: p.mid("Fourth"), time: p.now)
     p.pictures(1)
@@ -249,7 +261,7 @@ final class WiringLifeTests: XCTestCase {
     p.life.up(2, at: p.mid("Fourth"), time: p.now)
     p.pictures(1)
     XCTAssertTrue(p.desk.asked.isEmpty && p.desk.rows.isEmpty, "\(p.desk.asked)")
-    XCTAssertEqual(p.desk.song, other)
+    XCTAssertEqual(says(p.desk.song), other)
     XCTAssertNotNil(p.shape("Own 31"))
     XCTAssertNil(p.shape("Own 12"))
     XCTAssertEqual(try XCTUnwrap(p.life.plan).strands.count, 4, "the fiber is gone with the table it was on")
@@ -277,7 +289,7 @@ final class WiringLifeTests: XCTestCase {
     XCTAssertTrue(try XCTUnwrap(q.life.plan).changed, "it was pulled out: \(q.life.plan?.line.text ?? "")")
     q.pictures(1)
     XCTAssertTrue(q.desk.asked.isEmpty)
-    XCTAssertEqual(q.desk.song, third)
+    XCTAssertEqual(says(q.desk.song), says(third))
     XCTAssertNotNil(q.shape("Own 40"))
     XCTAssertEqual(q.desk.shown, WiringPlan.notKept)
     XCTAssertEqual(try XCTUnwrap(q.life.plan).strands.count, 5, "the fiber is there as the song has it")
@@ -301,7 +313,7 @@ final class WiringLifeTests: XCTestCase {
     XCTAssertNotNil(p.shape(effect.name), effect.name)
     XCTAssertNil(p.shape("Own 9"))
     XCTAssertTrue(p.desk.asked.isEmpty && p.desk.rows.isEmpty)
-    XCTAssertEqual(p.desk.song, other)
+    XCTAssertEqual(says(p.desk.song), other)
     XCTAssertEqual(try XCTUnwrap(p.shape("Left pad")).frame, lay, "what is still there lies where it lay")
     // a module that is tapped in the list waits on the table, in no song: it stays there while the song is the same
     let row = try XCTUnwrap(p.life.list.rows.first { $0.isEffect })
@@ -310,19 +322,26 @@ final class WiringLifeTests: XCTestCase {
     XCTAssertNotNil(p.shape(row.name), "it is on the table at once")
     p.pictures(300)
     XCTAssertNotNil(p.shape(row.name), "and is not swept off by a table laid again for nothing")
-    XCTAssertEqual(p.desk.song, other)
+    XCTAssertEqual(says(p.desk.song), other)
     XCTAssertTrue(p.desk.asked.allSatisfy { $0.isEmpty }, "the stage is asked for nothing")
     XCTAssertTrue(p.desk.rows.allSatisfy { $0 == other.chains })
-    // the song is another again: a song does not keep what waits yet, so it goes, and the line says that it did
+    // the song is another again: what waits on the table waits on the one that is laid of it, where it lay, and
+    // there is nothing to say
+    let lay2 = try XCTUnwrap(p.shape(row.name)).frame, told = p.desk.tables.count
     var third = other
     third.stage.sounds[0] = 44
     p.desk.song = third
     p.pictures(WiringLife.looks + 1)
     XCTAssertNotNil(p.shape("Own 44"))
-    XCTAssertNil(p.shape(row.name))
-    XCTAssertEqual(p.desk.shown, WiringPlan.putAway)
+    // (the desk is told that table, the song's: never the one that was laid of the song before)
+    XCTAssertGreaterThan(p.desk.tables.count, told)
+    XCTAssertTrue(p.desk.tables.dropFirst(told).allSatisfy { kept in kept.table.things.values.contains { $0.name == "Own 44" } })
+    XCTAssertEqual(p.desk.song?.wiring, p.life.plan?.kept)
+    XCTAssertEqual(p.shape(row.name)?.lit, false)
+    XCTAssertEqual(p.shape(row.name)?.frame.mid.far(from: lay2.mid) ?? 1, 0, accuracy: 1e-6)
+    XCTAssertEqual(p.desk.shown, "")
     XCTAssertEqual(try XCTUnwrap(p.life.plan).line.mood, .plain)
-    // and a table on which nothing waited says nothing when it is laid again
+    // (and once more, after a hand was on the table)
     var fourth = third
     fourth.stage.sounds[0] = 45
     p.life.down(1, at: p.corner("Keys", 2), time: p.now)
@@ -338,15 +357,189 @@ final class WiringLifeTests: XCTestCase {
     p.life.down(1, at: plays.frame.mid, time: p.now)
     p.life.up(1, at: plays.frame.mid, time: p.now + 0.05)
     p.pictures(2)
-    let waits = try XCTUnwrap(p.life.plan?.shapes.first { !$0.lit }, "what was tapped in the list waits on the table")
-    XCTAssertEqual(waits.kind, .sound)
+    let waiting = try XCTUnwrap(p.life.plan?.shapes.filter { !$0.lit })
+    XCTAssertEqual(waiting.map { $0.kind.rawValue }.sorted(), ["effect", "sound"], "what was tapped in the list waits on the table")
+    XCTAssertTrue(waiting.contains { $0.name == row.name })
     var fifth = fourth
     fifth.stage.sounds[0] = 46
     p.desk.song = fifth
     p.pictures(WiringLife.looks + 1)
     XCTAssertNotNil(p.shape("Own 46"))
-    XCTAssertNil(p.life.plan?.shapes.first { !$0.lit })
-    XCTAssertEqual(p.desk.shown, WiringPlan.putAway)
+    XCTAssertEqual(p.life.plan?.shapes.filter { !$0.lit }.map { $0.name }.sorted(), waiting.map { $0.name }.sorted())
+    XCTAssertEqual(p.desk.shown, "")
+    XCTAssertTrue(p.desk.asked.allSatisfy { $0.isEmpty }, "and the stage was asked for nothing in all that")
+  }
+
+  func testTheDeskIsToldWhatTheSongKeepsOfTheTable() throws {
+    let body = try song(), p = Page(body)
+    XCTAssertNil(body.wiring)
+    // the table is laid: when the song is first looked at, the desk is told what the song keeps of it, once
+    p.pictures(WiringLife.looks + 1)
+    var plan = try XCTUnwrap(p.life.plan)
+    XCTAssertEqual(p.desk.tables, [plan.kept])
+    XCTAssertEqual(p.desk.song?.wiring, plan.kept)
+    XCTAssertEqual(Set(plan.kept.lies.keys), Set(plan.wiring.order))
+    p.pictures(200)
+    XCTAssertEqual(p.desk.tables.count, 1, "and not again while nothing is another")
+    XCTAssertTrue(p.desk.asked.isEmpty && p.desk.rows.isEmpty, "a song says nothing else for having been looked at")
+    XCTAssertEqual(says(p.desk.song), body)
+    // a thing is carried elsewhere: nothing is told while the finger has it, nor while it slides on; once it lies
+    // still, once
+    let id = try XCTUnwrap(p.shape("Own 9")).id, from = p.mid("Own 9"), to = from + Point(x: 140, y: 90)
+    p.drag(from: from, to: to, lift: false)
+    XCTAssertEqual(p.desk.tables.count, 1, "a finger has it")
+    p.life.up(1, at: to, time: p.now)
+    var n = 0
+    while n < 600 {
+      p.pictures(1)
+      n += 1
+      if p.life.plan?.still ?? true { break }
+      XCTAssertEqual(p.desk.tables.count, 1, "it slides on")
+    }
+    XCTAssertTrue(n > 1 && n < 600, "it slid on and came to rest: \(n)")
+    p.pictures(WiringLife.looks)
+    plan = try XCTUnwrap(p.life.plan)
+    guard p.desk.tables.count == 2 else { return XCTFail("the desk was told \(p.desk.tables.count) times") }
+    XCTAssertEqual(p.desk.song?.wiring, plan.kept)
+    XCTAssertEqual(p.desk.tables[0].table, p.desk.tables[1].table, "the table is the same one")
+    XCTAssertGreaterThan(try XCTUnwrap(p.desk.tables[1].lies[id]).far(from: try XCTUnwrap(p.desk.tables[0].lies[id])), 100)
+    p.pictures(200)
+    XCTAssertEqual(p.desk.tables.count, 2)
+    // a module is tapped in the list: it waits on the table, and the song keeps that
+    let row = try XCTUnwrap(p.life.list.rows.first { $0.isEffect })
+    p.life.down(1, at: row.frame.mid, time: p.now)
+    p.life.up(1, at: row.frame.mid, time: p.now + 0.05)
+    p.pictures(WiringLife.looks * 4)
+    let waits = try XCTUnwrap(p.shape(row.name))
+    XCTAssertEqual(waits.lit, false)
+    XCTAssertEqual(p.desk.song?.wiring?.table.things[waits.id]?.name, row.name)
+    XCTAssertNotNil(p.desk.song?.wiring?.lies[waits.id])
+    XCTAssertEqual(p.desk.song?.wiring, p.life.plan?.kept)
+    XCTAssertTrue(p.desk.asked.isEmpty && p.desk.rows.isEmpty, "what waits is nothing a song says")
+    XCTAssertEqual(says(p.desk.song), body)
+    let told = p.desk.tables.count
+    p.pictures(200)
+    XCTAssertEqual(p.desk.tables.count, told)
+    // the app is started again with that song: the table is as the hands left it, and the desk is asked for nothing
+    let next = Page(p.desk.song)
+    next.pictures(WiringLife.looks * 2)
+    XCTAssertEqual(next.life.plan?.wiring, p.life.plan?.wiring)
+    XCTAssertEqual(next.shape(row.name)?.lit, false)
+    let lies = try XCTUnwrap(p.life.plan).layout.things, now = try XCTUnwrap(next.life.plan).layout.things
+    XCTAssertEqual(Set(lies.keys), Set(now.keys))
+    for (id, at) in lies { XCTAssertLessThan(try XCTUnwrap(now[id]).far(from: at), 1e-9, id) }
+    next.pictures(200)
+    XCTAssertTrue(next.desk.asked.isEmpty && next.desk.rows.isEmpty)
+    XCTAssertLessThanOrEqual(next.desk.tables.count, 1, "at most once, for a place that is a hair off")
+    XCTAssertEqual(says(next.desk.song), body)
+  }
+
+  func testThePageThatLeavesTellsTheDeskWhereThingsLie() throws {
+    let body = try song(), q = Page(body)
+    q.pictures(WiringLife.looks + 1)
+    XCTAssertEqual(q.desk.tables.count, 1)
+    // a thing is moved, and before the song is looked at again the page is gone from the screen (another tab, the app
+    // is put away): the desk has the table as it is now
+    q.drag(from: q.mid("Own 12"), to: q.mid("Own 12") + Point(x: 60, y: 120))
+    q.pictures(3)
+    XCTAssertEqual(q.desk.tables.count, 1)
+    XCTAssertEqual(q.life.plan?.still, false)
+    q.life.rest(q.desk)
+    XCTAssertEqual(q.desk.tables.count, 2)
+    XCTAssertEqual(q.desk.song?.wiring, q.life.plan?.kept)
+    q.life.rest(q.desk)
+    XCTAssertEqual(q.desk.tables.count, 2, "what it has is not told again")
+    // (not while a finger is on the table)
+    q.pictures(120)
+    let told = q.desk.tables.count
+    q.drag(from: q.mid("Own 20"), to: q.mid("Own 20") + Point(x: 80, y: 40), lift: false)
+    XCTAssertNotEqual(q.life.plan?.kept, q.desk.song?.wiring, "the thing in the hand lies elsewhere by now")
+    q.life.rest(q.desk)
+    XCTAssertEqual(q.desk.tables.count, told)
+    q.life.cancel(1)
+    // (nor a table that is not the song's any more: something else changed the song, and the page left before the
+    // song was looked at again. Back on the screen, the song is laid, and the desk has that table)
+    q.pictures(120)
+    q.drag(from: q.mid("Own 20"), to: q.mid("Own 20") + Point(x: -50, y: 30))
+    q.pictures(3)
+    XCTAssertEqual(q.life.plan?.still, false)
+    let sofar = q.desk.tables.count
+    XCTAssertNotEqual(q.life.plan?.kept, q.desk.song?.wiring)
+    q.desk.song?.stage.sounds[2] = 33
+    q.life.rest(q.desk)
+    XCTAssertEqual(q.desk.tables.count, sofar)
+    q.pictures(WiringLife.looks * 6)
+    XCTAssertNotNil(q.shape("Own 33"))
+    XCTAssertEqual(q.desk.song?.wiring, q.life.plan?.kept)
+    XCTAssertTrue(q.desk.asked.isEmpty && q.desk.rows.isEmpty)
+    // (nor a table that says what no song has yet: that is written first, when the page is back)
+    q.pictures(120)
+    let before = q.desk.tables.count
+    q.drag(from: q.corner("Left pad", 3), to: q.mid("Own 9"), andBetween: false)
+    XCTAssertTrue(try XCTUnwrap(q.life.plan).changed)
+    q.life.rest(q.desk)
+    XCTAssertEqual(q.desk.tables.count, before)
+    XCTAssertTrue(q.desk.asked.isEmpty)
+    q.pictures(WiringLife.looks * 6)
+    XCTAssertEqual(q.desk.asked, [[.second(0, "own/9")]])
+    XCTAssertEqual(q.desk.song?.wiring, q.life.plan?.kept)
+    // a page that was never drawn has nothing to tell
+    let never = Page(body)
+    never.life.rest(never.desk)
+    never.life.rest()
+    XCTAssertTrue(never.desk.tables.isEmpty)
+  }
+
+  func testAnotherSongIsLaidAsItsOwnTable() throws {
+    let body = try song(), p = Page(body)
+    p.pictures(2)
+    // a module waits on this song's table, and the keys' sound lies elsewhere
+    let row = try XCTUnwrap(p.life.list.rows.first { $0.isEffect })
+    p.life.down(1, at: row.frame.mid, time: p.now)
+    p.life.up(1, at: row.frame.mid, time: p.now + 0.05)
+    p.drag(from: p.mid("Own 9"), to: p.mid("Own 9") + Point(x: 100, y: 150))
+    p.pictures(WiringLife.looks * 6)
+    let first = try XCTUnwrap(p.desk.song), left = try XCTUnwrap(p.life.plan)
+    XCTAssertEqual(first.wiring, left.kept)
+    XCTAssertNotNil(first.wiring?.table.things.values.first { $0.name == row.name })
+    // another song is opened: the desk has it, and tells the page. Its table is its own: nothing of the first song's
+    // waits on it, and it lies as a song is laid that kept no table
+    var second = try song()
+    second.stage.sounds = [5, 6, 7, 8]
+    p.desk.song = second
+    p.life.forget()
+    XCTAssertNil(p.life.plan)
+    XCTAssertEqual(p.life.words, "")
+    p.pictures(WiringLife.looks + 1)
+    XCTAssertNil(p.shape(row.name), "what waited on the other song's table is that song's")
+    XCTAssertEqual(p.life.plan?.shapes.map { $0.name }.sorted(), ["Fourth", "Keys", "Left pad", "Out", "Own 5", "Own 6", "Own 7", "Own 8", "Right pad"])
+    let fresh = Page(second)
+    fresh.pictures(2)
+    XCTAssertEqual(p.life.plan?.shapes, fresh.life.plan?.shapes)
+    XCTAssertEqual(p.desk.shown, "")
+    XCTAssertTrue(p.desk.asked.isEmpty && p.desk.rows.isEmpty)
+    // the first one is opened again: its table is as it was left
+    p.desk.song = first
+    p.life.forget()
+    p.pictures(WiringLife.looks + 1)
+    XCTAssertEqual(p.life.plan?.wiring, left.wiring)
+    XCTAssertEqual(p.shape(row.name)?.lit, false)
+    for (id, at) in left.layout.things { XCTAssertLessThan(try XCTUnwrap(p.life.plan?.layout.things[id]).far(from: at), 1e-9, id) }
+    XCTAssertTrue(p.desk.asked.isEmpty && p.desk.rows.isEmpty)
+    // a finger that was carrying a module across from the list when the other song came has nothing in it
+    let other = try XCTUnwrap(p.life.list.rows.first { $0.isEffect && $0.name != row.name })
+    p.life.down(3, at: other.frame.mid, time: p.now)
+    p.life.moved(3, at: other.frame.mid + Point(x: 300, y: 0), time: p.now + 0.1)
+    XCTAssertEqual(p.life.list.carried.count, 1)
+    p.desk.song = second
+    p.life.forget()
+    XCTAssertTrue(p.life.list.carried.isEmpty)
+    p.pictures(2)
+    p.life.moved(3, at: other.frame.mid + Point(x: 320, y: 0), time: p.now)
+    p.life.up(3, at: other.frame.mid + Point(x: 320, y: 0), time: p.now + 0.1)
+    p.pictures(2)
+    XCTAssertNil(p.shape(other.name))
+    XCTAssertEqual(p.life.plan?.shapes.count, 9)
   }
 
   func testAStageThatDoesNotDoWhatItIsAskedHasItsSongOnTheTable() throws {
@@ -364,7 +557,7 @@ final class WiringLifeTests: XCTestCase {
     p.pictures(300)
     XCTAssertEqual(p.desk.asked.count, 1)
     XCTAssertEqual(p.desk.rows.count, 1)
-    XCTAssertEqual(p.desk.song, body)
+    XCTAssertEqual(says(p.desk.song), body)
   }
 
   func testTheTimeThePageIsAwayIsNoneOfTheTables() throws {

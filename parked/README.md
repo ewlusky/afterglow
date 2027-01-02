@@ -12,7 +12,7 @@ folder; when it is settled that nobody will need it, delete it.
 | `synth-mac-window.patch` | ATELIER Synth's first window on a Mac opens in the middle of the screen, not at the left edge (three lines) | someone with a Mac to try it: `sh apple/Synth/mac.sh` | `git am parked/synth-mac-window.patch` |
 | `fm1-release/` | what a signed release of the FM-1 firmware needs: The Firmware Hub's card, `release.sh`, the workflow and the picture | the owner playing AFTERGLOW 0.10 on the FM-1 and saying "release it" | see below |
 | `synth-helpers/` | scripts for work on ATELIER Synth without a Mac: stand-ins for Apple's modules, a script that breaks the code on purpose to see whether the tests notice, pictures of the screen | nothing; they are tools | put your own paths in place of `/tmp/wt` (a checkout of this repo) and `/tmp/swift` (Swift for Linux). Make the folders first: `build/w` (run `core_go.sh`, then `core_breaks.py`, from inside it), `build/stub` (copy `stub/` there), `build/face/svg`; `swift_breaks.py` needs one run of `apple/Synth/KitTests/linux.sh` before it |
-| `wiring-table/` | the rules of Atelier's wiring table as code with nothing of a screen in it (`rules.js`: what a fiber between two things means, what a song keeps of it), and 27 tests, nine of them named after the owner's own sentences. The app has the same rules in Swift (`apple/Atelier/Wiring.swift`), and its page Wires is built on them, drawn in plain lines for now. `stub/check.sh` type-checks that page without a Mac | the owner playing the table that Duet draws ([#344](https://github.com/ewlusky/afterglow/issues/344)) and saying that the links feel right | see below |
+| `wiring-table/` | the rules of Atelier's wiring table as code with nothing of a screen in it (`rules.js`: what a fiber between two things means, what a song keeps of it), and 29 tests, nine of them named after the owner's own sentences. The app has the same rules in Swift (`apple/Atelier/Wiring.swift`), and its page Wires is built on them, drawn in plain lines for now. `stub/check.sh` type-checks that page without a Mac | the owner playing the table that Duet draws ([#344](https://github.com/ewlusky/afterglow/issues/344)) and saying that the links feel right | see below |
 
 ## The Lightpad's rectangles
 
@@ -57,8 +57,8 @@ order and make the same song.
 From the engine: two sounds for an instrument, four effects in a row, one row for an instrument (its two sounds share it), and a
 row for each player, so two instruments that play one sound each keep their own effects. Everything that sounds reaches Out by
 itself, through the row for everything. The table is another face of what a song already keeps (`fromSong`, `toSong`): an old song
-opens on it, and today's cables, chains and Steer stay what they are. What a song would have to keep anew is where the things
-lie, and what waits on the table (a sound nobody plays yet, a row that is nobody's).
+opens on it, and today's cables, chains and Steer stay what they are. What a song keeps anew is where the things lie, and what
+waits on the table (a sound nobody plays yet, a row that is nobody's): the table itself, beside what the song says (below).
 
 An effect lifted out of a row goes alone: the fiber that held the row stays with the row, what moves the effect's knobs goes with
 the effect.
@@ -110,8 +110,19 @@ sound, because the engine has no player without one; a sound is one thing on the
 carried on to the list is put away, when it can be: an instrument and Out stay, an effect in a row of several is lifted out
 first, an instrument's only sound stays. The plan knows the song it was laid from (`follows`): what the hands did is written only
 into that song, when no finger is on the table. A song that something else changed meanwhile (another page, a letter of the
-loops, an instrument's own button) is laid on the table again instead, and the line says when a change of the hand was not kept
-or something that waited was put away: a song does not keep what waits yet.
+loops, an instrument's own button) is laid on the table again instead, with what waited on the old table waiting on the new
+one, and the line says when a change of the hand was not kept.
+
+A song keeps its table as the hands left it (`SongBody.wiring`, a `Wiring.Kept` in `WiringSong.swift`): the whole table, with
+what waits on it and each fiber between the two things it was pulled between, and where each thing lies. A song whose table
+still says what the song says, with the same instruments in the seats and each thing on it still what the app calls it, opens
+as that very table. One that was changed since (by an older build, on another page, with another instrument in a seat), or
+whose module was renamed or taken off the iPad, is laid as the song says, and what waited on the kept table is carried onto
+it (`carry`, in both versions of the rules): a thing is the same one by its word, each lies where it lay, a row that waited
+stands as it stood, and a fiber comes along only when it changes nothing of what the song says. What the song itself says
+always wins. How the table was seen is not kept: a song opens with all of its table on the page. The page tells the desk what
+to keep when nothing on the table moves, and when the page, the song or the app leaves the screen; the open song's table is
+kept in the app's settings as its chains and cables are. An older build does not know the part and writes a song without it.
 
 The hands on the whole page are in `apple/Atelier/WiringList.swift` (`apple/KitTests/WiringListTests.swift`): a finger that begins
 on the list moves it, or carries a module across on to the table; a tap puts one where there is room; every other finger is the
@@ -130,8 +141,7 @@ shows that the page's own code holds together and names an expression that takes
 `screens.yml` gives up on. It cannot show that Apple's calls are spelled as Apple has them: the Mac still decides.
 
 To take it up: the look (Duet's), a fiber that steers with a knob and a depth of its own, so that it can be made on the table,
-a player with no sound in the engine, and where the things lie and what waits kept in the song (`Tabletop.Layout`; a thing's id
-can be another when the song is opened again, so the song needs its own names for them).
+and a player with no sound in the engine.
 
 ## The clean sawtooth
 

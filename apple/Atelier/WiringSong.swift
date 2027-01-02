@@ -36,6 +36,38 @@ extension Wiring {
   }
 }
 
+extension Wiring {
+  /// What a song keeps of its wiring table besides what it says itself (who plays what, the rows, the cables): the table
+  /// as the hands left it, with what waits on it and each fiber between the two things it was pulled between, and where
+  /// each thing lies, by its id (its middle, in the table's own points). A place that is none, and the place of a thing
+  /// that is not on the table, are not kept: what is kept can always be written.
+  struct Kept: Codable, Equatable {
+    let table: Wiring
+    let lies: [String: Tabletop.Point]
+
+    init(table: Wiring, lies: [String: Tabletop.Point]) {
+      self.table = table
+      self.lies = lies.filter { table.things[$0.key] != nil && $0.value.real }
+    }
+    private enum CodingKeys: String, CodingKey { case table, lies }
+    init(from decoder: Decoder) throws {
+      let c = try decoder.container(keyedBy: CodingKeys.self)
+      self.init(table: try c.decode(Wiring.self, forKey: .table), lies: try c.decode([String: Tabletop.Point].self, forKey: .lies))
+    }
+  }
+}
+
+extension Wiring.Kept {
+  private static let name = "desk.wiring.v1"
+  /// What the open song keeps of its table, for the next start of the app (as the desk keeps its rows and its cables);
+  /// nil: it keeps none.
+  static func kept(in store: UserDefaults) -> Wiring.Kept? { store.data(forKey: name).flatMap { try? JSONDecoder().decode(Wiring.Kept.self, from: $0) } }
+  static func keep(_ table: Wiring.Kept?, in store: UserDefaults) {
+    guard let table = table, let data = try? JSONEncoder().encode(table) else { return store.removeObject(forKey: name) }
+    store.set(data, forKey: name)
+  }
+}
+
 extension Wiring.Song {
   /// What a saved song has for the table. `seats`: the type of the instrument at each player; nil: nobody sits there, and
   /// that player is not on the table (its sounds, its row and its cables stay in the song as they are).

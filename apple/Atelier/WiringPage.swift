@@ -31,7 +31,7 @@ struct WiringPage: View {
         .padding(14)
     }
     .clipped()
-    .onDisappear { life.rest() }
+    .onDisappear { life.rest(desk) }
   }
 }
 
