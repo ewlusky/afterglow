@@ -50,82 +50,125 @@ function table() {
 }
 const song = t => R.toSong(t.s, SEATS);
 
+const players = t => song(t).players;
+const fiber = (t, id) => R.fibers(t.s).find(f => f.id === id);
+const waits = t => R.fibers(t.s).filter(f => f.kind === "waits");
+
 test("\"If you connect an instrument/synth to a midi interface, or vice versa? That interface now plays that synth.\"", () => {
   const t = table();
   assert.equal(R.connect(t.s, t.pad, t.prism).does, "plays");
   assert.equal(R.connect(t.s, t.knell, t.keys).does, "plays");   // vice versa
-  assert.deepEqual(song(t).players[0].sounds, ["prism"]);
-  assert.deepEqual(song(t).players[1].sounds, ["knell"]);
+  assert.deepEqual(players(t)[0].sounds, ["prism"]);
+  assert.deepEqual(players(t)[1].sounds, ["knell"]);
 });
 
 test("\"We don't even need separate ports, it's all by context and anything that doesn't work doesn't connect.\"", () => {
   const t = table();
-  const before = JSON.stringify(t.s);
-  for (const [a, b] of [[t.pad, t.keys], [t.pad, "out"], [t.prism, t.knell], [t.prism, "out"]]) {
+  for (const [a, b] of [[t.pad, t.keys], [t.pad, "out"], [t.prism, "out"], [t.prism, t.knell]]) {
     const v = R.connect(t.s, a, b);
     assert.equal(v.ok, false);
-    assert.ok(v.why.length > 10, "it says why in a plain line");
+    assert.ok(v.why.length > 10, "it says why, in a sentence");
   }
-  assert.equal(JSON.stringify(t.s), before, "and nothing changed");
+  assert.equal(t.s.links.length, 0, "and nothing was linked");
+  // (the same fiber means another thing between other things: that is the context)
+  assert.equal(R.verdict(t.s, t.pad, t.prism).does, "plays");
+  assert.equal(R.verdict(t.s, t.prism, t.chorus).does, "through");
+  assert.equal(R.verdict(t.s, t.chorus, "out").does, "everything");
+  assert.equal(R.verdict(t.s, t.chorus, t.filter).does, "joins");
 });
 
 test("\"Same for an interface to an effect, except then you also need at least one cable going to another module or else that effect isn't gonna do much.\"", () => {
   const t = table();
-  const v = R.connect(t.s, t.pad, t["model-delay"]);
-  assert.equal(v.does, "steers");
-  assert.equal(v.idle, true, "it says that the effect has nothing to work on");
-  assert.equal(R.sounding(t.s).has(t["model-delay"]), false);
-  R.connect(t.s, t.keys, t.prism);
-  R.connect(t.s, t["model-delay"], t.prism);
-  assert.equal(R.sounding(t.s).has(t["model-delay"]), true);
-  assert.deepEqual(song(t).moves, [{ from: { player: 0 }, to: { player: 1, effect: 0 } }]);
+  const first = R.connect(t.s, t.pad, t.chorus);
+  assert.equal(first.does, "through");
+  assert.ok(first.idle && /still needs a sound/.test(first.say));
+  assert.ok(!R.sounding(t.s).has(t.chorus), "alone it does nothing");
+  const second = R.connect(t.s, t.chorus, t.prism);   // the cable that goes on to another module
+  assert.equal(second.does, "plays");
+  assert.equal(second.say, "Lightpad plays Prism, through Chorus");
+  assert.deepEqual(players(t)[0], { instrument: "pad-left", sounds: ["prism"], effects: ["chorus"] });
+  assert.ok(R.sounding(t.s).has(t.chorus));
+});
+
+test("instrument, effect and synth make the same song in whatever order they are linked", () => {
+  const ways = [
+    t => { R.connect(t.s, t.pad, t.chorus); R.connect(t.s, t.chorus, t.prism); },
+    t => { R.connect(t.s, t.pad, t.prism); R.connect(t.s, t.prism, t.chorus); },
+    t => { R.connect(t.s, t.prism, t.chorus); R.connect(t.s, t.prism, t.pad); },
+    t => { R.connect(t.s, t.chorus, t.prism); R.connect(t.s, t.chorus, t.pad); },
+    t => { R.connect(t.s, t.pad, t.prism); R.connect(t.s, t.chorus, t.pad); }
+  ];
+  for (const way of ways) {
+    const t = table();
+    way(t);
+    assert.deepEqual(players(t)[0], { instrument: "pad-left", sounds: ["prism"], effects: ["chorus"] });
+    assert.deepEqual(waits(t), [], "and no fiber is left that means nothing");
+  }
+});
+
+test("a fiber stays between the two things it was pulled between", () => {
+  const t = table();
+  const one = R.connect(t.s, t.pad, t.chorus).fiber, two = R.connect(t.s, t.chorus, t.prism).fiber;
+  assert.deepEqual(fiber(t, one), { id: one, kind: "through", a: t.pad, b: t.chorus });
+  // (light runs out of the instrument's row into the sound it plays)
+  assert.deepEqual(fiber(t, two), { id: two, kind: "plays", a: t.chorus, b: t.prism, ctl: t.pad, slot: 1 });
+  assert.deepEqual(R.flow(t.s, t.pad).map(x => [x.from, x.to]), [[t.pad, t.chorus], [t.chorus, t.prism]]);
 });
 
 test("\"Once you have one effect connected to an object you can also just drag another effect next to it and it will snap on to the left or right side.\"", () => {
   const t = table();
   R.connect(t.s, t.pad, t.prism);
   R.connect(t.s, t.prism, t.chorus);
-  const row = R.rowOf(t.s, t.chorus);
-  assert.equal(R.insert(t.s, t.filter, row.id, 1), true);          // set down at its right
-  assert.equal(R.insert(t.s, t.eq, row.id, 0), true);              // and one at its left
-  assert.deepEqual(song(t).players[0].effects, ["eq", "chorus", "filter"]);
+  const row = R.rowOf(t.s, t.chorus).id;
+  assert.ok(R.insert(t.s, t.filter, row, 1));   // set down at its right
+  assert.ok(R.insert(t.s, t.eq, row, 0));       // and one at its left
+  assert.deepEqual(players(t)[0].effects, ["eq", "chorus", "filter"]);
 });
 
 test("\"The order of the effects chain is left to right, so even if you attach an effect to a synth first, and then pop another effect on to the first effect's left side, that new effect will be first in the chain.\"", () => {
   const t = table();
+  R.connect(t.s, t.prism, t.chorus);
+  R.insert(t.s, t.filter, R.rowOf(t.s, t.chorus).id, 0);
   R.connect(t.s, t.pad, t.prism);
-  R.connect(t.s, t.prism, t["model-delay"]);
-  R.connect(t.s, t.filter, t["model-delay"], { side: "left" });
-  assert.deepEqual(song(t).players[0].effects, ["filter", "model-delay"]);
+  assert.deepEqual(players(t)[0].effects, ["filter", "chorus"]);
 });
 
 test("\"If you try to connect a second effect through a fiber to an object that already has a connection, then that effect will just snap on to the one that's already there.\"", () => {
   const t = table();
   R.connect(t.s, t.pad, t.prism);
   R.connect(t.s, t.prism, t.chorus);
-  const v = R.connect(t.s, t["room-reverb"], t.prism, { side: "right" });
-  assert.equal(v.does, "joins");
-  assert.equal(R.rowOf(t.s, t["room-reverb"]), R.rowOf(t.s, t.chorus));
-  assert.deepEqual(song(t).players[0].effects, ["chorus", "room-reverb"]);
-  R.connect(t.s, t.filter, t.prism, { side: "left" });
-  assert.deepEqual(song(t).players[0].effects, ["filter", "chorus", "room-reverb"]);
+  const second = R.connect(t.s, t.filter, t.prism);
+  assert.equal(second.fiber, null, "no second fiber: it snaps on");
+  assert.deepEqual(players(t)[0].effects, ["chorus", "filter"]);
+  // (the object can be the instrument as well, and the side is the one the effect stood on)
+  R.connect(t.s, t.pad, t.eq, { side: "left" });
+  assert.deepEqual(players(t)[0].effects, ["eq", "chorus", "filter"]);
+  assert.equal(t.s.links.length, 2);
 });
 
 test("\"We'll also need some way to connect an effect to the global out, so it exists right before audio out.\"", () => {
   const t = table();
+  assert.equal(R.connect(t.s, t.eq, "out").does, "everything");
+  R.connect(t.s, "out", t.filter, { side: "left" });
+  assert.deepEqual(song(t).everything, ["filter", "eq"]);
+  // (an effect that is an instrument's already reaches Out: the fiber whips back, and says how to move it)
   R.connect(t.s, t.pad, t.prism);
-  assert.equal(R.connect(t.s, t.eq, "out").does, "joins");
-  R.connect(t.s, "out", t.compressor);                              // vice versa, and it is the last before Out
-  assert.deepEqual(song(t).everything, ["eq", "compressor"]);
-  assert.equal(R.sounding(t.s).has(t.compressor), true);
+  R.connect(t.s, t.prism, t.chorus);
+  const v = R.connect(t.s, t.chorus, "out");
+  assert.equal(v.ok, false);
+  assert.equal(v.mood, "already");
+  assert.deepEqual(players(t)[0].effects, ["chorus"]);
 });
 
 test("an instrument has two sounds and no third (the engine's two places)", () => {
   const t = table();
-  assert.equal(R.connect(t.s, t.pad, t.prism).slot, 1);
+  R.connect(t.s, t.pad, t.prism);
   assert.equal(R.connect(t.s, t.pad, t.knell).slot, 2);
   assert.equal(R.connect(t.s, t.pad, t.tine).ok, false);
-  assert.deepEqual(song(t).players[0].sounds, ["prism", "knell"]);
+  // (nor by way of a row that brings a sound along)
+  R.connect(t.s, t.larynx, t.chorus);
+  assert.match(R.connect(t.s, t.pad, t.chorus).why, /three sounds/);
+  assert.deepEqual(players(t)[0].sounds, ["prism", "knell"]);
 });
 
 test("an instrument's two sounds share one row of effects, as they do in the engine", () => {
@@ -133,102 +176,164 @@ test("an instrument's two sounds share one row of effects, as they do in the eng
   R.connect(t.s, t.pad, t.prism);
   R.connect(t.s, t.prism, t.chorus);
   R.connect(t.s, t.pad, t.knell);
-  R.connect(t.s, t.filter, t.knell, { side: "right" });
-  assert.deepEqual(song(t).players[0].effects, ["chorus", "filter"]);
-  assert.equal(t.s.rows.filter(r => r.on !== null).length, 1);
-  // (two rows meet when a sound with effects becomes an instrument's second)
-  R.connect(t.s, t.tine, t.eq);
-  R.connect(t.s, t.keys, t.tine);
-  R.connect(t.s, t.larynx, t.compressor);
+  R.connect(t.s, t.knell, t.filter);   // linked to the second sound: it is the same row
+  assert.deepEqual(players(t)[0], { instrument: "pad-left", sounds: ["prism", "knell"], effects: ["chorus", "filter"] });
+  // a sound that comes with a row of its own: the two rows become one, the instrument's first
   R.connect(t.s, t.keys, t.larynx);
-  assert.deepEqual(song(t).players[1].effects, ["eq", "compressor"]);
+  R.connect(t.s, t.larynx, t.eq);
+  R.connect(t.s, t.tine, t.compressor);
+  const v = R.connect(t.s, t.keys, t.tine);
+  assert.equal(v.does, "plays");
+  assert.deepEqual(players(t)[1], { instrument: "keys", sounds: ["larynx", "tine"], effects: ["eq", "compressor"] });
+  assert.deepEqual(waits(t), []);
 });
 
 test("a row holds four effects and no fifth (the engine's chains)", () => {
   const t = table();
   R.connect(t.s, t.pad, t.prism);
-  for (const f of ["chorus", "filter", "eq", "compressor"]) assert.equal(R.connect(t.s, t[f], t.prism).ok, true);
-  const v = R.connect(t.s, t["room-reverb"], t.prism);
-  assert.equal(v.ok, false);
-  assert.match(v.why, /four effects/);
+  for (const f of [t.chorus, t.filter, t.eq, t.compressor]) assert.ok(R.connect(t.s, f, t.prism).ok);
+  assert.equal(R.connect(t.s, t["room-reverb"], t.prism).ok, false);
   assert.equal(R.insert(t.s, t["room-reverb"], R.rowOf(t.s, t.chorus).id, 0), false);
+  assert.equal(players(t)[0].effects.length, 4);
 });
 
 test("effects that hang on nothing can be put in a row first, and the whole row linked after", () => {
   const t = table();
-  R.connect(t.s, t.filter, t.chorus, { side: "left" });
-  assert.equal(R.rowOf(t.s, t.filter).on, null);
-  assert.equal(R.sounding(t.s).size, 0);
-  R.connect(t.s, t.keys, t.prism);
-  R.connect(t.s, t.chorus, t.prism);                                 // any of the row: the whole row comes
-  assert.deepEqual(song(t).players[1].effects, ["filter", "chorus"]);
+  assert.equal(R.connect(t.s, t.chorus, t.filter, { side: "right" }).does, "joins");   // Chorus stands right of Filter
+  assert.deepEqual(R.rowOf(t.s, t.chorus).fx, [t.filter, t.chorus]);
+  assert.equal(R.connect(t.s, t.prism, t.filter).idle, true);
+  R.connect(t.s, t.pad, t.prism);
+  assert.deepEqual(players(t)[0].effects, ["filter", "chorus"]);
 });
 
 test("of an effect that hangs and one that does not, the loose one comes, whichever the fiber started from", () => {
   const t = table();
   R.connect(t.s, t.pad, t.prism);
   R.connect(t.s, t.prism, t.chorus);
-  R.connect(t.s, t.chorus, t.filter, { side: "left" });              // the fiber starts at the one that hangs, which is left of the other
-  assert.deepEqual(song(t).players[0].effects, ["chorus", "filter"]);
+  // pulled from the one that hangs; Chorus stands left of Filter. It is Filter that comes
+  assert.equal(R.verdict(t.s, t.chorus, t.filter, { side: "left" }).snap.from, R.rowOf(t.s, t.filter).id);
+  R.connect(t.s, t.chorus, t.filter, { side: "left" });
+  assert.deepEqual(players(t)[0].effects, ["chorus", "filter"]);
+  R.connect(t.s, t.eq, t.chorus, { side: "left" });       // pulled from the loose one, which stands left of Chorus
+  assert.deepEqual(players(t)[0].effects, ["eq", "chorus", "filter"]);
+  // two that both hang in rows are not moved by a fiber
+  R.connect(t.s, t.keys, t.knell);
+  R.connect(t.s, t.knell, t.compressor);
+  assert.equal(R.connect(t.s, t.compressor, t.chorus).ok, false);
 });
 
-test("an effect out of a row that hangs goes alone; its row stays", () => {
+test("an effect lifted out of a row goes alone; the row stays, and keeps the fiber that held it", () => {
   const t = table();
   R.connect(t.s, t.pad, t.prism);
-  R.connect(t.s, t.prism, t.chorus);
+  const held = R.connect(t.s, t.prism, t.chorus).fiber;
   R.connect(t.s, t.filter, t.prism);
-  R.connect(t.s, t.filter, "out");
-  assert.deepEqual(song(t).players[0].effects, ["chorus"]);
-  assert.deepEqual(song(t).everything, ["filter"]);
-  R.takeOut(t.s, t.filter);
+  R.connect(t.s, t.keys, t.chorus);                       // Keys steer Chorus
+  R.takeOut(t.s, t.chorus);                               // the very effect the fiber ends on
+  assert.deepEqual(players(t)[0].effects, ["filter"]);
+  assert.deepEqual(fiber(t, held), { id: held, kind: "through", a: t.prism, b: t.filter });
+  assert.ok(!R.sounding(t.s).has(t.chorus));
+  assert.deepEqual(t.s.links.filter(l => l.kind === "steers").map(l => l.b), [t.chorus], "what moves its knobs goes with it");
+  // the last one of a row: the fiber that held it is gone
+  R.connect(t.s, t.eq, "out");
+  R.takeOut(t.s, t.eq);
   assert.deepEqual(song(t).everything, []);
+  R.takeOut(t.s, t.filter);
+  assert.deepEqual(players(t)[0], { instrument: "pad-left", sounds: ["prism"], effects: [] });
 });
 
 test("a fiber can be pulled out, and a thing put away, without losing the rest", () => {
   const t = table();
   R.connect(t.s, t.pad, t.prism);
-  R.connect(t.s, t.prism, t.chorus);
+  const held = R.connect(t.s, t.prism, t.chorus).fiber;
   R.connect(t.s, t.filter, t.chorus, { side: "right" });
-  const made = R.fibers(t.s).filter(f => f.made).map(f => f.kind).sort();
-  assert.deepEqual(made, ["plays", "through"]);
-  R.cut(t.s, R.fibers(t.s).find(f => f.kind === "through").id);
-  assert.deepEqual(song(t).players[0].effects, []);
+  R.cut(t.s, held);
+  assert.deepEqual(players(t)[0].effects, []);
   assert.deepEqual(R.rowOf(t.s, t.chorus).fx, [t.chorus, t.filter], "the row stays together");
+  R.connect(t.s, t.pad, t.filter);
+  R.remove(t.s, t.filter);                                // the effect the fiber ends on is put away
+  assert.deepEqual(players(t)[0].effects, ["chorus"]);
   R.remove(t.s, t.prism);
-  assert.deepEqual(song(t).players[0].sounds, []);
+  assert.deepEqual(players(t)[0], { instrument: "pad-left", sounds: [], effects: ["chorus"] });
+});
+
+test("a second fiber between two that are together already: the instrument steers it", () => {
+  const t = table();
+  R.connect(t.s, t.pad, t.prism);
+  R.connect(t.s, t.prism, t.chorus);
+  assert.equal(R.connect(t.s, t.pad, t.prism).does, "steers");
+  assert.equal(R.connect(t.s, t.pad, t.prism).mood, "already");
+  assert.equal(R.connect(t.s, t.pad, t.chorus).does, "steers");    // an effect of its own row
+  assert.equal(R.connect(t.s, t.keys, t.chorus).does, "steers");   // and of another's: it is not taken away
+  assert.deepEqual(players(t)[0], { instrument: "pad-left", sounds: ["prism"], effects: ["chorus"] });
+  assert.deepEqual(song(t).moves, [{ from: { player: 0 }, to: { player: 0, sound: "prism" } }, { from: { player: 0 }, to: { player: 0, effect: 0 } }, { from: { player: 1 }, to: { player: 0, effect: 0 } }]);
 });
 
 test("a fiber that can mean two things says so: plays or steers, goes through or moves", () => {
   const t = table();
-  R.connect(t.s, t.pad, t.prism);
-  const f = R.fibers(t.s)[0];
+  const f = R.connect(t.s, t.pad, t.prism).fiber;
   assert.equal(R.other(t.s, f).does, "steers");
-  R.alter(t.s, f);
-  assert.deepEqual(song(t).players[0].sounds, []);
-  assert.equal(R.fibers(t.s)[0].kind, "steers");
+  const g = R.alter(t.s, f);
+  assert.deepEqual(players(t)[0].sounds, []);
+  assert.equal(fiber(t, g).kind, "steers");
+  assert.equal(R.other(t.s, g).does, "plays");
+  R.alter(t.s, g);
+  assert.deepEqual(players(t)[0].sounds, ["prism"]);
   // (Chops gives its hits; Prism gives nothing)
   assert.equal(R.connect(t.s, t.chops, t.knell).does, "gives");
   assert.equal(R.connect(t.s, t.prism, t.knell).ok, false);
+  const through = R.connect(t.s, t.chops, t.filter).fiber;
+  assert.equal(R.other(t.s, through).does, "gives");
+});
+
+test("two instruments can play one sound, and each keeps its own effects (the engine has a row for each player)", () => {
+  const t = table();
+  R.connect(t.s, t.pad, t.prism);
+  R.connect(t.s, t.prism, t.chorus);
+  assert.equal(R.connect(t.s, t.keys, t.prism).say, "LUMI Keys plays Prism too. Chorus stays Lightpad's");
+  R.connect(t.s, t.keys, t.filter);
+  assert.deepEqual(players(t).slice(0, 2), [{ instrument: "pad-left", sounds: ["prism"], effects: ["chorus"] }, { instrument: "keys", sounds: ["prism"], effects: ["filter"] }]);
+  assert.match(R.connect(t.s, t.prism, t.eq).why, /Two instruments play Prism/);
+  assert.ok(R.inWords(t.s).includes("With Lightpad, Prism goes through Chorus."));
+  // the first one lets go of the sound: the row that hangs on the sound waits, it is not handed to one who has a row
+  R.cut(t.s, t.s.links[0].id);
+  assert.deepEqual(players(t).slice(0, 2), [{ instrument: "pad-left", sounds: [], effects: [] }, { instrument: "keys", sounds: ["prism"], effects: ["filter"] }]);
+  assert.equal(waits(t).length, 1);
 });
 
 test("everything that sounds reaches Out by itself, through the row for everything", () => {
   const t = table();
-  R.connect(t.s, t.pad, t.prism);
-  R.connect(t.s, t.keys, t.knell);
-  R.connect(t.s, t.knell, t.chorus);
   R.connect(t.s, t.eq, "out");
-  const trunks = R.fibers(t.s).filter(f => f.kind === "trunk").map(f => [f.a, f.b]);
-  assert.deepEqual(trunks, [[t.prism, t.eq], [t.chorus, t.eq]]);
+  assert.equal(R.sounding(t.s).size, 0, "nothing sounds yet");
+  R.connect(t.s, t.pad, t.prism);
+  assert.deepEqual([...R.sounding(t.s)].sort(), [t.eq, "out", t.pad, t.prism].sort());
 });
 
 test("a song opens on the table and the table gives the same song back", () => {
   const s = R.fromSong(SONG, def);
   assert.deepEqual(R.toSong(s, SEATS), SONG);
+  assert.deepEqual(R.fibers(s).filter(f => f.kind === "waits"), []);
   const words = R.inWords(s);
   assert.ok(words.includes("Lightpad 2 plays Knell, and Tine as its second sound."));
   assert.ok(words.includes("Prism goes through Chorus, then Echo Machine."));
   assert.ok(words.includes("Everything goes through EQ, just before Out."));
   assert.ok(words.includes("Lightpad 2 steers Echo Machine."));
+});
+
+test("an old song in which two players have the same sound, each with a chain, opens as it is", () => {
+  // (Chops gives its hits, and they move the second player's EQ)
+  const old = {
+    players: [
+      { instrument: "pad-left", sounds: ["chops"], effects: ["chorus"] },
+      { instrument: "keys", sounds: ["chops", "knell"], effects: ["filter", "eq"] },
+      { instrument: "pad-right", sounds: [], effects: ["compressor"] }
+    ],
+    everything: [],
+    moves: [{ from: { player: 0, sound: "chops" }, to: { player: 1, effect: 1 } }]
+  };
+  const s = R.fromSong(old, def);
+  assert.deepEqual(R.toSong(s, SEATS), old);
+  assert.equal(s.order.filter(i => s.things[i].type === "chops").length, 1, "the sound stands there once");
+  assert.ok(R.inWords(s).includes("Lightpad 2 goes through Compressor, and still needs a sound."));
 });
 
 console.log(passed + " passed" + (process.exitCode ? ", some FAILED" : ""));
