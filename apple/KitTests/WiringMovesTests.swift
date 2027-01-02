@@ -205,6 +205,75 @@ final class WiringMovesTests: XCTestCase {
     other.sync(with: late, seats: WiringMovesTests.seats)
     XCTAssertEqual(other.frame(of: first), before)
     XCTAssertEqual(other.frame(of: second), top.frame(of: keys))
+    // (and one that has no seat comes after the seats' places and before Out: a seat's place is the same with it)
+    var more = Wiring(), third = Tabletop()
+    let sat = more.add(def("keys")), strange = more.add(Wiring.Def(kind: .instrument, type: "harp", name: "Harp"))
+    third.sync(with: more, seats: WiringMovesTests.seats)
+    XCTAssertEqual(third.frame(of: sat), top.frame(of: keys))
+    let stranger = third.frame(of: strange)
+    XCTAssertEqual(stranger?.y, top.frame(of: keys)?.y)
+    XCTAssertGreaterThan(stranger?.mid.x ?? 0, top.frame(of: screen)?.mid.x ?? .infinity, "further along than the last seat")
+    XCTAssertLessThan(stranger?.maxX ?? .infinity, third.frame(of: Wiring.out)?.x ?? 0, "and not in Out's way")
+  }
+
+  // what finds no room in its line goes "along to the right, and then in the next line": a line ends where the edge of
+  // the surface begins
+  func testWhatFindsNoRoomInALineGoesOnInTheNext() {
+    for (wide, inALine) in [(1024.0, 7), (1010.0, 6)] {
+      var s = Wiring(), top = Tabletop()
+      top.feel.surface = Tabletop.Rect(x: 0, y: 0, w: wide, h: 768)
+      let sounds = (0..<9).map { s.add(Wiring.Def(kind: .sound, type: "made-up-\($0)", name: "Sound \($0)")) }
+      top.sync(with: s, seats: WiringMovesTests.seats)
+      let frames = sounds.compactMap { top.frame(of: $0) }, feel = top.feel, step = feel.sound.w + feel.room
+      XCTAssertEqual(frames.count, 9)
+      guard frames.count == 9 else { return }
+      for (k, f) in frames.enumerated() {
+        let line = k / inALine, place = k % inALine
+        XCTAssertEqual(f.x, feel.edge + Double(place) * step, accuracy: 1e-9, "\(wide): sound \(k) is the \(place)th in its line")
+        XCTAssertEqual(f.y, frames[0].y + Double(line) * (feel.sound.h + feel.room), accuracy: 1e-9, "\(wide): sound \(k) is in line \(line)")
+        XCTAssertLessThanOrEqual(f.maxX, wide - feel.edge + 1e-9, "\(wide): the edge stays free")
+      }
+    }
+    // (on 1024 points the seventh just has room: it ends where the edge begins. On 1010 it would stand in the edge.)
+  }
+
+  // a surface too narrow for the instruments side by side (an upright iPad has 568 points beside the list): the table
+  // is laid on to the right of it, in the same lines, and nothing is pushed into a line of its own. (The page then
+  // shows all of it smaller: WiringPlan.seeAll.)
+  func testASurfaceTooNarrowForTheInstrumentsIsLaidOnToItsRight() throws {
+    var t = Made()
+    t.top.feel.surface = Tabletop.Rect(x: 0, y: 0, w: 568, h: 914)
+    for (type, at) in WiringMovesTests.all { t[keyPath: at] = t.s.add(def(type)) }
+    let plays = [(t.pad, t.prism), (t.keys, t.knell), (t.pad2, t.tine), (t.screen, t.chops)]
+    for (instrument, sound) in plays { t.s.connect(instrument, sound) }
+    t.s.connect(t.knell, t.chorus)
+    t.top.sync(with: t.s, seats: WiringMovesTests.seats)
+    let feel = t.top.feel, frames = plays.compactMap { t.top.frame(of: $0.0) }
+    XCTAssertEqual(frames.count, 4)
+    guard frames.count == 4 else { return }
+    XCTAssertGreaterThanOrEqual(frames[0].x, feel.surface.x, "the first begins on the surface")
+    for (k, f) in frames.enumerated() {
+      XCTAssertEqual(f.y, feel.surface.y + feel.edge, accuracy: 1e-9, "all in the one line along the top")
+      if k > 0 { XCTAssertEqual(f.x - frames[k - 1].maxX, feel.room, accuracy: 1e-9, "in the order of their seats, with the room things have between them and no more") }
+    }
+    XCTAssertGreaterThan(frames[3].maxX, feel.surface.maxX, "(the last is past what the surface has: that is what this is about)")
+    // each sound under who plays it, and Out past the last of them, as high as it always stands
+    for (instrument, sound) in plays {
+      XCTAssertEqual(mid(t, sound).x, mid(t, instrument).x, accuracy: 1e-9)
+      XCTAssertEqual(mid(t, sound).y, mid(t, t.prism).y, accuracy: 1e-9)
+      XCTAssertGreaterThan(mid(t, sound).y, mid(t, instrument).y)
+    }
+    let out = try XCTUnwrap(t.top.frame(of: Wiring.out))
+    XCTAssertGreaterThanOrEqual(out.x - frames[3].maxX, feel.room - 1e-9)
+    XCTAssertEqual(out.mid.y, feel.surface.mid.y, accuracy: 1e-9)
+    // what nobody plays and what is linked to nothing comes along the same lines, as far as Out stands and no further
+    XCTAssertEqual(mid(t, t.larynx).y, mid(t, t.prism).y, accuracy: 1e-9, "a sound nobody plays is in the line of the sounds")
+    for id in [t.modelDelay, t.filter, t.eq, t.compressor, t.roomReverb] { XCTAssertEqual(mid(t, id).y, mid(t, t.chorus).y, accuracy: 1e-9, "an effect in the line of the rows") }
+    for b in t.top.bodies { XCTAssertTrue(b.frame.x >= feel.surface.x && b.frame.maxX <= out.maxX + 1e-9, b.id + " is further than Out: \(b.frame)") }
+    apart(t)
+    run(&t, 1)
+    apart(t)
+    XCTAssertTrue(t.top.bodies.allSatisfy { $0.speed == Point() }, "and nothing had to be pushed anywhere")
   }
 
   // a table that comes from a song: everything has a place, a sound under who plays it, and nothing lies over anything

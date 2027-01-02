@@ -12,7 +12,7 @@ folder; when it is settled that nobody will need it, delete it.
 | `synth-mac-window.patch` | ATELIER Synth's first window on a Mac opens in the middle of the screen, not at the left edge (three lines) | someone with a Mac to try it: `sh apple/Synth/mac.sh` | `git am parked/synth-mac-window.patch` |
 | `fm1-release/` | what a signed release of the FM-1 firmware needs: The Firmware Hub's card, `release.sh`, the workflow and the picture | the owner playing AFTERGLOW 0.10 on the FM-1 and saying "release it" | see below |
 | `synth-helpers/` | scripts for work on ATELIER Synth without a Mac: stand-ins for Apple's modules, a script that breaks the code on purpose to see whether the tests notice, pictures of the screen | nothing; they are tools | put your own paths in place of `/tmp/wt` (a checkout of this repo) and `/tmp/swift` (Swift for Linux). Make the folders first: `build/w` (run `core_go.sh`, then `core_breaks.py`, from inside it), `build/stub` (copy `stub/` there), `build/face/svg`; `swift_breaks.py` needs one run of `apple/Synth/KitTests/linux.sh` before it |
-| `wiring-table/` | the rules of Atelier's wiring table as code with nothing of a screen in it (`rules.js`: what a fiber between two things means, what a song keeps of it), and 27 tests, nine of them named after the owner's own sentences. The app has the same rules in Swift (`apple/Atelier/Wiring.swift`), and no screen uses them yet | the owner playing the table that Duet draws ([#344](https://github.com/ewlusky/afterglow/issues/344)) and saying that the links feel right | see below |
+| `wiring-table/` | the rules of Atelier's wiring table as code with nothing of a screen in it (`rules.js`: what a fiber between two things means, what a song keeps of it), and 27 tests, nine of them named after the owner's own sentences. The app has the same rules in Swift (`apple/Atelier/Wiring.swift`), and its page Wires is built on them, drawn in plain lines for now. `stub/check.sh` type-checks that page without a Mac | the owner playing the table that Duet draws ([#344](https://github.com/ewlusky/afterglow/issues/344)) and saying that the links feel right | see below |
 
 ## The Lightpad's rectangles
 
@@ -74,8 +74,8 @@ The app has the same rules in Swift: `apple/Atelier/Wiring.swift`, beside `Cable
 Apple's, with these tests one for one and in their order (`apple/KitTests/WiringTests.swift`, run by `apple/KitTests/linux.sh`). The
 two say the same to every hand: random hands on a table (linking, pulling out, lifting out, setting down, putting away, a song out
 and in again) were replayed on both and every answer compared, 1.7 million lines over four seeds. What one of the two is taught,
-the other has to learn, and gets the same test. `rules.js` stays here for a draft in a web page; no screen of the app uses
-`Wiring` yet.
+the other has to learn, and gets the same test. `rules.js` stays here for a draft in a web page; in the app the rules are behind
+the page "Wires".
 
 A saved song goes onto the table and back (`apple/Atelier/WiringSong.swift`, `apple/KitTests/WiringSongTests.swift`): each
 player's one or two sounds, its row, the row for everything, and the cables as fibers that steer or move, several cables between
@@ -93,9 +93,45 @@ row at the side it is set down (left is first), one held still for a third of a 
 table moves it and two fingers zoom. Every number of how it feels is in one place (`Tabletop.Feel`), and all of them are guesses
 until somebody has had a finger on it.
 
-To take it up: a screen that draws a `Tabletop` and hands it the touches, for Duet to dress, the stage asked for what the table
-changes of the sounds, and where the things lie kept in the song (`Tabletop.Layout`; a thing's id can be another when the
-song is opened again, so the song needs its own names for them).
+And the page, with nothing of a screen in it either (`apple/Atelier/WiringPlan.swift`; `apple/KitTests/WiringPlanTests.swift`): it
+holds the three together. A song is opened as a table with all of it on the page, the touches are handed on, and one line says
+what the fiber in the hand would mean, what a link meant or why not. A fiber that is tapped says what it does, and tapped again
+at once it is pulled out; a sound or an effect from the list is dropped where the finger is, an effect with a tag no other had
+while the page was open, so that it never comes with another one's knobs. What there is to draw comes in the page's own points,
+however the table is seen: the things with their player and whether they are heard, the fibers with their light, the places where
+a row opens. It says when the song has to be written, and writes it. The list at the left of the table and the names of things
+come from the app's own modules (`apple/Atelier/WiringShelf.swift`; `apple/KitTests/WiringShelfTests.swift`, over the real
+`modules/`): what plays first, then the effects in the order a row usually has them; a sound is called as the sound is, an
+effect as its module is.
+
+The page shows only what the app does today. A fiber that would steer or move a knob is not taken, and the line says that the
+cables on a module's back do that (the cables a song has are shown, and can be pulled out); an instrument keeps at least one
+sound, because the engine has no player without one; a sound is one thing on the table, whoever plays it. A thing that is
+carried on to the list is put away, when it can be: an instrument and Out stay, an effect in a row of several is lifted out
+first, an instrument's only sound stays. The plan knows the song it was laid from (`follows`): what the hands did is written only
+into that song, when no finger is on the table. A song that something else changed meanwhile (another page, a letter of the
+loops, an instrument's own button) is laid on the table again instead, and the line says when a change of the hand was not kept
+or something that waited was put away: a song does not keep what waits yet.
+
+The hands on the whole page are in `apple/Atelier/WiringList.swift` (`apple/KitTests/WiringListTests.swift`): a finger that begins
+on the list moves it, or carries a module across on to the table; a tap puts one where there is room; every other finger is the
+table's. When the song is written and read, and what the desk is told, is in `apple/Atelier/WiringLife.swift`
+(`apple/KitTests/WiringLifeTests.swift`, against a made-up desk): a picture changes nothing of the desk, what has to be told is
+told right after it and once, the time the page is away is none of the table's, and a turned iPad keeps the table in view.
+Only the screen itself is not tested here: `apple/Atelier/WiringPage.swift` hands the touches on and draws with plain lines, one
+function for each kind of thing (`WiringDraw`), so that a better drawing takes that function's place. The stage is asked in steps
+(`Wiring.Song.Asked.steps`, done by `StageDesk.stand`): a sound that is linked is heard at once, one whose fiber is pulled out is
+gone, and a second sound that becomes the first comes up with what it was turned to.
+
+Before a Mac is asked, `sh parked/wiring-table/stub/check.sh` type-checks `WiringPage.swift` on Linux (after one run of
+`apple/KitTests/linux.sh`), against stand-ins for Apple's modules: the synth's (`parked/synth-helpers/stub`) and the signatures
+of what the page draws with (`stub/SwiftUI-more.swift`), and of the app's own files that need a Mac (`stub/AppStub.swift`). It
+shows that the page's own code holds together and names an expression that takes the compiler long, which the older Xcode of
+`screens.yml` gives up on. It cannot show that Apple's calls are spelled as Apple has them: the Mac still decides.
+
+To take it up: the look (Duet's), a fiber that steers with a knob and a depth of its own, so that it can be made on the table,
+a player with no sound in the engine, and where the things lie and what waits kept in the song (`Tabletop.Layout`; a thing's id
+can be another when the song is opened again, so the song needs its own names for them).
 
 ## The clean sawtooth
 
