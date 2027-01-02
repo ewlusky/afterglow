@@ -1001,10 +1001,31 @@ public final class GlowStage {
 
   // MARK: for the screen
 
+  /// The engine's newest picture of what plays (ipad/core/glue.c g_snap), for whoever draws more often than `picture` is asked for.
+  @discardableResult
+  public func look() -> [Float] {
+    if let newer = engine.snapshot() { snap = newer }
+    return snap
+  }
+
+  /// Where each player's five touches go; an empty list: as its sound was made.
+  public var ways = [[GlowWay]](repeating: [], count: GlowStage.tracks) { didSet { if ways != oldValue { send() } } }
+  /// What the engine was told of them last, for each player its knobs.
+  private var sent = [[Float]](repeating: [], count: GlowStage.tracks)
+  /// A touch that moves another knob moves it as the hand goes: what the hands do now is put onto the sounds.
+  private func send() {
+    for t in 0..<GlowStage.tracks where !ways[t].isEmpty || !sent[t].isEmpty {
+      let now = GlowLand.adds(ways[t], hand: GlowLand.hand(of: snap, track: t).touches)
+      for k in now.indices where sent[t].isEmpty ? now[k] != 0 : now[k] != sent[t][k] { engine.set(GS_SHAPE, t | k << 2, now[k]) }
+      sent[t] = ways[t].isEmpty ? [] : now
+    }
+  }
+
   /// What the screen shows now, read from the engine and its newest picture of what plays.
   public func picture() -> Picture {
     engine.pump()
-    if let newer = engine.snapshot() { snap = newer }
+    look()
+    send()
     var p = Picture()
     p.selected = selected
     p.tempo = Double(engine.get(GS_TEMPO))

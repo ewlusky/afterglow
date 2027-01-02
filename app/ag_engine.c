@@ -1012,7 +1012,7 @@ typedef struct {
   int at;                                                  /* the frame of the block that the last thing said to it was for */
   int run, key, scale, root, chord;                        /* the song, as it was told */
 } hslot;
-typedef struct { uint32_t id, age; int slot, ch, note, track, two; float bend, press, slide; } hnote;   /* (id 0: none) */
+typedef struct { uint32_t id, age; int slot, ch, note, track, two; float bend, press, slide, strike; } hnote;   /* (id 0: none) */
 #define HOSTS (AGB_SOUNDS + AG_FX_PLACES)                  /* the slots, and after them the effects' own places */
 static hslot HS[HOSTS];
 static struct { int run; float beat; int key, scale, root, chord; } song_now;   /* where the song is as this block begins */
@@ -1101,7 +1101,7 @@ static void host_on(int k, uint32_t id, int track, int note, float strike)
   if (!n) { if (old->slot == k) used &= ~(1 << old->ch); host_off(old, 0.5f); n = old; }
   for (int c = 2; c <= 16; c++) if (!(used >> c & 1) && (!ch || (int32_t)(q->left[c] - q->left[ch]) < 0)) ch = c;
   n->id = id; n->age = ++hs_count; n->slot = k; n->ch = ch; n->note = note; n->track = track; n->two = nt_two;
-  n->bend = n->press = n->slide = 0;
+  n->bend = n->press = n->slide = 0; n->strike = f_clamp(strike, 0.0f, 1.0f);
 #ifdef AG_TWO
   if (q->two != nt_two) { q->two = nt_two; q->gl = q->gr = -1.0f; }
 #endif
@@ -3075,6 +3075,9 @@ void ag_block_end(float *out_l, float *out_r)
     ag_st.v_track[i] = v->on ? v->track : -1; ag_st.v_note[i] = v->note;
     ag_st.v_pitch[i] = v->kit ? (float)v->note + v->bend : (float)v->note + (v->pitch - v->target) + v->sl + v->bend;
     ag_st.v_press[i] = v->press; ag_st.v_slide[i] = v->slide; ag_st.v_amp[i] = v->on ? v->amp : 0.0f;
+#ifdef AG_SNAP_HANDS
+    ag_st.v_hand[i] = (float)((v->age & 4095u) * 2u + (v->gate ? 1u : 0u)) + 0.98f * f_clamp(v->gate ? v->strike : v->lift, 0.0f, 1.0f);
+#endif
   }
 #ifdef AG_HOST_SLOTS
   for (int i = 0, j = 0; i < AG_VOICES; i++) {             /* (the notes of the host's instruments, in the places left) */
@@ -3084,6 +3087,9 @@ void ag_block_end(float *out_l, float *out_r)
     const hnote *n = &HN[i];
     ag_st.v_track[j] = n->track; ag_st.v_note[j] = n->note; ag_st.v_pitch[j] = (float)n->note + n->bend;
     ag_st.v_press[j] = n->press; ag_st.v_slide[j] = n->slide; ag_st.v_amp[j] = HS[n->slot].pk;
+#ifdef AG_SNAP_HANDS
+    ag_st.v_hand[j] = (float)((n->age & 4095u) * 2u + 1u) + 0.98f * n->strike;
+#endif
     j++; nv++;
   }
 #endif

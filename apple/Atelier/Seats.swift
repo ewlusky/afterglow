@@ -139,6 +139,8 @@ struct KeySeat: View {
   @EnvironmentObject private var desk: StageDesk
   let width: Double
 
+  /// As many rows as a person wants, and none so low that its black keys are missed.
+  static func rows(_ look: KeyLook, height: Double) -> Int { max(1, min(look.rows, Int((height - 18) / 84))) }
   static func whites(_ strip: GlowStage.Strip?, _ width: Double) -> Int { strip?.instruments.contains { $0.kind == .lumi } ?? false ? Keys.lumi : Keys.whites(width: width) }
 
   var body: some View {
@@ -149,7 +151,12 @@ struct KeySeat: View {
         // (which player's they are is settled when they come up)
         let punches = look.sound == GlowEngine.punchIns
         ZStack {
-          KeysHost(board: Keys.board(low: desk.low, whites: KeySeat.whites(desk.strip(1), width), ink: ink, look: look), track: t, up: !punches)
+          GeometryReader { geo in
+            // (a LUMI that lies there is shown as it is: one row)
+            let lumi = desk.strip(1)?.instruments.contains { $0.kind == .lumi } ?? false
+            let rows = lumi ? 1 : KeySeat.rows(desk.keyLook, height: Double(geo.size.height)), fit = KeySeat.whites(desk.strip(1), width)
+            KeysHost(board: Keys.board(low: desk.low, whites: rows > 1 ? max(7, fit / 7 * 7) : fit, ink: ink, look: look, as: desk.keyLook, rows: rows, chords: desk.dials.tracks[t].chords), track: t, up: !punches)
+          }
             .opacity(punches ? 0 : 1).allowsHitTesting(!punches).accessibilityHidden(punches)
           if punches { PunchPads(track: t).padding(6).id(t) }
         }
@@ -162,16 +169,19 @@ struct KeySeat: View {
   }
 }
 
-private struct KeysHost: UIViewRepresentable {
+struct KeysHost: UIViewRepresentable {
   @EnvironmentObject private var desk: StageDesk
   let board: KeyBoard
   let track: Int
   let up: Bool
+  /// They are the keys of the stage ("Show me" plays on those, and they follow what is played elsewhere).
+  var seated = true
+  var chord: (([Int]) -> Void)?
 
   func makeUIView(context: Context) -> KeySurface {
-    let v = KeySurface()
-    v.sounding = { [weak desk] in desk.map { $0.sounding($0.keysTrack) } ?? [:] }
-    let later = context.coordinator
+    let v = KeySurface(), later = context.coordinator
+    later.track = track
+    v.sounding = { [weak desk, weak later] in later.flatMap { desk?.sounding($0.track) } ?? [:] }
     v.onHeld = { [weak desk, weak v] held, _ in
       if !held.isEmpty, v?.played ?? false { desk?.stopShowing() }
       if held.isEmpty, let b = later.board {
@@ -179,7 +189,7 @@ private struct KeysHost: UIViewRepresentable {
         v?.board = b
       }
     }
-    desk.seat(1, v)
+    if seated { desk.seat(1, v) } else { desk.shows(v) }
     return v
   }
 
@@ -189,12 +199,13 @@ private struct KeysHost: UIViewRepresentable {
       context.coordinator.track = track
     }
     let t = track
+    v.onChord = chord
     v.emit = { [weak desk] s, a, b in desk?.send(s, a, b, track: t) }
     // (from keys to drums and back while a note is held: the others come up once the fingers have left, or it would end here)
     let waits = v.played && v.board.tiles.contains { $0.isDrum } != board.tiles.contains { $0.isDrum }
     context.coordinator.board = waits ? board : nil
     if !waits { v.board = board }
-    if up { desk.seatAgain(1, v) }
+    if up, seated { desk.seatAgain(1, v) }
   }
 
   final class Coordinator {
@@ -309,9 +320,12 @@ struct SeatLabel: View {
   @ViewBuilder private var range: some View {
     if let strip = desk.strip(desk.keysTrack), !strip.kit, let engine = model.engine {
       let whites = KeySeat.whites(desk.strip(1), width)
-      let high = Keys.high(low: desk.low, whites: whites)
+      // (they may stand in rows: as the keys themselves were laid last)
+      let board = (desk.seats[1]?.it as? KeySurface)?.board, rows = board?.rows ?? 1, wide = rows > 1 ? board?.whites ?? whites : whites
+      let low = rows > 1 ? Keys.start(desk.low, whites: wide, rows: rows) : desk.low
+      let high = Keys.high(low: low, whites: wide) + (rows - 1) * 12 * (wide / 7)
       octave("chevron.left", "An octave down", -12)
-      Text("\(Said.key(engine.keyName(desk.low % 12)))\(desk.low / 12 - 1) to \(Said.key(engine.keyName(high % 12)))\(high / 12 - 1)")
+      Text("\(Said.key(engine.keyName(low % 12)))\(low / 12 - 1) to \(Said.key(engine.keyName(high % 12)))\(high / 12 - 1)")
         .font(.look(15, .medium).monospacedDigit()).foregroundColor(Ink.quiet.color).lineLimit(1).fixedSize()
       octave("chevron.right", "An octave up", 12)
     }

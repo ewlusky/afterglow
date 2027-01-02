@@ -280,6 +280,11 @@ uint32_t ag_punch_col(int pad);
 typedef struct {
   volatile int32_t v_track[AG_VOICES], v_note[AG_VOICES];     /* -1: silent */
   volatile float v_pitch[AG_VOICES], v_press[AG_VOICES], v_slide[AG_VOICES], v_amp[AG_VOICES];
+#ifdef AG_SNAP_HANDS
+  /* (the native apps' build) which note it is and what the hand did to it: 2 * (its number among all, 0 .. 4095), 1 more while
+     it is held, and behind the point 0.98 times how hard it was struck, or, once it was let go, how */
+  volatile float v_hand[AG_VOICES];
+#endif
   volatile float peak[AG_TRACKS], out_peak;
   volatile int32_t voices;
   volatile uint32_t blocks;

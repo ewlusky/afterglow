@@ -30,6 +30,10 @@ final class StageDesk: ObservableObject {
   @Published private(set) var dials = Dials()
   /// The knobs of modules' sounds that a person turned.
   @Published private(set) var synthKnobs = SynthKnobs.kept(in: .standard) ?? SynthKnobs()
+  /// Where the five touches of each sound go, and how much of them (SoundPage.swift).
+  @Published private(set) var touchWays = TouchWays.kept(in: .standard) ?? TouchWays()
+  /// How the keys on the glass look and how many rows they stand in.
+  @Published var keyLook = KeyLook.kept(in: .standard) ?? KeyLook() { didSet { if keyLook != oldValue { keyLook.keep(in: .standard) } } }
   /// The loops by letter: the song that is built of them, and playing them by hand (Arrange/).
   let jam = JamDesk()
   /// The effects that stand in places of their own.
@@ -89,7 +93,6 @@ final class StageDesk: ObservableObject {
   /// Plays a touch away from the instruments, for the page that shows what it adds.
   let player = HandPlayer()
   let band = Band()
-  weak var answer: AnswerSurface?
 
   private(set) weak var model: AtelierModel?
   private var watching: Set<AnyCancellable> = []
@@ -180,6 +183,7 @@ final class StageDesk: ObservableObject {
     leaveEmpties()
     read()
     wire()
+    wearWays()
     layoutsFollow()
     wantFaces()
     speak()
@@ -231,6 +235,7 @@ final class StageDesk: ObservableObject {
     keptDials.keep(in: .standard)
     model?.stage?.keepSeconds()
     synthKnobs.keep(in: .standard)
+    touchWays.keep(in: .standard)
     cables.keep(in: .standard)
     Wiring.Kept.keep(wiring, in: .standard)
   }
@@ -265,6 +270,8 @@ final class StageDesk: ObservableObject {
     synthKnobs = song.turned
     synthKnobs.keep(in: .standard)
     model?.wearSynthKnobs()
+    touchWays = song.touches
+    touchWays.keep(in: .standard)
     chains = song.chains
     cables = song.cables
     cables.stay(with: chains)
@@ -329,6 +336,28 @@ final class StageDesk: ObservableObject {
     if let p = GlowLibrary.instruments.lazy.flatMap({ $0.sounds }).first(where: { $0.instrument?.of.id == s.of.id && $0.instrument?.sound == to }) {
       if let at = placeOpen { exchange(at, for: p.id) } else { choose(p) }
     }
+  }
+
+  // MARK: the five touches of a sound
+
+  func ways(_ t: Int) -> [GlowWay] { touchWays[layoutKey(t)] }
+  func turn(touch: Int, to way: GlowWay) {
+    touchWays.set(layoutKey(front), touch, way)
+    wearWays()
+    keepSoon()
+  }
+  /// The sound in front as it was made: its three knobs and its touches.
+  func asMade() {
+    touchWays.reset(layoutKey(front))
+    wearWays()
+    turnTrack { $0.knobs = [0.5, 0.5, 0.5] }
+    keepSoon()
+  }
+  /// (a player may have another sound now, or its other one)
+  private func wearWays() {
+    guard let stage = model?.stage else { return }
+    let now = (0..<GlowStage.tracks).map { touchWays.of[layoutKey($0)] ?? [] }
+    if now != stage.ways { stage.ways = now }
   }
 
   // MARK: the effects in places of their own (Chains.swift)
@@ -1158,7 +1187,14 @@ final class StageDesk: ObservableObject {
   func play(_ hand: SoundPictures.Hand) {
     guard model?.picture.recording ?? 0 < 0, let note = tryNotes().first(where: { $0.home })?.note else { return }
     player.play(hand, note: note, kit: strip(front)?.kit ?? false)
-    answer?.wake()
+    wake()
+  }
+
+  /// A knob is turned on the sound's page: a note is held, so that it is heard (not while a loop is laid, nor over a hand that plays).
+  func leans(on: Bool) {
+    guard on else { return lift(301) }
+    guard model?.picture.recording ?? 0 < 0, sounding(front).isEmpty, let note = tryNotes().first(where: { $0.home }) else { return }
+    tries(note, finger: 301, on: true)
   }
 
   func stopTrying() {
@@ -1400,7 +1436,7 @@ extension StageDesk: SongHome {
     guard ready, let stage = model?.stageNow else { return nil }
     var d = keptDials
     for t in model?.freshSoon ?? [] { d.tracks[t].knobs = [0.5, 0.5, 0.5] }
-    return SongBody(stage: stage, dials: d, book: book, turned: synthKnobs, jams: model?.soon(jam.book) ?? jam.book, chains: chains, cables: cables, steers: model?.steering.sorted() ?? [], wiring: wiring)
+    return SongBody(stage: stage, dials: d, book: book, turned: synthKnobs, jams: model?.soon(jam.book) ?? jam.book, chains: chains, cables: cables, steers: model?.steering.sorted() ?? [], wiring: wiring, touches: touchWays)
   }
   func songNew() -> SongBody? {
     guard ready, let stage = model?.stageNew else { return nil }

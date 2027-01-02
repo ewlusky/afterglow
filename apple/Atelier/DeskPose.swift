@@ -21,6 +21,31 @@ extension StageDesk {
           self.page = .sound
         }
         after(4.6) { self.turnTrack { $0.knobs[0] = 0.88 } }
+      case "land", "landchord":
+        // (two notes are held, pressed and slid, so that the land and the cells have something to show; or one key plays a chord)
+        after(3.6) {
+          self.step(to: w == "land" ? 2 : 1)
+          self.page = .sound
+          self.keyLook = KeyLook()
+          if words.contains("clock") { after(4) { self.model?.note = LandSurface.said } }
+          if w == "landchord" {
+            self.turnTrack { $0.chords = true }
+            self.keyLook.names = .all
+          }
+        }
+        after(5) {
+          self.send(0x91, 60, 110)
+          if w == "land" { self.send(0x92, 67, 90) }
+          for i in 0..<600 {
+            after(0.1 + 0.05 * Double(i)) {
+              let u = Double(i) * 0.05
+              for c in 1...2 { self.send(0xD0 | c, Int(64 + 60 * sin(u * 1.3 + Double(c))), 0) }
+              self.send(0xB1, 74, Int(64 + 60 * sin(u * 0.9)))
+              if w == "land" { self.send(0xE2, 0, 64 + Int(6 * sin(u * 0.7))) }
+            }
+          }
+        }
+      case "settings": after(3.6) { self.panel = .settings }
       case "chords":
         after(3.6) {
           self.step(to: 1)

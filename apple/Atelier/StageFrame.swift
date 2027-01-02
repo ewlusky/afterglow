@@ -47,6 +47,7 @@ struct StageFrame: View {
         case .song: SongPanel(mix: l.width < 900)
         case .songs: SongsPanel()
         case .instruments: InstrumentsPanel()
+        case .settings: SettingsPanel()
         case .steer(let place): SteerPanel(place: place)
         }
       }
@@ -135,24 +136,30 @@ struct HeaderBar: View {
           // (a long name is cut: what stands beside it is played by)
           if layout.width >= 1160 { Text(short(songs.name)).font(.look(15, .medium)).foregroundColor((on ? Ink.onLight : Ink.quiet).color) }
           Text(desk.keyWords()).font(.look(16.5)).foregroundColor((on ? Ink.onLight : Ink.cream).color)
-          if layout.width >= 740 { Text("\(Int(desk.dials.tempo.rounded())) bpm").font(.look(15, .medium)).foregroundColor((on ? Ink.onLight : Ink.quiet).color) }
+          if layout.width >= 900 { Text("\(Int(desk.dials.tempo.rounded())) bpm").font(.look(15, .medium)).foregroundColor((on ? Ink.onLight : Ink.quiet).color) }
         }
         .lineLimit(1)
         .minimumScaleFactor(0.7)
       }
       .buttonStyle(Chip(on: desk.panel == .song || desk.panel == .songs, wide: false, padding: 14))
+      // (on an iPad on its side it keeps its words, and the line beside it gives way)
+      .fixedSize(horizontal: layout.width >= 1000 && layout.width < 1160, vertical: false)
       .layoutPriority(-1)
       .accessibilityLabel("Key and speed: \(desk.keyWords()), \(Int(desk.dials.tempo.rounded())) beats a minute")
       .accessibilityHint("Your songs are here too. \(songs.name) is open.")
       SteerHolds(short: layout.width < 1160)
       if takes.going { TakeButton() }
-      if !takes.going || layout.width >= 1160 { ClickMenu() }
+      // (upright it is behind the cog: the key keeps its name)
+      if layout.width >= 1160 || !takes.going && layout.width >= 900 { ClickMenu() }
       Button { flip(.instruments) } label: {
         Image(systemName: "pianokeys").font(.system(size: 18, weight: .semibold)).frame(width: 20)
       }
       .buttonStyle(Chip(on: desk.panel == .instruments, wide: false))
       .accessibilityLabel("Instruments")
       .accessibilityValue(model.sources.isEmpty ? "none connected" : "\(model.sources.count) connected")
+      Button { flip(.settings) } label: { Image(systemName: "gearshape.fill").font(.system(size: 18, weight: .semibold)).frame(width: 20) }
+        .buttonStyle(Chip(on: desk.panel == .settings, wide: false))
+        .accessibilityLabel("Settings")
     }
   }
 
@@ -169,7 +176,7 @@ struct ClickMenu: View {
   @EnvironmentObject private var model: AtelierModel
   @EnvironmentObject private var desk: StageDesk
   /// The engine's numbers (GS_CLICK), in the order a person thinks of them.
-  private static let ways: [(mode: Int, words: String)] = [(2, "Count me in, then stay quiet"), (0, "Click while I record"), (1, "Click all the time"), (3, "No click, start at once")]
+  static let ways: [(mode: Int, words: String)] = [(2, "Count me in, then stay quiet"), (0, "Click while I record"), (1, "Click all the time"), (3, "No click, start at once")]
 
   var body: some View {
     Menu {
