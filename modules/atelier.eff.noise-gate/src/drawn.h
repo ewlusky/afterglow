@@ -121,7 +121,7 @@ static void ow_garland(ink *q, ow_seen *s, const agm_look *now) {
     ink_box(q, w * 0.14f, 3, w * 0.72f, h * 0.55f, faint(c[1], 0.25f + 0.6f * o)); q->seen = 1; q->m = was;
   }
   const float bx = 536 + place * 442, hop = fabsf(sinf(s->beat * TAU)); if (now->playing) ow_put(to, OW_BIRD, 500, 252, bx, ow_string(bx) + 2 - 11 * hop, -0.10f * hop, 0.9f, 0.9f, 1); else ow_put(to, OW_BIRD, 500, 252, 520, ow_string(536) + 2, 0, 0.9f, 0.9f, 1);
-  ink_bead(q, now, OH_FLAGS, 990, ow_string(990) + 1, 0, OW_INK); agm_handle(to, OH_FLAGS, 526, 470, 474, 112, NG_LENGTH, NG_CHOP);
+  agm_handle(to, OH_FLAGS, 526, 470, 474, 112, NG_LENGTH, NG_CHOP);
 }
 
 static void ow_draw(void *keep, const agm_look *now, agm_list *to) {
@@ -147,8 +147,8 @@ static void ow_draw(void *keep, const agm_look *now, agm_list *to) {
   WIDE(OW_HILL0, 5 * sinf(T * 0.13f), 2 * sinf(T * 0.21f)); WIDE(OW_HILL1, 7 * sinf(T * 0.16f + 1), 2 * sinf(T * 0.27f + 1));
   ow_owl(to, s, now); ow_moths(to, s, now);
   { const float x = 130 + 3 * sinf(T * 0.4f), y = ow_y(cloud * 60 - 60); ow_put(to, OW_CLOUD, 500, 235, x, y + 14, 0, agm_held(now, OH_CLOUD) ? 1.02f : 1, 1, 1); /* the cloud: everything under it stays asleep */
-    ink_bead(q, now, OH_CLOUD, x - 102, y + 22, 0, OW_INK); ink_word(q, OW_W_THRESHOLD, x + 2, y + 24, 16, 0x2c2b66ffu, 0, AGM_RIGHT); ink_value(q, NG_THRESHOLD, x + 12, y + 24, 19, OW_INK, 0, 0); agm_handle(to, OH_CLOUD, 6, y - 16, 250, 62, NG_THRESHOLD, -1); }
-  ink_word(q, OW_W_MIX, mx - 4, 196, 17, 0xffe3b0ffu, OW_INK, AGM_RIGHT); ink_value(q, NG_MIX, mx + 4, 196, 18, 0xffe3b0ffu, OW_INK, 0); ink_bead(q, now, OH_MOON, mx, my + 50, 0, OW_INK); agm_handle(to, OH_MOON, 776, 34, 140, 186, NG_MIX, -1);
+    ink_word(q, OW_W_THRESHOLD, x + 2, y + 24, 16, 0x2c2b66ffu, 0, AGM_RIGHT); ink_value(q, NG_THRESHOLD, x + 12, y + 24, 19, OW_INK, 0, 0); agm_handle(to, OH_CLOUD, 6, y - 16, 250, 62, NG_THRESHOLD, -1); }
+  ink_word(q, OW_W_MIX, mx - 4, 196, 17, 0xffe3b0ffu, OW_INK, AGM_RIGHT); ink_value(q, NG_MIX, mx + 4, 196, 18, 0xffe3b0ffu, OW_INK, 0); agm_handle(to, OH_MOON, 776, 34, 140, 186, NG_MIX, -1);
 
   /* below the branch: the hill is how the gate opens, stays and shuts */
   WIDE(OW_HILL2, 5 * sinf(T * 0.2f + 2), 104);
@@ -162,13 +162,12 @@ static void ow_draw(void *keep, const agm_look *now, agm_list *to) {
 #define HOP(h) (agm_held(now, h) && !now->calm ? -5 * fabsf(sinf(T * 9)) : 0)
     ow_put(to, OW_HARE, 500, 252, ax, ay - 6 + HOP(OH_HARE), -0.42f * in1((612 - top) / (X1 - X0)), 1.02f, 1.02f, 1); ow_put(to, OW_DORM, 505, 252, hx, top + 2 + HOP(OH_DORM), 0, 1, 1 + 0.03f * sinf(T * 1.2f), 1); ow_put(to, OW_SNAIL, 500, 252, rx, ry - 1 + HOP(OH_SNAIL), 0.24f, 0.96f, 0.96f, 1);
     ow_put(to, OW_STAR, 500, 235, s->star, y - 62 * (g > 0.985f ? 1 : 0.2f + 0.8f * g) - 6, T * 0.5f * (g > 0.01f ? 1 : 0), 0.55f + 0.35f * g, 0.55f + 0.35f * g, 1);
-    ink_bead(q, now, OH_HARE, ax - 10, ay - 20 + HOP(OH_HARE), 0, OW_INK); ink_bead(q, now, OH_DORM, hx + 10, top - 10 + HOP(OH_DORM), 0, OW_INK); ink_bead(q, now, OH_SNAIL, rx - 2, ry - 24 + HOP(OH_SNAIL), 0, OW_INK);
 #undef HOP
     agm_handle(to, OH_HARE, ax - 34, ay - 56, 68, 66, NG_ATTACK, -1); agm_handle(to, OH_DORM, hx - 34, top - 46, 68, 66, NG_HOLD, -1); agm_handle(to, OH_SNAIL, rx - 36, ry - 58, 72, 70, NG_RELEASE, -1);
     ow_garland(q, s, now); ow_at(to, OW_FRONT, 0, 6);
     const float l0 = maxf(40, ax), l1 = maxf(hx, l0 + 82), l2 = maxf(rx, l1 + 82), at[5] = { l0, l1, l2, 578, 940 }; static const int R[5] = { NG_ATTACK, NG_HOLD, NG_RELEASE, NG_LENGTH, NG_CHOP };
     for (int i = 0; i < 5; i++) { ink_word(q, OW_W_ATTACK + i, at[i], 605, 16, 0xbfebddffu, OW_INK, AGM_CENTER); ink_value(q, R[i], at[i], 625, 17, 0xfff3daffu, OW_INK, AGM_CENTER); }
   }
-  ow_put(to, OW_TAG, 500, 235, 758, 612, 0.012f * sinf(T * 0.8f), 1, 1, 1); ink_value(q, NG_PATTERN, 764, 614, 18, 0x5a2c4cffu, 0, AGM_CENTER); agm_handle(to, OH_TAG, 668, 584, 186, 56, NG_PATTERN, -1)->flags = AGM_STEPS; s->woke = 1;
+  ow_put(to, OW_TAG, 500, 235, 758, 612, 0.012f * sinf(T * 0.8f), 1, 1, 1); ink_value_on(q, NG_PATTERN, 764, 614, 18, 0x5a2c4cffu, 0, AGM_CENTER); agm_handle(to, OH_TAG, 668, 584, 186, 56, NG_PATTERN, -1)->flags = AGM_STEPS; s->woke = 1;
 }
 #endif

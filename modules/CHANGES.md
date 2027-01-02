@@ -4,7 +4,7 @@
 
 - **The effects get faces they draw themselves.** Simple Dist is the first: nine volcanoes that throw lava as high as it is loud in their
   part of the sound, and a dragon for Drive and Tone. Its `src/ink.h` is a small pencil over `agm.h` (sheets that cost no entry, flat
-  pieces that leave no gap, runs of colours, a row's travel, the amber bead on what a finger can move). Every drawn effect has the same copy.
+  pieces that leave no gap, runs of colours, a row's travel, one switch for the words beside the controls). Every drawn effect has the same copy.
 - **Sixteen more modules draw their own faces**: Big Reverb, Chorus, Compressor, Drive Lab, Echo Machine, EQ, Filter, Flanger, Grain Delay, Noise Gate,
   Phaser, Room Reverb, Simple Delay, Utility Gain, and the instruments Murmuration and Weft. What each shows is under "Face" in its SPEC.md.
   Where a face needed to know more, `src/face.h` or `src/seen.h` writes it: mostly the level going in, for the EQ the light in its pipes, for

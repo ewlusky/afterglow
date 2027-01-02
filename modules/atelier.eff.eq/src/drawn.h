@@ -36,14 +36,14 @@ static void go_ghost(ink *q, go_seen *s, const agm_look *now, int i) {
   const int hush = u < -0.02f, blink = !now->calm && fmodf(T + I * 0.9f, 4.1f) < 0.12f;
   for (int e = -1; e <= 1; e += 2) { const float E = (float)e; if (hush || blink) { ink_begin(q); ink_arc(q, E * 10, -34, 4.4f, 4.4f, 0.2f, TAU / 2 - 0.2f, 6); ink_line(q, 2.6f, GO_INK); } else { ink_oval(q, E * 10, -34, 3.8f, 5, 0, GO_INK, 0); ink_oval(q, E * 10 - 1.2f, -36, 1.4f, 1.6f, 0, 0xffffffffu, 0); } ink_oval(q, E * 17, -25, 4.4f, 2.8f, 0, d, 0); }
   if (hush) LINE(q, 2.6f, GO_INK, -3.5f, -22, 3.5f, -22); else { const float m = s->mouth[i]; ink_oval(q, 0, -21, 3 + 3.4f * m, 2 + 6.4f * m, 0, 0x8e2f63ffu, 0); ink_oval(q, 0, -21, 3 + 3.4f * m, 2 + 6.4f * m, 0, GO_INK, 2.4f); }
-  ink_bead(q, now, GH_GHOST + i, 0, -4, 0, GO_INK); q->m = was; (void)db; ink_value(q, 3 * i + 1, maxf(50, minf(950, x)), y - 74 * z, 19, GO_CRM, GO_INK, AGM_CENTER);
+  q->m = was; (void)db; ink_value(q, 3 * i + 1, maxf(50, minf(950, x)), y - 74 * z, 19, GO_CRM, GO_INK, AGM_CENTER);
   agm_handle(q->to, GH_GHOST + i, x - 32, s->y[i] - 62, 64, 74, 3 * i, 3 * i + 1);
 }
 static void go_fan(ink *q, go_seen *s, const agm_look *now, int i) {
   const float T = s->t, I = (float)i, x = 104 + I * 198, o = s->reach[i], a = mixf(0.10f, 1.40f, in1(logf(o / 0.14f) / logf(6.7f / 0.14f))), h = agm_held(now, GH_FAN + i) ? 3 : 0; const ink_sheet was = q->m;
   sheet_move(q, x - 30, 600); sheet_turn(q, 0.03f * sinf(T * 1.3f + I) + (h > 0 && !now->calm ? 0.03f * sinf(T * 8) : 0)); const ink_sheet fan = q->m;
   for (int k = 9; k >= 0; k--) { sheet_turn(q, ((float)k / 9 * 2 - 1) * a); ink_begin(q); ink_to(q, -2.4f, 0); ink_to(q, -(5 + 8 * a), -64 - h); ink_bend(q, -(5 + 8 * a), -64 - h, 0, -76 - h, 5 + 8 * a, -64 - h, 4); ink_to(q, 2.4f, 0); ink_both(q, GO_C[i][k % 2 ? 0 : 1], 2.2f, GO_INK); ink_oval(q, 0, -56, 2.6f, 2.6f, 0, faint(GO_CRM, 0.75f), 0); q->m = fan; }
-  ink_bead(q, now, GH_FAN + i, 0, 0, 0, GO_INK); q->m = was;
+  q->m = was;
   ink_value(q, 3 * i, x + 88, 546, 18, GO_CRM, GO_INK, AGM_RIGHT); ink_word(q, GW_REACH, x + 86, 572, 16, 0xf3dcffffu, GO_INK, AGM_RIGHT); ink_number(q, o < 1 ? floorf(o * 100 + 0.5f) / 100 : floorf(o * 10 + 0.5f) / 10, AGM_AS_PLAIN, x + 54, 595, 18, GO_CRM, GO_INK, AGM_RIGHT); ink_word(q, GW_OCT, x + 86, 595, 17, GO_CRM, GO_INK, AGM_RIGHT);
   agm_handle(q->to, GH_FAN + i, x - 90, 496, 180, 134, 3 * i + 2, -1);
 }
@@ -61,7 +61,7 @@ static void go_draw(void *keep, const agm_look *now, agm_list *to) {
     const float E = (float)-e, x = e < 0 ? 0 : 1000, w = 40 + (float)k * 24 - 8 * s->all + 2 * sinf(T * 0.7f + (float)k), ex = x + E * (w * 0.72f + 4 * sinf(T * 0.8f + (float)k * 0.6f));
     ink_begin(q); ink_to(q, x, -6); ink_to(q, x + E * (w + 34), -6); ink_curve(q, x + E * (w + 34), -6, x + E * (w + 20), 170, x + E * w * 0.55f, 270, ex, 446, 14); ink_to(q, x, 446); ink_both(q, CLOTH[k], 2.6f, GO_INK); }
   ink_begin(q); ink_to(q, -5, -5); ink_to(q, 1005, -5); ink_to(q, 1000, 18); for (int k = 9; k >= 0; k--) { const float x = (float)k * 100; ink_bend(q, x + 100, 18, x + 50, 52 + 3 * sinf(T + (float)k), x, 18, 6); } ink_both(q, 0xe0679cffu, 3, GO_INK);
-  for (int k = 0; k < 3; k++) { const float y = GO_BY - 50 - 300 * (0.75f - 0.25f * (float)k); agm_draw *d = LINE(q, 2.2f, faint(0xfff4dcffu, k == 1 ? 0.8f : 0.4f), 70, y, 930, y); d->p[0] = 2; d->p[1] = 12; ink_word(q, GW_UP + k, 994, y, 16, GO_CRM, GO_INK, AGM_RIGHT); }
+  for (int k = 0; k < 3; k++) { const float y = GO_BY - 50 - 300 * (0.75f - 0.25f * (float)k); agm_draw *d = LINE(q, 2.2f, faint(0xfff4dcffu, k == 1 ? 0.8f : 0.4f), 70, y, 930, y); d->p[0] = 2; d->p[1] = 12; ink_word_on(q, GW_UP + k, 994, y, 16, GO_CRM, GO_INK, AGM_RIGHT); }
   for (int k = 0; k < GO_PIPES; k++) {
     const float K = (float)k, x = 63 + K * 28.2f, h = 50 + 300 * s->curve[2 * k], li = s->light[k] * 346, lh = maxf(0, minf(h - 9, li * h / (50 + 300 * (heard ? view[2 * k] : 0.5f)))), y = GO_BY - h, top = GO_BY - lh, H = 348 + K * 9.4f; const uint32_t lit = hsl(H, 86, 66, 1);
     ink_begin(q); ink_to(q, x - 11, GO_BY); ink_to(q, x - 11, y + 9); ink_bend(q, x - 11, y + 9, x - 11, y, x, y, 4); ink_bend(q, x, y, x + 11, y, x + 11, y + 9, 4); ink_to(q, x + 11, GO_BY); const int p = q->first, n = to->corners - p; ink_fill(q, hsl(H, 45, 30, 0.72f));
@@ -72,7 +72,7 @@ static void go_draw(void *keep, const agm_look *now, agm_list *to) {
   for (int i = s->puffs - 1; i >= 0; i--) { go_puff *p = &s->puff[i]; p->t += dt / 1.1f; if (p->t >= 1 || now->calm) { *p = s->puff[--s->puffs]; continue; } const float x = p->x + 7 * sinf(p->t * 6 + p->w), y = p->y - 52 * p->t, r = 3 + 5 * p->t; ink_oval(q, x, y, r, r, 0, hsl(p->hue, 90, 84, 1 - p->t), 0); ink_oval(q, x, y, r, r, 0, faint(GO_INK, 1 - p->t), 2); }
   for (int i = 0; i < 5; i++) { near(&s->x[i], go_x(hz[i]), now, 0.05f); near(&s->y[i], go_top(s, s->x[i]), now, 0.05f); const float k = maxf(0, minf(30.99f, (s->x[i] - 63) / 28.2f)); const int a = (int)k; const float l = mixf(s->light[a], s->light[a + 1], k - (float)a) * 346 / maxf(60, GO_BY - s->y[i]); near(&s->mouth[i], in1(l * 1.1f - 0.25f), now, 0.06f);
     const float w = s->reach[i] / 2 * 0.693147f / logf(750) * 888, y = 457 + (float)(i % 2) * 9; LINE(q, 8, GO_INK, maxf(40, s->x[i] - w), y, minf(960, s->x[i] + w), y); LINE(q, 4.6f, GO_C[i][0], maxf(40, s->x[i] - w), y, minf(960, s->x[i] + w), y); }
-  { static const float F[8] = { 50, 100, 200, 500, 1000, 2000, 5000, 10000 }; for (int i = 0; i < 8; i++) ink_word(q, GW_50 + i, go_x(F[i]), 479, 16, 0xe9d8ffffu, GO_INK, AGM_CENTER); }
+  { static const float F[8] = { 50, 100, 200, 500, 1000, 2000, 5000, 10000 }; for (int i = 0; i < 8; i++) ink_word_on(q, GW_50 + i, go_x(F[i]), 479, 16, 0xe9d8ffffu, GO_INK, AGM_CENTER); }
   for (int i = 0; i < 5; i++) if (i != (int)held) go_ghost(q, s, now, i);
   if (held >= 0) go_ghost(q, s, now, (int)held);                                     /* the one in the hand last, before the others */
   for (int i = 0; i < 5; i++) go_fan(q, s, now, i);

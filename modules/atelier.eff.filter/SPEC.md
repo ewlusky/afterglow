@@ -51,7 +51,8 @@ Cut paper with the light behind it. Thirty-one strips from the low tones to the 
 and glows as loud as that pitch comes in. A fox walks on them at the Cutoff, and is carried up by the Resonance it makes. In the tree hangs a lantern:
 how far it swings is Wobble, and its string is the Rate, for a longer pendulum goes slower. In front: a tag with the Type on it, a fire (Drive), a
 sunflower that lifts its head when you play loud (Follow) and a jar of fireflies (Mix). The module draws all of it itself (`src/drawn.h`, with the
-pencil in `src/ink.h`), and whatever a finger can drag carries a small amber bead.
+pencil in `src/ink.h`). Names and numbers beside the controls
+go when `INK_WORDS` in `src/ink.h` is 0: the bar at the top of the app says them then.
 
 What `src/face.h` writes into `io->view` for it, after the wave (0 to 63) and the loudness (64):
 

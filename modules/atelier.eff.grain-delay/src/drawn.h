@@ -62,7 +62,7 @@ static void ns_cup(ink *q, ns_seen *s, const agm_look *now) {
   ink_begin(q); ink_to(q, -52, -18); ink_to(q, 52, -18); ink_curve(q, 52, -18, 50, 30, 26, 42, 0, 42, 10); ink_curve(q, 0, 42, -26, 42, -50, 30, -52, -18, 10); const int c = q->first, n = q->to->corners - c; ink_cel(q, NS_SHELL, 0xd68c786bu, -7, -7, 0, 0);
   agm_window(q->to, c)->j = n; ink_box(q, -60, -6, 120, 9, 0xf2617affu); for (int k = -3; k < 4; k++) ns_star(q, (float)k * 17, 11, 5, 0xf7a64affu); agm_back(q->to); { agm_draw *d = agm_line(q->to, c, 3, NS_INK); d->j = n; d->flags |= AGM_CLOSED; }
   for (int e = -1; e <= 1; e += 2) ns_disc(q, (float)e * 24, -19, 9, 7, 0xffd6dfffu, 3);
-  ink_bead(q, now, NH_CUP, 0, -1, 0, NS_INK); q->m = was;
+  q->m = was;
 }
 /* Spread: a line of corks from the cup to its float. The net can fish anywhere between */
 static void ns_net(ink *q, ns_seen *s, const agm_look *now) {
@@ -70,7 +70,7 @@ static void ns_net(ink *q, ns_seen *s, const agm_look *now) {
   ink_begin(q); ink_to(q, x0, y0); ink_bend(q, x0, y0, mx, my, x, y + 6, 20); ink_line(q, 3, NS_SHELL);
   for (int k = 1; k < n; k++) { const float t = (float)k / (float)n, u = 1 - t; ns_disc(q, u * u * x0 + 2 * u * t * mx + t * t * x, u * u * y0 + 2 * u * t * my + t * t * (y + 6), 5, 4, 0xf7a64affu, 2.2f); }
   sheet_move(q, x, y); sheet_turn(q, 0.14f * sinf(T * 1.6f)); ink_oval(q, 0, 0, 15, 15, 0, 0xf2617affu, 0); { const float a = asinf(4 / 14.0f); ink_begin(q); ink_arc(q, 0, 0, 14, 14, -a, a, 4); ink_arc(q, 0, 0, 14, 14, TAU / 2 - a, TAU / 2 + a, 4); ink_fill(q, NS_SHELL); } ink_oval(q, 0, 0, 15, 15, 0, NS_INK, 3);
-  LINE(q, 3, NS_INK, 0, -15, 0, -28); ink_begin(q); ink_to(q, 0, -29); ink_to(q, 13, -24); ink_to(q, 0, -19); ink_both(q, 0xffe28affu, 2.4f, NS_INK); ink_bead(q, now, NH_NET, 0, 0, 0, NS_INK); q->m = was;
+  LINE(q, 3, NS_INK, 0, -15, 0, -28); ink_begin(q); ink_to(q, 0, -29); ink_to(q, 13, -24); ink_to(q, 0, -19); ink_both(q, 0xffe28affu, 2.4f, NS_INK); q->m = was;
   ink_pair(q, NW_SPREAD, GD_SPREAD, maxf(x, 78), y - 46, 16, NS_CRM, NS_CRM, NS_DUSK); ink_pair(q, NW_TIME, GD_TIME, maxf(70, minf(900, s->x)), s->y + 30, 17, NS_CRM, NS_CRM, 0x1f4d84ffu);
   agm_handle(q->to, NH_NET, x - 32, 404, 64, 68, GD_SPREAD, -1); agm_handle(q->to, NH_CUP, s->x - 50, s->y - 96, 110, 140, GD_TIME, -1);
 }
@@ -81,7 +81,7 @@ static void ns_kite(ink *q, ns_seen *s, const agm_look *now) {
   for (int k = 1; k < 5; k++) { const float K = (float)k; sheet_move(q, 7 * sinf(T * 3 - K * 0.9f) - 1.6f * K, 35.2f + K * 10.8f); sheet_turn(q, 0.5f * sinf(T * 3 - K)); ink_begin(q); ink_to(q, 0, 0); ink_to(q, -8, -5); ink_to(q, -8, 5); ink_to(q, 0, 0); ink_to(q, 8, -5); ink_to(q, 8, 5); ink_both(q, B[k - 1], 2, NS_INK); q->m = kite; }
   ink_begin(q); ink_to(q, 0, -32); ink_to(q, 25, -3); ink_to(q, 0, 31); ink_to(q, -25, -3); const int first = q->first, n = 4; ink_fill(q, 0x8fe3d2ffu);
   ink_begin(q); ink_to(q, 0, -32); ink_to(q, 25, -3); ink_to(q, 0, -3); ink_fill(q, 0xffe28affu); ink_begin(q); ink_to(q, -25, -3); ink_to(q, 0, -3); ink_to(q, 0, 31); ink_fill(q, 0xff9cbbffu); ink_begin(q); ink_to(q, 0, -3); ink_to(q, 25, -3); ink_to(q, 0, 31); ink_fill(q, 0xf2617affu);
-  { agm_draw *d = agm_line(q->to, first, 3, NS_INK); d->j = n; d->flags |= AGM_CLOSED; } LINE(q, 2.4f, NS_INK, 0, -32, 0, 31); LINE(q, 2.4f, NS_INK, -25, -3, 25, -3); ink_bead(q, now, NH_KITE, 0, -3, 0, NS_INK); q->m = was;
+  { agm_draw *d = agm_line(q->to, first, 3, NS_INK); d->j = n; d->flags |= AGM_CLOSED; } LINE(q, 2.4f, NS_INK, 0, -32, 0, 31); LINE(q, 2.4f, NS_INK, -25, -3, 25, -3); q->m = was;
   const uint32_t side = f > 0 ? 0 : AGM_RIGHT; ink_word(q, NW_PITCH, x + 44 * f, y - 11, 16, 0xffe9f0ffu, NS_DUSK, side); ink_value(q, GD_PITCH, x + 44 * f, y + 10, 20, NS_CRM, NS_DUSK, side); agm_handle(q->to, NH_KITE, kx - 36, s->kite - 38, 112, 78, GD_PITCH, -1);
 }
 
@@ -111,7 +111,6 @@ static void ns_shell(ink *q) { ink_begin(q); float x = -38, y = -16; ink_to(q, -
 static void ns_deep(ink *q, ns_seen *s, const agm_look *now) {
   const float Y = 553, T = s->t; const ink_sheet was = q->m; agm_list *to = q->to;
   { const float x = 78; const int n = 1 + (int)(s->rate * 9 + 0.5f); static const uint32_t A[3] = { 0xffc36bffu, 0xff9cbbffu, 0x8fe3d2ffu }, B[3] = { 0xf2894bffu, 0xf2617affu, 0x4fb6c8ffu }; /* Rate: a school, one fish for about every five grains a second, round a crumb */
-    ink_bead(q, now, NH_RATE, x, Y, 0, NS_INK);
     for (int i = 0; i < n; i++) { const float a = s->fish + (float)i * TAU / (float)n, z = 0.72f + 0.14f * sinf(a), tail = 5 * sinf(T * (8 + 20 * floorf(s->rate * 10) / 10) + (float)i); sheet_move(q, x + 42 * cosf(a), Y + 20 * sinf(a)); sheet_grow(q, sinf(a) > 0 ? -z : z, z);
       ink_begin(q); ink_to(q, -11, 0); ink_to(q, -22, -8 + tail); ink_to(q, -22, 8 + tail); ink_both(q, B[i % 3], 2.4f, NS_INK); ink_begin(q); ink_to(q, 15, 0); ink_bend(q, 15, 0, 2, -13, -13, 0, 7); ink_bend(q, -13, 0, 2, 13, 15, 0, 7); ink_both(q, A[i % 3], 2.4f, NS_INK); ink_oval(q, 7, -2, 2, 2.3f, 0, NS_INK, 0); q->m = was; }
     ns_name(q, NW_RATE, GD_RATE, x); agm_handle(to, NH_RATE, x - 56, 508, 112, 128, GD_RATE, -1); }
@@ -119,11 +118,11 @@ static void ns_deep(ink *q, ns_seen *s, const agm_look *now) {
     sheet_move(q, x, Y + 3 * sinf(T * 1.4f)); for (int k = 0; k < 14; k++) { const float a = (float)k * TAU / 14 + 0.1f, R = r + 3 + 8 * p; ink_begin(q); ink_to(q, (r - 2) * cosf(a - 0.1f), (r - 2) * sinf(a - 0.1f)); ink_to(q, R * cosf(a), R * sinf(a)); ink_to(q, (r - 2) * cosf(a + 0.1f), (r - 2) * sinf(a + 0.1f)); ink_both(q, 0xf7a64affu, 2, NS_INK); }
     ink_begin(q); ink_to(q, -r, 0); ink_to(q, -r - 14, -9 + 4 * sinf(T * 7)); ink_to(q, -r - 14, 9 + 4 * sinf(T * 7)); ink_both(q, 0xf7a64affu, 3, NS_INK);
     ink_begin(q); ink_arc(q, 0, 0, r, r * 0.94f, 0, TAU * 23 / 24, 23); const int b = q->first, n = to->corners - b; ink_cel(q, 0xffd67affu, 0xec824673u, -4, -5, 0, 0); agm_window(to, b)->j = n; ink_oval(q, 4, r * 0.8f, r * 0.95f, r * 0.5f, 0, 0xfff3cfffu, 0); agm_back(to); { agm_draw *d = agm_line(to, b, 3, NS_INK); d->j = n; d->flags |= AGM_CLOSED; }
-    for (int e = -1; e <= 1; e += 2) ink_oval(q, r * 0.3f + (float)e * r * 0.3f, -r * 0.22f, 4, 5, 0, NS_INK, 0); ns_disc(q, r * 0.34f, r * 0.18f, 3 + 2 * p, 2.4f + 2 * p, 0xb8406fffu, 2); ink_bead(q, now, NH_DENSITY, -r * 0.45f, r * 0.42f, 0, NS_INK); q->m = was;
+    for (int e = -1; e <= 1; e += 2) ink_oval(q, r * 0.3f + (float)e * r * 0.3f, -r * 0.22f, 4, 5, 0, NS_INK, 0); ns_disc(q, r * 0.34f, r * 0.18f, 3 + 2 * p, 2.4f + 2 * p, 0xb8406fffu, 2); q->m = was;
     ns_name(q, NW_DENSITY, GD_DENSITY, x); agm_handle(to, NH_DENSITY, x - 56, 508, 112, 128, GD_DENSITY, -1); }
   { const float p = s->feedback, x = 350, R = 12 + 30 * p, turns = 1.2f + 2.6f * p; /* Feedback: a whirlpool, the more goes round again the wider and the quicker */
     ink_begin(q); for (int i = 0; i <= 60; i++) { const float u = (float)i / 60, a = u * turns * TAU - s->orb, d = 3 + R * u; ink_to(q, x + d * 1.25f * cosf(a), Y + d * 0.8f * sinf(a)); } ink_line(q, 10, NS_INK); ink_line(q, 5, 0xa6f1dcffu);
-    for (int k = 0; k < 3; k++) { const float a = -s->orb + (float)k * TAU / 3, d = R * (0.5f + 0.25f * (float)k) + 5; ns_disc(q, x + d * 1.25f * cosf(a), Y + d * 0.8f * sinf(a), 4, 4, NS_CRM, 2); } ink_bead(q, now, NH_FEEDBACK, x, Y, 0, NS_INK);
+    for (int k = 0; k < 3; k++) { const float a = -s->orb + (float)k * TAU / 3, d = R * (0.5f + 0.25f * (float)k) + 5; ns_disc(q, x + d * 1.25f * cosf(a), Y + d * 0.8f * sinf(a), 4, 4, NS_CRM, 2); } 
     ns_name(q, NW_FEEDBACK, GD_FEEDBACK, x); agm_handle(to, NH_FEEDBACK, x - 56, 508, 112, 128, GD_FEEDBACK, -1); }
   { const float x = 492, o = s->shell + 0.03f * sinf(T * 1.6f); int c = (int)(now->row[GD_CHORD] + 0.5f); c = c < 0 ? 0 : c > 4 ? 4 : c; /* Chord: a pearl for each note */
     static const int N[5] = { 1, 2, 3, 4, 4 }; static const uint32_t P[5][4] = { { 0xfff6dfffu }, { 0x8fd8ffffu, 0xcdb2ffffu }, { 0x8fd8ffffu, 0xfff0a0ffu, 0xcdb2ffffu }, { 0x8fd8ffffu, 0xffc36bffu, 0xfff0a0ffu, 0xcdb2ffffu }, { 0x8fd8ffffu, 0xff9cbbffu, 0xfff0a0ffu, 0xcdb2ffffu } };
@@ -140,7 +139,7 @@ static void ns_deep(ink *q, ns_seen *s, const agm_look *now) {
     const float p = k ? s->wet : s->dry, x = k ? 905 : 780, top = 31 - 58 * p, wave = 1.2f + 3 * (k ? s->out : s->in); sheet_move(q, x, Y + 3 * sinf(T * 1.2f + x)); sheet_turn(q, 0.07f * sinf(T * 0.9f + x));
     ink_begin(q); ink_to(q, -9, -34); ink_to(q, 9, -34); ink_to(q, 9, -22); ink_bend(q, 9, -22, 26, -16, 26, 4, 6); ink_to(q, 26, 20); ink_bend(q, 26, 20, 26, 31, 14, 31, 4); ink_to(q, -14, 31); ink_bend(q, -14, 31, -26, 31, -26, 20, 4); ink_to(q, -26, 4); ink_bend(q, -26, 4, -26, -16, -9, -22, 6); const int b = q->first, n = to->corners - b; ink_fill(q, 0xe9fbff4cu);
     agm_window(to, b)->j = n; ink_begin(q); for (int u = -40; u <= 40; u += 5) ink_to(q, (float)u, top + wave * sinf((float)u * 0.16f + T * 5)); ink_to(q, 40, 60); ink_to(q, -40, 60); ink_fill(q, k ? 0x8fe3d2ffu : 0xffc36bffu); ink_box(q, 6, top + 5, 30, 70, k ? 0x3fb4b480u : 0xf2894b80u); agm_back(to); { agm_draw *d = agm_line(to, b, 3, NS_INK); d->j = n; d->flags |= AGM_CLOSED; }
-    ink_round(q, -11, -43, 22, 12, 3); ink_both(q, 0xc98b5effu, 2.6f, NS_INK); LINE(q, 3.4f, 0xffffffbfu, -17, 4, -17, 16); ink_bead(q, now, NH_DRY + k, 0, 8, 0, NS_INK); q->m = was; ns_name(q, NW_DRY + k, GD_DRY + k, x); agm_handle(to, NH_DRY + k, x - 56, 508, 112, 128, GD_DRY + k, -1);
+    ink_round(q, -11, -43, 22, 12, 3); ink_both(q, 0xc98b5effu, 2.6f, NS_INK); LINE(q, 3.4f, 0xffffffbfu, -17, 4, -17, 16); q->m = was; ns_name(q, NW_DRY + k, GD_DRY + k, x); agm_handle(to, NH_DRY + k, x - 56, 508, 112, 128, GD_DRY + k, -1);
   }
 }
 
@@ -160,7 +159,7 @@ static void ns_draw(void *keep, const agm_look *now, agm_list *to) {
 
   agm_picture(to, NS_SKY, 0, 0, 1000, 640, 1); for (int i = 0; i < 22; i++) ns_star(q, (float)(i * 211 % 1000), (float)(14 + i * 67 % 200), (3 + (float)(i % 4) * 1.5f) * (1 + 0.18f * sinf(T * 1.3f + (float)i * 2)), i % 3 ? 0xfff3cfffu : 0xc6f4ffffu);
   { static const float C[4][4] = { { 120, 150, 0.9f, 7 }, { 420, 96, 0.62f, 4 }, { 930, 300, 1, 9 }, { 300, 330, 0.7f, 6 } }; for (int i = 0; i < 4; i++) ns_cloud(q, fmodf(C[i][0] + T * C[i][3] + 150, 1300) - 150, C[i][1], C[i][2]); }
-  for (int k = 0; k < 3; k++) { const float y = ns_high(12 - 12 * (float)k); agm_draw *d = LINE(q, 2.4f, 0xfff4dc80u, 20, y, 944, y); d->p[0] = 2; d->p[1] = 13; ink_word(q, NW_UP + k, 972, y, 16, NS_CRM, NS_DUSK, AGM_CENTER); }      /* the height of a bubble is its pitch */
+  for (int k = 0; k < 3; k++) { const float y = ns_high(12 - 12 * (float)k); agm_draw *d = LINE(q, 2.4f, 0xfff4dc80u, 20, y, 944, y); d->p[0] = 2; d->p[1] = 13; ink_word_on(q, NW_UP + k, 972, y, 16, NS_CRM, NS_DUSK, AGM_CENTER); }      /* the height of a bubble is its pitch */
   ink_begin(q); for (int x = -10; x <= 1010; x += 30) ink_to(q, (float)x, 410 + 11 * sinf((float)x * 0.011f + T * 0.5f * mv) + 6 * sinf((float)x * 0.027f - T * 0.7f * mv)); ink_to(q, 1010, 660); ink_to(q, -10, 660); ink_fill(q, 0x8e86d6ffu);
   near(&s->x, ns_x(s->time), now, 0.07f); near(&s->net, minf(ns_x(s->time - 0.5f * s->time * s->spread) - 34 - 26 * s->spread, s->x - 62), now, 0.06f);
   near(&s->y, (ns_sea(s, s->x - 16) + ns_sea(s, s->x) + ns_sea(s, s->x + 16)) / 3, now, 0.06f); near(&s->lean, (ns_sea(s, s->x + 22) - ns_sea(s, s->x - 22)) / 44 * 0.7f * mv, now, 0.09f);

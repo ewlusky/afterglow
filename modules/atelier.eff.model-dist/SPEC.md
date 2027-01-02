@@ -27,7 +27,8 @@ An alley behind a repair shop, in neon tubes. The sign on the left is bent into 
 upwards, and two lights run on it as far as the sound swings now; one bends it with a finger (Drive). The sign on the right is the wave that comes
 out. Below: the sign with the Kind (its two arrows step it), two cats on a row of tubes that sit where the lows and the highs are cut, a plunger
 (Push), a plain wave that turns into the bent one (Mix) and a horn (Level). The module draws all of it itself (`src/drawn.h`, with the pencil in
-`src/ink.h`), and whatever a finger can drag carries a small amber bead.
+`src/ink.h`). Names and numbers beside the controls
+go when `INK_WORDS` in `src/ink.h` is 0: the bar at the top of the app says them then.
 
 What `src/face.h` writes into `io->view` for it, after the wave (0 to 63) and the loudness (64), levels as (dB + 60) / 72:
 

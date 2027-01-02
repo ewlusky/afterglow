@@ -48,7 +48,8 @@ Neon lines on a night road. The gate in front is what is played now; every gate 
 The light walks from gate to gate as the sound comes back, the left half of each and the right half by itself, and bars of light between them are the
 sound on its way. The sign on the first echo's gate sets the time, the sun at the end of the road how much comes back. On the shoulder: the machine, a
 rainbow (Tone), a bolt (Drive), a snake (Wobble), a robot that backs away while one plays (Step Back), a glass (Mix) and two paddles (Ping Pong). The
-module draws all of it itself (`src/drawn.h`, with the pencil in `src/ink.h`), and whatever a finger can drag carries a small amber bead.
+module draws all of it itself (`src/drawn.h`, with the pencil in `src/ink.h`). Names and numbers beside the controls
+go when `INK_WORDS` in `src/ink.h` is 0: the bar at the top of the app says them then.
 
 What `src/face.h` writes into `io->view` for it, after the wave (0 to 63) and the loudness (64):
 

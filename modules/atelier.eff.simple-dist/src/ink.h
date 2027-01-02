@@ -150,22 +150,18 @@ static inline agm_draw *facet(ink *q, uint32_t c, const float *p, int n) {
 
 /* ---- words round a point (at its middle; AGM_RIGHT: left of it, 0 with no AGM_CENTER: right of it), with an edge to be read on a picture (0: none) ---- */
 #define INK_AT(q, x, y) (q)->m.a * (x) + (q)->m.c * (y) + (q)->m.e, (q)->m.b * (x) + (q)->m.d * (y) + (q)->m.f
-static inline void ink_word(ink *q, int id, float x, float y, float size, uint32_t c, uint32_t edge, uint32_t flags) { agm_words(q->to, id, INK_AT(q, x, y), 0, 0, size, faint(c, q->seen), flags | (edge ? AGM_EDGE : 0))->color2 = faint(edge, q->seen); }
-static inline void ink_value(ink *q, int row, float x, float y, float size, uint32_t c, uint32_t edge, uint32_t flags) { agm_value(q->to, row, INK_AT(q, x, y), 0, 0, size, faint(c, q->seen), flags | (edge ? AGM_EDGE : 0))->color2 = faint(edge, q->seen); }
-static inline void ink_number(ink *q, float v, int as, float x, float y, float size, uint32_t c, uint32_t edge, uint32_t flags) { agm_number(q->to, v, as, INK_AT(q, x, y), 0, 0, size, faint(c, q->seen), flags | (edge ? AGM_EDGE : 0))->color2 = faint(edge, q->seen); }
+static inline void ink_word_on(ink *q, int id, float x, float y, float size, uint32_t c, uint32_t edge, uint32_t flags) { agm_words(q->to, id, INK_AT(q, x, y), 0, 0, size, faint(c, q->seen), flags | (edge ? AGM_EDGE : 0))->color2 = faint(edge, q->seen); }
+static inline void ink_value_on(ink *q, int row, float x, float y, float size, uint32_t c, uint32_t edge, uint32_t flags) { agm_value(q->to, row, INK_AT(q, x, y), 0, 0, size, faint(c, q->seen), flags | (edge ? AGM_EDGE : 0))->color2 = faint(edge, q->seen); }
+static inline void ink_number_on(ink *q, float v, int as, float x, float y, float size, uint32_t c, uint32_t edge, uint32_t flags) { agm_number(q->to, v, as, INK_AT(q, x, y), 0, 0, size, faint(c, q->seen), flags | (edge ? AGM_EDGE : 0))->color2 = faint(edge, q->seen); }
+
+/* The names and numbers beside the controls. They move to the app's own bar at the top once it is there: then INK_WORDS becomes 0, and
+ * this is the only place to change. What belongs to the picture itself (the scale of an axis, a meter's reading, the name of what was
+ * chosen) is written with the functions that end in _on, and stays. */
+#define INK_WORDS 1
+static inline void ink_word(ink *q, int id, float x, float y, float size, uint32_t c, uint32_t edge, uint32_t flags) { if (INK_WORDS) ink_word_on(q, id, x, y, size, c, edge, flags); }
+static inline void ink_value(ink *q, int row, float x, float y, float size, uint32_t c, uint32_t edge, uint32_t flags) { if (INK_WORDS) ink_value_on(q, row, x, y, size, c, edge, flags); }
+static inline void ink_number(ink *q, float v, int as, float x, float y, float size, uint32_t c, uint32_t edge, uint32_t flags) { if (INK_WORDS) ink_number_on(q, v, as, x, y, size, c, edge, flags); }
 
 /* a row's name and its value side by side, round (x, y) */
 static inline void ink_pair(ink *q, int id, int row, float x, float y, float size, uint32_t c, uint32_t c2, uint32_t edge) { ink_word(q, id, x - size * 0.2f, y, size, c, edge, AGM_RIGHT); ink_value(q, row, x + size * 0.2f, y, size + 1, c2, edge, 0); }
-
-/* ---- the one sign that is the same on every face: a small amber bead on each thing a finger can drag, and on nothing else. It lies on the
- * thing, where one would take hold of it, goes along with it, and is larger while a finger holds it. sides: 0 for a disc, or the corners
- * it has on a face whose things have corners. edge: the face's own darkest colour ---- */
-static inline void ink_bead(ink *q, const agm_look *now, int handle, float x, float y, int sides, uint32_t edge) {
-  const float r = agm_held(now, handle) ? 11.2f : 8, k = 1 / sheet_size(q);
-  for (int i = 0; i < 2; i++) {
-    const float R = (i ? r : r + 3) * k; const uint32_t c = i ? 0xf7c14affu : edge;
-    if (!sides) { ink_oval(q, x, y, R, R, 0, c, 0); continue; }
-    ink_begin(q); for (int n = 0; n < sides; n++) { const float a = ((float)n + 0.5f) * TAU / (float)sides; ink_to(q, x + R * 1.1f * cosf(a), y + R * 1.1f * sinf(a)); } ink_fill(q, c);
-  }
-}
 #endif

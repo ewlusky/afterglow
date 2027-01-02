@@ -37,7 +37,8 @@ Line art at night. Every wolf on the ridge is a voice, three or six. The curtain
 just then, and shines as loud as it sounds; the wolf lifts its head as far. Bright hangs the curtains from a star on a string, Mix fills the moon, and
 a boat on the lake rocks as far (Depth) and as fast (Speed) as the voices sway. On the shore: paw prints (Voices), two tents (Width), geese that lose
 their places (Drift), a fish and its wave (Vibrato), the ground that stays dry (Dry below) and a camp fire (Level). The module draws all of it itself
-(`src/drawn.h`, with the pencil in `src/ink.h`), and whatever a finger can drag carries a small amber bead.
+(`src/drawn.h`, with the pencil in `src/ink.h`). Names and numbers beside the controls
+go when `INK_WORDS` in `src/ink.h` is 0: the bar at the top of the app says them then.
 
 What `src/face.h` writes into `io->view` for it, after the wave (0 to 63) and the loudness (64):
 

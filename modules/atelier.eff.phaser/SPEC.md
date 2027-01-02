@@ -135,8 +135,8 @@ A pale morning above the clouds. Two little cloud sheep hold up a soap film: low
 gets through, and the bands that go dark are the notches. A butterfly sits where the sweep has its middle (Pitch), and its path shows how far it flies
 to and fro (Depth): one finger moves both. In front, on the cloud: a flower with as many petals as there are stages, a windmill (Rate), a bird that
 beats time (Sync), two bees (Phase), a frog that blows itself up (Resonance), soapy water in a cup (Mix), dandelion seeds (Drift), an umbrella
-(Invert), a duck (Dry below) and a balloon (Level). The module draws all of it itself (`src/drawn.h`, with the pencil in `src/ink.h`), and whatever a
-finger can drag carries a small amber bead.
+(Invert), a duck (Dry below) and a balloon (Level). The module draws all of it itself (`src/drawn.h`, with the pencil in `src/ink.h`). Names and numbers beside the controls
+go when `INK_WORDS` in `src/ink.h` is 0: the bar at the top of the app says them then.
 
 What `src/face.h` writes into `io->view` for it, after the wave (0 to 63) and the loudness (64):
 

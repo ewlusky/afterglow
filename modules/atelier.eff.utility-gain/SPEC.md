@@ -90,7 +90,8 @@ rough-handling test would still complain about the allowed hot gain; PR 228 rais
 Low poly dusk. A balloon carries a scale with two moons. How high it flies is the Gain, held against a ruler on the left; how the scale leans the Pan,
 how far apart the moons hang the Width. Each moon is as big as its side is loud, and a small house stands on it, so that one sees when it is flipped
 (tap it). Sparks of what is played fall from each pan into the ears it feeds (Output: tap between them), and the two numbers say how loud each ear
-gets it. The module draws all of it itself (`src/drawn.h`, with the pencil in `src/ink.h`), and whatever a finger can drag carries a small amber bead.
+gets it. The module draws all of it itself (`src/drawn.h`, with the pencil in `src/ink.h`). Names and numbers beside the controls
+go when `INK_WORDS` in `src/ink.h` is 0: the bar at the top of the app says them then.
 
 What `src/face.h` writes into `io->view` for it, after the wave (0 to 63) and the loudness (64), levels as (dB + 60) / 72:
 

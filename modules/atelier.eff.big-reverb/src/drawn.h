@@ -130,7 +130,6 @@ static void vl_palms(ink *q, vl_seen *s, const agm_look *now) {
       const float K = (float)k, a = -TAU / 4 + (K - 2.5f) * 0.62f + sw * 2 + 0.05f * sinf(T * 1.7f + K), L = 58 - 4 * fabsf(K - 2.5f), ex = tx + L * cosf(a), ey = ty + L * sinf(a) * 0.62f + 20 * cosf(a) * cosf(a), mx = (tx + ex) / 2, my = (ty + ey) / 2 - 16;
       ink_begin(q); ink_to(q, tx, ty); ink_bend(q, tx, ty, mx, my - 7, ex, ey, 7); ink_bend(q, ex, ey, mx, my + 10, tx, ty, 6); ink_fill(q, VL_BLACK); vl_neon(q, VL_MINT, 1.9f, 7, AGM_CLOSED);
     }
-    ink_bead(q, now, e < 0 ? VH_PALM_L : VH_PALM_R, tx, ty, 0, VL_BLACK);
     agm_handle(q->to, e < 0 ? VH_PALM_L : VH_PALM_R, x - (e < 0 ? 56 : 44), vl_y(0.16f) - 160, 100, e < 0 ? 206 : 170, BR_SIZE, -1);
   }
   vl_name(q, VW_SIZE, BR_SIZE, 500 - px, foot + 28, VL_MINT, AGM_CENTER);
@@ -146,7 +145,7 @@ static void vl_car(ink *q, vl_seen *s, const agm_look *now) {
   ink_begin(q); for (int k = 0; k < 4; k++) { const float K = (float)k; ink_to(q, -28 + K * 2.4f, -33 - K * 3); ink_to(q, 28 - K * 2.4f, -33 - K * 3); } ink_line(q, 1.5f, 0x2a1160ffu)->flags |= AGM_PAIRS;
   /* its tail lights: what goes in */
   for (int e = -1; e <= 1; e += 2) { const float x = (float)e * 35; ink_begin(q); ink_to(q, x - 13, -21); ink_to(q, x + 13, -21); ink_to(q, x + 15, -19); ink_to(q, x + 15, -15); ink_to(q, x + 13, -13); ink_to(q, x - 13, -13); ink_to(q, x - 15, -15); ink_to(q, x - 15, -19); ink_fill(q, blend(0x6b1440ffu, 0xff5a7effu, 0.25f + 0.75f * s->in)); vl_neon(q, faint(0xff5a7effu, 0.5f * s->in), 2, 12, AGM_CLOSED); }
-  ink_begin(q); ink_to(q, -52, -7); ink_to(q, 52, -7); vl_neon(q, VL_PINK, 1.8f, 4, 0); ink_bead(q, now, VH_CAR, 0, -20, 0, VL_BLACK); q->m = was;
+  ink_begin(q); ink_to(q, -52, -7); ink_to(q, 52, -7); vl_neon(q, VL_PINK, 1.8f, 4, 0); q->m = was;
   ink_word(q, VW_PRE, 504, 621, 16, VL_CREAM, 0x10072effu, AGM_RIGHT); ink_number(q, floorf(now->row[BR_PREDELAY] * 10 + 0.5f) / 10, AGM_AS_MS, 512, 621, 18, VL_CREAM, 0x10072effu, 0);
   agm_handle(q->to, VH_CAR, 430, foot - 60, 140, 76 + maxf(0, 560 - foot), BR_PREDELAY, -1);
 }
@@ -167,7 +166,6 @@ static void vl_sign(ink *q, vl_seen *s, const agm_look *now) {
     ink_box(q, x + 1, t, SW / 26 - 2, h, faint(VL_VIOLET, 0.20f)); if (l > 0.01f) ink_box(q, x + 1, SY + SH - h * l, SW / 26 - 2, h * l, faint(blend(VL_PINK, VL_SUN, (float)k / 26), 0.85f));
   }
   ink_begin(q); for (int k = 0; k <= 40; k++) { const float hz = 20 * powf(1000, (float)k / 40); ink_to(q, vl_pitch(hz), vl_keeps(s, hz)); } vl_neon(q, VL_CYAN, 2.6f, 8, 0);
-  const float lo = maxf(24, expf(s->low)), hi = expf(s->damp); ink_bead(q, now, VH_LOW, vl_pitch(lo), vl_keeps(s, lo), 0, VL_BLACK); ink_bead(q, now, VH_DAMP, minf(SX + SW - 4, vl_pitch(hi)), vl_keeps(s, hi), 0, VL_BLACK);
   const float y = SY + SH + 23; ink_word(q, VW_LOW, SX - 4, y, 16, VL_SUN, VL_DARK, 0); ink_value(q, BR_LOW, SX - 4, y + 20, 17, VL_CREAM, VL_DARK, 0); ink_word(q, VW_DAMP, SX + SW + 4, y, 16, VL_CYAN, VL_DARK, AGM_RIGHT); ink_value(q, BR_DAMPFREQ, SX + SW + 4, y + 20, 17, VL_CREAM, VL_DARK, AGM_RIGHT); ink_value(q, BR_DAMPGAIN, SX + SW + 4, y + 40, 17, VL_CREAM, VL_DARK, AGM_RIGHT);
   agm_handle(q->to, VH_LOW, 18, 26, 92, 166, BR_LOW, -1); agm_handle(q->to, VH_DAMP, 112, 26, 138, 166, BR_DAMPFREQ, BR_DAMPGAIN);
 }
@@ -180,7 +178,7 @@ static void vl_duck(ink *q, vl_seen *s, const agm_look *now) {
   ink_begin(q); ink_to(q, -20, 2); ink_bend(q, -20, 2, -6, 16, 12, 4, 6); vl_neon(q, VL_SUN, 1.8f, 3, 0); const ink_sheet body = q->m;
   sheet_move(q, 18, -14); sheet_turn(q, 1.9f * d); ink_begin(q); ink_to(q, -12, 8); ink_bend(q, -12, 8, -10, -10, -7, -14, 4); ink_arc(q, 6, -22, 16, 16, TAU * 0.43f, TAU * 1.125f, 14); { const float ax = 6 + 16 * cosf(TAU * 1.125f), ay = -22 + 16 * sinf(TAU * 1.125f); ink_bend(q, ax, ay, 12, -4, 14, 8, 4); } ink_fill(q, VL_BLACK); vl_neon(q, VL_SUN, 2.4f, 9, 0);
   ink_begin(q); ink_to(q, 21, -26); ink_to(q, 38, -21); ink_to(q, 21, -16); vl_neon(q, 0xff9a56ffu, 2.6f, 7, 0); ink_oval(q, 9, -26, 2.3f, 2.3f, 0, VL_CREAM, 0);
-  q->m = body; ink_bead(q, now, VH_DUCK, -20, -2, 0, VL_BLACK); q->m = was;
+  q->m = body; q->m = was;
   ink_begin(q); for (int u = -58; u <= 58; u += 4) ink_to(q, x + (float)u, y + 20 + 2.5f * sinf((float)u * 0.16f - T * 3)); vl_neon(q, VL_CYAN, 2, 6, AGM_SMOOTH);
   vl_name(q, VW_DUCK, BR_DUCK, x, y + 44, VL_SUN, AGM_CENTER); agm_handle(q->to, VH_DUCK, 838, 500, 124, 130, BR_DUCK, -1);
 }
@@ -188,7 +186,7 @@ static void vl_shimmer(ink *q, vl_seen *s, const agm_look *now) {
   const ink_sheet was = q->m; const float T = s->t, x = 900, y = 74, v = s->shim, r = 20 + 22 * v; sheet_move(q, x, y); sheet_turn(q, 0.12f * sinf(T * 0.7f));
   for (int k = 0; k < 2; k++) { ink_begin(q); for (int i = 0; i < 16; i++) { const float a = (float)i * TAU / 16, d = (i % 2 ? r * 0.20f : i % 4 ? r * 0.52f : r) * (k ? 0.58f : 1); ink_to(q, d * sinf(a), -d * cosf(a)); } if (k) ink_fill(q, faint(VL_CREAM, 0.35f + 0.6f * v)); else vl_neon(q, VL_CYAN, 2.2f, 10, AGM_CLOSED); }
   q->m = was; for (int i = 0; i < 5; i++) { const float a = T * 0.4f + (float)i * TAU / 5; vl_star(q, x + (r + 12) * cosf(a), y + (r + 12) * 0.8f * sinf(a), 2 + 4 * v, 0xcffbffffu); }
-  ink_bead(q, now, VH_STAR, x, y, 0, VL_BLACK); vl_name(q, VW_SHIMMER, BR_SHIMMER, x, y + 62, VL_CYAN, AGM_CENTER); agm_handle(q->to, VH_STAR, 836, 20, 128, 140, BR_SHIMMER, -1);
+  vl_name(q, VW_SHIMMER, BR_SHIMMER, x, y + 62, VL_CYAN, AGM_CENTER); agm_handle(q->to, VH_STAR, 836, 20, 128, 140, BR_SHIMMER, -1);
 }
 
 static void vl_draw(void *keep, const agm_look *now, agm_list *to) {
@@ -209,8 +207,8 @@ static void vl_draw(void *keep, const agm_look *now, agm_list *to) {
   const float tail = 0.3f * powf(100, s->decay) + s->pre, sec = 0.3f * powf(100, now->row[BR_DECAY] / 100);
   agm_picture(to, VL_SKY, 0, 0, 1000, 640, 1); vl_sky(q, s); vl_land(q, s, now, tail); vl_palms(q, s, now); vl_car(q, s, now);
   { const float *g = s->gate, x = minf(810, g[0] + g[2] + 14), y = maxf(150, g[1] + 8), sun = 270 - 150 * s->mix; /* (words) */
-    ink_bead(q, now, VH_GATE, 500, g[1], 0, VL_BLACK); ink_word(q, VW_DECAY, x, y, 16, 0xff9ed0ffu, VL_DARK, 0); ink_number(q, sec < 10 ? floorf(sec * 10 + 0.5f) / 10 : floorf(sec + 0.5f), AGM_AS_S, x, y + 21, 19, VL_CREAM, VL_DARK, 0); agm_handle(to, VH_GATE, g[0] - maxf(0, 45 - g[2] / 2), g[1] - 4, maxf(g[2], 90), maxf(64, g[3]), BR_DECAY, -1);
-    ink_bead(q, now, VH_SUN, 500, sun - 92, 0, VL_BLACK); vl_name(q, VW_MIX, BR_MIX, 392, minf(214, sun - 26), VL_SUN, AGM_RIGHT); agm_handle(to, VH_SUN, 408, sun - 92, 184, maxf(70, minf(150, 90 + 150 * s->mix)), BR_MIX, -1); }
+    ink_word(q, VW_DECAY, x, y, 16, 0xff9ed0ffu, VL_DARK, 0); ink_number(q, sec < 10 ? floorf(sec * 10 + 0.5f) / 10 : floorf(sec + 0.5f), AGM_AS_S, x, y + 21, 19, VL_CREAM, VL_DARK, 0); agm_handle(to, VH_GATE, g[0] - maxf(0, 45 - g[2] / 2), g[1] - 4, maxf(g[2], 90), maxf(64, g[3]), BR_DECAY, -1);
+    vl_name(q, VW_MIX, BR_MIX, 392, minf(214, sun - 26), VL_SUN, AGM_RIGHT); agm_handle(to, VH_SUN, 408, sun - 92, 184, maxf(70, minf(150, 90 + 150 * s->mix)), BR_MIX, -1); }
   vl_sign(q, s, now); vl_duck(q, s, now); vl_shimmer(q, s, now);
 }
 #endif

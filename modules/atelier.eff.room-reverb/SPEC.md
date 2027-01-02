@@ -75,8 +75,8 @@ A room in a paper theatre. Its walls stand one behind the other, and the armchai
 Behind each wall is a light that glows when the sound gets there, and what one plays flies out as paper birds of light, touches the far wall and comes
 back. The carpet soaks up the high tones (Damping), the window freezes the room over (Freeze: tap), a mobile swings as the room moves (Motion). On the
 ledge: a cuckoo that calls so late (Pre-delay), a bear that hides with the low tones (Low cut), a mouse that ducks while one plays (Step back), a
-lantern (Mix) and books (Level). The module draws all of it itself (`src/drawn.h`, with the pencil in `src/ink.h`), and whatever a finger can drag
-carries a small amber bead.
+lantern (Mix) and books (Level). The module draws all of it itself (`src/drawn.h`, with the pencil in `src/ink.h`). Names and numbers beside the controls
+go when `INK_WORDS` in `src/ink.h` is 0: the bar at the top of the app says them then.
 
 What `src/face.h` writes into `io->view` for it, after the wave (0 to 63) and the loudness (64), levels as (dB + 60) / 72:
 

@@ -80,7 +80,8 @@ return limit(finiteSample(out))
 An organ with five small ghosts on its thirty-two pipes, from low tones to high. Every ghost is a band: where it sits is its pitch, and the pipes rise
 or sink under it as far as its gain. The light in a pipe is how loud that pitch is in what comes out, and a pipe that is nearly full lets off steam.
 Under the pipes lies how far each ghost reaches, and its fan is opened or closed for that. The module draws all of it itself (`src/drawn.h`, with the
-pencil in `src/ink.h`), and whatever a finger can drag carries a small amber bead.
+pencil in `src/ink.h`). Names and numbers beside the controls
+go when `INK_WORDS` in `src/ink.h` is 0: the bar at the top of the app says them then.
 
 In `io->view`, 0 to 63 are the curve, and `src/face.h` writes 64 to 95: how loud each of the 32 pipes is in what comes out.
 

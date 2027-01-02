@@ -170,8 +170,8 @@ A valley at sunset. Every 90 ms a new ridge rises in front: the reverb alone jus
 It rolls away as time passes, so a long tail fills the valley to the horizon, and a neon gate stands on the road where the tail has died away: drag it
 nearer or further for Decay. The plain before the first ridge is the Pre-delay, and the car stands at its edge; two palms set the valley's width
 (Size), the sun its Mix, a star the Shimmer, a neon sign shows what is kept of every pitch (Low, Damping), and the duck puts its head under while you
-play (Duck). The module draws all of it itself (`src/drawn.h`, with the pencil in `src/ink.h`), and whatever a finger can drag carries a small amber
-bead.
+play (Duck). The module draws all of it itself (`src/drawn.h`, with the pencil in `src/ink.h`). Names and numbers beside the controls
+go when `INK_WORDS` in `src/ink.h` is 0: the bar at the top of the app says them then.
 
 It reads the numbers that "What it tells its face" lists.
 

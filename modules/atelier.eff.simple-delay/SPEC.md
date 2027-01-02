@@ -41,7 +41,8 @@ half with a scale under it. As far back as the echo is late runs the same cat, l
 time. Left is the upper lane and right the lower. A collar tag over each lane is dragged back along the scale for the length; a ball of yarn is what
 comes round again, a bowl how loud the echoes are. Below: two collars (Link), a game of ping-pong, a fish bone that ends where the tones are cut (Low
 cut, Tone), a mouse that goes into its hole while you play (Step back) and a watch (Sync). The module draws all of it itself (`src/drawn.h`, with the
-pencil in `src/ink.h`), and whatever a finger can drag carries a small amber bead.
+pencil in `src/ink.h`). Names and numbers beside the controls
+go when `INK_WORDS` in `src/ink.h` is 0: the bar at the top of the app says them then.
 
 It reads the numbers that "What it tells its face" lists.
 

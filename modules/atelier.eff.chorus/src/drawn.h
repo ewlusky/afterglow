@@ -66,28 +66,28 @@ static void nl_shore(ink *q, nl_seen *s, const agm_look *now) {
     q->seen = 1; nl_name(q, NW_VOICES, CH_VOICE, x, 600); agm_handle(to, NH_PAWS, 30, 520, 124, 116, CH_VOICE, -1)->flags = AGM_STEPS; }
   { const float x = 262, d = mixf(17, 52, s->width); /* Width: two tents move apart */
     for (int e = -1; e <= 1; e += 2) { const float X = x + (float)e * d; const uint32_t c = e < 0 ? NL_BLUE : NL_ROSE; ink_begin(q); ink_to(q, X - 22, Y + 20); ink_to(q, X, Y - 22); ink_to(q, X + 22, Y + 20); ink_both(q, 0x1b2a48ffu, 2.5f, c); LINE(q, 2.2f, c, X - 6, Y + 20, X, Y - 22, X + 7, Y + 20); LINE(q, 1.8f, NL_CRM, X, Y - 22, X, Y - 32); }
-    ink_bead(q, now, NH_TENTS, x + d, Y + 6, 0, NL_INK); nl_name(q, NW_WIDTH, CH_WIDTH, x, 600); agm_handle(to, NH_TENTS, x - 74, 520, 148, 116, CH_WIDTH, -1); }
+    nl_name(q, NW_WIDTH, CH_WIDTH, x, 600); agm_handle(to, NH_TENTS, x - 74, 520, 148, 116, CH_WIDTH, -1); }
   { const float x = 432; /* Drift: geese that lose their places */
-    for (int i = 0; i < 7; i++) { const float u = (float)i, k = u - 3, a = k * 17 + s->drift * 20 * sinf(T * 0.9f + u * 2.3f), b = fabsf(k) * 9 - 16 + s->drift * 17 * cosf(T * 0.7f + u * 1.7f), w = 6 + 5 * sinf(T * 5 + u); LINE(q, 2.4f, NL_CRM, x + a - 11, Y + b - w, x + a, Y + b, x + a + 11, Y + b - w); if (i == 3) ink_bead(q, now, NH_GEESE, x + a, Y + b + 4, 0, NL_INK); }
+    for (int i = 0; i < 7; i++) { const float u = (float)i, k = u - 3, a = k * 17 + s->drift * 20 * sinf(T * 0.9f + u * 2.3f), b = fabsf(k) * 9 - 16 + s->drift * 17 * cosf(T * 0.7f + u * 1.7f), w = 6 + 5 * sinf(T * 5 + u); LINE(q, 2.4f, NL_CRM, x + a - 11, Y + b - w, x + a, Y + b, x + a + 11, Y + b - w); }
     nl_name(q, NW_DRIFT, CH_DRIFT, x, 600); agm_handle(to, NH_GEESE, x - 74, 520, 148, 116, CH_DRIFT, -1); }
   { const float x = 602, a = 3 + 20 * s->vib, ph = s->ph * 1.6f; /* Vibrato: a fish, and the wave it swims */
 #define WAVE(u) (Y - 2 + a * sinf((u) * TAU * 1.25f - ph))
     ink_begin(q); for (int i = 0; i <= 30; i += 2) ink_to(q, x - 66 + 3 * (float)i, WAVE((float)i / 40)); ink_line(q, 2.4f, NL_BLUE)->flags |= AGM_SMOOTH;
     sheet_move(q, x + 38, WAVE(0.80f)); sheet_turn(q, atan2f(WAVE(0.86f) - WAVE(0.74f), 16) * 0.8f);
     ink_begin(q); ink_to(q, -14, 0); ink_bend(q, -14, 0, 4, -17, 24, 0, 8); ink_bend(q, 24, 0, 4, 17, -14, 0, 8); ink_to(q, -25, -10); ink_to(q, -21, 0); ink_to(q, -25, 10); ink_both(q, 0x2a2a48ffu, 2.6f, 0xffb86bffu);
-    ink_oval(q, 13, -3, 2.2f, 2.2f, 0, NL_CRM, 0); q->m = was; ink_bead(q, now, NH_FISH, x + 38, WAVE(0.80f), 0, NL_INK); nl_name(q, NW_VIBRATO, CH_VIBRATO, x, 600); agm_handle(to, NH_FISH, x - 74, 520, 148, 116, CH_VIBRATO, -1); }
+    ink_oval(q, 13, -3, 2.2f, 2.2f, 0, NL_CRM, 0); q->m = was; nl_name(q, NW_VIBRATO, CH_VIBRATO, x, 600); agm_handle(to, NH_FISH, x - 74, 520, 148, 116, CH_VIBRATO, -1); }
 #undef WAVE
   { const float x = 762, p = s->low, t = 44 * p; /* Dry below: how much of the low sound stays on the ground */
     ink_begin(q); ink_to(q, x - 56, Y + 20); ink_bend(q, x - 56, Y + 20, x - 50, Y + 14 - t, x - 12, Y + 10 - t, 7); ink_bend(q, x - 12, Y + 10 - t, x + 34, Y + 8 - t, x + 56, Y + 20, 7); ink_both(q, 0x12263fffu, 2.5f, NL_SEA);
     for (int i = 0; i < 4; i++) { const float u = (float)i / 4, h = Y + 14 - 38 * p * (1 - u * 0.8f); if (p > u * 0.9f) LINE(q, 1.6f, NL_SEA, x - 30 + u * 12, h, x + 12 - u * 8, h - 1); }
     for (int e = 0; e < 3; e++) LINE(q, 1.8f, NL_SEA, x - 14 + 13 * (float)e, Y + 8 - t, x - 16 + 15 * (float)e, Y - 1 - t);
-    ink_bead(q, now, NH_MOUND, x - 2, Y + 8 - t, 0, NL_INK); nl_name(q, NW_LOW, CH_LOW, x, 600); agm_handle(to, NH_MOUND, x - 74, 520, 148, 116, CH_LOW, -1); }
+    nl_name(q, NW_LOW, CH_LOW, x, 600); agm_handle(to, NH_MOUND, x - 74, 520, 148, 116, CH_LOW, -1); }
   { const float x = 916, p = s->level, h = 14 + 44 * p; static const uint32_t C[3] = { 0xff7a5effu, 0xffb86bffu, 0xf9f07affu }; static const float Z[3] = { 1, 0.64f, 0.34f }; /* Level: the camp fire */
     for (int i = 0; i < 3; i++) {
       const float z = Z[i], o = 1.4f * (float)i, H = h * z * (1 + 0.09f * sinf(T * 6 + o)), w = (9 + 15 * p) * z + 2, b = Y + 16, tx = x + 3 * sinf(T * 4 + o);
       ink_begin(q); ink_to(q, x - w, b); ink_curve(q, x - w, b, x - w * 1.5f, b - H * 0.5f, x - 3, b - H * 0.6f, tx, b - H, 7); ink_curve(q, tx, b - H, x + w * 0.4f, b - H * 0.6f, x + w * 1.5f, b - H * 0.45f, x + w, b, 7); ink_both(q, i ? 0 : 0x2a1c38ffu, 2.5f, C[i]);
     }
-    LINE(q, 3.4f, 0xc58a6affu, x - 27, Y + 22, x + 25, Y + 13); LINE(q, 3.4f, 0xc58a6affu, x + 27, Y + 22, x - 25, Y + 13); ink_bead(q, now, NH_FIRE, x, Y + 17, 0, NL_INK); nl_name(q, NW_LEVEL, CH_LEVEL, x, 600); agm_handle(to, NH_FIRE, x - 74, 520, 148, 116, CH_LEVEL, -1); }
+    LINE(q, 3.4f, 0xc58a6affu, x - 27, Y + 22, x + 25, Y + 13); LINE(q, 3.4f, 0xc58a6affu, x + 27, Y + 22, x - 25, Y + 13); nl_name(q, NW_LEVEL, CH_LEVEL, x, 600); agm_handle(to, NH_FIRE, x - 74, 520, 148, 116, CH_LEVEL, -1); }
 }
 
 static void nl_draw(void *keep, const agm_look *now, agm_list *to) {
@@ -117,7 +117,7 @@ static void nl_draw(void *keep, const agm_look *now, agm_list *to) {
   { const float x = 132, y = yt - 4, r = agm_held(now, NH_STAR) ? 21 : 18; /* Bright: a star on a string holds the curtains up */
     LINE(q, 1.6f, NL_DIM, x, y + 20, x - 4 + 4 * sinf(T), mixf(y, NL_Y, 0.5f), x, nl_ridge(x));
     ink_begin(q); for (int k = 0; k < 10; k++) { const float a = (float)k * TAU / 10 + 0.12f * sinf(T * 0.9f), d = k % 2 ? r * 0.48f : r; ink_to(q, x + d * sinf(a), y - d * cosf(a)); } ink_both(q, 0x22385affu, 2.6f, 0xf9f07affu);
-    ink_bead(q, now, NH_STAR, x, y, 0, NL_INK); ink_word(q, NW_BRIGHT, x + 30, y - 9, 16, NL_DIM, NL_INK, 0); ink_value(q, CH_BRIGHT, x + 30, y + 11, 18, NL_CRM, NL_INK, 0); agm_handle(to, NH_STAR, x - 32, y - 32, 132, 64, CH_BRIGHT, -1); }
+    ink_word(q, NW_BRIGHT, x + 30, y - 9, 16, NL_DIM, NL_INK, 0); ink_value(q, CH_BRIGHT, x + 30, y + 11, 18, NL_CRM, NL_INK, 0); agm_handle(to, NH_STAR, x - 32, y - 32, 132, 64, CH_BRIGHT, -1); }
   /* mountains and the ridge */
   static const float M[12][2] = { { 0, 330 }, { 84, 286 }, { 150, 338 }, { 238, 262 }, { 330, 344 }, { 420, 308 }, { 520, 352 }, { 640, 276 }, { 730, 340 }, { 826, 290 }, { 910, 346 }, { 1010, 300 } };
   ink_begin(q); ink_to(q, -10, NL_Y); for (int i = 0; i < 12; i++) ink_to(q, M[i][0], M[i][1]); ink_to(q, 1010, 660); ink_to(q, -10, 660); ink_both(q, 0x0c1a30dbu, 1.8f, 0x4e86a6ffu);
@@ -142,10 +142,10 @@ static void nl_draw(void *keep, const agm_look *now, agm_list *to) {
     for (int k = 0; k < 3; k++) { const float K = (float)k, w = 52 + K * 16 + 26 * dp; LINE(q, 1.8f, faint(NL_BLUE, 0.6f - 0.17f * K), x - w, y + 13 + K * 6, x + w, y + 13 + K * 6); }
     sheet_move(q, x, y + 8); sheet_turn(q, (0.05f + 0.36f * dp) * sinf(s->ph));
     ink_begin(q); ink_to(q, -44, -10); ink_to(q, 44, -10); ink_bend(q, 44, -10, 36, 10, 20, 10, 5); ink_to(q, -20, 10); ink_bend(q, -20, 10, -36, 10, -44, -10, 5); ink_both(q, 0x1b2a48ffu, 2.8f, 0xff9e6bffu); LINE(q, 2.8f, 0xff9e6bffu, 0, -10, 0, -66);
-    ink_begin(q); ink_to(q, 4, -64); ink_bend(q, 4, -64, 36, -44, 38, -18, 7); ink_to(q, 4, -18); ink_both(q, 0x3a3050ffu, 2.6f, 0xff9e6bffu); ink_begin(q); ink_to(q, -4, -56); ink_to(q, -26, -18); ink_to(q, -4, -18); ink_both(q, 0x2a2a48ffu, 2.2f, 0xffc9a0ffu); ink_bead(q, now, NH_BOAT, 0, -1, 0, NL_INK); q->m = flat;
-    ink_word(q, NW_SPEED, x - 66, y - 34, 16, NL_DIM, NL_INK, AGM_RIGHT); ink_value(q, CH_SPEED, x - 66, y - 14, 18, NL_CRM, NL_INK, AGM_RIGHT); ink_word(q, NW_DEPTH, x + 62, y - 34, 16, NL_DIM, NL_INK, 0); ink_value(q, CH_DEPTH, x + 62, y - 14, 18, NL_CRM, NL_INK, 0);
+    ink_begin(q); ink_to(q, 4, -64); ink_bend(q, 4, -64, 36, -44, 38, -18, 7); ink_to(q, 4, -18); ink_both(q, 0x3a3050ffu, 2.6f, 0xff9e6bffu); ink_begin(q); ink_to(q, -4, -56); ink_to(q, -26, -18); ink_to(q, -4, -18); ink_both(q, 0x2a2a48ffu, 2.2f, 0xffc9a0ffu); q->m = flat;
+    ink_word(q, NW_SPEED, x - 66, y - 26, 16, NL_DIM, NL_INK, AGM_RIGHT); ink_value(q, CH_SPEED, x - 66, y - 6, 18, NL_CRM, NL_INK, AGM_RIGHT); ink_word(q, NW_DEPTH, x + 62, y - 26, 16, NL_DIM, NL_INK, 0); ink_value(q, CH_DEPTH, x + 62, y - 6, 18, NL_CRM, NL_INK, 0);
     agm_handle(to, NH_BOAT, x - 52, y - 60, 104, 86, CH_SPEED, CH_DEPTH); }
   nl_shore(q, s, now);
-  { const float y = mixf(300, 92, s->mix); ink_bead(q, now, NH_MOON, 868, y + 40, 0, NL_INK); ink_word(q, NW_MIX, 864, y + 64, 16, NL_DIM, NL_INK, AGM_RIGHT); ink_value(q, CH_MIX, 872, y + 64, 18, NL_CRM, NL_INK, 0); agm_handle(to, NH_MOON, 822, y - 46, 92, 118, CH_MIX, -1); }
+  { const float y = mixf(300, 92, s->mix); ink_word(q, NW_MIX, 864, y + 64, 16, NL_DIM, NL_INK, AGM_RIGHT); ink_value(q, CH_MIX, 872, y + 64, 18, NL_CRM, NL_INK, 0); agm_handle(to, NH_MOON, 822, y - 46, 92, 118, CH_MIX, -1); }
 }
 #endif

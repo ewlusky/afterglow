@@ -47,7 +47,8 @@ ring is dark where the flanger lets that tone through least, so they crowd toget
 (Position) and the bar under it reaches as far as it goes (Depth): one finger moves both. Round it: a radar that goes round once in every sweep
 (Rate), two magnets (Feedback), two satellites (Width), a tank (Mix), and on the desk a lever past a gate (Through zero), two moons (Phase), a
 metronome (Sync), a cat afloat (Invert), crystals (Dry below), a loudspeaker (Level). The module draws all of it itself (`src/drawn.h`, with the
-pencil in `src/ink.h`), and whatever a finger can drag carries a small amber bead.
+pencil in `src/ink.h`). Names and numbers beside the controls
+go when `INK_WORDS` in `src/ink.h` is 0: the bar at the top of the app says them then.
 
 What `src/face.h` writes into `io->view` for it, after the wave (0 to 63) and the loudness (64):
 

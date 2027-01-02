@@ -161,7 +161,8 @@ A sea of what was played: it enters on the left and rolls off to the right, two 
 of it: a bubble for each, over the place its sound comes from, as high as it is pitched and as big as it is loud. Its net reaches as far as Spread,
 and it flies a kite (Pitch). In the deep: a school of fish (Rate), a puffer (Density), a whirlpool (Feedback), a shell with a pearl for each note
 (Chord), a lump of ice that stops the sea (Freeze) and two bottles (Dry, Wet). The module draws all of it itself (`src/drawn.h`, with the pencil in
-`src/ink.h`), and whatever a finger can drag carries a small amber bead.
+`src/ink.h`). Names and numbers beside the controls
+go when `INK_WORDS` in `src/ink.h` is 0: the bar at the top of the app says them then.
 
 It reads the numbers that "What it tells a face that draws its grains" lists.
 

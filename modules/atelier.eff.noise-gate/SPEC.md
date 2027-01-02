@@ -105,7 +105,8 @@ Above it the owl opens its eyes, as far as the gate is open, and on the right co
 and shuts: a hare runs up it (Attack), a dormouse sleeps on top (Hold), a snail goes down (Release), and a star lies where the gate is on it now. The
 garland is a bar of the rhythm, and a bird hops along it: across is Length, down is Chop, and the tag under it is tapped for the next Pattern. The
 moon is Mix. The pieces in `art/` were cut and shaded by a program for this module. The module draws all of it itself (`src/drawn.h`, with the pencil
-in `src/ink.h`), and whatever a finger can drag carries a small amber bead.
+in `src/ink.h`). Names and numbers beside the controls
+go when `INK_WORDS` in `src/ink.h` is 0: the bar at the top of the app says them then.
 
 It reads the numbers that "What it tells its face" lists.
 
