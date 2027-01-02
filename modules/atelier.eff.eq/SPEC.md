@@ -75,6 +75,17 @@ return limit(finiteSample(out))
 - Declared `loadQ8 = 16` is a provisional guess; measure on iPad mini 7 at 48 kHz, 128-frame host
   buffer before default-on. No listening test yet.
 
+## Face
+
+An organ with five small ghosts on its thirty-two pipes, from low tones to high. Every ghost is a band: where it sits is its pitch, and the pipes rise
+or sink under it as far as its gain. The light in a pipe is how loud that pitch is in what comes out, and a pipe that is nearly full lets off steam.
+Under the pipes lies how far each ghost reaches, and its fan is opened or closed for that. The module draws all of it itself (`src/drawn.h`, with the
+pencil in `src/ink.h`), and whatever a finger can drag carries a small amber bead.
+
+In `io->view`, 0 to 63 are the curve, and `src/face.h` writes 64 to 95: how loud each of the 32 pipes is in what comes out.
+
+Nothing of the face is read by the sound: `kit/same.py` says that it is the same as before, to the last bit.
+
 ## Tests and local probe (30 Dec 2026)
 
 Local C probe built with MSVC (`cl /O2`) against `module.c`:
