@@ -266,8 +266,10 @@ Optional, and wanted: every module may have an art style of its own.
   their names, which stand in the lowest 30 of each knob's place.
 - A `curve` of a wave needs about 10 ms of sound to look like one; one block is less than 1 ms. Keep the last samples in your own memory, and start
   where the wave rises through the middle, so that a steady note stands still.
-- **`view`** in `agm_io` is 128 numbers from 0 to 1 that your `render` may write for `picture` and `curve`: a wave, a level, a playhead. The app shows
-  the newest about 30 times a second. It is 0 when the face is not on screen.
+- **`view`** in `agm_io` is 256 numbers from 0 to 1 (`AGM_VIEW`; 128 until January 2027) that your `render` may write for `picture` and `curve`, and
+  for a face you draw yourself: a wave, a level, a playhead. The app shows the newest about 30 times a second. It is 0 when the face is not on screen.
+  The screen looks far less often than `render` runs, so a level that only shows the last block misses what came between: keep the highest in your
+  own memory and let it fall. What is heard must never depend on whether `view` is there: `kit/same.py` says when it does.
 - **What the app keeps the same everywhere:** the thin frame round the face with the module's name, the sound's name with back and next, the way to the
   browser and the slots; how a knob turns under a finger, and the value it shows; the cables; the devices' own lights. Leave those out of your drawing.
 - When there is little room, the app shows the standard pages in your colours. So never put a knob only on the face.

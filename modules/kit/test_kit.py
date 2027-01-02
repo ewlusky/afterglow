@@ -157,8 +157,26 @@ def fresh(i):
         return f'the page about {i}: {lost}' if lost else None
 
 
+def same():
+    """same.py: a module sounds the same as itself, an echo louder by one part in ten million is found, and so is a sound that is
+    another one while somebody looks at its face."""
+    start = os.path.join(HERE, 'start', 'atelier.eff.start'); out = 'out[s] = io->out[s][i] = pt_out(level * pt_mix(dry, wet, mix));'
+    tries = (('', '', 0, 'the same to the last bit'),
+             (out, out.replace('wet, mix', '1.0000001f * wet, mix'), 1, 'NOT the same, blocks of 32, nobody looking'),
+             (out, out.replace('wet, mix', '(io->view ? 1.0000001f : 1.0f) * wet, mix'), 1, 'depends on whether somebody looks'))
+    with tempfile.TemporaryDirectory() as t:
+        for n, (old, new, code, words) in enumerate(tries):
+            d = os.path.join(t, str(n), 'atelier.eff.start'); shutil.copytree(start, d); c = os.path.join(d, 'src', 'module.c')
+            with open(c, encoding='utf-8') as f: text = f.read()
+            if old and old not in text: return f'same.py: the starter is not as expected: {old}'
+            with open(c, 'w', encoding='utf-8') as f: f.write(text.replace(old, new) if old else text)
+            r = kit('same.py', d, '--old', start)
+            if r.returncode != code or words not in r.stdout: return f'same.py, try {n}: wanted "{words}" and {code}, got {r.returncode}\n{r.stdout[-600:]}'
+    return None
+
+
 MORE = [lambda i=i: fresh(i) for i in ('atelier.syn.try-one', 'atelier.drum.try', 'atelier.eff.try')] + [
-    parts, lists, pages, lambda: numbers('atelier.syn.example', ('| bright | 6 |', '| slide 1 |', '| Rubber Bass |')),
+    parts, lists, pages, same, lambda: numbers('atelier.syn.example', ('| bright | 6 |', '| slide 1 |', '| Rubber Bass |')),
     lambda: numbers('kit/start/atelier.eff.start', ('| tone | 16000 |', '| Old Tape |', '| mix | 0 | -13.9 | 1267 | 0.0 | 0.0 | -0.0 |')),
     lambda: None if kit('new.py', 'atelier.syn.Try', 'x').returncode else 'new.py took an id with a capital',
     lambda: None if kit('new.py', 'atelier.eff.punch', 'x').returncode else 'new.py took the id of a module that is there',
@@ -167,4 +185,4 @@ MORE = [lambda i=i: fresh(i) for i in ('atelier.syn.try-one', 'atelier.drum.try'
 with concurrent.futures.ThreadPoolExecutor(max(1, min(4, os.cpu_count() or 1))) as ex: res, more = list(ex.map(one, BAD)), list(ex.map(lambda f: f(), MORE))
 for r in res + more:
     if r: print(r)
-n = sum(bool(r) for r in res); print(f'{len(BAD) - n} of {len(BAD)} broken modules behaved as they should, {len(MORE) - sum(map(bool, more))} of {len(MORE)} tries of new.py, parts.h, --report and --numbers'); sys.exit(1 if n or any(more) else 0)
+n = sum(bool(r) for r in res); print(f'{len(BAD) - n} of {len(BAD)} broken modules behaved as they should, {len(MORE) - sum(map(bool, more))} of {len(MORE)} tries of new.py, parts.h, same.py, --report and --numbers'); sys.exit(1 if n or any(more) else 0)

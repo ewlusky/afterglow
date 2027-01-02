@@ -14,7 +14,7 @@
 #define AGM_BLOCK   256              /* the most frames one render call gets */
 #define AGM_NOTES   16               /* the most notes held at once */
 #define AGM_SQUARES 25               /* squares on a Lightpad: 0 top left, 4 top right, 24 bottom right */
-#define AGM_VIEW    128              /* numbers a module may show in its own artwork */
+#define AGM_VIEW    256              /* numbers a module may show in its own artwork (128 until January 2027) */
 #define AGM_SAVE    65536            /* the most bytes save may ask for */
 
 /* What an event says. Numbers never change; new ones are added at the end, so ignore a `what` you don't know. */

@@ -59,6 +59,11 @@ SPEC.md what was never tried: we run the check and send you what it says.
 
        python modules/kit/check.py modules/<id> --numbers numbers.md
 
+   After a change that should change nothing a player hears (a number for the face, tidier code), ask whether it still sounds the
+   same to the last bit. This holds the folder as it is against the last commit, or with `--from` against any other:
+
+       python modules/kit/same.py modules/<id>
+
 5. **Make the sounds** in `sounds.json`, and listen. `--wav OUT` writes the phrase of each sound as a wav file. If you
    can't listen, look at the numbers: loudness, spectrum over time, and how both change with press and strike.
 6. **Draw it.** `python modules/kit/face.py modules/<id> face.html` makes a page to look at.

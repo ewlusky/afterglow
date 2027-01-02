@@ -21,6 +21,7 @@ FAMILIES = ['keys', 'pluck', 'bass', 'lead', 'pad', 'strings', 'winds', 'voice',
             'dynamics', 'tone', 'space', 'echo', 'motion', 'dirt', 'sequence', 'chords', 'utility']
 UNITS = ['norm', 'pan', 'bool', 'enum', 'count', 'gain', 's', 'ms', 'hz', 'db', 'ratio', 'semis', 'deg', 'beats', 'percent']
 STEPS = ('bool', 'enum', 'count')         # whole numbers only
+VIEW = 256                               # AGM_VIEW in agm.h
 PORTS = ['sound', 'notes', 'control']
 HEADERS = set('math.h string.h stdint.h stddef.h stdbool.h float.h limits.h tgmath.h assert.h stdalign.h cmath cstring cstdint '
               'cstddef cfloat climits algorithm array utility type_traits limits new initializer_list complex numeric '
@@ -185,10 +186,10 @@ def check_look(folder, look, keys, p, plays=True):
                 r = keys.get(it.get('row'))
                 if 'row' in it and (r is None or 'by' in it): p.fail(f'{at}: no row {it["row"]!r}' if r is None else f'{at}: it moves by a view number or with a row, not both')
                 if 'at' in it and (r is None or r.get('unit') not in ('bool', 'enum', 'count') or not number(it['at']) or not r['min'] <= it['at'] <= r['max']): p.fail(f'{at}: at is one value of a switch, a choice or a count')
-                if ('by' in it or 'row' in it) and (not isinstance(it.get('by', 0), int) or not 0 <= it.get('by', 0) < 128 or it.get('move') not in ('turn', 'fade', 'show', 'right', 'up', 'grow') or not number(it.get('to'))): p.fail(f'{at}: by (a view number 0 to 127) or row, move (turn, fade, show, right, up, grow) and to (how far)')
+                if ('by' in it or 'row' in it) and (not isinstance(it.get('by', 0), int) or not 0 <= it.get('by', 0) < VIEW or it.get('move') not in ('turn', 'fade', 'show', 'right', 'up', 'grow') or not number(it.get('to'))): p.fail(f'{at}: by (a view number 0 to {VIEW - 1}) or row, move (turn, fade, show, right, up, grow) and to (how far)')
             elif kind == 'curve':
                 a, c = it['view']
-                if not isinstance(a, int) or not isinstance(c, int) or a < 0 or c < 2 or a + c > 128: p.fail(f'{at}: view is [first, count] inside 0 to 127')
+                if not isinstance(a, int) or not isinstance(c, int) or a < 0 or c < 2 or a + c > VIEW: p.fail(f'{at}: view is [first, count] inside 0 to {VIEW - 1}')
                 if it.get('draw', 'line') not in ('line', 'fill', 'mirror', 'bars', 'dots', 'ring') or not number(it.get('line', 4)) or not 1 <= it.get('line', 4) <= 40: p.fail(f'{at}: draw is line, fill, mirror, bars, dots or ring, and line (how thick) 1 to 40')
             else: p.fail(f'look.face: as {kind!r} is not {", ".join(CONTROLS)}, text, value, picture or curve')
         if not touch: p.fail('look.face: put some controls on it')
