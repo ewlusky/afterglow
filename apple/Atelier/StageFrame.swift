@@ -27,6 +27,9 @@ struct StageFrame: View {
     .environmentObject(desk)
     .environmentObject(desk.pictures)
     .environmentObject(songs)
+    // (the readout at the top says what stands beside a control elsewhere)
+    .environment(\.fewWords, true)
+    .environment(\.touchedControl, { [weak desk] name, at, says in desk?.tell(touched: name, at, says) })
     .dynamicTypeSize(...DynamicTypeSize.xLarge)
     .sheet(item: $takes.made) { TakenSheet(made: $0) }
     .overlay { if !desk.ready { Starting(words: model.status) } }
@@ -90,12 +93,12 @@ struct HeaderBar: View {
   var body: some View {
     VStack(spacing: 0) {
       HStack(spacing: 0) {
-        ForEach(StagePage.allCases, id: \.self) { p in tab(p) }
-        if layout.lineBelow { Spacer(minLength: 8) } else { LineWords().padding(.horizontal, 16).frame(maxWidth: .infinity) }
-        buttons
+        HStack(spacing: 0) { ForEach(StagePage.allCases, id: \.self) { p in tab(p) } }.frame(maxWidth: .infinity, alignment: .leading)
+        if !layout.lineBelow { Readout().frame(width: layout.readout, height: 44).padding(.horizontal, 12) }
+        buttons.frame(maxWidth: layout.lineBelow ? nil : .infinity, alignment: .trailing)
       }
       .frame(height: StageLayout.header)
-      if layout.lineBelow { LineWords().frame(maxWidth: .infinity).frame(height: 44) }
+      if layout.lineBelow { Readout().frame(width: layout.readout, height: 42).frame(maxWidth: .infinity).frame(height: 44) }
     }
   }
 
@@ -106,21 +109,10 @@ struct HeaderBar: View {
       desk.panel = nil
       desk.page = p
     } label: {
-      // (the longest name is a sign where the tabs have little room, and the last one's, so that the line keeps its own)
-      Group {
-        if p == .hub, layout.width < 1100 {
-          Image(systemName: "square.grid.2x2.fill").font(.system(size: 17, weight: .semibold))
-        } else if p == .wires, layout.width < 1200 {
-          Image(systemName: "cable.connector").font(.system(size: 17, weight: .semibold))
-        } else {
-          Text(p.title).font(.look(17, on ? .strong : .medium))
-        }
-      }
-        .foregroundColor((on ? Ink.cream : Ink.dim).color)
-        .lineLimit(1).fixedSize()
-        .overlay(alignment: .bottom) { Capsule().fill(on ? Ink.cream.color : Color.clear).frame(height: 3).offset(y: 9) }
-        .frame(height: 44)
-        .padding(.trailing, layout.width < 640 ? 5 : layout.width < 760 ? 14 : layout.width < 1160 ? 20 : 26)
+      SignView(p.sign, size: 26, still: (on ? Ink.cream : Ink.dim).color, moves: (on ? Ink.track(desk.front).high : Ink.dim).color)
+        .accessibilityHidden(true)
+        .overlay(alignment: .bottom) { Capsule().fill(on ? Ink.cream.color : Color.clear).frame(height: 3).offset(y: 8) }
+        .frame(width: StageLayout.tab, height: 44)
     }
     .buttonStyle(Dims())
     .accessibilityLabel(p.title)
@@ -133,7 +125,7 @@ struct HeaderBar: View {
         let on = desk.panel == .song || desk.panel == .songs
         HStack(alignment: .firstTextBaseline, spacing: 8) {
           // (a long name is cut: what stands beside it is played by)
-          if layout.width >= 1160 { Text(short(songs.name)).font(.look(15, .medium)).foregroundColor((on ? Ink.onLight : Ink.quiet).color) }
+          if layout.width >= 1300 { Text(short(songs.name)).font(.look(15, .medium)).foregroundColor((on ? Ink.onLight : Ink.quiet).color) }
           Text(desk.keyWords()).font(.look(16.5)).foregroundColor((on ? Ink.onLight : Ink.cream).color)
           if layout.width >= 740 { Text("\(Int(desk.dials.tempo.rounded())) bpm").font(.look(15, .medium)).foregroundColor((on ? Ink.onLight : Ink.quiet).color) }
         }
@@ -148,7 +140,8 @@ struct HeaderBar: View {
       if takes.going { TakeButton() }
       if !takes.going || layout.width >= 1160 { ClickMenu() }
       Button { flip(.instruments) } label: {
-        Image(systemName: "pianokeys").font(.system(size: 18, weight: .semibold)).frame(width: 20)
+        let on = desk.panel == .instruments
+        SignView(.keys, size: 23, still: (on ? Ink.onLight : Ink.cream).color, moves: (on ? Ink.onLight : Ink.cream).color).accessibilityHidden(true)
       }
       .buttonStyle(Chip(on: desk.panel == .instruments, wide: false))
       .accessibilityLabel("Instruments")
@@ -178,8 +171,8 @@ struct ClickMenu: View {
         Button { model.setClick(w.mode) } label: { if desk.dials.click == w.mode { Label(w.words, systemImage: "checkmark") } else { Text(w.words) } }
       }
     } label: {
-      Image(systemName: desk.dials.click == 3 ? "metronome" : "metronome.fill").font(.system(size: 18, weight: .semibold))
-        .foregroundColor((desk.dials.click == 3 ? Ink.dim : Ink.cream).color)
+      let c = (desk.dials.click == 3 ? Ink.dim : Ink.cream).color
+      SignView(.metro, size: 24, still: c, moves: c).accessibilityHidden(true)
         .frame(width: 44, height: 44)
         .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Ink.raised.color))
     }
@@ -188,26 +181,38 @@ struct ClickMenu: View {
   }
 }
 
-/// The one plain line that says what to do now.
-struct LineWords: View {
+/// The readout at the top of every page (Look/TraceViews.swift): the control that is turned, or what a player has to know, or else
+/// whose sound is in front.
+struct Readout: View {
   @EnvironmentObject private var desk: StageDesk
+  var body: some View { ReadoutNow(moves: desk.moves) }
+}
+
+private struct ReadoutNow: View {
+  @EnvironmentObject private var model: AtelierModel
+  @EnvironmentObject private var desk: StageDesk
+  @ObservedObject var moves: StageMoves
+
   var body: some View {
-    Moving(moves: desk.moves) {
-      HStack(spacing: 14) {
-        words
-        if let o = desk.offer { OfferButton(offer: o) { desk.take(o) } }
-      }
+    let t = desk.front
+    HStack(spacing: 8) {
+      TraceBar(shows: shows, ink: Ink.track(t), loud: { [weak model] in Double(model?.live.now.peaks.max() ?? 0) }, beat: { [weak model] in model?.picture.playing ?? false ? model?.live.now.beat ?? 0 : 0 },
+               still: !moves.sounds && !model.picture.playing && moves.told == nil)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(words)
+      if moves.told == nil, let o = moves.offer { OfferButton(offer: o) { desk.take(o) } }
     }
   }
 
-  private var words: some View {
-    let l = desk.line
-    return VStack(spacing: 1) {
-      if let big = l.big { Text(big).font(.look(17)).foregroundColor((l.tone == .records ? Ink.redWord : Ink.cream).color).lineLimit(1).minimumScaleFactor(0.7) }
-      Text(l.small).font(.look(l.big == nil ? 16.5 : 14, l.big == nil ? .strong : .medium)).foregroundColor((l.big == nil ? Ink.cream : Ink.quiet).color)
-        .lineLimit(l.big == nil ? 2 : 1).minimumScaleFactor(0.7).multilineTextAlignment(.center)
-    }
-    .accessibilityElement(children: .combine)
+  private var shows: TraceShows {
+    if let t = moves.told { return .reads(t) }
+    if let l = moves.news { return .says(l) }
+    return .rests(name: desk.names[desk.front], seat: Seats.name(desk.front))
+  }
+  /// (who cannot see the drawing hears the whole line, with what the page is for)
+  private var words: String {
+    if let r = moves.told?.reading { return "\(r.name) \(r.value) \(r.unit)" }
+    return [moves.line.big, moves.line.small].compactMap { $0 }.joined(separator: " ")
   }
 }
 
@@ -306,7 +311,6 @@ struct Rail: View {
       VStack(spacing: 0) {
         Spacer().frame(height: top)
         Text(desk.names[t]).font(.look(14.5)).foregroundColor((on ? Ink.cream : Ink.quiet).color).lineLimit(1).minimumScaleFactor(0.7)
-        Text(Seats.name(t)).font(.look(13, .medium)).foregroundColor((on ? Ink.track(t).say : Ink.dim).color).lineLimit(1)
         Spacer(minLength: 0)
       }
       .padding(.horizontal, 6)
@@ -366,14 +370,10 @@ struct FooterBar: View {
       HStack {
         BarWords(live: model.live, width: layout.footWords)
         Spacer(minLength: 0)
-        if let mix = layout.footMix {
+        if let fader = layout.footMix {
           HStack(spacing: 14) {
-            if mix.named {
-              Text("Whole mix").font(.look(15, .medium)).foregroundColor(Ink.quiet.color).fixedSize()
-            } else {
-              Image(systemName: "speaker.wave.2").font(.system(size: 15, weight: .medium)).foregroundColor(Ink.quiet.color).accessibilityHidden(true)
-            }
-            DotFader(label: "The whole mix", value: desk.dials.volume, ink: .bone, reset: 0.8) { v in desk.turn { $0.volume = v } }.frame(width: mix.fader, height: 44)
+            SignView(.loud, size: 22, still: Ink.quiet.color, moves: Ink.quiet.color).accessibilityHidden(true)
+            DotFader(label: "The whole mix", value: desk.dials.volume, ink: .bone, reset: 0.8) { v in desk.turn { $0.volume = v } }.frame(width: fader, height: 44)
           }
         }
       }
@@ -386,7 +386,7 @@ struct FooterBar: View {
     let p = model.picture, t = desk.recordTrack, lays = p.recording >= 0, loops = p.playing || p.sets.contains { $0.bars.contains { $0 > 0 } }
     let side = CGFloat(layout.footSide)
     return HStack(alignment: .center, spacing: layout.footGap) {
-      FootButton(icon: "arrow.uturn.backward", word: "Undo") { desk.undo() }
+      FootButton(sign: .undo, word: "Undo") { desk.undo() }
         .frame(width: side)
         .contextMenu {
           Button { desk.undo() } label: { Label("Undo", systemImage: "arrow.uturn.backward") }.disabled(!desk.canUndo)
@@ -397,21 +397,18 @@ struct FooterBar: View {
         .opacity(desk.canUndo || !p.canRedo ? 1 : 0.42)
         .accessibilityHint("Takes back the last change to the loops, or calls the recording off")
         .accessibilityAction(named: "Redo") { model.redo() }
-      FootButton(icon: "bookmark.fill", word: "Keep that") { desk.keep() }
+      FootButton(sign: .keep, word: "Keep that") { desk.keep() }
         .frame(width: side)
         .disabled(lays && t == desk.keepTrack)
         .accessibilityHint("Makes a loop of what was just played")
       Button { desk.record() } label: {
-        VStack(spacing: 4) {
-          RecordFace(state: face(lays), size: 48)
-          Text(lays ? (p.strips[t].loop.state == .armed ? "Call it off" : "Loop it") : "Record \(Seats.short(t))").font(.look(13.5)).foregroundColor(Ink.cream.color).lineLimit(1)
-        }
+        RecordFace(state: face(lays), size: 50)
         .frame(width: layout.footRecord, height: 72)
         .contentShape(Rectangle())
       }
       .buttonStyle(Dims())
       .accessibilityLabel(lays ? "Loop it" : "Record \(Seats.the(t)), \(desk.name(t))")
-      FootButton(icon: p.playing ? "stop.fill" : "play.fill", word: p.playing ? "Stop" : "Play") { desk.transport() }
+      FootButton(sign: p.playing ? .stop : .play, word: p.playing ? "Stop" : "Play") { desk.transport() }
         .frame(width: side)
         .disabled(!loops)
       FootButton(icon: desk.shows ? "xmark" : "hand.draw", word: desk.shows ? "My turn" : "Show me") { desk.show() }

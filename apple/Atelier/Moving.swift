@@ -14,6 +14,10 @@ final class StageMoves: ObservableObject {
   /// The one plain line that says what to do now, and the way back while it tells of a change to the loops.
   @Published var line = Line(small: "")
   @Published var offer: LineOffer?
+  /// Of that line what a player has to know now; nil: it only tells what the page is for.
+  @Published var news: Line?
+  /// The control that is being turned, or was a moment ago.
+  @Published var told: TraceTold?
   /// Beats of count-in still to go before a recording.
   @Published var count = 0
 }

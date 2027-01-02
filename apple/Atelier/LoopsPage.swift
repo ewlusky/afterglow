@@ -210,7 +210,6 @@ private struct LoopRowsPage: View {
     return HStack(alignment: .bottom, spacing: 0) {
       VStack(spacing: 0) {
         Text(desk.names[t]).font(.look(15)).foregroundColor((desk.front == t ? Ink.cream : Ink.quiet).color)
-        Text(Seats.name(t)).font(.look(13, .medium)).foregroundColor(Ink.dim.color)
         Spacer(minLength: 0)
       }
       .padding(.top, face.top + 2 * face.radius + 4)
@@ -244,8 +243,11 @@ private struct LoopRowsPage: View {
       Spacer(minLength: 0)
       HStack(spacing: 8) {
         if wide {
-          Button { model.setMuted(!muted, track: t) } label: { Text(muted ? "Muted" : "Mute") }
+          Button { model.setMuted(!muted, track: t) } label: {
+            SignView(.mute, size: 24, still: (muted ? Ink.onLight : Ink.cream).color, moves: (muted ? Ink.onLight : Ink.quiet).color).accessibilityHidden(true)
+          }
             .buttonStyle(Chip(on: muted, size: 15))
+            .accessibilityLabel("Mute")
             .accessibilityAddTraits(muted ? .isSelected : [])
         }
         Menu {

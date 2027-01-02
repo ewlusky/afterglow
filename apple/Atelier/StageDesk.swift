@@ -149,6 +149,10 @@ final class StageDesk: ObservableObject {
     }.store(in: &watching)
     model.$returning.receive(on: DispatchQueue.main).sink { [weak self] _ in self?.look() }.store(in: &watching)
     model.$packs.receive(on: DispatchQueue.main).sink { [weak self] _ in self?.wantFaces() }.store(in: &watching)
+    model.leveled = { [weak self] t, a, b in
+      guard let self = self, a != b, self.names.indices.contains(t) else { return }
+      self.tell(Told.level(self.names[t], from: a, to: b))
+    }
     model.steered = { [weak self] s in self?.wake(s) }
     $cables.receive(on: DispatchQueue.main).sink { [weak self] _ in self?.lightSteers() }.store(in: &watching)
     model.$turned.removeDuplicates().sink { [weak self] now in self?.turned(from: model.turned, to: now) }.store(in: &watching)
@@ -313,7 +317,9 @@ final class StageDesk: ObservableObject {
     guard d != dials else { return }
     d.put(on: engine, over: dials)
     // (what the engine made of it: a new effect comes with knobs of its own)
+    let before = dials
     dials = Dials(reading: engine)
+    tell(Told.change(before, dials, toldNames(engine)))
     keepSoon()
   }
 
@@ -326,6 +332,7 @@ final class StageDesk: ObservableObject {
   func turn(_ s: (id: String, of: GlowInstrument, sound: Int), _ row: Int, to v: Double) {
     let r = s.of.rows[row], v = r.held(v), own = r.held(s.of.sounds[s.sound].knobs[row])
     guard v != knob(s, row) else { return }
+    tell(Told.change(r, from: knob(s, row), to: v))
     synthKnobs.set(s.id, r.key, v == own ? nil : v)
     model?.turn(s.id, row: row, to: v)
     keepSoon()
@@ -1314,10 +1321,33 @@ final class StageDesk: ObservableObject {
     return m
   }
 
+  /// The readout at the top says a control that was turned, until a moment after the last change.
+  func tell(_ c: Told.Change?) {
+    guard let c = c, ready else { return }
+    let now = CACurrentMediaTime()
+    moves.told = TraceTold.next(c.reading, from: c.was, after: moves.told, at: now)
+    DispatchQueue.main.asyncAfter(deadline: .now() + TraceTold.stays + 0.05) { [weak self] in
+      if let t = self?.moves.told, CACurrentMediaTime() - t.time >= TraceTold.stays { self?.moves.told = nil }
+    }
+  }
+  /// A finger is on a control, which stands there.
+  func tell(touched name: String, _ at: Double, _ says: String?) {
+    tell((says.map { TraceReading(name: name, said: $0, at: at) } ?? .percent(name, at), at))
+  }
+  private func toldNames(_ engine: GlowEngine) -> Told.Names {
+    Told.Names(knob: { [weak self] t, i in
+      guard let s = self?.strip(t) else { return "" }
+      return Said.name(engine.macroName(s.sound, i))
+    }, effect: { Said.name(Effects.name($0, engine)) }, effectKnob: { Said.name(Effects.knob($0, $1, engine)) },
+    key: { Said.key(engine.keyName($0)) }, scale: { Said.scale(engine.scaleName($0)) })
+  }
+
   func speak() {
     guard ready else { return }
     let m = moment(), l = showLine ?? StageGuide.line(m)
     if l != line { moves.line = l }
+    let news = showLine ?? StageGuide.news(m)
+    if news != moves.news { moves.news = news }
     let back = showLine == nil ? StageGuide.offer(m) : nil
     if back != offer { moves.offer = back }
     let s = (0..<GlowStage.tracks).map { StageGuide.state($0, m, chords: dials.tracks[$0].chords, arp: dials.tracks[$0].arp) }

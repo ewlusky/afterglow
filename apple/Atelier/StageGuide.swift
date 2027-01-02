@@ -22,6 +22,18 @@ enum StagePage: Int, CaseIterable {
     case .wires: return "Wires"
     }
   }
+  var sign: Sign {
+    switch self {
+    case .stage: return .stage
+    case .hub: return .modules
+    case .bench: return .mixer
+    case .sound: return .sound
+    case .chords: return .chords
+    case .effects: return .effects
+    case .loops: return .loops
+    case .wires: return .wires
+    }
+  }
   /// It is one player's: the four of them stand beside it, the one in front joined to it.
   var isPlayers: Bool { self == .sound || self == .chords }
 }
@@ -62,6 +74,13 @@ struct StageLayout: Equatable {
   let margin: Double
   /// The line of words stands under the tabs: there is no room for it beside them.
   let lineBelow: Bool
+  /// A page's sign at the top, and how wide the readout is between them and the key and speed.
+  static let tab = 40.0
+  var readout: Double {
+    if lineBelow { return min(width - 2 * margin, 560) }
+    let right = width >= 1300 ? 450.0 : 320
+    return max(300, min(520, width - 2 * margin - 2 * (right + 12)))
+  }
   /// The pads, a square; the keys.
   let pad: Double
   let keysWidth: Double
@@ -110,13 +129,9 @@ struct StageLayout: Equatable {
   private var footBeside: Double { (width - 2 * margin - footButtons) / 2 }
   /// The bar the loops are in, on the left; in a narrow window the buttons stand to the right of it, not centred.
   var footWords: Double { width < 700 ? 130 : max(130, min(240, footBeside - 11)) }
-  /// The whole mix, on the right: its fader, and whether there is room for its name (else a sign); nil: no room for it.
-  var footMix: (fader: Double, named: Bool)? {
-    guard !footTight else { return nil }
-    let room = footBeside - 20
-    return room - StageLayout.mixName >= 120 ? (min(200, room - StageLayout.mixName), true) : (min(200, room - StageLayout.mixSign), false)
-  }
-  static let mixName = 94.0, mixSign = 36.0
+  /// The whole mix, on the right: how wide its fader is, beside its sign; nil: there is no room for it.
+  var footMix: Double? { footTight ? nil : min(200, footBeside - 20 - StageLayout.mixSign) }
+  static let mixSign = 36.0
 }
 
 /// The loops' page: a row is a player – its face, the loop it is at from end to end, all twelve of its loops as small tiles,
@@ -209,7 +224,10 @@ enum StageGuide {
     var jams: (mode: JamMode, jams: Jams, blocks: Int)?
   }
 
-  static func line(_ m: Moment) -> Line {
+  static func line(_ m: Moment) -> Line { news(m) ?? rest(m) }
+
+  /// What a player has to know now, for the readout at the top; nil: nothing, and the line is only what this page is for.
+  static func news(_ m: Moment) -> Line? {
     // (Record was pressed for another one: who is next is news, that the first is still laid is not)
     if let n = m.picture.next, n.closing == m.picture.recording, let l = next(n, m) { return l }
     if let l = making(m) { return l }
@@ -220,7 +238,16 @@ enum StageGuide {
     if p.saidCode != 0,
        let l = LoopTalk.said(p.saidCode, p.saidArgument, names: m.names, selected: m.front, slots: p.strips.map { $0.slots.at }, free: p.strips.contains { $0.loop.state == .empty }, letters: true,
                              more: (next: "Now add another player to it.", mix: "All four are playing. Drag them to mix.")) { return l }
-    return rest(m)
+    guard m.panel == nil else { return nil }
+    switch m.page {
+    case .chords:
+      // (why nothing will be heard)
+      return m.front < m.picture.strips.count && m.picture.strips[m.front].kit || m.single.contains(m.front) ? rest(m) : nil
+    case .effects: return m.punch != nil ? rest(m) : nil
+    case .loops: return m.jams != nil || m.picture.memory >= 60 ? rest(m) : nil
+    case .wires: return m.shown.isEmpty ? nil : rest(m)
+    default: return nil
+    }
   }
 
   /// The way back that goes with the line, while that tells of a change to the loops. (Undo stands at the foot of every page.)
@@ -244,9 +271,9 @@ enum StageGuide {
         return Line(big: left == 0 ? "\(name) loops by itself after this bar" : "\(name) loops by itself in \(LoopTalk.bars(left + 1))",
                     small: "Keep playing: it will be \(LoopTalk.bars(loop.closesAt)) long.", tone: .records)
       }
-      return Line(big: "Recording \(name), bar \(max(1, bar))", small: "Tap Loop it and it goes round.", tone: .records)
+      return Line(big: "Recording \(name), bar \(max(1, bar))", small: "Tap the red button and it goes round.", tone: .records)
     case .layering:
-      return Line(big: "Adding layer \(loop.layers + 1) to \(name)", small: "Play over it. Tap Loop it when it is done.", tone: .records)
+      return Line(big: "Adding layer \(loop.layers + 1) to \(name)", small: "Play over it. Tap the red button when it is done.", tone: .records)
     default: return nil
     }
   }
