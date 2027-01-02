@@ -179,10 +179,15 @@ typedef struct {
 #ifdef AG_HEADROOM
   int32_t headroom;                   /* 1: a mix too loud for the output's soft knee is turned down before it gets there
                                          (ag_engine.c headroom_sub) */
+  float mix_db;                       /* with headroom: so many dB the whole mix is kept under it, 0 (as it comes) .. 24, so that
+                                         four players have room beside each other and a fader moves its own alone */
 #endif
 #ifdef AG_HOST_SLOTS
   int32_t fx_aim[AG_TRACKS];          /* what the effect on this track works on (ag_host.fx): 0 everything, 1 .. 4 that player */
   uint32_t fx_off;                    /* the effects in places of their own that are passed by, a bit each (ag_fx_place) */
+#endif
+#ifdef AG_FX_TO
+  int32_t fx_to[AG_FX_SLOTS];         /* whom a slot of the FX pad works on: 0 everything, as it comes, 1 .. 4 that player */
 #endif
 #ifdef AG_FX_LINE
   int32_t fx_line;                    /* 1: EMULSION's and WOBBLER's delays listen while they are off, so that they are full

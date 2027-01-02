@@ -291,6 +291,8 @@ final class Afterglow: ObservableObject {
     engine.set(GS_SCALE, 0, Float(song.scale))
     engine.set(GS_TEMPO, 0, Float(song.tempo))
     engine.set(GS_VOLUME, 0, Float(song.volume))
+    // (room for four players: a fader moves its own alone, and nobody pushes the rest away: glowcore.h)
+    engine.set(GS_MIX_DB, 0, Float(GLOW_APPS_MIX_DB))
     engine.set(GS_PAD_NOTES, 0, song.hide ? 1 : 0)
     engine.set(GS_CLICK, 0, Float(song.click))
     // (every voice there is: four players with pads and long tails need more than the 24 an engine begins with)

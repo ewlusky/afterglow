@@ -891,7 +891,11 @@ static void voice_start(voice *v, const ag_sound *s, int track, int note, float 
     smp_start(v, z);
     v->drum = v->kit ? (int8_t)drum_of(note) : (int8_t)-1;
   } else if (v->kit) { drum_hit(v, drum_of(note), v->strike); return; }
-  v->pha = ph[0]; v->pha2 = ph[1] + 0.37f; v->phb = ph[2]; v->phs = ph[3];
+  ph[1] += 0.37f; if (ph[1] >= 2.0f) ph[1] -= (float)((int)ph[1] - 1);   /* (into the turn that the first step takes off: a
+                                                              sound with no pair never runs this phase, so it grew with every
+                                                              note in this voice, and the next pair began thousands of times
+                                                              over full level: bench/phasetest.c) */
+  v->pha = ph[0]; v->pha2 = ph[1]; v->phb = ph[2]; v->phs = ph[3];
   v->pitch = v->target = (float)(note + s->oct);
   v->e1 = keep; v->st1 = 1; v->st2 = 1;
 #ifdef AG_PRESS
@@ -1847,6 +1851,9 @@ static void host_render(bus_t *b, int nf)
 /* ---- the effects of the host's (ag_engine.h ag_host.fx): who works on whom this block ---- */
 static int ins_n;
 static struct { int slot, aim; } INS[AG_FX_PLACES + AG_TRACKS];   /* aim: a track, or -1: everything */
+#ifdef AG_FX_TO
+static int fx_on_player(int track);                        /* (ag_fx_dsp.h) */
+#endif
 static float ins_wet[HOSTS];                               /* how far each is in (its track's mute, or its place's switch, takes it out) */
 static struct { float r[3], w; int known; } INT[AG_TRACKS];   /* a player's sends as parts of its dry; how far they are taken after the effect */
 static void ins_plan(void)
@@ -1868,6 +1875,9 @@ static void ins_plan(void)
     if (aim >= 0) ins_on |= 1u << aim;
   }
   for (int k = 0; k < AGB_SOUNDS; k++) if (!(there >> k & 1)) ins_wet[k] = 0;
+#ifdef AG_FX_TO
+  for (int t = 0; t < AG_TRACKS; t++) if (fx_on_player(t)) ins_on |= 1u << t;
+#endif
   for (int t = 0; t < AG_TRACKS; t++) if ((ins_on & ~was) >> t & 1) { INT[t].known = 0; INT[t].w = 0; }
 }
 static void ins_run(int aim, float *l, float *r, int n)
@@ -1985,6 +1995,16 @@ static inline float hr_knee(float u)
   if (u > HR_KNEE) return HR_KNEE + (1.0f - HR_KNEE) * f_tanh((u - HR_KNEE) * (1.0f / (1.0f - HR_KNEE)));
   if (u < -HR_KNEE) return -HR_KNEE - (1.0f - HR_KNEE) * f_tanh((-u - HR_KNEE) * (1.0f / (1.0f - HR_KNEE)));
   return u;
+}
+/* (ag_prm.mix_db) Four players are heard together, and at the level where one chord alone fills the output the four come to
+   three times it: then the gain above never rests, every player is as loud as the others let it be, and a fader moves the
+   rest instead of its own (apple/Core/test/mixtest.c). So much the mix is taken down before it gets here. */
+static float mix_g = 1.0f, mix_at;                         /* the gain, and the dB it was made from */
+static float mix_gain(void)
+{
+  float db = f_clamp(ag_prm.mix_db, 0.0f, 24.0f);
+  if (db != mix_at) { mix_at = db; mix_g = db > 0 ? f_exp2(-db * (1.0f / 6.0206f)) : 1.0f; }
+  return mix_g;
 }
 static float hr_g = 1.0f, hr_q = 1.0f, hr_s = 1.0f; static int hr_hold;
 static void headroom_reset(void) { hr_g = hr_q = hr_s = 1.0f; hr_hold = 0; }
@@ -2556,6 +2576,17 @@ static void ins_tracks(void)
 #endif
     for (int i = 0; i < nf; i++) { dl[i] = L[i]; dr[i] = R[i]; ed += 0.5f * (L[i] * L[i] + R[i] * R[i]); }
     ins_run(t, L, R, nf);
+#ifdef AG_FX_TO
+    if (fx_on_player(t)) {                                 /* the FX pad's effects that are this player's alone */
+      fx_who = t + 1;
+      for (int o = 0; o < nf; o += AG_SUB) {
+        fx_tick();
+        fx_sub(L + o, R + o);
+        if (fx_room_send(L + o, R + o, b0->x[B_REV] + o, b0->x[B_DLY] + o)) b0->used[B_REV] = b0->used[B_DLY] = 1;
+      }
+      fx_who = 0;
+    }
+#endif
     int same = 1;
     for (int i = 0; i < nf; i++) same &= (dl[i] == L[i]) & (dr[i] == R[i]);
     const float w0 = INT[t].w, w1 = same ? 0.0f : 1.0f, dw = (w1 - w0) / (float)nf, loud = ed > 1e-9f * (float)nf;
@@ -2601,7 +2632,12 @@ static void click_sub(float *dl, float *dr, int o)
     ck_ph += ck_inc; if (ck_ph >= 1.0f) ck_ph -= 1.0f;
     ck_env *= ck_dec;
 #ifdef AG_CLICK_APART
-    if (ck_to) { ck_to[o + k] = x * 1.1f * f_clamp(ag_prm.volume, 0.0f, 1.0f); continue; }   /* (as loud as the output makes it) */
+#ifdef AG_HEADROOM
+    const float mg = ag_prm.headroom && !ag_prm.speaker ? mix_gain() : 1.0f;
+#else
+    const float mg = 1.0f;
+#endif
+    if (ck_to) { ck_to[o + k] = x * 1.1f * mg * f_clamp(ag_prm.volume, 0.0f, 1.0f); continue; }   /* (as loud as the output makes it) */
 #endif
     dl[k] += x; dr[k] += x;
   }
@@ -2617,9 +2653,11 @@ void ag_block_end(float *out_l, float *out_r)
   float opk = 0;
 #ifdef AG_HOST_SLOTS
   for (int i = 0; i < ins_n; i++) host_tell(&HS[INS[i].slot]);
-  if (ins_on) ins_tracks();
 #endif
   fx_plan();                                               /* the FX pad: who has each processor; the macros glide */
+#ifdef AG_HOST_SLOTS
+  if (ins_on) ins_tracks();
+#endif
   for (int s = 0; s < blk_sub; s++) {
     float dl[AG_SUB], dr[AG_SUB], sv[AG_SUB], ev[AG_SUB];
     const int o = s * AG_SUB;
@@ -2777,7 +2815,11 @@ void ag_block_end(float *out_l, float *out_r)
       dc_y[1] = xr - dc_x[1] + 0.9995f * dc_y[1]; dc_x[1] = xr; dr[k] = dc_y[1] = snap0(dc_y[1]);
     }
 #ifdef AG_HEADROOM
-    if (ag_prm.headroom && !spk) headroom_sub(dl, dr); else headroom_reset();
+    if (ag_prm.headroom && !spk) {
+      const float mg = mix_gain();
+      if (mg != 1.0f) for (int k = 0; k < AG_SUB; k++) { dl[k] *= mg; dr[k] *= mg; }
+      headroom_sub(dl, dr);
+    } else headroom_reset();
 #endif
     if (spk || spk_mix > 0.0005f) {
       float vx[AG_SUB], room = ag_prm.room < 1.0f ? 1.0f : ag_prm.room > 16.0f ? 16.0f : ag_prm.room, ir = 1.0f / room;

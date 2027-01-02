@@ -494,6 +494,7 @@ final class CacophonyTaps: Taps {
 
   func testEffectsPage() throws {
     try open()
+    let bass = tabs[2].label
     try tap("Effects")
     XCTAssertTrue(until(10) { cards.count == 4 }, "\(cards.map { $0.label })")
     for i in 0..<4 {
@@ -505,6 +506,14 @@ final class CacophonyTaps: Taps {
       XCTAssertTrue(cards[i].label.hasSuffix("Off"), "it stays on without being left on: \(cards[i].label)")
     }
     note("the effects: \(cards.map { $0.label })")
+    // on one instrument, and on everything again
+    try tap("Change what it works on")
+    try tap(bass)
+    XCTAssertTrue(sees("Works on " + bass, within: 5))
+    picture("effect-on-one")
+    try tap("Change what it works on")
+    try tap("The whole mix")
+    XCTAssertTrue(sees("Works on the whole mix", within: 5))
     try tap("Leave on")
     XCTAssertTrue(until(5) { cards[3].label.hasSuffix("Left on") })
     picture("left on")

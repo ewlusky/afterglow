@@ -37,6 +37,18 @@
 #ifndef AG_FXD_N
 #define AG_FXD_N 16384                                     /* DELAY: a 16-bit line a side, half rate (0.74 s) */
 #endif
+/* (AG_FX_TO, ag_prm.fx_to: the native apps) A slot's effect works on everything, or on one player. Everything, and each player,
+   has five processors of its own, so that the same effect can stand on two players at once; a slot that is given to another
+   lets go here, with its tail, and opens there. What is written below as one processor is the one of fx_who. */
+#ifdef AG_FX_TO
+#define FX_WHO (AG_TRACKS + 1)                             /* 0 everything, 1 .. that player */
+static int fx_who;
+static int fxm_heard[FX_WHO];                              /* how long a player's line of MOD's has heard it, samples (fxmd_listen) */
+#define FX_AT fx_who
+#else
+#define FX_WHO 1
+#define FX_AT 0
+#endif
 #define FXT_N 8192                                         /* DELAY's tape: what went in lately, 16 bits, half rate (0.37 s) */
 
 typedef struct {
@@ -114,14 +126,16 @@ typedef struct {
   float sw, s0;                                            /* an insert's recipe change: down to 0, change, up to 1 */
   int on, live;                                            /* touched or latched now; runs (open, or ringing) */
 } fx_proc;
-static fx_proc FP[FXF_N];
+static fx_proc FP_[FX_WHO][FXF_N];
+#define FP FP_[FX_AT]
 static const int8_t FX_FAM_DEF[FXF_N] = { FX_CRUSH_LP, FX_LOWHIGH, FX_EMULSION, FX_DUB, FX_VARIVERB };
 
 static inline float fx_hz(float c) { return 20.0f * f_exp2(9.9657843f * c); }   /* Studio's 0..1 cutoff: 20 Hz .. 20 kHz */
 static inline float fx_pole(float hz, float rate) { return 1.0f - f_exp2(-9.0647202f * hz / rate); }   /* a one-pole's step */
 
 /* ================================================================ DRIVE: crushers and distortions =============== */
-static struct { float u1[2], hl[2], ph, tz[2], s1[2], s2[2]; } XD;
+static struct { float u1[2], hl[2], ph, tz[2], s1[2], s2[2]; } XD_[FX_WHO];
+#define XD XD_[FX_AT]
 static inline float fx_quant(float v, float q, float iq)  /* to the nearest step of q (|v| under 2) */
 {
   v = f_clamp(v, -2.0f, 2.0f) * iq;
@@ -189,7 +203,8 @@ static void fxdr_run(const fx_proc *p, float *l, float *r)
 }
 
 /* ================================================================ FILTER: low, high, low & high, wobble ========== */
-static struct { float a1[2], a2[2], b1[2], b2[2], ph, in[2]; int lo, hi; } XF;   /* (LOW & HIGH: which stages run) */
+static struct { float a1[2], a2[2], b1[2], b2[2], ph, in[2]; int lo, hi; } XF_[FX_WHO];   /* (LOW & HIGH: which stages run) */
+#define XF XF_[FX_AT]
 static inline float fx_cub(float u) { return u >= 1.0f ? 2.0f / 3.0f : u <= -1.0f ? -2.0f / 3.0f : u - u * u * u * (1.0f / 3.0f); }
 static const float FX_WRATE[8] = { 0.25f, 0.5f, 1.0f, 2.0f, 3.0f, 4.0f, 6.0f, 8.0f };   /* wobbles a beat */
 static void fxfl_run(const fx_proc *p, float *l, float *r)
@@ -242,9 +257,12 @@ static void fxfl_run(const fx_proc *p, float *l, float *r)
 }
 
 /* ================================================================ MOD: Emulsion's chorus, the Wobbler's wow ====== */
-static float fxm_buf[2][FXM_N] AG_BIG;
-static int fxm_w;
-static struct { float pa, pb, ph, dA[2], dB[2], dV[2], wand, wv, tl[4], ol[2], dip_t, dip_T; uint32_t rnd; } XM;
+static float fxm_buf_[FX_WHO][2][FXM_N] AG_BIG;
+static int fxm_w_[FX_WHO];
+#define fxm_buf fxm_buf_[FX_AT]
+#define fxm_w fxm_w_[FX_AT]
+static struct { float pa, pb, ph, dA[2], dB[2], dV[2], wand, wv, tl[4], ol[2], dip_t, dip_T; uint32_t rnd; } XM_[FX_WHO];
+#define XM XM_[FX_AT]
 static inline float fxm_read(const float *bf, int w, float d)
 {
   float rp = (float)(w + FXM_N) - d; int i0 = (int)rp; float fr = rp - (float)i0;
@@ -322,8 +340,10 @@ static void fxmd_listen(const float *l, const float *r)
 #endif
 
 /* ================================================================ DELAY: dub, fragments, strange dream =========== */
-static int16_t fxd_buf[2][AG_FXD_N] AG_BIG;
-static int16_t fxt_buf[FXT_N] AG_BIG;
+static int16_t fxd_buf_[FX_WHO][2][AG_FXD_N] AG_BIG;
+static int16_t fxt_buf_[FX_WHO][FXT_N] AG_BIG;
+#define fxd_buf fxd_buf_[FX_AT]
+#define fxt_buf fxt_buf_[FX_AT]
 enum { TP_LIVE, TP_REPEAT, TP_STOP, TP_REVERSE };
 static struct {
   int w, clean;                                            /* the lines' write place; nothing in them since they were cleared */
@@ -332,7 +352,8 @@ static struct {
   int tw, mode, nmode, rs, rlen, rpos, left, cyc;
   float fade, lag, speed, dspeed;
   uint32_t rnd;
-} XL;
+} XL_[FX_WHO];
+#define XL XL_[FX_AT]
 static const float FX_DUBT[8] = { 0.125f, 0.16666667f, 0.25f, 0.33333333f, 0.375f, 0.5f, 0.66666667f, 0.75f };   /* beats */
 static const float FX_FRAGS[4] = { 1.0f, 0.5f, 0.25f, 0.125f }, FX_FRAGT[4] = { 0.5f, 0.33333333f, 0.25f, 0.16666667f };
 static const float FX_DREAMP[5] = { 2.0f, 1.5f, 1.0f, 0.75f, 0.5f };
@@ -471,7 +492,10 @@ static void fxdl_run(const fx_proc *p, float *l, float *r)
 }
 
 /* ================================================================ ROOM: Variverb, the engine's room opened ======= */
-static float fxv_hold, fxv_hw;                             /* s left of the hold after a lift; how much the room is Variverb's */
+static float fxv_hold_[FX_WHO], fxv_hw_[FX_WHO];
+#define fxv_hold fxv_hold_[FX_AT]
+#define fxv_hw fxv_hw_[FX_AT]
+                                                       /* s left of the hold after a lift; how much the room is Variverb's */
 
 /* ================================================================ the plan, a block; the touch, a sub-block ====== */
 static void fx_reset(int f)                                /* a processor starting from silence, or an insert's new recipe */
@@ -500,6 +524,27 @@ static void fx_reset(int f)                                /* a processor starti
   }
 }
 
+/* Whom a slot's effect works on. */
+static inline int fx_to(int slot)
+{
+#ifdef AG_FX_TO
+  const int t = ag_prm.fx_to[slot];
+  return t < 0 || t > AG_TRACKS ? 0 : t;
+#else
+  (void)slot; return 0;
+#endif
+}
+#ifdef AG_FX_TO
+/* A player has anything to do with the FX pad: a slot is given to it, or an effect that was still rings there. */
+static int fx_on_player(int track)
+{
+  for (int i = 0; i < AG_FX_SLOTS; i++) if (fx_to(i) == track + 1) return 1;
+  for (int f = 0; f < FXF_N; f++) if (FP_[track + 1][f].live) return 1;
+  return 0;
+}
+#endif
+
+static void fx_plan_one(void);
 static void fx_plan(void)                                  /* each block: who has each processor; the macros glide */
 {
   for (int i = 0; i < AG_FX_SLOTS; i++) {
@@ -507,12 +552,24 @@ static void fx_plan(void)                                  /* each block: who ha
     if (en && !fx_en[i]) fx_when[i] = ++fx_clock;
     fx_en[i] = en; fx_tap[i] = 0;
   }
+#ifdef AG_FX_TO
+  for (fx_who = FX_WHO - 1; fx_who > 0; fx_who--) {   /* (and then 0) */
+    if (fx_on_player(fx_who - 1)) fx_plan_one(); else fxm_heard[fx_who] = 0;
+  }
+#endif
+  fx_plan_one();
+}
+static void fx_plan_one(void)
+{
   for (int f = 0; f < FXF_N; f++) {
     fx_proc *p = &FP[f];
     int best = -1;
     for (int i = 0; i < AG_FX_SLOTS; i++)
-      if (fx_en[i] && FXR[fx_kind(ag_prm.fx[i].kind)].fam == f && (best < 0 || fx_when[i] > fx_when[best])) best = i;
+      if (fx_en[i] && fx_to(i) == FX_AT && FXR[fx_kind(ag_prm.fx[i].kind)].fam == f && (best < 0 || fx_when[i] > fx_when[best])) best = i;
     p->on = best >= 0;
+#if defined(AG_FX_TO) && defined(AG_FX_LINE)
+    if (f == FXF_MOD && FX_AT && ag_prm.fx_line && !p->live && (float)fxm_heard[FX_AT] < 0.03f * SR) p->on = 0;   /* (its line fills first) */
+#endif
     if (best < 0) { p->owner = -1; continue; }
     const ag_fx_slot *s = &ag_prm.fx[best];
     int k = fx_kind(s->kind);
@@ -582,8 +639,10 @@ static int fx_room_send(const float *dl, const float *dr, float *sv, float *ev)
   }
   return 1;
 }
-static float fx_room_g(float g) { return fxv_hw > 0.0f ? g + (0.90f + 0.08f * FP[FXF_ROOM].x - g) * fxv_hw : g; }
-static float fx_room_dmp(float d) { return fxv_hw > 0.0f ? d + (0.62f - 0.47f * FP[FXF_ROOM].y - d) * fxv_hw : d; }
+/* (there is one room: where two Variverbs are open, the one that has more of it says how it is) */
+static int fx_room_who(void) { int b = 0; for (int i = 1; i < FX_WHO; i++) if (fxv_hw_[i] > fxv_hw_[b]) b = i; return b; }
+static float fx_room_g(float g) { const int w = fx_room_who(); const float hw = fxv_hw_[w]; return hw > 0.0f ? g + (0.90f + 0.08f * FP_[w][FXF_ROOM].x - g) * hw : g; }
+static float fx_room_dmp(float d) { const int w = fx_room_who(); const float hw = fxv_hw_[w]; return hw > 0.0f ? d + (0.62f - 0.47f * FP_[w][FXF_ROOM].y - d) * hw : d; }
 
 static void fx_sub(float *l, float *r)                     /* the inserts and the delay, a sub-block, in place */
 {
@@ -592,6 +651,9 @@ static void fx_sub(float *l, float *r)                     /* the inserts and th
   if (FP[FXF_MOD].live) fxmd_run(&FP[FXF_MOD], l, r);
 #ifdef AG_FX_LINE
   else if (ag_prm.fx_line) fxmd_listen(l, r);
+#ifdef AG_FX_TO
+  if (fxm_heard[fx_who] < 1 << 20) fxm_heard[fx_who] += AG_SUB;
+#endif
 #endif
   if (FP[FXF_DELAY].live) fxdl_run(&FP[FXF_DELAY], l, r);
 }
@@ -600,16 +662,16 @@ static void fx_state(void)                                 /* for the screen: ho
 {
   for (int i = 0; i < AG_FX_SLOTS; i++) {
     float v = 0.0f, t = 0.0f;
-    for (int f = 0; f < FXF_N; f++) {
-      const fx_proc *p = &FP[f];
+    for (int w = 0; w < FX_WHO; w++) for (int f = 0; f < FXF_N; f++) {
+      const fx_proc *p = &FP_[w][f];
       if (p->last != i || !p->live) continue;
-      v = p->gate * p->sw;
-      t = f == FXF_DELAY ? p->wet : f == FXF_ROOM ? fxv_hw : v;
+      const float pv = p->gate * p->sw, pt = f == FXF_DELAY ? p->wet : f == FXF_ROOM ? fxv_hw_[w] : pv;
+      if (FX_WHO == 1) { v = pv; t = pt; } else { if (pv > v) v = pv; if (pt > t) t = pt; }   /* (it may still ring where it was) */
     }
     ag_st.fx_lvl[i] = v; ag_st.fx_tail[i] = t;
   }
   int busy = 0;
-  for (int f = 0; f < FXF_N; f++) if (FP[f].live) busy |= 1 << f;
+  for (int w = 0; w < FX_WHO; w++) for (int f = 0; f < FXF_N; f++) if (FP_[w][f].live) busy |= 1 << f;
   ag_st.fx_busy = busy;
 }
 
@@ -618,23 +680,28 @@ void ag_fx_off(int hard)
   for (int i = 0; i < AG_FX_SLOTS; i++) { fx_touch_on[i] = fx_tap[i] = 0; fx_press[i] = 0; }
   if (!hard) return;
   for (int i = 0; i < AG_FX_SLOTS; i++) fx_en[i] = 0;
-  for (int f = 0; f < FXF_N; f++) {
-    fx_proc *p = &FP[f];
-    p->on = p->live = 0; p->owner = p->next = p->last = -1; p->gate = p->g0 = p->wet = p->w0 = 0.0f; p->sw = p->s0 = 1.0f;
+  for (int w = 0; w < FX_WHO; w++) {
+    for (int f = 0; f < FXF_N; f++) {
+      fx_proc *p = &FP_[w][f];
+      p->on = p->live = 0; p->owner = p->next = p->last = -1; p->gate = p->g0 = p->wet = p->w0 = 0.0f; p->sw = p->s0 = 1.0f;
+    }
+    fxv_hold_[w] = fxv_hw_[w] = 0.0f;
+    XL_[w].clean = 0;
   }
-  fxv_hold = fxv_hw = 0.0f;
-  XL.clean = 0;                                            /* (the delay's lines are cleared when it next starts) */
+                                            /* (the delay's lines are cleared when it next starts) */
 }
 
 static void fx_init(void)
 {
-  memset(FP, 0, sizeof FP);
-  for (int f = 0; f < FXF_N; f++) { FP[f].kind = FX_FAM_DEF[f]; FP[f].owner = FP[f].next = FP[f].last = -1; FP[f].sw = FP[f].s0 = 1.0f; }
+  memset(FP_, 0, sizeof FP_);
+  for (int w = 0; w < FX_WHO; w++) for (int f = 0; f < FXF_N; f++) {
+    fx_proc *p = &FP_[w][f];
+    p->kind = FX_FAM_DEF[f]; p->owner = p->next = p->last = -1; p->sw = p->s0 = 1.0f;
+  }
   memset(fx_touch_on, 0, sizeof fx_touch_on); memset(fx_tap, 0, sizeof fx_tap); memset(fx_press, 0, sizeof fx_press); memset(fx_en, 0, sizeof fx_en);
   memset(fx_when, 0, sizeof fx_when); fx_clock = 0;
-  memset(fxm_buf, 0, sizeof fxm_buf); memset(fxd_buf, 0, sizeof fxd_buf); memset(fxt_buf, 0, sizeof fxt_buf);
-  memset(&XD, 0, sizeof XD); memset(&XF, 0, sizeof XF); memset(&XM, 0, sizeof XM); memset(&XL, 0, sizeof XL);
-  XM.rnd = 0x2545F491u; XL.rnd = 0x9E3779B9u; XL.clean = 1; fxm_w = 0;
-  fxv_hold = fxv_hw = 0.0f;
+  memset(fxm_buf_, 0, sizeof fxm_buf_); memset(fxd_buf_, 0, sizeof fxd_buf_); memset(fxt_buf_, 0, sizeof fxt_buf_);
+  memset(XD_, 0, sizeof XD_); memset(XF_, 0, sizeof XF_); memset(XM_, 0, sizeof XM_); memset(XL_, 0, sizeof XL_);
+  for (int w = 0; w < FX_WHO; w++) { XM_[w].rnd = 0x2545F491u; XL_[w].rnd = 0x9E3779B9u; XL_[w].clean = 1; fxm_w_[w] = 0; fxv_hold_[w] = fxv_hw_[w] = 0.0f; }
   for (int i = 0; i < AG_FX_SLOTS; i++) ag_fx_default(i, &ag_prm.fx[i]);
 }

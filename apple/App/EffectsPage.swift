@@ -1,4 +1,4 @@
-// AFTERGLOW for the iPhone – the four effects on the whole mix, where the pads were: each a tab, and the one in front a
+// AFTERGLOW for the iPhone – the four effects, each on the whole mix or on one instrument, where the pads were: each a tab, and the one in front a
 // square to move a finger in. Across is one knob, up another; it is on while the finger is there, or for as long as it is
 // left on. White is what it adds to the instrument in front, measured.
 // SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
@@ -54,12 +54,27 @@ struct EffectsHead: View {
           HStack(alignment: .firstTextBaseline, spacing: 7) {
             Text(desk.effect(i)).font(.look(30, .title)).tracking(-0.4).minimumScaleFactor(0.55).foregroundColor(Ink.cream.color)
             Image(systemName: "chevron.down").font(.system(size: 15, weight: .bold)).foregroundColor(Ink.quiet.color)
-            Text("on the whole mix").font(.look(14.5, .medium)).foregroundColor(Ink.quiet.color).minimumScaleFactor(0.8)
           }
           .lineLimit(1)
           .frame(height: 48)
         }
-        .accessibilityLabel("\(desk.effect(i)), on the whole mix. All effects")
+        .accessibilityLabel("\(desk.effect(i)), \(on(i)). All effects")
+      }
+      Steady(key: ["\(i)", on(i)] + (0..<Afterglow.tracks).map(name)) {
+        let to = desk.extras.cards[i].to
+        Menu {
+          Way(words: "The whole mix", on: to == nil) { desk.give(card: i, to: nil) }
+          ForEach(0..<Afterglow.tracks, id: \.self) { t in Way(words: name(t), on: to == t) { desk.give(card: i, to: t) } }
+        } label: {
+          HStack(spacing: 5) {
+            Text(on(i)).font(.look(15)).minimumScaleFactor(0.7)
+            Image(systemName: "chevron.down").font(.system(size: 11, weight: .bold))
+          }
+          .foregroundColor((to.map { Ink.track($0).say } ?? Ink.quiet).color)
+          .lineLimit(1)
+          .frame(height: 44)
+        }
+        .accessibilityLabel("Works \(on(i)). Change what it works on")
       }
       Spacer(minLength: 4)
       arrow("chevron.left", -1, "The effect before")
@@ -67,6 +82,10 @@ struct EffectsHead: View {
     }
     .frame(height: 48)
   }
+
+  private func name(_ t: Int) -> String { t < app.looks.count ? Said.name(app.looks[t].name) : "" }
+  /// What it works on, as the words after its name.
+  private func on(_ i: Int) -> String { desk.extras.cards[i].to.map { "on \(name($0))" } ?? "on the whole mix" }
 
   private func arrow(_ icon: String, _ d: Int, _ label: String) -> some View {
     Button { desk.step(card: desk.card, d) } label: { Image(systemName: icon).font(.system(size: 19, weight: .semibold)).foregroundColor(Ink.cream.color).frame(width: 44, height: 44) }

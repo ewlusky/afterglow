@@ -596,7 +596,7 @@ extension Desk {
   /// Another card's effect of the same family: they share their place in the engine, and the one touched last is heard.
   func twin(_ i: Int) -> Int? {
     guard let engine = app?.engine else { return nil }
-    return extras.cards.indices.first { $0 != i && Effects.shares(extras.cards[$0].kind, extras.cards[i].kind, engine) }
+    return extras.cards.indices.first { extras.cards.turns($0, i) { Effects.shares($0, $1, engine) } }
   }
 
   private func turnCards(_ change: (inout [EffectDial]) -> Void) {
@@ -629,6 +629,12 @@ extension Desk {
     if extras.cards[i].stays { leave(card: i, on: true) }
     keepSoon()
     speak()
+  }
+
+  /// The effect works on one player, or on everything (nil). What still rings of it rings out where it was.
+  func give(card i: Int, to t: Int?) {
+    turnCards { $0[i].to = t }
+    if extras.cards[i].stays { leave(card: i, on: true) }
   }
 
   /// The next effect that is on no card, or the one before.
