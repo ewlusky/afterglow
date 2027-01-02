@@ -98,11 +98,18 @@ handling at 44.1/48/96 kHz and hidden includes. A local probe confirmed `mix = 0
 and NaN/Inf inputs become finite 0. Local load is about 0.3-0.4 % of one core (not the iPad);
 `loadQ8 4` is a provisional guess.
 
-## Look
+## Face
 
-Indigo/violet console: `look.colors` deep indigo back, violet accent, pale glow; `knob: dot`,
-`letters: round`; own face art (`art/face.svg` gate bars and `art/emblem.svg` shutter) and all eight
-knobs on the face; panel pages carry every row.
+A paper theatre at night. On the left fly seven moths, as high as it is loud going in, the newest at the left; the top of the cloud is the Threshold.
+Above it the owl opens its eyes, as far as the gate is open, and on the right come the moths it lets out. The hill below is how the gate opens, stays
+and shuts: a hare runs up it (Attack), a dormouse sleeps on top (Hold), a snail goes down (Release), and a star lies where the gate is on it now. The
+garland is a bar of the rhythm, and a bird hops along it: across is Length, down is Chop, and the tag under it is tapped for the next Pattern. The
+moon is Mix. The pieces in `art/` were cut and shaded by a program for this module. The module draws all of it itself (`src/drawn.h`, with the pencil
+in `src/ink.h`), and whatever a finger can drag carries a small amber bead.
+
+It reads the numbers that "What it tells its face" lists.
+
+Nothing of the face is read by the sound: `kit/same.py` says that it is the same as before, to the last bit.
 
 ## Open items
 
