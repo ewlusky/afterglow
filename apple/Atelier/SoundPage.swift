@@ -348,6 +348,7 @@ private struct OneTouch: View {
     let cool = LandColour.cool[touch], limit = TouchCells.limit(way), y = cell.bead(limit), target = TouchTarget.of(way.to)
     let word = target?.name ?? (touch == 2 ? "Bends" : does.map { $0.words.first.map { $0.prefix(1).uppercased() + $0.dropFirst() } ?? ($0.changes ? "Its tone" : "Little") } ?? " ")
     let percent = Int((100 * (way.to < 0 ? 1 + way.amount : way.amount)).rounded())
+    // (its places are the cell's own: the whole stands at cell.x)
     ZStack(alignment: .topLeading) {
       // a tap plays it, so that it is heard as well as seen
       Button { desk.play(hand) } label: { Color.clear.contentShape(Rectangle()) }
@@ -381,7 +382,7 @@ private struct OneTouch: View {
       Text("\(percent)%").font(.look(from != nil ? 19 : 13, .title).monospacedDigit()).foregroundColor((from != nil ? LandColour.cream : cool.mix(.white, 0.4)).color).lineLimit(1).fixedSize()
         .frame(width: 1, height: 1, alignment: .trailing)
         .shadow(color: LandColour.night.color, radius: 2).shadow(color: LandColour.night.color, radius: 2)
-        .position(x: cell.right - 14, y: min(cell.base - 2, max(cell.top + 4, y)))
+        .position(x: cell.right - cell.x - 14, y: min(cell.base - 2, max(cell.top + 4, y)))
         .allowsHitTesting(false)
         .accessibilityHidden(true)
       Color.clear.contentShape(Rectangle()).frame(width: 48, height: 48).overlay { Bead(held: from != nil) }
@@ -395,7 +396,7 @@ private struct OneTouch: View {
               set((from ?? limit) - Double(d.translation.height) / (cell.base - cell.top))
             }
             .onEnded { _ in from = nil })
-        .position(x: cell.right, y: y)
+        .position(x: cell.right - cell.x, y: y)
         .accessibilityElement()
         .accessibilityLabel("How much of \(hand.name.lowercased())")
         .accessibilityValue("\(percent) percent")

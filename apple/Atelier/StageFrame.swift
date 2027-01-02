@@ -143,7 +143,7 @@ struct HeaderBar: View {
       }
       .buttonStyle(Chip(on: desk.panel == .song || desk.panel == .songs, wide: false, padding: 14))
       // (on an iPad on its side it keeps its words, and the line beside it gives way)
-      .fixedSize(horizontal: layout.width >= 1100 && layout.width < 1160, vertical: false)
+      .fixedSize(horizontal: layout.width >= 1000 && layout.width < 1160, vertical: false)
       .layoutPriority(-1)
       .accessibilityLabel("Key and speed: \(desk.keyWords()), \(Int(desk.dials.tempo.rounded())) beats a minute")
       .accessibilityHint("Your songs are here too. \(songs.name) is open.")
