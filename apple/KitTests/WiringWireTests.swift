@@ -1,7 +1,8 @@
 // ATELIER's tests – the wiring table's shapes in line (Atelier/WiringWire.swift, WiringShapes.swift), held against the
-// table's draft. The draft is a page outside this repository. Its own file of wireframes lies in apple/tools/table
-// (wire.js), gold.mjs beside it has it draw every shape in a few lives and places, and wire.expect is what it drew. Here
-// the Swift draws the same and must come to the same numbers: a shape is changed in the draft first, then here.
+// table's draft. The draft is a page outside this repository. Its own file of wireframes lies in
+// parked/wiring-table/draft (wire.js), apple/tools/table/gold.mjs has it draw every shape in a few lives and places, and
+// wire.expect beside that is what it drew. Here the Swift draws the same and must come to the same numbers: a shape is
+// changed in the draft first, then here.
 // SPDX-License-Identifier: MIT – Copyright (c) 2027 Evan (ewlusky).
 
 import Foundation
@@ -32,6 +33,13 @@ enum TableDraft {
       a.keys = [23: 1]
       a.str = [1, 0, 0, 0, 0, 0.3]
       a.b = bands.map { 1 - $0 }
+    case "early":
+      (a.t, a.l, a.on, a.h, a.n, a.p) = (0.3, 0.35, true, 0.3, 2, 0.15)
+      a.f = [WireLife.Finger(x: -0.4, y: 0.3, z: 0.1)]
+      a.keys = [10: 0.5]
+      a.str = [0, 0, 0.6, 0, 0, 0]
+      a.b = bands
+    case "lull": (a.t, a.l, a.on) = (2.7, 0.2, true)
     default: return nil
     }
     return a
@@ -41,6 +49,9 @@ enum TableDraft {
     case "plain": return Wire(x: 100, y: 200, s: 1)
     case "turned": return Wire(x: 333.5, y: 120.25, s: 0.77, yaw: -0.35, lx: 0.1, ly: -0.05, lift: 4)
     case "other": return Wire(x: 212, y: 90.5, s: 1.31, yaw: 0.6, lx: -0.07, ly: 0.04)
+    // (for the painter alone: a thing far away and a thing close by)
+    case "small": return Wire(x: 60, y: 40, s: 0.4, yaw: 0.2)
+    case "big": return Wire(x: 200, y: 150, s: 1.9, yaw: -0.5, lx: 0.05, ly: 0.02, lift: 2)
     default: return nil
     }
   }
@@ -129,11 +140,29 @@ final class WiringWireTests: XCTestCase {
     return out
   }
 
+  /// What the kit can do that no shape asks of it yet, asked of it directly as gold.mjs asks the draft's (its KIT).
+  private static func kit(_ name: String, _ wire: inout Wire) -> Bool {
+    let rings: [(Double, Double)] = [(5, 0), (9, 12), (4, 20)]
+    switch name {
+    case "lathe-lying": wire.lathe(rings, sides: 7, at: V(3, -4, 6), turn: 0.4, how: .lies, a: 0.8, w: 1.1, near: 2)
+    case "lathe-facing": wire.lathe(rings, sides: 7, at: V(3, -4, 6), turn: 0.4, how: .faces, a: 0.8, w: 1.1, near: 2)
+    default: return false
+    }
+    return true
+  }
+
   /// What is not as the draft drew it, in words; nil: nothing.
   private static func wrong(_ d: Drawing) -> String? {
-    guard let shape = WireShape(rawValue: d.shape), let life = TableDraft.life(d.life), var wire = TableDraft.wire(d.place) else { return "is not known here" }
-    shape.draw(&wire, life)
-    let grip = wire.at(shape.grip), parts = settled(wire.parts)
+    guard var wire = TableDraft.wire(d.place) else { return "stands in a place that is not known here" }
+    var at = V(0, 0, 0)
+    if d.life == "kit" {
+      guard kit(d.shape, &wire) else { return "is not asked of the kit here" }
+    } else {
+      guard let shape = WireShape(rawValue: d.shape), let life = TableDraft.life(d.life) else { return "is not known here" }
+      shape.draw(&wire, life)
+      at = shape.grip
+    }
+    let grip = wire.at(at), parts = settled(wire.parts)
     if far(grip.x, d.grip[0]) || far(grip.y, d.grip[1]) || far(grip.near, d.grip[2]) {
       return "its grip is at \(grip.x), \(grip.y), \(grip.near), the draft's at \(d.grip)"
     }
@@ -154,7 +183,8 @@ final class WiringWireTests: XCTestCase {
 
   func testEveryShapeDrawsWhatTheDraftDraws() throws {
     let all = try WiringWireTests.drawings()
-    XCTAssertEqual(all.count, WireShape.allCases.count * 7, "seven drawings of each shape")
+    XCTAssertEqual(all.filter { $0.life != "kit" }.count, WireShape.allCases.count * 9, "nine drawings of each shape")
+    XCTAssertEqual(all.filter { $0.life == "kit" }.map { $0.shape }, ["lathe-lying", "lathe-facing"])
     var bad = 0
     for d in all {
       guard let what = WiringWireTests.wrong(d) else { continue }
@@ -167,13 +197,13 @@ final class WiringWireTests: XCTestCase {
 
   func testEveryShapeOfTheDraftIsHereAndNoOther() throws {
     var drawn: [String] = []
-    for d in try WiringWireTests.drawings() where drawn.last != d.shape { drawn.append(d.shape) }
+    for d in try WiringWireTests.drawings() where d.life != "kit" && drawn.last != d.shape { drawn.append(d.shape) }
     XCTAssertEqual(drawn, WireShape.allCases.map { $0.rawValue })
   }
 
   func testNoShapeDrawsANumberThatIsNone() {
     for shape in WireShape.allCases {
-      for name in ["rest", "idle", "live", "late"] {
+      for name in ["rest", "idle", "live", "late", "early", "lull"] {
         guard let life = TableDraft.life(name), var wire = TableDraft.wire("turned") else { return XCTFail("no such life or place") }
         shape.draw(&wire, life)
         XCTAssertFalse(wire.parts.isEmpty, "\(shape), \(name)")

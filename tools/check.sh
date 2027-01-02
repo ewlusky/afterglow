@@ -39,7 +39,7 @@ run() {
     tropic) TROPIC_SAN=0 sh apple/Core/tropic/test/run.sh ;;
     synth) sh apple/Core/synth/test/run.sh ;;
     tools) python3 tools/openpacks/test.py && node tools/glowpack/test.mjs && sh apple/Synth/tools/gatetest.sh && node apple/Synth/tools/asctest.mjs ;;
-    made) sh apple/Core/tools/gen.sh --check && node apple/Core/synth/tools/gen_params.mjs --check && sh apple/tools/privacy.sh && python3 apple/tools/hubgen.py --check && node apple/tools/table/gold.mjs ;;
+    made) sh apple/Core/tools/gen.sh --check && node apple/Core/synth/tools/gen_params.mjs --check && sh apple/tools/privacy.sh && python3 apple/tools/hubgen.py --check && node parked/wiring-table/draft/shapes.test.cjs && node apple/tools/table/gold.mjs ;;
     swift) GLOW_NEED_SWIFT=1 sh apple/KitTests/linux.sh && sh apple/Synth/KitTests/linux.sh ;;
     pad) PAD=1 sh build.sh check ;;
     *) echo "check.sh: no test is called $1"; return 1 ;;

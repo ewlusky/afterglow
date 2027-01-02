@@ -18,8 +18,6 @@ struct TableLight {
   static let ground = RGB(r: 0.016, g: 0.012, b: 0.035)
   /// What hides: the dark of a thing's faces.
   static let ink = RGB(r: 0.022, g: 0.014, b: 0.055)
-  /// The bead that says "you can drag this": the only thing on the table of this colour, and it gives no light.
-  static let amber = RGB(0xF7C14A)
   /// The draft's shader that WiringLight.metal was made from, by hand: the first half of its SHA-256, as
   /// apple/tools/table/gold.mjs writes it. When the draft's shader changes, WiringLightTests says so: the Metal follows
   /// first, then this.
@@ -140,18 +138,6 @@ struct TableLight {
       if part.face != 0 { for f in faces { face(f, c, a: 0.32 * part.face * dim, over: 0) } }
       for l in part.lines { line(l.x0, l.y0, l.x1, l.y1, c, a: l.a * strength, w: wide, glow: reach) }
     }
-  }
-
-  /// The amber bead: flat, with a dark edge.
-  mutating func bead(_ x: Double, _ y: Double, _ r: Double, _ a: Double) {
-    func disc(_ r: Double) -> [(Double, Double)] {
-      (0..<14).map { i in
-        let t: Double = Double(i) / 14 * 2 * Double.pi
-        return (x + cos(t) * r, y + sin(t) * r)
-      }
-    }
-    face(disc(r + 1.9), TableLight.ink, a: a)
-    face(disc(r), TableLight.amber, a: a)
   }
 
   /// A soft round pool of light lying on the table.

@@ -1,7 +1,8 @@
 // ATELIER's tests – the wiring table's light (Atelier/WiringLight.swift), held against the table's draft as its shapes are
-// (WiringWireTests.swift). apple/tools/table/gl.js is the draft's own file, gold.mjs beside it makes a row of lines, dots,
-// ribbon pieces, faces and pools through it, and light.expect is what came out, corner by corner. Here the Swift makes
-// the same calls and must come to the same corners: the light is changed in the draft first, then here.
+// (WiringWireTests.swift). The draft's own light and the loop in which its table paints a thing lie in
+// parked/wiring-table/draft/; apple/tools/table/gold.mjs makes a row of lines, dots, ribbon pieces, faces, pools and painted
+// things through them, and light.expect is what came out. Here the Swift makes the same calls and must come to the same
+// corners: the light is changed in the draft first, then here.
 // SPDX-License-Identifier: MIT – Copyright (c) 2027 Evan (ewlusky).
 
 import Foundation
@@ -12,7 +13,7 @@ final class WiringLightTests: XCTestCase {
   // MARK: what the draft made
 
   /// A call as light.expect has it (gold.mjs says how it reads), and what the draft made of it: its corners and
-  /// triangles, or for a painted thing how many there are and the two sums over them.
+  /// triangles, or for a painted thing and for the card how many there are and three sums over them.
   private struct Call {
     var words: String
     var name: String
@@ -20,10 +21,12 @@ final class WiringLightTests: XCTestCase {
     var n: [Double]
     var corners: [(numbers: [Double], colour: UInt32)] = []
     var triangles: [UInt32] = []
-    var summed: (corners: Int, triangles: Int, sum: Double, order: Double)?
+    var summed: (corners: Int, triangles: Int, sums: [Double])?
   }
   private struct Said {
     var ground: [Double] = []
+    var ink: [Double] = []
+    var room = 0
     var shader = ""
     var calls: [Call] = []
   }
@@ -42,10 +45,14 @@ final class WiringLightTests: XCTestCase {
         guard corners.count == words.count - 1, corners.count % 3 == 0, !said.calls.isEmpty else { throw TableDraft.Unread(line: String(line)) }
         said.calls[said.calls.count - 1].triangles = corners
       } else if line.hasPrefix(" n ") {
-        guard numbers.count == 4, !said.calls.isEmpty else { throw TableDraft.Unread(line: String(line)) }
-        said.calls[said.calls.count - 1].summed = (Int(numbers[0]), Int(numbers[1]), numbers[2], numbers[3])
+        guard numbers.count == 5, !said.calls.isEmpty else { throw TableDraft.Unread(line: String(line)) }
+        said.calls[said.calls.count - 1].summed = (Int(numbers[0]), Int(numbers[1]), Array(numbers[2...]))
       } else if words[0] == "ground" {
         said.ground = numbers
+      } else if words[0] == "ink" {
+        said.ink = numbers
+      } else if words[0] == "room", numbers.count == 1 {
+        said.room = Int(numbers[0])
       } else if words[0] == "shader", words.count == 2 {
         said.shader = words[1]
       } else if words[0] == "paint", words.count == 10 {
@@ -71,8 +78,10 @@ final class WiringLightTests: XCTestCase {
     case ("dot", 8): light.dot(v[0], v[1], v[2], colour(3), a: v[6], core: v[7])
     case ("piece", 14): light.piece(v[0], v[1], n: (v[2], v[3]), v[4], v[5], m: (v[6], v[7]), colour(8), a: v[11], w: v[12], glow: v[13])
     case ("pool", 8): light.pool(v[0], v[1], v[2], v[3], colour(4), v[7])
-    case ("bead", 4): light.bead(v[0], v[1], v[2], v[3])
-    case ("card", 2): WiringCard.draw(into: &light, w: v[0], h: v[1])
+    case ("card", 2):
+      // (a frame of its own)
+      light.clear()
+      WiringCard.draw(into: &light, w: v[0], h: v[1])
     case ("paint", 6):
       guard let shape = WireShape(rawValue: call.names[0]), let life = TableDraft.life(call.names[1]), var wire = TableDraft.wire(call.names[2]) else { return false }
       shape.draw(&wire, life)
@@ -88,9 +97,9 @@ final class WiringLightTests: XCTestCase {
       }
     case ("shade", _):
       let n = Int(v[0])
-      guard v.count == 2 + 6 * n else { return false }
+      guard v.count == 1 + 6 * n || v.count == 2 + 6 * n else { return false }
       let corners: [TableLight.Corner] = (0..<n).map { (x: v[1 + 6 * $0], y: v[2 + 6 * $0], c: colour(3 + 6 * $0), a: v[6 + 6 * $0]) }
-      light.face(corners, over: v[1 + 6 * n])
+      if v.count == 2 + 6 * n { light.face(corners, over: v[1 + 6 * n]) } else { light.face(corners) }
     default: return false
     }
     return true
@@ -98,31 +107,69 @@ final class WiringLightTests: XCTestCase {
 
   // MARK: the light
 
+  /// The three sums that gold.mjs writes of a painted thing and of the card (its `summed` says what they are), over the
+  /// corners from `first` on and the triangles from `from` on.
+  private static func sums(of light: TableLight, first: Int, from: Int, card: Bool) -> [Double] {
+    var one = 0.0, two = 0.0, three = 0.0, at = 0
+    var mixed: [Double] = []
+    for i in first..<light.count {
+      let words = light.corners[i * TableLight.words..<(i + 1) * TableLight.words]
+      let k: UInt32 = words.last ?? 0
+      var twelve: [Double] = words.dropLast().map { Double(Float(bitPattern: $0)) }
+      twelve += [Double(k & 255) / 255, Double(k >> 8 & 255) / 255, Double(k >> 16 & 255) / 255, Double(k >> 24) / 255]
+      var b = 0.0
+      for (j, v) in twelve.enumerated() {
+        at += 1
+        one += v * TableDraft.weight(card ? j + 1 : at)
+        b += v * TableDraft.weight(j + 21)
+      }
+      mixed.append(b)
+      two += b * b
+    }
+    let triangles = Array(light.triangles[from...])
+    var j = 0
+    for t in stride(from: 0, to: triangles.count - 2, by: 3) {
+      if card {
+        let b: Double = mixed[Int(triangles[t]) - first] + mixed[Int(triangles[t + 1]) - first] + mixed[Int(triangles[t + 2]) - first]
+        three += b * b
+      } else {
+        for q in 0..<3 {
+          j += 1
+          three += Double(Int(triangles[t + q]) - first) * TableDraft.weight(j)
+        }
+      }
+    }
+    return [one, two, three]
+  }
+
   func testEveryCallMakesTheCornersTheDraftMakes() throws {
     let said = try WiringLightTests.said()
-    XCTAssertGreaterThan(said.calls.count, 20)
+    XCTAssertGreaterThan(said.calls.count, 30)
+    XCTAssertEqual(said.calls.filter { $0.name == "card" }.count, 3)
     var light = TableLight()
     for call in said.calls {
-      let corners = light.count, triangles = light.triangles.count
+      // (a card is a frame of its own: it begins an empty one)
+      let corners = call.name == "card" ? 0 : light.count, triangles = call.name == "card" ? 0 : light.triangles.count
       guard WiringLightTests.make(call, in: &light) else {
         XCTFail("\(call.words): no such call here")
         continue
       }
       if let summed = call.summed {
-        // (a painted thing: how many corners and triangles, and the sums over them)
         XCTAssertEqual(light.count - corners, summed.corners, "\(call.words): corners")
         XCTAssertEqual(light.triangles.count - triangles, summed.triangles * 3, "\(call.words): triangles")
-        // (the card's rings come in an order that is luck: its sum has a weight for each of a corner's words instead)
-        let card = call.name == "card"
-        var sum = 0.0, order = 0.0
-        for (i, word) in light.corners[(corners * TableLight.words)...].enumerated() {
-          let v: Double = i % TableLight.words == TableLight.words - 1 ? Double(word) / 4_294_967_296 : Double(Float(bitPattern: word))
-          sum += v * TableDraft.weight(card ? i % TableLight.words + 1 : i + 1)
-        }
-        if !card { for (i, corner) in light.triangles[triangles...].enumerated() { order += Double(Int(corner) - corners) * TableDraft.weight(i + 1) } }
-        XCTAssertEqual(sum, summed.sum, accuracy: card ? 0.05 : 5e-3, "\(call.words): its corners")
-        XCTAssertEqual(order, summed.order, accuracy: 1e-5, "\(call.words): its triangles")
         XCTAssertLessThanOrEqual(light.count, light.room - 8, "\(call.words): more than a frame has room for")
+        guard light.count - corners == summed.corners, light.triangles.count - triangles == summed.triangles * 3 else { continue }
+        let mine = WiringLightTests.sums(of: light, first: corners, from: triangles, card: call.name == "card")
+        // How near. Here and now the Swift's corners are the draft's to the last bit: the sums differ by no more than
+        // the six places they are written with. But a corner's numbers are Floats, and the draft's sine is not every
+        // machine's to the last digit, so one of them may fall to the other side of a Float's rounding one day. That
+        // moves the first sum by less than a thousandth, the second by less than a half or one in a hundred thousand
+        // million, and the third, where a corner counts in every triangle it is in, by less than one in a thousand
+        // million.
+        let near: [Double] = [1e-3, max(0.5, abs(summed.sums[1]) * 1e-11), max(1e-5, abs(summed.sums[2]) * 1e-9)]
+        for (i, what) in ["its corners in their order", "its corners each by itself", "its triangles"].enumerated() {
+          XCTAssertEqual(mine[i], summed.sums[i], accuracy: near[i], "\(call.words): \(what)")
+        }
         continue
       }
       XCTAssertEqual(light.count - corners, call.corners.count, "\(call.words): corners")
@@ -138,9 +185,11 @@ final class WiringLightTests: XCTestCase {
     }
   }
 
-  func testTheGroundAndTheShaderAreTheDrafts() throws {
+  func testTheGroundTheInkTheRoomAndTheShaderAreTheDrafts() throws {
     let said = try WiringLightTests.said()
     XCTAssertEqual(said.ground, [TableLight.ground.r, TableLight.ground.g, TableLight.ground.b])
+    XCTAssertEqual(said.ink, [TableLight.ink.r, TableLight.ink.g, TableLight.ink.b])
+    XCTAssertEqual(said.room, TableLight().room, "how many corners a frame has room for")
     XCTAssertEqual(said.shader, TableLight.made, "the draft's shader is no longer the one WiringLight.metal was made from")
   }
 
@@ -177,6 +226,24 @@ final class WiringLightTests: XCTestCase {
     XCTAssertEqual(pool.triangles.count, 60)
     pool.pool(5, 5, 4, 4, white, 1)
     XCTAssertEqual(pool.count, 22)
+    var tight = TableLight(room: 21)
+    tight.pool(5, 5, 4, 4, white, 1)
+    XCTAssertEqual(tight.count, 0, "a pool is a middle and twenty-one corners round it: one too many here")
+
+    // "a line or a piece of ribbon is four corners, and is left out when fewer than eight are free" (so that what
+    // comes after it in the same thing is left out with it)
+    var ribbon = TableLight(room: 12)
+    ribbon.piece(0, 0, n: (0, 1), 10, 0, m: (0, 1), white, a: 1, w: 1, glow: 3)
+    ribbon.piece(0, 0, n: (0, 1), 10, 0, m: (0, 1), white, a: 1, w: 1, glow: 3)
+    XCTAssertEqual(ribbon.count, 8, "the second piece finds eight free")
+    ribbon.piece(0, 0, n: (0, 1), 10, 0, m: (0, 1), white, a: 1, w: 1, glow: 3)
+    XCTAssertEqual(ribbon.count, 8)
+    var edge = TableLight(room: 11)
+    edge.piece(0, 0, n: (0, 1), 10, 0, m: (0, 1), white, a: 1, w: 1, glow: 3)
+    edge.piece(0, 0, n: (0, 1), 10, 0, m: (0, 1), white, a: 1, w: 1, glow: 3)
+    XCTAssertEqual(edge.count, 4, "the second finds seven free, and is left out")
+    edge.line(0, 0, 10, 0, white)
+    XCTAssertEqual(edge.count, 4, "and so is a line")
   }
 
   func testAFrameBeginsEmpty() {

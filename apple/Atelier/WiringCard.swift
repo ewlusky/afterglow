@@ -23,19 +23,17 @@ enum WiringCard {
       let v: Double = (0.5 + 0.5 * sin(Double(i) * 1.7 + 0.3)) * 1000
       return (v + 0.5).rounded(.down) / 1000
     }
-    // a thing as the table stands one: a pool of its light under it, its shape in line, its bead
+    // a thing as the table stands one: a pool of its light under it, and its shape in line
     func stand(_ shape: WireShape, _ x: Double, _ y: Double, _ s: Double, _ yaw: Double, _ hx: Double, _ hy: Double, _ c: RGB) {
       light.pool(x, y, hx * s * 1.35, hy * s * 0.68 * 1.45, c, 0.15 + lv * 0.6 + hit * 0.12)
       var wire = Wire(x: x, y: y, s: s, yaw: yaw)
       shape.draw(&wire, life)
       let v: Double = (0.74 + lv * 0.34 + hit * 0.18) * min(max(0.5 + s * 0.62, 0.6), 1)
       light.paint(wire, c, strength: v, glow: 5 + lv * 6 + hit * 2)
-      let g = wire.at(shape.grip)
-      light.bead(g.x, g.y, min(max(4.7 * s, 3.4), 9), 1)
     }
     stand(.pad, w * 0.14, h * 0.2, k, 0, 54, 54, colours[0])
     stand(.keys, w * 0.5, h * 0.2, k, 0, 130, 44, colours[1])
-    stand(.screen, w * 0.86, h * 0.2, k, 0, 76, 46, colours[2])
+    stand(.pencil, w * 0.86, h * 0.2, k, 0, 76, 46, colours[2])
     for (i, shape) in WireShape.allCases.dropFirst(3).enumerated() {
       stand(shape, (Double(i % 6) + 0.5) * w / 6, h * 0.37 + Double(i / 6) * h * 0.118, k * 0.95, -0.35, 46, 46, colours[i % 4])
     }

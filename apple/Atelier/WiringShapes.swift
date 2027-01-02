@@ -26,7 +26,7 @@ struct WireLife {
   var f: [Finger] = []
   /// The keys that are down, counted from the lowest of the two octaves.
   var keys: [Int: Double] = [:]
-  /// How far each of the screen's six strings swings.
+  /// How far each of the six strings on the Pencil's glass swings.
   var str: [Double] = []
   /// What it sounds like, band by band; nil: nothing to show.
   var b: [Double]?
@@ -35,7 +35,7 @@ struct WireLife {
 /// A shape by its name: it draws itself into a Wire. Each stands on a foot of 88 by 88 (the instruments on their own size) and is
 /// at most about 80 tall.
 enum WireShape: String, CaseIterable {
-  case pad, keys, screen
+  case pad, keys, pencil
   case prism, bellows, knell, tine, larynx, flock, chops
   case chords, arp
   case owl, press, organ, funnel, scales
@@ -47,12 +47,13 @@ enum WireShape: String, CaseIterable {
   typealias V = Wire.V
   private static let tau = 2 * Double.pi
 
-  /// Where the amber bead sits that says "you can drag this": on the thing itself, mostly at the front of its foot.
+  /// Where the mark sits that says "you can drag this": on the thing itself, mostly at the front of its foot. (The mark itself is
+  /// being drawn anew in the draft, and the app draws none until it is.)
   var grip: V {
     switch self {
     case .pad: return V(0, -50, 4.5)
     case .keys: return V(0, -38, 3)
-    case .screen: return V(0, -32, 7)
+    case .pencil: return V(0, -42, 2.5)
     case .prism: return V(0, -18, 6)
     case .bellows: return V(0, -24, 12)
     case .knell: return V(0, -32, 7)
@@ -87,7 +88,7 @@ enum WireShape: String, CaseIterable {
     switch self {
     case .pad: WireShape.pad(&w, a)
     case .keys: WireShape.keys(&w, a)
-    case .screen: WireShape.screen(&w, a)
+    case .pencil: WireShape.pencil(&w, a)
     case .prism: WireShape.prism(&w, a)
     case .bellows: WireShape.bellows(&w, a)
     case .knell: WireShape.knell(&w, a)
@@ -191,43 +192,55 @@ enum WireShape: String, CaseIterable {
     w.line([V(x0 + 6, deep / 2 - 6, 8), V(x0 + wide - 6, deep / 2 - 6, 8)], a: 0.35, near: 20)
   }
 
-  /// The screen: the iPad on its stand, six strings on it, and a ring where a finger or the Pencil is.
-  private static func screen(_ w: inout Wire, _ a: WireLife) {
-    let wide = 142.0, high = 84.0, lean = 0.95, b = 6.0
-    func up(_ x: Double, _ y: Double, _ d: Double = 0) -> V {
-      V(x, -30 + y * cos(lean) + d * sin(lean), 4 + y * sin(lean) - d * cos(lean))
-    }
-    let half: Double = wide / 2
-    let r: [(Double, Double)] = [(-half + b, 0), (half - b, 0), (half, b), (half, high - b), (half - b, high), (-half + b, high), (-half, high - b), (-half, b)]
-    let n = r.count
-    var faces: [[Int]] = [Array((0..<n).reversed()), (0..<n).map { $0 + n }]
-    for i in 0..<n {
-      let k = (i + 1) % n
-      faces.append([i, k, k + n, i + n])
-    }
-    w.solid(r.map { up($0.0, $0.1, 5) } + r.map { up($0.0, $0.1) }, faces, w: 1.25)
-    w.line([up(-half + 7, 7), up(half - 7, 7), up(half - 7, high - 7), up(-half + 7, high - 7)], a: 0.4, near: 30, shut: true)
+  /// The Apple Pencil, on a sheet of glass with six strings. It leans where it slides, it presses rings into the glass, and it
+  /// hovers when it isn't played.
+  private static func pencil(_ w: inout Wire, _ a: WireLife) {
+    let wide = 71.0, high = 42.0, b = 7.0
+    let f: WireLife.Finger? = a.f.first
+    let z: Double = f?.z ?? 0
+    w.slab([(-wide + b, -high), (wide - b, -high), (wide, -high + b), (wide, high - b), (wide - b, high), (-wide + b, high), (-wide, high - b), (-wide, -high + b)],
+           0, 5, lying: true, w: 1.25, near: -40)
     for s in 0..<6 {
       let q: Double = s < a.str.count ? a.str[s] : 0
       let x: Double = -50 + Double(s) * 20
       var p: [V] = []
-      for i in 0...16 {
-        let u: Double = Double(i) / 16
-        let sway: Double = sin(u * Double.pi) * sin(a.t * 62 + Double(s)) * q * 6
-        p.append(up(x + sway, 11 + u * (high - 22)))
+      for i in 0...14 {
+        let u: Double = Double(i) / 14
+        let sway: Double = sin(u * Double.pi) * sin(a.t * 62 + Double(s)) * q * 5
+        p.append(V(x + sway, -high + 8 + u * (high * 2 - 16), 5.5))
       }
-      w.line(p, a: 0.45 + q, w: 1 + q, near: 31)
+      w.line(p, a: 0.42 + q, w: 1 + q, near: -20)
     }
-    for f in a.f {
-      let x: Double = f.x * 60, y: Double = high / 2 + f.y * 30, r: Double = 5 + f.z * 6
-      var p: [V] = []
-      for i in 0..<14 {
-        let t: Double = Double(i) / 14 * tau
-        p.append(up(x + cos(t) * r, y + sin(t) * r))
+    // where its tip is, and which way it leans: along `d`, with `u` and `v` across it
+    let hover: Double = 13 + 2 * sin(a.t * 1.6) * (a.on ? 1 : 0)
+    let tip: V = f.map { V($0.x * 62, $0.y * 24, 6 + 5 * (1 - min(1, z * 4))) } ?? V(8, -12, hover)
+    let lean = V(0.34 + (f?.x ?? 0) * 0.3, 0.3 - (f?.y ?? 0) * 0.25, 1)
+    let long: Double = (lean.x * lean.x + lean.y * lean.y + lean.z * lean.z).squareRoot()
+    let d: V = lean / long
+    let side = V(d.z, 0, -d.x)
+    let u: V = side / (side.x * side.x + side.y * side.y + side.z * side.z).squareRoot()
+    let v = V(d.y * u.z - d.z * u.y, d.z * u.x - d.x * u.z, d.x * u.y - d.y * u.x)
+    if z > 0.03 {
+      for k in [1, 1.9] { w.ring((6 + z * 7) * k, 5.6, sides: 18, at: (tip.x, tip.y), a: z * 1.5 / k, near: 10) }
+    }
+    let n = 8
+    var corners: [V] = [], faces: [[Int]] = []
+    for (r, t) in [(0.7, 0.0), (4.6, 15), (4.8, 18), (4.8, 82), (3.4, 86)] {
+      for i in 0..<n {
+        let q: Double = Double(i) / Double(n) * tau
+        let c: Double = cos(q) * r, s: Double = sin(q) * r
+        corners.append(tip + d * t + u * c + v * s)
       }
-      w.line(p, a: 1.3, near: 32, shut: true)
     }
-    w.line([up(-18, high - 18, 6), V(-26, 40, 0), V(26, 40, 0), up(18, high - 18, 6)], a: 0.22, near: -30)
+    for j in 1..<5 {
+      for i in 0..<n {
+        let k = (i + 1) % n, from = (j - 1) * n, to = j * n
+        faces.append([from + i, from + k, to + k, to + i])
+      }
+    }
+    faces.append(Array((0..<n).reversed()))
+    faces.append((0..<n).map { $0 + 4 * n })
+    w.solid(corners, faces, a: 1.1, w: 1.2, near: 60)
   }
 
   // MARK: what plays
