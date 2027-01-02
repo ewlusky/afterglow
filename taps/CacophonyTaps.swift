@@ -6,7 +6,7 @@
 //   chords, arp       testChordsPage, testChordsCanBeHit; testArpPage
 //   effects, beat     testEffectsPage; testBeat
 //   loops and mixer   testMixer, testMuteAndClear, testUndoAndRedo,
-//                     testALoopIsClearedWhileItGoes
+//                     testALoopIsClearedWhileItGoes, testALoopsMenuHoldsWhenTheMessageGoes
 //   sounds            testLovedSounds, testClosingSoundsKeepsTheChoice, testFindingASoundByAWord, testRecentHasEverySoundOneStayedWith
 //   touch             testTouchPage
 //   the song          testSongPage; its songs testTwoSongsKeepTheirLoops, testNamingCopyingAndDeletingASong
@@ -168,6 +168,44 @@ final class CacophonyTaps: Taps {
     }
     note("cleared by the first tap: \(rounds - lost) times of \(rounds)")
     XCTAssertEqual(lost, 0, "a tap on “Clear this loop” did nothing")
+  }
+
+  /// The same with the finger down just as the line's message goes away, 3.5 seconds after Undo: the page is made again then.
+  func testALoopsMenuHoldsWhenTheMessageGoes() throws {
+    try open()
+    try lay(kit)
+    let name = tabs[kit].label
+    try tap("Loops")
+    var met = 0, lost = 0
+    for i in 0..<6 {
+      try tap(name + ", loop 1")
+      try tap("Clear this loop")
+      if !state(kit, within: 4, { $0 == "No loop" }) { try tap("Clear this loop") }
+      XCTAssertTrue(state(kit) { $0 == "No loop" }, "round \(i): \(states)")
+      try tap("Undo")
+      let undone = Date()
+      XCTAssertTrue(state(kit) { $0 != "No loop" }, "round \(i): Undo does not bring it back: \(states)")
+      try tap(name + ", loop 1")
+      let row = try see("Clear this loop")
+      wait(0.4)
+      let early = 2.9 + undone.timeIntervalSinceNow
+      note("round \(i): the finger is \(early > 0 ? "in time" : "late by \(-early) s")")
+      if early > 0 { wait(early) }
+      spot((find("Clear this loop", in: look()) ?? row).middle).press(forDuration: 0.9)
+      if early > 0 { met += 1 }
+      if !state(kit, within: 4, { $0 == "No loop" }) {
+        if early > 0 { lost += 1 }
+        note("round \(i): nothing was cleared, and the menu is \(sees("Clear this loop") ? "still open" : "closed")")
+        if sees("Clear this loop") { try tap("Clear this loop") }
+      }
+      XCTAssertTrue(state(kit) { $0 == "No loop" }, "round \(i): nor by a second tap: \(states)")
+      try tap("Undo")
+      XCTAssertTrue(state(kit) { $0 != "No loop" }, "round \(i): \(states)")
+      wait(4)
+    }
+    note("the finger was down as the message went: \(met) times, and lost \(lost) of them")
+    XCTAssertGreaterThan(met, 0, "the menu was never open in time")
+    XCTAssertEqual(lost, 0, "the page took the row from under the finger")
   }
 
   // MARK: songs and the sound as a file
