@@ -21,6 +21,9 @@ extension StageDesk {
           self.page = .sound
         }
         after(4.6) { self.turnTrack { $0.knobs[0] = 0.88 } }
+      case "turning":
+        // (a knob is turned all the time, so that the readout at the top is seen at work)
+        for i in 0..<60 { after(5 + 0.5 * Double(i)) { self.turnTrack { $0.knobs[1] = 0.5 + 0.04 * Double(i % 8) } } }
       case "chords":
         after(3.6) {
           self.step(to: 1)
