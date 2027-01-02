@@ -6,6 +6,10 @@
 // table a song WiringSong.swift's. This file holds the three together for a page: it hands the touches on, keeps the
 // line, and says when the song has to be written. The page draws `shapes`, `strands` and `gaps`, all in its own points.
 //
+// The table shows only what the app does. So the page takes back two things the rules would allow: a new fiber that
+// would steer or move a knob (a cable on a module's back does that, and a fiber made here would do nothing yet), and
+// whatever would leave an instrument with nothing to play (the engine has no player without a sound yet).
+//
 // Nothing of Apple's here: it is tested on Linux too (KitTests/WiringPlanTests.swift).
 
 import Foundation
@@ -46,6 +50,8 @@ struct WiringPlan: Equatable {
     let lit: Double
     let head: Point
     let pulse: Double
+    /// The light runs from the last of `points` to the first: the fiber was set down at its last. Else from the first.
+    let back: Bool
     /// The player whose colour it has; nil: nobody's.
     let player: Int?
     /// It was tapped: one more tap pulls it out.
@@ -57,8 +63,17 @@ struct WiringPlan: Equatable {
   }
 
   static let rest = "Pull a fiber from the corner of one thing to another."
+  /// Why a fiber that would steer or move is not taken.
+  static let noSteering = "Fibers cannot steer yet. The cables on a module’s back do that."
+  /// What is said on a table that was laid again (`again`): the hands had changed the old one and the song never had
+  /// it, or something waited there.
+  static let notKept = "The song changed meanwhile: what you just did was not kept."
+  static let putAway = "The song is another now: what waited was put away."
 
   private(set) var wiring: Wiring
+  /// The table as the song last had it: as it was laid, or as it was last written. What the hands did since is the
+  /// table's alone.
+  private var base: Wiring
   private(set) var top: Tabletop
   /// The instrument at each player; nil: nobody sits there, and that player is not on the table.
   let seats: [Wiring.Def?]
@@ -74,6 +89,9 @@ struct WiringPlan: Equatable {
   private var tagged = 0
   /// The line says what the fiber in a hand is over: when the hand is gone it says what to do again.
   private var hovering = false
+  /// What each finger on the page has hold of, and the finger that carries a thing over the list beside the page.
+  private var holds: [Int: Tabletop.Grab] = [:]
+  private var away: Int? = nil
 
   /// A saved song on the table. `seats`: the instrument at each player (nil: nobody sits there). `says`: what a sound or
   /// an effect is, by its word. `surface`: how much of the page the table has, so that new things are put where they
@@ -82,6 +100,7 @@ struct WiringPlan: Equatable {
     self.seats = seats
     chains = song.chains
     wiring = Wiring(song: song, seats: seats, says: says)
+    base = wiring
     top = Tabletop()
     if surface.w.isFinite && surface.h.isFinite && surface.w > 0 && surface.h > 0 { top.feel.surface = Rect(x: 0, y: 0, w: surface.w, h: surface.h) }
     top.sync(with: wiring)
@@ -113,12 +132,45 @@ struct WiringPlan: Equatable {
     top.pan(by: Point(x: back(all.x, all.maxX, surface.w), y: back(all.y, all.maxY, surface.h)))
   }
 
+  /// The page has another size (the iPad was turned, or the app has another part of the screen). When all of the
+  /// table was seen, all of it is seen again: as big as the new page takes, and no bigger than it is. When it was not,
+  /// a hand had chosen what is seen: what lay in the middle of the page lies there again, as big as it was. A size
+  /// that is none, or the one the page has, changes nothing.
+  mutating func fit(_ surface: Tabletop.Size) {
+    let was = Tabletop.Size(w: top.feel.surface.w, h: top.feel.surface.h)
+    guard surface.w.isFinite, surface.h.isFinite, surface.w > 0, surface.h > 0, surface != was else { return }
+    let whole = wiring.order.compactMap { top.frame(of: $0) }.map { onPage($0) }.allSatisfy { $0.x >= 0 && $0.y >= 0 && $0.maxX <= was.w && $0.maxY <= was.h }
+    top.pan(by: Point(x: (surface.w - was.w) / 2, y: (surface.h - was.h) / 2))
+    top.feel.surface = Rect(x: 0, y: 0, w: surface.w, h: surface.h)
+    guard whole else { return }
+    top.zoom(by: 1 / top.camera.zoom, about: Point(x: surface.w / 2, y: surface.h / 2))
+    seeAll(in: surface)
+  }
+
+  /// A place where a thing of this kind would lie on nothing, with all of it on a page of that size: the nearest such
+  /// to the page's middle (above it before beside it), and the middle itself when there is none. (For a module that
+  /// is only tapped in the list.)
+  func free(for kind: Wiring.Kind, in surface: Tabletop.Size) -> Point {
+    let mid = Point(x: surface.w / 2, y: surface.h / 2), size = self.size(of: kind), room = 8.0
+    let taken = wiring.order.compactMap { top.frame(of: $0) }.map { onPage($0).grown(by: room) }
+    var steps: [(i: Int, j: Int, far: Int)] = []
+    for j in -5...5 { for i in -5...5 { steps.append((i: i, j: j, far: i * i + j * j)) } }
+    steps.sort { a, b in a.far != b.far ? a.far < b.far : (a.j != b.j ? a.j < b.j : a.i < b.i) }
+    for s in steps {
+      let at = Point(x: mid.x + Double(s.i) * (size.w + 2 * room), y: mid.y + Double(s.j) * (size.h + 2 * room)), lies = Rect(mid: at, size: size)
+      guard lies.x >= 0, lies.y >= 0, lies.maxX <= surface.w, lies.maxY <= surface.h else { continue }
+      if !taken.contains(where: { $0.meets(lies) }) { return at }
+    }
+    return mid
+  }
+
   // MARK: the hand
 
   /// A finger comes down at a place of the page.
   @discardableResult
   mutating func down(_ finger: Int, at: Point, time: Double) -> Tabletop.Grab {
     let grab = top.down(finger, at: at, time: time, wiring: wiring)
+    holds[finger] = grab
     // (a fiber that was tapped is pulled out by the very next touch only: anything else the hand does lets it be)
     if let was = picked, grab != .fiber(was) {
       picked = nil
@@ -127,20 +179,41 @@ struct WiringPlan: Equatable {
     hover()
     return grab
   }
-  /// It moves.
+  /// It moves. `off`: it is over the list beside the page now, where a thing that is let go is put away.
   @discardableResult
-  mutating func moved(_ finger: Int, at: Point, time: Double) -> [Tabletop.Event] {
-    take(top.moved(finger, at: at, time: time, wiring: &wiring))
+  mutating func moved(_ finger: Int, at: Point, time: Double, off: Bool = false) -> [Tabletop.Event] {
+    if off { away = finger } else if away == finger { away = nil }
+    return take(top.moved(finger, at: at, time: time, wiring: &wiring))
   }
-  /// It goes up: a fiber over a thing is linked if the rules say so, an effect over a place in a row is set down there,
-  /// and a fiber that was tapped for the second time is pulled out.
+  /// It goes up: a fiber over a thing is linked if the rules say so and the app can do it, an effect over a place in a
+  /// row is set down there, and a fiber that was tapped for the second time is pulled out. `off`: over the list beside
+  /// the page, so that a sound or an effect it carried there is put away; what stays on the table is set down at the
+  /// page's edge.
   @discardableResult
-  mutating func up(_ finger: Int, at: Point, time: Double) -> [Tabletop.Event] {
-    take(top.up(finger, at: at, time: time, wiring: &wiring))
+  mutating func up(_ finger: Int, at: Point, time: Double, off: Bool = false) -> [Tabletop.Event] {
+    let had = holds.removeValue(forKey: finger), was = (wiring: wiring, top: top)
+    if away == finger { away = nil }
+    var events = top.up(finger, at: at, time: time, wiring: &wiring)
+    if let why = events.lazy.compactMap({ e -> String? in
+      if case .linked(_, _, let yes, _) = e { return WiringPlan.cannot(yes) }
+      return nil
+    }).first {
+      // (what the app cannot do is not linked: the table is as it was, and the fiber goes back as one that was let go)
+      (wiring, top) = was
+      top.cancel(finger)
+      say(Line(text: why, mood: .no))
+      events = []
+    } else {
+      events = take(events)
+    }
+    if off, case .thing(let id)? = had, wiring.things[id] != nil, !putAway(id) { setBack(id, at) }
+    return events
   }
   /// The touch was taken away: nothing is linked or set down.
   mutating func cancel(_ finger: Int) {
     top.cancel(finger)
+    holds[finger] = nil
+    if away == finger { away = nil }
     hover()
   }
   /// So much time went by (from one picture to the next, as the screen counts it).
@@ -149,12 +222,29 @@ struct WiringPlan: Equatable {
     take(top.pass(seconds, wiring: &wiring))
   }
 
+  /// What the rules would take and the app cannot do yet: why not; nil: it can.
+  private static func cannot(_ yes: Wiring.Verdict.Yes) -> String? { yes.does == .steers || yes.does == .gives ? WiringPlan.noSteering : nil }
+  /// The instrument that had something to play and would have nothing; nil: there is none. (Only what pulls a fiber
+  /// out or puts a thing away can do that: no link the rules take does, which KitTests/WiringPlanTests.swift holds
+  /// them to over many hands.)
+  private static func robbed(_ was: Wiring, _ now: Wiring) -> String? {
+    let has = Set(now.read().plays.map { $0.instrument })
+    return was.read().plays.first { !has.contains($0.instrument) && now.things[$0.instrument] != nil }?.instrument
+  }
+  private func needs(_ instrument: String) -> String { name(instrument) + " needs a sound to play. Link it another one first." }
+
   /// A sound or an effect from the list is dropped at a place of the page, and stands there: its id on the table. An
   /// effect comes with a tag no effect of the song or of the table has, so that it is the same one when the song is
-  /// opened again. nil: it is nothing that can be dropped.
+  /// opened again. A sound is one thing, whoever plays it: one that is on the table already stays where it is, and
+  /// the line says so. nil: it is nothing that can be dropped.
   @discardableResult
   mutating func drop(_ def: Wiring.Def, at: Point) -> String? {
     guard def.kind == .sound || def.kind == .effect, at.real else { return nil }
+    if def.kind == .sound, let there = wiring.order.first(where: { wiring.things[$0]?.kind == .sound && wiring.things[$0]?.type == def.type }) {
+      picked = nil
+      say(Line(text: name(there) + " is on the table already."))
+      return there
+    }
     var type = def.type
     if def.kind == .effect {
       // (every effect on the table is one of the song's as it was opened, or got its tag here)
@@ -169,16 +259,42 @@ struct WiringPlan: Equatable {
     return id
   }
 
-  /// A sound or an effect is put away, with its fibers. An instrument and Out stay: false.
+  /// A sound or an effect is put away, with its fibers. False, and the line says why: an instrument and Out stay, an
+  /// effect among others in a row has to come out of it first, and so does a sound that is all an instrument plays.
   @discardableResult
   mutating func putAway(_ id: String) -> Bool {
-    guard let thing = wiring.things[id], thing.kind == .sound || thing.kind == .effect else { return false }
+    guard let thing = wiring.things[id] else { return false }
+    picked = nil
+    if let why = stays(id) {
+      say(Line(text: why, mood: .no))
+      return false
+    }
     wiring.remove(id)
     top.sync(with: wiring)
-    picked = nil
     changed = true
     say(Line(text: thing.name + " is put away."))
     return true
+  }
+  /// Why a thing is not put away; nil: it is, or there is none of that id.
+  private func stays(_ id: String) -> String? {
+    guard let thing = wiring.things[id] else { return nil }
+    guard thing.kind == .sound || thing.kind == .effect else { return thing.name + " stays on the table." }
+    if (wiring.row(of: id)?.effects.count ?? 1) > 1 { return "Hold " + thing.name + " still to take it out of its row first." }
+    var next = wiring
+    next.remove(id)
+    return WiringPlan.robbed(wiring, next).map { needs($0) }
+  }
+  /// The thing a finger carries over the list beside the page, and whether it is put away when the finger lets go.
+  var leaving: (id: String, goes: Bool)? {
+    guard let finger = away, case .thing(let id)? = holds[finger], wiring.things[id] != nil else { return nil }
+    return (id, stays(id) == nil)
+  }
+  /// A thing that was carried off the page and stays on the table is set down just inside the page, as high as it was
+  /// let go.
+  private mutating func setBack(_ id: String, _ at: Point) {
+    guard let frame = top.frame(of: id) else { return }
+    let w = frame.w * zoom, h = frame.h * zoom, page = top.feel.surface, room = 12.0
+    top.add(thing: id, at: Point(x: room + w / 2, y: min(max(at.y, room + h / 2), max(room + h / 2, page.h - room - h / 2))))
   }
 
   /// What the hand did, in the line, and whether the song has to be written.
@@ -201,11 +317,17 @@ struct WiringPlan: Equatable {
         say(Line(text: name(effect) + " is out of its row. Set it down where it should stand."))
       case .tapped(.fiber(let id)):
         if picked == id {
-          wiring.cut(id)
-          top.sync(with: wiring)
+          var next = wiring
+          next.cut(id)
           picked = nil
-          changed = true
-          say(Line(text: "The fiber is pulled out."))
+          if let who = WiringPlan.robbed(wiring, next) {
+            say(Line(text: needs(who), mood: .no))
+          } else {
+            wiring = next
+            top.sync(with: wiring)
+            changed = true
+            say(Line(text: "The fiber is pulled out."))
+          }
         } else if let words = words(of: id) {
           picked = id
           say(Line(text: words + " Tap the fiber again to pull it out."))
@@ -227,15 +349,19 @@ struct WiringPlan: Equatable {
   /// While a fiber is in a hand the line says what it is over: what the rules would make of it, or why not. When the
   /// hand is gone and nothing else was said, it says what to do again.
   private mutating func hover() {
-    guard let pulled = top.pulled else {
-      if hovering { say(Line(text: WiringPlan.rest)) }
-      return
-    }
-    hovering = true
-    switch pulled.verdict {
-    case .means(let yes)?: line = Line(text: yes.say + ".", mood: .yes)
-    case .refused(let no)?: line = Line(text: no.why, mood: .no)
-    case nil: line = Line(text: "Set it on another thing.")
+    if let pulled = top.pulled {
+      hovering = true
+      switch pulled.verdict {
+      case .means(let yes)?: line = WiringPlan.cannot(yes).map { Line(text: $0, mood: .no) } ?? Line(text: yes.say + ".", mood: .yes)
+      case .refused(let no)?: line = Line(text: no.why, mood: .no)
+      case nil: line = Line(text: "Set it on another thing.")
+      }
+    } else if let over = leaving {
+      // (a thing carried over the list: what letting go there does)
+      hovering = true
+      line = stays(over.id).map { Line(text: $0, mood: .no) } ?? Line(text: "Let go and " + name(over.id) + " is put away.")
+    } else if hovering {
+      say(Line(text: WiringPlan.rest))
     }
   }
 
@@ -269,7 +395,58 @@ struct WiringPlan: Equatable {
   mutating func write(into body: inout SongBody) -> Wiring.Song.Asked? {
     guard let asked = wiring.write(into: &body, seats: seats) else { return nil }
     changed = false
+    // (what steered an effect that is in no row now has lost its cable with it: the fiber goes too, and the line
+    // says so, for the table shows what is so)
+    let bare = wiring.bare(in: body, seats: seats)
+    if let first = bare.first, let f = wiring.fibers().first(where: { $0.id == first }) {
+      let words = name(f.a) + (f.kind == .gives ? " moves " : " steers ") + name(f.b) + " no more: its cable went with it."
+      for id in bare { wiring.cut(id) }
+      top.sync(with: wiring)
+      picked = nil
+      say(Line(text: words))
+    }
+    base = wiring
     return asked
+  }
+  /// No finger is on the page. (An effect that is carried from one row to another is in no row on the way: written
+  /// then, it would leave the song and come back as another, without its knobs and cables. So the song is written
+  /// when the hands are off.)
+  var idle: Bool { holds.isEmpty }
+
+  /// The table says of a song what the song says: written into it, nothing of it would be another. (What waits on
+  /// the table is in no song, and hides nothing of one.) When it does not, something else changed the song: `again`.
+  func shows(_ body: SongBody) -> Bool { WiringPlan.shows(wiring, body, seats) }
+  /// The song is still what the table was laid from, or what it was last written into: nothing else changed it since.
+  /// (Then what the hands did since can be written into it. When it is not, writing would take back what the other
+  /// one changed: the table is laid again, `again`.)
+  func follows(_ body: SongBody) -> Bool { WiringPlan.shows(base, body, seats) }
+  private static func shows(_ wiring: Wiring, _ body: SongBody, _ seats: [Wiring.Def?]) -> Bool {
+    var copy = body
+    guard let asked = wiring.write(into: &copy, seats: seats) else { return false }
+    return asked.sounds.isEmpty && copy.chains == body.chains && copy.cables == body.cables && wiring.bare(in: body, seats: seats).isEmpty
+  }
+
+  /// The song as it is now on a table of its own, for when something else changed it: what is still there lies where
+  /// it lay (a thing is the same one by its word) and is seen as it was. When something is new, all of the table is
+  /// seen. No finger has hold of anything. What the hands did on the old table and the song never had is gone, and
+  /// what waited there (a song does not keep it yet): the line says so.
+  func again(song: SongBody, says: (String) -> Wiring.Def) -> WiringPlan {
+    let surface = Tabletop.Size(w: top.feel.surface.w, h: top.feel.surface.h)
+    var next = WiringPlan(song: song, seats: seats, says: says, surface: surface)
+    var lay = Tabletop.Layout(things: [:], camera: top.camera), lies: [String: Point] = [:], new = false
+    for (id, at) in layout.things { if let thing = wiring.things[id] { lies[thing.type] = at } }
+    for id in next.wiring.order {
+      if let at = next.wiring.things[id].flatMap({ lies[$0.type] }) { lay.things[id] = at } else { new = true }
+    }
+    next.top.place(lay)
+    next.top.settle()
+    if new { next.seeAll(in: surface) }
+    // (an effect that comes from the list gets a tag that none had on the old table either)
+    next.tagged = max(tagged, chains.of.values.map { $0.tag }.max() ?? 0)
+    let heard = wiring.sounding()
+    let waited = wiring.order.contains { id in !heard.contains(id) && wiring.things[id].map { $0.kind == .sound || $0.kind == .effect } ?? false }
+    if changed { next.say(Line(text: WiringPlan.notKept, mood: .no)) } else if waited { next.say(Line(text: WiringPlan.putAway)) }
+    return next
   }
 
   /// Where everything lies, to open the page again as it was left.
@@ -279,6 +456,13 @@ struct WiringPlan: Equatable {
 
   /// How many points of the page one unit of the table is: what is drawn on a thing grows and shrinks with it.
   var zoom: Double { top.camera.zoom }
+  /// Where the point the table counts from is on the page: a floor that is drawn from it goes with the table.
+  var origin: Point { top.toScreen(Point()) }
+  /// How big a thing of this kind is drawn as the table is seen now (for one that is not on it yet).
+  func size(of kind: Wiring.Kind) -> Tabletop.Size {
+    let each = top.feel.size(of: kind)
+    return Tabletop.Size(w: each.w * zoom, h: each.h * zoom)
+  }
 
   private func onPage(_ r: Rect) -> Rect {
     let at = top.toScreen(Point(x: r.x, y: r.y))
@@ -313,13 +497,13 @@ struct WiringPlan: Equatable {
   var strands: [Strand] {
     let d = wiring.read()
     var all: [Strand] = top.ropes.map { r in
-      Strand(id: r.id, does: r.kind, points: r.points.map(top.toScreen), lit: r.lit, head: top.toScreen(r.head), pulse: r.pulse,
+      Strand(id: r.id, does: r.kind, points: r.points.map(top.toScreen), lit: r.lit, head: top.toScreen(r.head), pulse: r.pulse, back: r.back,
              player: player(of: r.a, d) ?? player(of: r.b, d), picked: picked == r.id, would: nil, done: false)
     }
     for l in top.loose {
       let points = l.points.map(top.toScreen)
-      all.append(Strand(id: "loose\(l.id)", does: nil, points: points, lit: 0, head: points.first ?? Point(), pulse: 0,
-                        player: player(of: l.from, d), picked: false, would: l.verdict?.ok, done: l.done))
+      all.append(Strand(id: "loose\(l.id)", does: nil, points: points, lit: 0, head: points.first ?? Point(), pulse: 0, back: false,
+                        player: player(of: l.from, d), picked: false, would: l.verdict.map { $0.yes.map { WiringPlan.cannot($0) == nil } ?? false }, done: l.done))
     }
     return all
   }

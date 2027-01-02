@@ -150,10 +150,17 @@ extension Wiring.Song {
     guard chains.stand(rows) else { return nil }
     body.chains = chains
     body.cables.stay(with: chains)
-    // A cable whose two ends are on the table and have no fiber between them: its fiber was pulled out. (Places by their
-    // tracks: the song has every player somebody sits at, the table may have fewer.)
+    // A cable whose two ends are on the table and have no fiber between them: its fiber was pulled out.
+    for c in cabled(body, seats: seats).reversed() where c.moves.isEmpty { body.cables.pull(c.cable) }
+    return asked
+  }
+
+  /// The cables of a song that go between two things of this table, by their places in `cables.all`, each with the
+  /// moves of the table it is part of (their places in `moves`; none: the table has no fiber for it). (Places by
+  /// their tracks: the song has every player somebody sits at, the table may have fewer.)
+  fileprivate func cabled(_ body: SongBody, seats: [String?]) -> [(cable: Int, moves: [Int])] {
     let now = Wiring.Song(body, seats: seats), at = Wiring.Song.tracks(body, seats: seats)
-    let mine = moves.compactMap { m in tracked(m.from, seats).flatMap { f in tracked(m.to, seats).map { (from: f, to: $0) } } }
+    let mine = moves.map { m in tracked(m.from, seats).flatMap { f in tracked(m.to, seats).map { (from: f, to: $0) } } }
     let here = Set(players.compactMap { seats.firstIndex(of: $0.instrument) })
     func sounds(_ track: Int) -> [String] { players.first { seats.firstIndex(of: $0.instrument) == track }?.sounds ?? [] }
     func onTable(_ p: Place) -> Bool {
@@ -163,18 +170,50 @@ extension Wiring.Song {
       case .everything: return true
       }
     }
-    for i in body.cables.all.indices.reversed() {
-      guard let m = now.move(of: body.cables.all[i], at), let from = now.tracked(m.from, seats), let to = now.tracked(m.to, seats), onTable(from), onTable(to) else { continue }
-      let has = mine.contains { n in
-        guard Wiring.Song.same(n.from, from) else { return false }
+    return body.cables.all.indices.compactMap { i in
+      guard let m = now.move(of: body.cables.all[i], at), let from = now.tracked(m.from, seats), let to = now.tracked(m.to, seats), onTable(from), onTable(to) else { return nil }
+      return (cable: i, moves: mine.indices.filter { k in
+        guard let n = mine[k], Wiring.Song.same(n.from, from) else { return false }
         if Wiring.Song.same(n.to, to) { return true }
         // (an instrument that steers what another plays: all of that player's sounds)
         if case .player(let t) = n.to, case .sound(_, let word) = to { return sounds(t).contains(word) }
         return false
-      }
-      if !has { body.cables.pull(i) }
+      })
     }
-    return asked
+  }
+}
+
+extension Wiring.Song.Asked {
+  /// One thing the stage does for a player, so that it has the sounds the table asked for.
+  enum Step: Equatable {
+    /// This sound in its first place. `fromSecond`: it is the one that was in its second place, and comes with how
+    /// loud it was there, where it stood between the speakers and what its knobs were turned to.
+    case first(Int, String, fromSecond: Bool)
+    /// This sound in its second place.
+    case second(Int, String)
+    /// Its second place is empty.
+    case noSecond(Int)
+  }
+
+  /// What is to be done, in this order, for a song that has the stage as `body` has it: player by player, the first
+  /// place before the second. A sound that stays in its place is not touched. A player that was asked to have no
+  /// sound is left as it is (the engine has no player without a sound yet, and the wiring page asks no such thing).
+  func steps(from body: SongBody) -> [Step] {
+    var steps: [Step] = []
+    for (t, want) in sounds.sorted(by: { $0.key < $1.key }) {
+      guard let first = want.first, want.count <= Wiring.places, t >= 0, t < body.stage.sounds.count else { continue }
+      let had = Wiring.word(sound: body.stage.sounds[t], pack: body.stage.packs.indices.contains(t) ? body.stage.packs[t] : "")
+      let second = body.stage.seconds.flatMap { $0.indices.contains(t) ? $0[t] : nil }.map { Wiring.word(sound: $0.sound, pack: $0.pack) }
+      // (the one that comes up from the second place leaves that place to the next, or empty: the table has a sound
+      // once, so what it asks for the second place is another than the one that came up)
+      if first != had { steps.append(.first(t, first, fromSecond: first == second)) }
+      if want.count > 1 {
+        if want[1] != second { steps.append(.second(t, want[1])) }
+      } else if second != nil {
+        steps.append(.noSecond(t))
+      }
+    }
+    return steps
   }
 }
 
@@ -190,5 +229,13 @@ extension Wiring {
   func write(into body: inout SongBody, seats: [Def?]) -> Song.Asked? {
     let types = seats.map { $0?.type }
     return toSong(seats: types.compactMap { $0 }).write(into: &body, seats: types)
+  }
+  /// The fibers that steer or move a knob with no cable of the song behind them: one whose thing is in no row or has
+  /// no player now (a cable goes with its effect when that leaves the song), and one whose cables were pulled out
+  /// elsewhere. A table that shows what is so has none.
+  func bare(in body: SongBody, seats: [Def?]) -> [String] {
+    let types = seats.map { $0?.type }, here = types.compactMap { $0 }
+    let movers = movers(seats: here), backed = Set(toSong(seats: here).cabled(body, seats: types).flatMap { $0.moves })
+    return links.filter { $0.kind != .joins }.map { $0.id }.filter { id in movers.firstIndex(of: id).map { !backed.contains($0) } ?? true }
   }
 }

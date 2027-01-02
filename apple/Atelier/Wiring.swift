@@ -703,9 +703,12 @@ struct Wiring: Codable, Equatable {
 
   /// What Atelier's song would keep: the players by their instruments' seats, and each row left to right. What waits on
   /// the table (a sound nobody plays, a row that is nobody's) is not in a song.
-  func toSong(seats: [String]) -> Song {
+  func toSong(seats: [String]) -> Song { inSong(seats: seats).song }
+  /// The fibers that steer or move a knob between two things a song has, in the order of `toSong(seats:).moves`.
+  func movers(seats: [String]) -> [String] { inSong(seats: seats).movers }
+  private func inSong(seats: [String]) -> (song: Song, movers: [String]) {
     let d = read()
-    var song = Song()
+    var song = Song(), movers: [String] = []
     func type(_ id: String) -> String { things[id]!.type }
     func seat(_ id: String) -> Int { seats.firstIndex(of: type(id)) ?? -1 }
     // (two of one seat, or of none: as they came)
@@ -729,9 +732,12 @@ struct Wiring: Codable, Equatable {
     }
     song.everything = outRow?.effects.map(type) ?? []
     for l in links where l.kind != .joins {
-      if let from = place(l.a), let to = place(l.b) { song.moves.append(Song.Move(from: from, to: to)) }
+      if let from = place(l.a), let to = place(l.b) {
+        song.moves.append(Song.Move(from: from, to: to))
+        movers.append(l.id)
+      }
     }
-    return song
+    return (song, movers)
   }
 
   /// The table of a song: each player's instrument, its sounds, its row, and the row for everything. Two players with one
