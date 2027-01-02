@@ -7,6 +7,8 @@
   pieces that leave no gap, runs of colours, a row's travel, one switch for the words beside the controls). Every drawn effect has the same copy.
 - **Sixteen more modules draw their own faces**: Big Reverb, Chorus, Compressor, Drive Lab, Echo Machine, EQ, Filter, Flanger, Grain Delay, Noise Gate,
   Phaser, Room Reverb, Simple Delay, Utility Gain, and the instruments Murmuration and Weft. What each shows is under "Face" in its SPEC.md.
+  The Flanger's shows its comb as light that runs off
+  to either side, and tells its face each ear's delay and how loud the part is that it leaves dry, in place of 44 rings.
   Where a face needed to know more, `src/face.h` or `src/seen.h` writes it: mostly the level going in, for the EQ the light in its pipes, for
   Murmuration the place and the way of every voice. Grain Delay no longer writes the 63 splinters of its old face. `same.py` holds each of
   them against the commit before: the same to the last bit.

@@ -1,4 +1,4 @@
-# atelier.eff.flanger - Flanger (module spec, version 3)
+# atelier.eff.flanger - Flanger (module spec, version 5)
 
 Effect, family `motion`. MIT, Copyright (c) 2026 Evan (ewlusky). C11 with the standard library only; no samples, no
 presets of anyone's. It grew out of the effect rack of TROPIC, part of Solstice (MIT, Copyright (c) 2026 Ahmed Sabbour).
@@ -42,20 +42,25 @@ Sync, Mode and every knob can be turned while a note is held: no click over -45 
 
 ## Face
 
-The cabin of a small spaceship, flat colour and one dark line. Through the porthole: rings for the tones from deep (the middle) to 2 kHz (the rim). A
-ring is dark where the flanger lets that tone through least, so they crowd together and run as it sweeps. The ship stands where the sweep starts
-(Position) and the bar under it reaches as far as it goes (Depth): one finger moves both. Round it: a radar that goes round once in every sweep
-(Rate), two magnets (Feedback), two satellites (Width), a tank (Mix), and on the desk a lever past a gate (Through zero), two moons (Phase), a
-metronome (Sync), a cat afloat (Invert), crystals (Dry below), a loudspeaker (Level). The module draws all of it itself (`src/drawn.h`, with the
-pencil in `src/ink.h`). Names and numbers beside the controls
-go when `INK_WORDS` in `src/ink.h` is 0: the bar at the top of the app says them then.
+Straight ahead down a corridor of light. The bright line in the middle is now. Every streak that runs off from it is a tone the flanger lifts, low
+ones at the foot and high ones at the top (100 Hz to 10 kHz on the line), the left ear's in blue to the left and the right ear's in orange to the
+right: they bend as the sweep bent them a moment ago, and stand between the teeth with Invert on. The handle in the middle drags Dry below. Under
+its line nothing is swept: the streaks are combed out into straight strings, and the deep part of the sound that is let past runs along them as
+it is heard. Then the sweep on its scale of milliseconds, from Position as far as Depth goes, with a mark for each ear where it is now, and a third one
+where the dry waits (Through Zero). Then the dials, each with what it does drawn in it. What is solid ivory can be moved, and nothing else is ivory.
+
+The module draws all of it itself (`src/drawn.h`, with the pencil in `src/ink.h`), without a picture. Names and numbers beside the controls
+go when `INK_WORDS` in `src/ink.h` is 0: the bar at the top of the app says them then. With less motion asked for, the streaks stand as the
+knobs say the sweep goes, and only what is heard and what a finger does changes them.
 
 What `src/face.h` writes into `io->view` for it, after the wave (0 to 63) and the loudness (64):
 
 | view | what |
 |---|---|
-| 65 to 108 | 44 rings from the middle outwards: how much of a tone of that pitch comes out, both sides together. A third of it in silence, all of it while the sound is loud |
 | 109 | how loud it is that comes in, from -50 to -10 dB |
+| 110, 111 | the delay of the left and of the right ear, in milliseconds, divided by 24 |
+| 112 | how long the dry waits, the same way |
+| 113 | how loud the part below Dry below is, from -50 to -10 dB |
 
 Nothing of the face is read by the sound: `kit/same.py` says that it is the same as before, to the last bit.
 

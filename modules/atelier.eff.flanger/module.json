@@ -3,7 +3,7 @@
   "kind": "effect",
   "family": "motion",
   "name": "Flanger",
-  "version": 4,
+  "version": 5,
   "about": "A stereo flanger with a sweeping comb, feedback, stereo width, phase and tap invert.",
   "tags": ["flanger", "motion", "modulation", "stereo", "feedback"],
   "caps": { "abi": 1, "loadQ8": 8, "loadFrom": "guess" },
@@ -54,11 +54,11 @@
     "lightpad": { "as": "field", "x": "rate", "y": "feedback" }
   },
   "look": {
-    "colors": {"back": "#2b1a3f", "panel": "#4b3a86", "ink": "#fff0cf", "accent": "#f2783c", "glow": "#7fd8c8"},
+    "colors": {"back": "#07090c", "panel": "#141b21", "ink": "#f1eee6", "accent": "#ff6a32", "glow": "#9fe8ff"},
     "knob": "dot",
     "letters": "round",
     "face": { "height": 640, "draw": {
-      "pictures": ["art/cabin.jpg"],
-      "words": ["Position", "Depth", "Rate", "Feedback", "Width", "Mix", "Through zero", "Phase", "Sync", "Invert", "Dry below", "Level", "L"] } }
+      "pictures": [],
+      "words": ["Rate", "Sync", "Phase", "Feedback", "Invert", "Width", "Through zero", "Mix", "Level", "Position", "Depth", "Dry below", "100", "1k", "10k", "0", "5", "10 ms"] } }
   }
 }
