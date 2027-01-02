@@ -298,7 +298,7 @@ enum StageGuide {
       return Line(small: m.live.playedLast < 0 ? "Play any of them. Tap a name to change its sound." : "Tap Record and play: it becomes a loop.")
     case .hub: return Line(small: "Tap a module, then put it on \(Seats.the(m.front)).")
     case .bench: return Line(small: m.locked ? "The lock lets you change what is here." : "Tap a module’s name to put another in its place.")
-    case .sound: return Line(small: m.shown.isEmpty ? "Play it: cool light is what your touch adds." : m.shown)
+    case .sound: return Line(small: m.shown.isEmpty ? "Cool light is what your touch adds." : m.shown)
     case .chords:
       if m.front < m.picture.strips.count, m.picture.strips[m.front].kit { return Line(small: "Drums play no chords. Pick another player.") }
       if m.single.contains(m.front) { return Line(small: "One note at a time: only the arp plays its chords.") }

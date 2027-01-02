@@ -126,7 +126,7 @@ struct SoundPage: View {
       ForEach(0..<3, id: \.self) { i in SkyKnob(which: i, name: knob(i), value: knobs[i], layout: l) }
       // (a finger that holds one while the player goes to its other sound turns nothing more)
       .id(desk.strip(t)?.second ?? false)
-      SoundTitle(short: true).frame(maxWidth: l.skyX(0) - 2 * l.skyRadius, alignment: .leading).padding(.leading, 4).padding(.top, 2)
+      SoundTitle(short: true).frame(maxWidth: l.narrow ? .infinity : l.skyX(0) - 2 * l.skyRadius, alignment: .leading).padding(.leading, 4).padding(.top, 2)
       if desk.dials.tracks[t].chords, let words = chordWords(look) {
         Text(words).font(.look(46, .title)).foregroundColor(LandColour.cream.color).shadow(color: LandColour.night.color, radius: 3)
           .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing).padding(.trailing, 20).padding(.bottom, LandLayout.foot + 4)
@@ -246,7 +246,7 @@ private struct SkyKnob: View {
   @State private var from: Double?
 
   var body: some View {
-    let r = CGFloat(layout.skyRadius), x = CGFloat(layout.skyX(which)), y = CGFloat(layout.skyY(value)), small = layout.width < 620
+    let r = CGFloat(layout.skyRadius), x = CGFloat(layout.skyX(which)), y = CGFloat(layout.skyY(value)), small = layout.narrow
     let said = Int(((value - 0.5) * 100).rounded())
     ZStack(alignment: .topLeading) {
       Color.clear.contentShape(Rectangle()).frame(width: max(68, 2.6 * r), height: max(68, 2.6 * r)).overlay { Bead(held: from != nil) }
@@ -321,9 +321,9 @@ private struct TouchCells: View {
         TouchesHost(touches: shown)
         ForEach(shown.indices, id: \.self) { i in
           OneTouch(hand: all[i], touch: shown[i].touch, way: ways[shown[i].touch], cell: cells[i], does: hands[all[i]], targets: targets(shown[i].touch))
-            .id(desk.strip(desk.front)?.second ?? false)
         }
       }
+      .id(desk.strip(desk.front)?.second ?? false)
     }
   }
 
@@ -367,19 +367,20 @@ private struct OneTouch: View {
       } label: {
         HStack(spacing: 4) {
           if let t = target { Image(systemName: t.icon).font(.system(size: 13, weight: .semibold)) }
-          Text(word).font(.look(14)).lineLimit(1).minimumScaleFactor(0.75)
+          Text(word).font(.look(14)).lineLimit(1).minimumScaleFactor(0.65)
           Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold))
         }
         .foregroundColor(cool.mix(.white, 0.35).color)
         .frame(height: 40)
         .contentShape(Rectangle())
       }
-      .frame(maxWidth: cell.roomy ? cell.width - 112 : cell.width - 52, alignment: cell.roomy ? .trailing : .leading)
-      .offset(x: cell.roomy ? 102 : 46, y: cell.roomy ? 3 : 28)
+      .frame(maxWidth: cell.roomy ? cell.width - 104 : cell.width - 52, alignment: cell.roomy ? .trailing : .leading)
+      .offset(x: cell.roomy ? 98 : 46, y: cell.roomy ? 3 : 28)
       .accessibilityLabel("\(hand.name) moves \(word)")
       .accessibilityHint("Chooses what it moves")
       Text("\(percent)%").font(.look(from != nil ? 19 : 13, .title).monospacedDigit()).foregroundColor((from != nil ? LandColour.cream : cool.mix(.white, 0.4)).color).lineLimit(1).fixedSize()
         .frame(width: 1, height: 1, alignment: .trailing)
+        .shadow(color: LandColour.night.color, radius: 2).shadow(color: LandColour.night.color, radius: 2)
         .position(x: cell.right - 14, y: min(cell.base - 2, max(cell.top + 4, y)))
         .allowsHitTesting(false)
         .accessibilityHidden(true)
@@ -484,7 +485,10 @@ private struct KeyRail: View {
       VStack(spacing: 6) {
         sign(rows == 1 ? "rectangle" : rows == 2 ? "rectangle.split.1x2" : "square.split.1x2.fill", "\(rows) \(rows == 1 ? "row" : "rows") of keys", word: "\(desk.keyLook.rows)") { desk.keyLook.rows = desk.keyLook.rows % KeyLook.mostRows + 1 }
         sign("arrow.left.and.right", "\(octaves) octaves in a row", word: "\(octaves)") { desk.keyLook.octaves = octaves % most + 1 }.disabled(most < 2)
-        sign("pianokeys", on ? "A key plays a chord" : "A key plays one note", lit: on) { desk.turnTrack { $0.chords = !on } }
+        sign("pianokeys", on ? "A key plays a chord" : "A key plays one note", lit: on) {
+          if !on, desk.isSingle(desk.front) { desk.model?.note = "\(desk.names[desk.front]) plays one note at a time: pick another sound to hear chords" }
+          desk.turnTrack { $0.chords = !on }
+        }
       }
     }
     .padding(.trailing, 8)

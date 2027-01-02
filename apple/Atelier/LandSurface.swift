@@ -4,6 +4,7 @@
 
 import SwiftUI
 import UIKit
+import MetalKit
 import GlowKit
 
 final class LandSurface: HandSurface {
@@ -91,6 +92,24 @@ final class LandSurface: HandSurface {
     wake()
   }
 
+#if DEBUG
+  /// For the pictures of the screens: how long the last second's frames took to make, and how many there were.
+  static var took = (seconds: 0.0, frames: 0, since: 0.0)
+  static var said = ""
+  override func draw(in view: MTKView) {
+    let began = CACurrentMediaTime()
+    super.draw(in: view)
+    let end = CACurrentMediaTime()
+    LandSurface.took.seconds += end - began
+    LandSurface.took.frames += 1
+    if end - LandSurface.took.since > 1 {
+      let t = LandSurface.took
+      LandSurface.said = String(format: "%.1f ms, %.0f a second", 1000 * t.seconds / Double(max(1, t.frames)), Double(t.frames) / (end - t.since))
+      LandSurface.took = (0, 0, end)
+    }
+  }
+#endif
+
   override func compose(now time: CFTimeInterval, dt: Double) -> Bool {
     guard let (picture, track) = now?() else { return true }
     let got = ear.frame(picture, track: track, dt: dt), held = GlowLand.held(in: picture, track: track)
@@ -127,6 +146,10 @@ final class LandSurface: HandSurface {
       i += 1
     }
     for l in chips[i...] { l.isHidden = true }
+    for (k, l) in octaves.enumerated() {
+      let x = place.x(note: Double(36 + 12 * k))
+      l.isHidden = x > place.right - 20 || held.contains { abs(place.x(note: $0.pitch) - x - 14) < 30 }
+    }
   }
 
   /// A flag for each touch where it does the most just now.
@@ -139,7 +162,7 @@ final class LandSurface: HandSurface {
         continue
       }
       let x = place.x(f.at), top = place.front - place.tall * f.high, wide = 22 + 8.4 * Double(l.text?.count ?? 5)
-      var y = max(place.back * 0.5 + 12, top - 26)
+      var y = max(place.back + 14, top - 26)
       while done.contains(where: { abs(Double($0.x) - x) < 84 && abs(Double($0.y) - y) < 24 }) { y -= 26 }
       done.append(CGPoint(x: x, y: y))
       let seen = min(1, (f.seen - 0.3) / 0.4)

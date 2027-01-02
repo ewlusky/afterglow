@@ -24,9 +24,10 @@ extension StageDesk {
       case "land", "landchord":
         // (two notes are held, pressed and slid, so that the land and the cells have something to show; or one key plays a chord)
         after(3.6) {
-          self.step(to: 2)
+          self.step(to: w == "land" ? 2 : 1)
           self.page = .sound
           self.keyLook = KeyLook()
+          if words.contains("clock") { after(4) { self.model?.note = LandSurface.said } }
           if w == "landchord" {
             self.turnTrack { $0.chords = true }
             self.keyLook.names = .all

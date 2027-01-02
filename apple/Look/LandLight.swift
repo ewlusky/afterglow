@@ -84,10 +84,12 @@ struct LandLayout: Equatable {
   func x(note n: Double) -> Double { x((n - Double(GlowLand.low)) / Double(12 * GlowLand.octaves)) }
   func note(at x: Double) -> Double { Double(GlowLand.low) + Double(12 * GlowLand.octaves) * (x - left) / max(1, right - left) }
   /// Its three knobs hang in the sky: between these heights, higher is more.
-  var sky: (high: Double, low: Double) { (max(24, skyRadius + 4), back + 2) }
+  var sky: (high: Double, low: Double) { (max(24, skyRadius + 4) + (narrow ? 42 : 0), back + 2) }
+  /// The name of the sound stands over them, and their words under them: there is no room beside.
+  var narrow: Bool { width < 800 }
   var skyRadius: Double { min(32, max(17, front * 0.115)) }
-  /// (the name of the sound is at the left)
-  func skyX(_ i: Int) -> Double { left + (right - left) * (width < 620 ? [0.16, 0.48, 0.8][i] : [0.42, 0.63, 0.83][i]) }
+  /// (where there is room the name of the sound is at their left)
+  func skyX(_ i: Int) -> Double { left + (right - left) * (narrow ? [0.16, 0.48, 0.8][i] : [0.42, 0.63, 0.83][i]) }
   func skyY(_ v: Double) -> Double { sky.low + (sky.high - sky.low) * min(1, max(0, v)) }
 }
 
@@ -272,7 +274,7 @@ struct TouchTraces {
 struct TouchCell: Equatable {
   let x: Double, y: Double, width: Double, height: Double
   /// It has room for its words beside the finger; else they stand over each other.
-  var roomy: Bool { width >= 186 }
+  var roomy: Bool { width >= 172 }
   /// Where its line may be: under its words, left of the bead.
   var top: Double { y + (roomy ? 44 : 60) }
   var base: Double { y + height - 12 }
@@ -311,7 +313,8 @@ struct TouchCell: Equatable {
     }
     // how far it can go
     var dash = x0 + 6
-    while dash < right - 12 {
+    // (up to where the bead says how much)
+    while dash < right - 58 {
       list.box(x: dash, y: roof - 0.75, width: 5, height: 1.5, corner: 0.7, fill.mix(c, 0.55))
       if both { list.box(x: dash, y: base - 0.75, width: 5, height: 1.5, corner: 0.7, fill.mix(c, 0.55)) }
       dash += 10

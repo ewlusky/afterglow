@@ -2,6 +2,7 @@
  * SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky). */
 #include "glow_engine.h"
 #include "glow_land.h"
+#include "ag_bank.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -36,6 +37,20 @@ static double adds(int touch)                               /* how much of the p
   return s;
 }
 static void still(void) { say(0xB1, 120, 0); go(1.2f); }
+
+/* a sound of a person's own, made up: a tone that goes round */
+static int freed_n; static void freed(void *u) { (void)u; freed_n++; }
+static glow_sound *own_sound(int period)
+{
+  agb_sound b; agb_zone z; memset(&b, 0, sizeof b); memset(&z, 0, sizeof z);
+  strcpy(b.name, "SINE"); b.nzones = 1; b.cut = 132; b.a = 0.002f; b.d = 1; b.s = 1; b.r = 0.1f; b.gain = 1;
+  z.hikey = 127; z.root = 60; z.hivel = 127;
+  glow_sound *s = glow_sound_new((const uint8_t *)&b, (const uint8_t *)&z, 1, 1); if (!s) return 0;
+  glow_sound_on_free(s, freed, 0);
+  int16_t *p = glow_sound_sample(s, 0, 4800, 1, 48000, 0, 4800); if (!p) return 0;
+  for (int i = 0; i < 4800; i++) p[i] = (int16_t)(8000 * sinf(6.2831853f * (float)i / (float)period));
+  return s;
+}
 
 int main(int argc, char **argv)
 {
@@ -117,6 +132,18 @@ int main(int argc, char **argv)
   for (int k = 0; k < 300; k++) { const int c = 1 + k % 15, q = 40 + (k * 7) % 40; say(0x90 | c, q, 30 + k % 90); say(0xD0 | c, (k * 13) & 127, 0); go(0.034f); say(0x80 | c, q, 64); if (k == 150) { glow_set(g, GS_SOUND, 0, 15); glow_land_sound(l, 15, 0); } }
   go(6);
   OK(go(0.2f) < 0.01f, "something hangs after 300 notes");
+  /* a person's own sound: the land has one of its own, and it goes when no copy plays it any more, also under ringing notes */
+  glow_put(g, 0, own_sound(160)); glow_set(g, GS_SOUND, 0, (float)sounds);
+  OK(glow_land_sound(l, -1, own_sound(160)) == 1, "a person's own sound is not played");
+  glow_land_portrait(l, ROWS, 11, ph, pl, pw);
+  say(0x91, 60, 100); say(0x92, 67, 100);
+  OK(go(0.5f) > 0.25f, "a person's own sound is not heard");
+  OK(glow_land_sound(l, -1, own_sound(80)) == 1 && freed_n == 1, "the sound before is not freed once (%d)", freed_n);
+  glow_put(g, 0, own_sound(120)); go(0.3f);                 /* (the engine's own copy of it goes its own way) */
+  const int before = freed_n;
+  glow_land_sound(l, 0, 0);
+  OK(freed_n == before + 1, "a sound that the land no longer has is not freed once");
+  glow_land_sound(l, -1, own_sound(160)); say(0x91, 60, 100); go(0.1f);
   glow *busy[16]; int k = 0;
   while (k < 16 && (busy[k] = glow_open(&cfg))) k++;
   OK(!glow_land_open(48000), "a land was opened with no copy free");
