@@ -34,6 +34,7 @@ typedef struct {
     ug_ramp sign_r;
     float scope_x[UG_SCOPE_KEPT];
     int scope_at;
+    float face_loud[2], face_lit[2], face_lean, face_level[6];      /* what the picture keeps: face.h */
 } ug_state;
 
 static const float ug_defaults[UG_ROWS] = { 0.0f, 0.0f, 0.5f, 0.0f, 0.0f, 0.0f };
@@ -226,6 +227,8 @@ static void ug_scope(ug_state *st, const float *l, const float *r, int frames, f
 #undef UG_SCOPE_X
 }
 
+#include "face.h"
+
 static void ug_render(void *me, const agm_io *io)
 {
     ug_state *st = (ug_state *)me;
@@ -276,10 +279,13 @@ static void ug_render(void *me, const agm_io *io)
     }
 
     if (io->light) for (i = 0; i < AGM_SQUARES; ++i) io->light[i] = 0.0f;
-    if (io->view) ug_scope(st, out_l, out_r, frames, io->view);
+    if (io->view) { ug_scope(st, out_l, out_r, frames, io->view); ug_look(st, io); }
 }
 
 AGM_EXPORT(atelier_eff_utility_gain) = {
     sizeof(agm_module), AGM_ABI, "atelier.eff.utility-gain",
     ug_size, ug_open, 0, ug_say, ug_render, 0, 0, 0
 };
+
+#include "drawn.h"
+AGM_FACE(atelier_eff_utility_gain) = { sizeof(agm_face), sizeof(bl_seen), bl_draw };
