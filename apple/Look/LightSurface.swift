@@ -9,7 +9,7 @@ import UIKit
 private struct LightFrame {
   var size: SIMD2<Float>
   var scale: Float
-  var spare: Float = 0
+  var grain: Float = 0
 }
 
 /// What every such view shares: the device, its queue and the one pipeline.
@@ -46,6 +46,8 @@ private final class LightGPU {
 class LightSurface: MTKView, MTKViewDelegate {
   /// The picture as it is made.
   var list: LightList
+  /// How grainy it is, like a printed picture: how much lighter or darker its specks are (0: smooth).
+  var grain: Float = 0
   /// The colour it stands on; nil: what is behind the view shows through.
   var ground: RGB? {
     didSet {
@@ -133,7 +135,7 @@ class LightSurface: MTKView, MTKViewDelegate {
       }
     }
     let scale = bounds.width > 0 ? Float(drawableSize.width / bounds.width) : 1
-    var frame = LightFrame(size: SIMD2(Float(bounds.width), Float(bounds.height)), scale: max(1, scale))
+    var frame = LightFrame(size: SIMD2(Float(bounds.width), Float(bounds.height)), scale: max(1, scale), grain: grain)
     guard let commands = queue.makeCommandBuffer(), let enc = commands.makeRenderCommandEncoder(descriptor: pass) else {
       inFlight.signal()
       return

@@ -27,12 +27,16 @@ final class PadSurface: HandSurface {
       wake()
     }
   }
+  /// Room for what a guide draws.
+  private static let guided = 700
   /// Nothing is painted behind the pads: what they stand on shows through.
   let bare: Bool
   /// How strongly each pad sounds (0 ... 1), whoever plays it. Read as it draws.
   var sounding: (() -> [Float])?
   /// Beats to go before a loop is laid, and how far into this beat it is. Read as it draws.
   var counting: (() -> (count: Int, beat: Double))?
+  /// What is drawn over the pads while it stands: their square's side and place, and seconds. Read as it draws.
+  var guide: ((_ size: Double, _ at: (x: Double, y: Double), _ now: Double, inout LightList) -> Void)? { didSet { wake() } }
   /// The notes one finger adds (a chord's) are rings, not fingers of light.
   var chords = false
 
@@ -49,7 +53,7 @@ final class PadSurface: HandSurface {
 
   init(bare: Bool = false) {
     self.bare = bare
-    super.init(room: PadLight.room, rate: 120, ground: bare ? nil : Ink.sun.panel)
+    super.init(room: PadLight.room + PadSurface.guided, rate: 120, ground: bare ? nil : Ink.sun.panel)
     accessibilityLabel = "Pads"
     accessibilityHint = "The pads with a bright edge are the home note. Press, hold, slide and let go."
   }
@@ -85,6 +89,14 @@ final class PadSurface: HandSurface {
   /// A finger of the app's own (`show(point:press:)`): on the pads at a place, 0 ... 1 of their square, from the top left.
   func show(_ at: CGPoint?, press: CGFloat) {
     show(point: at.map { CGPoint(x: gx + $0.x * side, y: gy + $0.y * side) }, press: press)
+  }
+
+  /// The finger that landed on a pad last: how hard it presses, how far it went to the right and up since (in pads), and when
+  /// it landed. nil: none is there.
+  func hand(on i: Int) -> (press: Double, right: Double, up: Double, since: CFTimeInterval)? {
+    fingers.values.filter { $0.index == i }.max { $0.started < $1.started }.map {
+      (pressure($0), Double(($0.x - $0.x0) / cell), Double(($0.y0 - $0.y) / cell), $0.started)
+    }
   }
 
   private func middle(_ i: Int) -> CGPoint {
@@ -146,11 +158,12 @@ final class PadSurface: HandSurface {
     for i in 0..<n { lamps[i] = PadLamp.next(lamps[i], to: want[i], dt: dt) }
     scene.lit = lamps
 
-    let target = held.isEmpty ? 0.0 : 0.42
+    let target = held.isEmpty ? guide == nil ? 0.0 : 0.3 : 0.42
     dim += (target - dim) * (1 - pow(0.82, frames))
     if abs(dim - target) < 0.004 { dim = target }
     scene.dim = dim
     PadLight.draw(scene, touches: touches, rings: rings, at: (x: Double(gx), y: Double(gy)), in: &list)
-    return fingers.isEmpty && !glows && lamps.allSatisfy { $0 == 0 } && open.isEmpty && dim == target && c.count == 0
+    guide?(Double(side), (x: Double(gx), y: Double(gy)), now, &list)
+    return guide == nil && fingers.isEmpty && !glows && lamps.allSatisfy { $0 == 0 } && open.isEmpty && dim == target && c.count == 0
   }
 }

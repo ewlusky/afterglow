@@ -54,7 +54,7 @@ plain() {
     -emit-object -parse-as-library -wmo "$@" -o "$out/$module/$module.o")
 }
 LOOK="Look/Ink.swift Look/Shapes.swift Look/SoundPicture.swift Look/LoopRing.swift Look/PadLight.swift Look/FaceLife.swift Look/LayoutLight.swift
-  Look/KeyLight.swift Look/StageLight.swift Look/ShowMe.swift Look/Line.swift Look/Band.swift Look/ChordWheel.swift Look/ChordHand.swift Look/ArpLight.swift Look/EffectScene.swift Look/TerrainLight.swift Look/FieldLight.swift
+  Look/KeyLight.swift Look/StageLight.swift Look/ShowMe.swift Look/Line.swift Look/Band.swift Look/ChordWheel.swift Look/ChordHand.swift Look/ArpLight.swift Look/EffectScene.swift Look/NeonLine.swift Look/NeonCat.swift Look/NeonFrog.swift Look/TerrainLight.swift Look/FieldLight.swift
   Look/PlayerDials.swift Look/LoopParts.swift Look/FingerSize.swift Look/SoundFinder.swift Look/SongShelf.swift Look/SongKeeper.swift
   Look/PunchLight.swift Look/QuadLight.swift Look/SteerLight.swift Look/Strand.swift"
 # run <name> <module, or none> <test files>: every test the files have (Linux's XCTest is told of each by name; a class
@@ -96,7 +96,7 @@ TESTS="StageTests TouchTests KeepTests LettersTests HubTests HubDrumsTests HubCo
 # shellcheck disable=SC2086
 run kit none $TESTS
 # shellcheck disable=SC2086
-plain Afterglow $LOOK App/Guide.swift App/Parts.swift App/Snap.swift App/Beat.swift App/Extras.swift App/Song.swift App/SoundKnobs.swift App/SoundIndex.swift App/Packs.swift App/SongBody.swift
+plain Afterglow $LOOK App/Guide.swift App/Parts.swift App/Snap.swift App/Beat.swift App/Extras.swift App/LoopLength.swift App/Lesson.swift App/AmountLight.swift App/Song.swift App/SoundKnobs.swift App/SoundIndex.swift App/Packs.swift App/SongBody.swift
 run look Afterglow LookTests
 # shellcheck disable=SC2086
 plain Atelier $LOOK Arrange/Arrangement.swift Arrange/Arranging.swift Atelier/StageGuide.swift Atelier/Dials.swift Atelier/Chains.swift Atelier/Cables.swift Atelier/Wiring.swift Atelier/WiringSong.swift Atelier/WiringMoves.swift Atelier/BackPlan.swift Atelier/Layouts.swift Atelier/Bench.swift Atelier/Hub.swift Atelier/Rack.swift Atelier/SynthPages.swift Atelier/SongBody.swift

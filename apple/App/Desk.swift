@@ -18,6 +18,15 @@ final class Desk: ObservableObject {
   @Published fileprivate(set) var states = ["", "", "", ""]
   /// "Show me" is under way.
   @Published private(set) var shows = false
+  /// The phrase that is being learned (it is under way with "Show me", on the same clock).
+  @Published private(set) var learning: Learning?
+  /// The sound whose touches were shown last: its phrase is what comes next.
+  @Published private var shown: SoundKey?
+  private var learns: (key: SoundKey, notes: [Int])?
+  private var stepRang = 0.0
+  // when the step that is waited for began, and whether its pad sounded a moment ago and was struck since
+  private var stepAt = 0.0
+  private var (rang, fresh) = (false, false)
   /// Something is heard: the light in the faders moves.
   @Published fileprivate(set) var sounds = false
 
@@ -237,7 +246,10 @@ final class Desk: ObservableObject {
       }
     }
     if s != read { read = s }
-    if !notes.isEmpty, shows, pads?.played ?? false { stopShowing() }     // (a person's own finger: their turn)
+    // (a person's own finger: their turn)
+    if !notes.isEmpty, shows, pads?.played ?? false {
+      if learning == nil { stopShowing() } else if learning?.listens ?? false { turn() }
+    }
   }
 
   // MARK: "Show me"
@@ -252,6 +264,7 @@ final class Desk: ObservableObject {
     guard let app = app, let pads = pads, app.transport.recording < 0, !pads.played else { return }
     if app.transport.phrase { app.phrase(false) }
     shows = true
+    shown = StripSurface.key(app, app.song.selected)
     showKit = app.grid.kit
     hit = -1
     showAt = CACurrentMediaTime()
@@ -266,20 +279,17 @@ final class Desk: ObservableObject {
     showTimer = nil
     shows = false
     showLine = nil
+    if learning != nil { learning = nil }
+    learns = nil
+    pads?.guide = nil
     pads?.show(nil, press: 0)
     speak()
   }
 
   fileprivate func showStep() {
     guard let app = app, let pads = pads else { return stopShowing() }
+    if learning != nil { return learnStep() }
     let t = CACurrentMediaTime() - showAt
-    func tell(_ big: String, _ small: String) {
-      let l = Line(big: big, small: small, tone: .strong)
-      if l != showLine {
-        showLine = l
-        speak()
-      }
-    }
     if showKit {
       guard let k = ShowMe.kit(t) else { return stopShowing() }
       tell(k.big, k.small)
@@ -296,6 +306,98 @@ final class Desk: ObservableObject {
     tell(s.big, s.small)
     let x = Double(mid % n) + 0.5, y = side - 0.5 - Double(mid / n)
     pads.show(s.finger.map { CGPoint(x: (x + $0.right) / side, y: (y - $0.up) / side) }, press: CGFloat(s.finger?.press ?? 0))
+  }
+
+  private func tell(_ big: String, _ small: String) {
+    let l = Line(big: big, small: small, tone: .strong)
+    if l != showLine {
+      showLine = l
+      speak()
+    }
+  }
+
+  // MARK: "Learn"
+
+  /// What the button beside the sound's name does: show its touches, and then teach its phrase.
+  func teaches(_ app: Afterglow) -> Bool { !shows && shown == StripSurface.key(app, app.song.selected) }
+
+  /// The sound's own phrase: the app's finger plays it once, then the light waits at each of its notes for the person.
+  func learn() {
+    guard let app = app, let pads = pads, app.transport.recording < 0, !pads.played, !shows else { return }
+    let t = app.song.selected, key = StripSurface.key(app, t)
+    shown = nil
+    guard let lesson = Lesson.of(app.looks[t].name, category: app.category(t), side: app.grid.side, notes: app.grid.notes, kit: app.grid.kit,
+                                 home: { app.engine?.isRoot(note: $0) ?? false }, scale: { app.engine?.inScale(note: $0) ?? false }) else { return }
+    if app.transport.phrase { app.phrase(false) }
+    learning = Learning(lesson: lesson)
+    learns = (key, app.grid.notes)
+    shows = true
+    hit = -1
+    showAt = CACurrentMediaTime() + 0.5
+    pads.guide = { [weak self] size, at, now, list in
+      if let l = self?.learning { LessonLight.draw(l, size: size, at: at, time: now, calm: UIAccessibility.isReduceMotionEnabled, in: &list) }
+    }
+    let link = CADisplayLink(target: ShowTicker(self), selector: #selector(ShowTicker.tick))
+    link.add(to: .main, forMode: .common)
+    showTimer = link
+  }
+
+  /// It was heard: now it is the person's.
+  private func turn() {
+    guard var l = learning, l.listens else { return }
+    l.listens = false
+    l.step = 0
+    learning = l
+    hit = -1
+    (rang, fresh) = (true, false)
+    stepAt = CACurrentMediaTime() - 0.1
+    pads?.show(nil, press: 0)
+  }
+
+  private func learnStep() {
+    guard let app = app, let pads = pads, var l = learning, let of = learns, of.key == StripSurface.key(app, app.song.selected), of.notes == app.grid.notes else { return stopShowing() }
+    let now = CACurrentMediaTime()
+    if l.listens {
+      tell("Its own phrase", "Listen once. Then it is your turn.")
+      let beat = (now - showAt) * min(126, max(66, Double(app.song.tempo))) / 60
+      if beat < 0 { return }
+      guard let f = l.lesson.finger(beat) else { return turn() }
+      if f.step != hit {
+        pads.show(nil, press: 0)
+        hit = f.step
+      }
+      if l.step != f.step {
+        l.step = f.step
+        learning = l
+      }
+      pads.show(f.down ? CGPoint(x: f.at.x, y: f.at.y) : nil, press: CGFloat(f.press))
+      return
+    }
+    if l.done {
+      tell("That was it", "Play it again your own way.")
+      if now - stepAt > 2.6 { stopShowing() }
+      return
+    }
+    let s = l.lesson.steps[l.step]
+    tell("Your turn", Lesson.says(s.touch))
+    // (a finger on the glass that landed since this step began; or, without one and without a loop of the track's,
+    // whoever plays that pad from outside)
+    let glow = s.pad < app.live.glow.count && app.live.glow[s.pad] > 0.08, hand = pads.hand(on: s.pad).flatMap { $0.since >= stepAt ? $0 : nil }
+    var did = false
+    if let h = hand {
+      did = l.lesson.played(l.step, Lesson.Hand(press: h.press, right: h.right, up: h.up, held: now - h.since))
+    } else if !pads.played, glow, fresh || !rang, app.loops[app.song.selected].playing == nil {
+      if !fresh { (fresh, stepRang) = (true, now) }
+      did = l.lesson.played(l.step, Lesson.Hand(held: now - stepRang, away: true))
+    }
+    rang = glow
+    if !glow { fresh = false }
+    guard did else { return }
+    l.step += 1
+    learning = l
+    stepAt = now
+    // (the same pad again is a new touch)
+    (rang, fresh) = (true, false)
   }
 
   /// The pad of a home note, the nearest to the middle.
