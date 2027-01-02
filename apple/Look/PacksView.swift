@@ -92,6 +92,8 @@ struct PackPicture: View {
 struct PackInside<Tile: View>: View {
   @Environment(\.packHost) private var app
   let card: PackCard
+  /// How wide its cover is here.
+  var side: CGFloat = 96
   /// How a sound that can be chosen is drawn.
   let tile: (GlowPackSound) -> Tile
   let remove: () -> Void
@@ -107,7 +109,7 @@ struct PackInside<Tile: View>: View {
     let there = self.there, kinds = Dictionary(grouping: card.sounds) { $0.shelf }
     VStack(alignment: .leading, spacing: 10) {
       HStack(alignment: .center, spacing: 14) {
-        PackPicture(card: card, side: 96)
+        PackPicture(card: card, side: side)
         VStack(alignment: .leading, spacing: 3) {
           Text(card.name).font(.look(21, .title)).foregroundColor(Ink.cream.color).accessibilityAddTraits(.isHeader)
           if !card.line.isEmpty { Text(card.line).font(.look(15, .medium)).foregroundColor(Ink.quiet.color).fixedSize(horizontal: false, vertical: true) }

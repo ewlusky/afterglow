@@ -288,7 +288,7 @@ struct SoundsPanel: View {
       }
       UnreadPacks(files: model.unread.map { ($0.id, $0.why) }, ink: ink).padding(.horizontal, module ? 0 : 24)
       if let p = one {
-        PackInside(card: p, tile: { s in tile(s, ink) }, remove: { removing = p })
+        PackInside(card: p, side: module ? 96 : 150, tile: { s in tile(s, ink) }, remove: { removing = p })
       } else {
         PackShelf(cards: all, side: module ? 92 : 168) { pack = $0 }.padding(.horizontal, module ? 0 : 16)
         // (what the sounds ask of this iPad, for as long as that is being found out; a block that came too late is counted
