@@ -426,4 +426,141 @@ test("an effect that comes by a fiber stands where its kind usually stands; told
   assert.deepEqual(R.outRow(t.s).fx.map(f => t.s.things[f].name), ["Compressor 2", "EQ", "EQ 2", "Echo Machine"]);
 });
 
+test("what waited on a table comes onto one that is laid of the song again, and the song stays what it says", () => {
+  const id = (s, type, nth) => s.order.filter(i => s.things[i].type === type)[nth || 0];
+  const waiting = s => R.fibers(s).filter(f => f.kind === "waits").map(f => [f.a, f.b]);
+  // the song's table, and by hand: Weft with a row of two hanging on it, a Bitcrusher alone, Bellows that nobody plays,
+  // and a second Chorus
+  const old = R.fromSong(SONG, def), had = old.order.length;
+  const weft = R.add(old, def("weft")), phaser = R.add(old, def("phaser")), flanger = R.add(old, def("flanger"));
+  const crush = R.add(old, def("bitcrusher")), bellows = R.add(old, def("bellows")), chorus2 = R.add(old, def("chorus"));
+  R.connect(old, weft, phaser);
+  assert.ok(R.insert(old, flanger, R.rowOf(old, phaser).id, 0));
+  assert.deepEqual(R.toSong(old, SEATS), SONG, "what waits is in no song");
+  // laid again of the same song: all of it is there as it stood, after what the song has
+  const s = R.fromSong(SONG, def), here = R.carry(s, old, def);
+  assert.deepEqual(R.toSong(s, SEATS), SONG);
+  assert.deepEqual(s.order.slice(had).map(i => s.things[i].name), ["Weft", "Phaser", "Flanger", "Bitcrusher", "Bellows", "Chorus 2"]);
+  assert.deepEqual(R.rowOf(s, here[phaser]).fx, [here[flanger], here[phaser]], "the row as it stood, left to right");
+  assert.deepEqual(R.rowOf(s, here[crush]).fx, [here[crush]]);
+  assert.deepEqual(waiting(s), [[here[weft], here[phaser]]], "and the fiber between the two it was pulled between");
+  // every thing of the old table is here, the same one by its word: the song's Chorus is the song's, the other is another
+  assert.equal(Object.keys(here).length, old.order.length);
+  for (const i of old.order) assert.equal(s.things[here[i]].type, old.things[i].type);
+  assert.equal(new Set(Object.values(here)).size, old.order.length, "each is one thing here");
+  assert.equal(here[id(old, "chorus")], id(s, "chorus"));
+  assert.equal(here[chorus2], id(s, "chorus", 1));
+  assert.equal(here[bellows], id(s, "bellows"));
+  // (whichever of the two came to the old table first)
+  const early = R.create(), first = R.add(early, def("chorus")), keys = R.add(early, def("keys")), prism = R.add(early, def("prism")), second = R.add(early, def("chorus"));
+  R.connect(early, keys, prism);
+  R.connect(early, second, keys);
+  const one = R.fromSong(R.toSong(early, SEATS), def), both = R.carry(one, early, def);
+  assert.equal(one.things[both[second]].name, "Chorus");
+  assert.equal(one.things[both[first]].name, "Chorus 2");
+  assert.deepEqual(R.toSong(one, SEATS).players[0].effects, ["chorus"]);
+  // (there the row hung on the keys, here it hangs on their sound: a fiber that said something of the song is the
+  // song's to lay, and does not come a second time)
+  assert.equal(one.links.length, 2);
+  // carried once more it is all there already: nothing comes twice
+  const size = s.order.length, links = s.links.length;
+  R.carry(s, old, def);
+  assert.equal(s.order.length, size);
+  assert.equal(s.links.length, links);
+  // a song that something else changed: the keys play Weft now and have no row, and nothing goes through a row for everything
+  const other = JSON.parse(JSON.stringify(SONG));
+  other.players[1] = { instrument: "keys", sounds: ["weft"], effects: [] };
+  other.everything = [];
+  other.moves = [];
+  const n = R.fromSong(other, def), now = R.carry(n, old, def);
+  assert.deepEqual(R.toSong(n, SEATS), other, "nothing that waited makes the song another");
+  assert.equal(n.order.filter(i => n.things[i].type === "weft").length, 1, "Weft is the song's now, and stands there once");
+  assert.equal(now[weft], id(n, "weft"));
+  // (the fiber from Weft to its row would make that row the keys': it is left out, and the row waits by itself)
+  assert.deepEqual(R.rowOf(n, now[phaser]).fx, [now[flanger], now[phaser]]);
+  assert.deepEqual(waiting(n), []);
+  // what the old song had and the new one has not did not wait: it is gone
+  for (const gone of ["prism", "model-delay", "eq"]) assert.equal(id(n, gone), undefined, gone);
+  assert.equal(now[id(old, "chorus")], undefined);
+  assert.equal(n.things[now[chorus2]].name, "Chorus", "a name that went with the song is free again");
+  assert.equal(n.order.filter(i => n.things[i].type === "chorus").length, 1);
+  // a player with a row of its own plays Weft: the fiber to the row that waits is there, and waits
+  const third = JSON.parse(JSON.stringify(SONG));
+  third.players[3] = { instrument: "screen", sounds: ["weft"], effects: ["filter"] };
+  const m = R.fromSong(third, def), then = R.carry(m, old, def);
+  assert.deepEqual(R.toSong(m, SEATS), third);
+  assert.deepEqual(waiting(m), [[then[weft], then[phaser]]]);
+  // effects of the song that stood in one row there stand where the song has them now: only what came is set in rows
+  const split = JSON.parse(JSON.stringify(SONG));
+  split.players[1].effects = ["model-delay"];
+  split.players[3].effects = ["chorus"];
+  split.moves = [];
+  const apart = R.fromSong(split, def);
+  R.carry(apart, old, def);
+  assert.deepEqual(R.toSong(apart, SEATS), split);
+  // a word that is nothing now (its module is gone) comes as the thing it was
+  const bare = R.fromSong(SONG, def), kept = R.carry(bare, old, type => type === "phaser" ? { kind: "snd", type, name: "Nothing" } : def(type));
+  assert.equal(bare.things[kept[phaser]].kind, "fx");
+  assert.equal(bare.things[kept[phaser]].name, "Phaser");
+  assert.deepEqual(R.rowOf(bare, kept[phaser]).fx, [kept[flanger], kept[phaser]]);
+});
+
+test("what the song never had waits on a table laid again, though a hand has linked it since", () => {
+  const id = (s, type) => s.order.find(i => s.things[i].type === type);
+  const waiting = s => R.fibers(s).filter(f => f.kind === "waits").map(f => [f.a, f.b]);
+  const heard = s => R.sounding(s);
+  // Weft and a row of two came from the list and waited, Weft with a fiber to the row. Then a hand linked the screen
+  // to Weft: it plays Weft too, through that row. No song ever had that
+  const old = R.fromSong(SONG, def);
+  const weft = R.add(old, def("weft")), phaser = R.add(old, def("phaser")), flanger = R.add(old, def("flanger"));
+  R.connect(old, weft, phaser);
+  assert.ok(R.insert(old, flanger, R.rowOf(old, phaser).id, 0));
+  assert.ok(R.connect(old, id(old, "screen"), weft).ok);
+  const hand = R.toSong(old, SEATS);
+  assert.deepEqual(hand.players[3], { instrument: "screen", sounds: ["larynx", "weft"], effects: ["flanger", "phaser"] });
+  // meanwhile something else changed the song: the right pad plays Knell alone. Laid again with nothing said of them,
+  // the three are what the other table said the song has, which this song has not: they are gone
+  const other = JSON.parse(JSON.stringify(SONG));
+  other.players[2].sounds = ["knell"];
+  const gone = R.fromSong(other, def);
+  R.carry(gone, old, def);
+  assert.deepEqual(R.toSong(gone, SEATS), other);
+  for (const type of ["weft", "phaser", "flanger"]) assert.equal(id(gone, type), undefined, type);
+  // said to have waited (the song never had them), they wait again: the row as it stood, and the fiber between Weft
+  // and the row, which said something only while the screen played Weft
+  const n = R.fromSong(other, def), here = R.carry(n, old, def, [weft, phaser, flanger]);
+  assert.deepEqual(R.toSong(n, SEATS), other, "the song is what it says");
+  for (const i of [weft, phaser, flanger]) assert.ok(here[i], old.things[i].name + " is not there");
+  assert.deepEqual(R.rowOf(n, here[phaser]).fx, [here[flanger], here[phaser]]);
+  assert.deepEqual(waiting(n), [[here[weft], here[phaser]]]);
+  for (const i of [weft, phaser, flanger]) assert.ok(!heard(n).has(here[i]), old.things[i].name + " waits");
+  assert.equal(n.links.length, R.fromSong(other, def).links.length + 1, "the fiber from the screen to Weft is the hand's, and is not there");
+  assert.equal(Object.keys(here).length, old.order.length - 1, "all but Tine, which went with the song");
+  assert.equal(here[id(old, "tine")], undefined);
+  // (nor is the hand's fiber there where it would say nothing: the screen has two sounds in this song)
+  const full = JSON.parse(JSON.stringify(other));
+  full.players[3].sounds = ["larynx", "chops"];
+  const f = R.fromSong(full, def), there = R.carry(f, old, def, [weft, phaser, flanger]);
+  assert.deepEqual(R.toSong(f, SEATS), full);
+  assert.deepEqual(waiting(f), [[there[weft], there[phaser]]]);
+  // one of them that the song has now is the song's, once; the others wait, and no fiber makes them the song's
+  const played = JSON.parse(JSON.stringify(other));
+  played.players[3].sounds = ["larynx", "weft"];
+  const m = R.fromSong(played, def), now = R.carry(m, old, def, [weft, phaser, flanger]);
+  assert.deepEqual(R.toSong(m, SEATS), played);
+  assert.equal(m.order.filter(i => m.things[i].type === "weft").length, 1);
+  assert.equal(now[weft], id(m, "weft"));
+  assert.ok(heard(m).has(now[weft]));
+  assert.deepEqual(R.rowOf(m, now[phaser]).fx, [now[flanger], now[phaser]]);
+  assert.deepEqual(waiting(m), []);
+  // only a sound or an effect can have waited: an instrument that is said to have, and is not the song's, does not come
+  const few = JSON.parse(JSON.stringify(other));
+  few.players.pop();
+  const k = R.fromSong(few, def);
+  R.carry(k, old, def, [id(old, "screen"), "out", "nothing"]);
+  assert.deepEqual(R.toSong(k, SEATS.slice(0, 3)), few);
+  assert.equal(id(k, "screen"), undefined);
+  assert.equal(k.order.filter(i => k.things[i].kind === "out").length, 1);
+});
+
 console.log(passed + " passed" + (process.exitCode ? ", some FAILED" : ""));

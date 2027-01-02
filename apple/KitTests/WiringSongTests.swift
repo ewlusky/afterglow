@@ -206,4 +206,67 @@ final class WiringSongTests: XCTestCase {
     XCTAssertTrue(same.stand([1: ["fx/\(a.tag)/z"]]))
     XCTAssertEqual(same[4]?.key, "fx/\(c.tag + 1)/z")
   }
+
+  func testASongKeepsItsTableAsTheHandsLeftIt() throws {
+    typealias Point = Tabletop.Point
+    let body = try song()
+    XCTAssertNil(body.wiring)
+    let plain = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(body)) as? [String: Any])
+    XCTAssertNil(plain["wiring"], "a song whose table nobody saw is the song it was")
+    // the table with an effect that waits on it, and where each thing lies
+    var w = table(body)
+    let waits = w.add(says("fx/9/" + echo))
+    var lies: [String: Point] = [:]
+    for (k, id) in w.order.enumerated() { lies[id] = Point(x: Double(k) * 37.5 + 0.1, y: 100 - Double(k) / 3) }
+    var song = body
+    song.wiring = Wiring.Kept(table: w, lies: lies)
+    let read = try JSONDecoder().decode(SongBody.self, from: JSONEncoder().encode(song))
+    XCTAssertEqual(read, song, "it comes back as it went: the table with what waits, and each place to its last digit")
+    XCTAssertEqual(read.wiring?.table.things[waits]?.name, "Tape 2")
+    XCTAssertEqual(read.wiring?.lies.count, w.order.count)
+    // (all else of the song is as it was)
+    var without = read
+    without.wiring = nil
+    XCTAssertEqual(without, body)
+    // (a song that is made with its table has it: that is how the desk hands the open song out)
+    XCTAssertEqual(SongBody(stage: body.stage, dials: body.dials, book: body.book, turned: body.turned, jams: body.jams, chains: body.chains, cables: body.cables, steers: body.steers, wiring: song.wiring), song)
+    // a place that is none, and the place of a thing that is not on the table, are not kept: a song can always be written
+    let some = Wiring.Kept(table: w, lies: [waits: Point(x: .nan, y: 3), "nothing9": Point(x: 1, y: 2), Wiring.out: Point(x: 5, y: .infinity), thing(w, prism): Point(x: 1, y: 2)])
+    XCTAssertEqual(some.lies, [thing(w, prism): Point(x: 1, y: 2)])
+    var odd = body
+    odd.wiring = some
+    XCTAssertEqual(try JSONDecoder().decode(SongBody.self, from: JSONEncoder().encode(odd)), odd)
+    // a song from before there was this opens with none, and so does one in which it makes no sense: the song is the song
+    var o = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(song)) as? [String: Any])
+    let kept = try XCTUnwrap(o["wiring"] as? [String: Any]), t = try XCTUnwrap(kept["table"] as? [String: Any])
+    // (a fiber that ends on nothing: a table that the rules themselves do not read)
+    var torn = t
+    torn["links"] = [["id": "link1", "a": "nothing", "b": Wiring.out, "kind": "joins"]]
+    for bad: Any in ["x", 7, [String: Any](), ["table": "x", "lies": [String: Any]()], ["lies": kept["lies"]], ["table": torn, "lies": kept["lies"]]] {
+      o["wiring"] = bad
+      XCTAssertEqual(try JSONDecoder().decode(SongBody.self, from: JSONSerialization.data(withJSONObject: o)), body, "\(bad)")
+    }
+    // (places that were written for things the table has not are left out as it is read)
+    o["wiring"] = ["table": t, "lies": ["nothing9": ["x": 1, "y": 2], waits: ["x": 3, "y": 4]]]
+    XCTAssertEqual(try JSONDecoder().decode(SongBody.self, from: JSONSerialization.data(withJSONObject: o)).wiring, Wiring.Kept(table: w, lies: [waits: Point(x: 3, y: 4)]))
+    o.removeValue(forKey: "wiring")
+    XCTAssertEqual(try JSONDecoder().decode(SongBody.self, from: JSONSerialization.data(withJSONObject: o)), body)
+  }
+
+  func testTheTableOfTheOpenSongIsKeptForTheNextStart() throws {
+    let name = "wiring-tests-\(getpid())", store = try XCTUnwrap(UserDefaults(suiteName: name))
+    defer { store.removePersistentDomain(forName: name) }
+    XCTAssertNil(Wiring.Kept.kept(in: store))
+    var table = Wiring()
+    let tape = table.add(Wiring.Def(kind: .effect, type: "fx/9/" + echo, name: "Tape"))
+    let kept = Wiring.Kept(table: table, lies: [tape: Tabletop.Point(x: 310.5, y: -42.25), Wiring.out: Tabletop.Point(x: 900, y: 350)])
+    Wiring.Kept.keep(kept, in: store)
+    XCTAssertEqual(Wiring.Kept.kept(in: store), kept)
+    // a song with none (a new one, or one from before there was a table): none is kept
+    Wiring.Kept.keep(nil, in: store)
+    XCTAssertNil(Wiring.Kept.kept(in: store))
+    Wiring.Kept.keep(kept, in: store)
+    store.set(Data("{\"table\":7,\"lies\":{}}".utf8), forKey: "desk.wiring.v1")
+    XCTAssertNil(Wiring.Kept.kept(in: store), "what makes no sense is left")
+  }
 }

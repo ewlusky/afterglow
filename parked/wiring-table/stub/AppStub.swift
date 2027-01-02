@@ -11,6 +11,7 @@ final class StageDesk: ObservableObject, WiringHome {
   func ownName(_ sound: Int) -> String? { nil }
   func stand(_ rows: EffectChains, _ strung: Cables) {}
   func stand(_ steps: [Wiring.Song.Asked.Step]) {}
+  func stand(_ kept: Wiring.Kept) {}
 }
 enum Letters { case medium, strong, title; var name: String { "" } }
 extension Font { static func look(_ size: CGFloat, _ letters: Letters = .strong) -> Font { .custom(letters.name, size: size, relativeTo: .body) } }

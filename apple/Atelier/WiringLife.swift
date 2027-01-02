@@ -1,5 +1,6 @@
 // ATELIER for the iPad – the wiring page between two pictures: when what the hands changed goes into the song and onto
-// the stage, when a song that something else changed is laid on the table again, and what the line under the tabs says.
+// the stage, when a song that something else changed is laid on the table again, when the desk is told what the song
+// keeps of the table, and what the line under the tabs says.
 // SPDX-License-Identifier: MIT – Copyright (c) 2027 Evan (ewlusky).
 //
 // Nothing of Apple's here: it is tested on Linux too (KitTests/WiringLifeTests.swift), against a desk that is made up.
@@ -20,6 +21,9 @@ protocol WiringHome: AnyObject {
   func stand(_ rows: EffectChains, _ strung: Cables)
   /// Who plays what is to be as the table has it: these steps, in this order.
   func stand(_ steps: [Wiring.Song.Asked.Step])
+  /// What the song keeps of the table besides what it says itself is this now: the table as the hands left it, and
+  /// where each thing lies (`SongBody.wiring`).
+  func stand(_ kept: Wiring.Kept)
 }
 
 /// What the page keeps for as long as the app runs: the table as the hands left it, and the list beside it. Nothing of
@@ -87,7 +91,8 @@ final class WiringLife {
   private static func line(_ p: WiringPlan) -> String { p.line.text == WiringPlan.rest ? "" : p.line.text }
 
   /// Between two pictures, with no finger on the table: a song that something else changed is laid on the table
-  /// again; else what the hands changed goes into the song and onto the stage. And the desk has the page's line.
+  /// again; else what the hands changed goes into the song and onto the stage. Once nothing on the table moves, the
+  /// song keeps it as it lies. And the desk has the page's line.
   private func tell(_ home: WiringHome) {
     guard var p = plan else { return }
     if p.idle, var song = home.songNow {
@@ -104,6 +109,10 @@ final class WiringLife {
           // (a table that fits no song)
           plan = p.again(song: song, says: says(home))
         }
+      }
+      if let now = plan, now.still {
+        let kept = now.kept
+        if kept != song.wiring { home.stand(kept) }
       }
     }
     if let p = plan, WiringLife.line(p) != home.shown { home.shown = WiringLife.line(p) }
@@ -125,8 +134,23 @@ final class WiringLife {
   }
   /// All of the table on the page again.
   func seeAll() { plan?.seeAll(in: list.table) }
-  /// The page is gone from the screen: the time that goes by until it is back is none of the table's.
-  func rest() { last = nil }
+  /// The page is gone from the screen, or the song is about to leave the desk: the time that goes by until the page
+  /// is drawn again is none of the table's. And the song keeps the table as it lies now, though something on it may
+  /// still be on its way: the song is held against the table only a few times a second, and not at all while the page
+  /// is away. (Not a table that says what no song has yet: that is written first, when the page is back.)
+  func rest(_ home: WiringHome? = nil) {
+    last = nil
+    guard let p = plan, p.idle, !p.changed, let home = home, let song = home.songNow, p.follows(song) else { return }
+    let kept = p.kept
+    if kept != song.wiring { home.stand(kept) }
+  }
+  /// Another song is on the desk: its table is laid when the page is next drawn, of that song alone, and no finger
+  /// has hold of anything. (Laid again as for a song that something else changed, what waited on the last song's table
+  /// would be on this one's.)
+  func forget() {
+    plan = nil
+    list.letGo()
+  }
   /// The table in words, for a person who does not see it.
   var words: String { plan?.wiring.inWords().joined(separator: " ") ?? "" }
 }

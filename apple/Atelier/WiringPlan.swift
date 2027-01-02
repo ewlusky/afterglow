@@ -6,6 +6,9 @@
 // table a song WiringSong.swift's. This file holds the three together for a page: it hands the touches on, keeps the
 // line, and says when the song has to be written. The page draws `shapes`, `strands` and `gaps`, all in its own points.
 //
+// A song keeps its table (`kept`, `SongBody.wiring`): it opens as the hands left it, with what waits on it and each
+// thing where it lay. How the table was seen is not kept: a song opens with all of its table on the page.
+//
 // The table shows only what the app does. So the page takes back two things the rules would allow: a new fiber that
 // would steer or move a knob (a cable on a module's back does that, and a fiber made here would do nothing yet), and
 // whatever would leave an instrument with nothing to play (the engine has no player without a sound yet).
@@ -96,10 +99,9 @@ struct WiringPlan: Equatable {
   static let rest = "Pull a fiber from the corner of one thing to another."
   /// Why a fiber that would steer or move is not taken.
   static let noSteering = "Fibers cannot steer yet. The cables on a module’s back do that."
-  /// What is said on a table that was laid again (`again`): the hands had changed the old one and the song never had
-  /// it, or something waited there.
+  /// What is said on a table that was laid again (`again`) when the hands had changed the old one and the song never
+  /// had it.
   static let notKept = "The song changed meanwhile: what you just did was not kept."
-  static let putAway = "The song is another now: what waited was put away."
 
   private(set) var wiring: Wiring
   /// The table as the song last had it: as it was laid, or as it was last written. What the hands did since is the
@@ -126,18 +128,67 @@ struct WiringPlan: Equatable {
 
   /// A saved song on the table. `seats`: the instrument at each player (nil: nobody sits there). `says`: what a sound or
   /// an effect is, by its word. `surface`: how much of the page the table has, so that new things are put where they
-  /// are seen. `layout`: where things lay when the page was last open; with none, all of the table is seen.
+  /// are seen. A song that kept its table (`SongBody.wiring`) opens with it: as the hands left it while that table is
+  /// still the song's (`stands`), and else as the song says, with what waited there; each thing lies where it lay, and
+  /// all of the table is seen. `layout`: where things lie and how the table is seen, whatever the song kept.
   init(song: SongBody, seats: [Wiring.Def?], says: (String) -> Wiring.Def, surface: Tabletop.Size, layout: Tabletop.Layout? = nil) {
+    let own = Wiring(song: song, seats: seats, says: says)
+    if let kept = song.wiring, WiringPlan.stands(kept.table, for: song, as: own, seats, says) {
+      self.init(song, seats, surface, kept, seen: nil)
+    } else {
+      self.init(song, seats, surface, WiringPlan.laid(own, with: song.wiring, waited: [], says), seen: nil)
+    }
+    if let layout = layout {
+      top.place(layout)
+      top.settle()
+    }
+  }
+
+  /// A table that was kept is the song's as it stands: it has the instruments the song's own table has (`own`), says
+  /// what the song says, and each thing on it is still what the app says it is. (A table is kept with the names, the
+  /// families and what a module gives as they were then: a module that was renamed since, taken off this iPad or
+  /// given another family is laid as it is now.)
+  private static func stands(_ table: Wiring, for song: SongBody, as own: Wiring, _ seats: [Wiring.Def?], _ says: (String) -> Wiring.Def) -> Bool {
+    func instruments(_ table: Wiring) -> [String] { table.things.values.filter { $0.kind == .instrument }.map { $0.type + "\n" + $0.name }.sorted() }
+    /// A sound or an effect is what its word says now, under that name or as the second, the third of it ("Chorus 2":
+    /// the name up to its last gap, and after it a number that `Wiring.add` gives).
+    func said(_ t: Wiring.Thing) -> Bool {
+      guard t.kind == .sound || t.kind == .effect else { return true }
+      let d = says(t.type)
+      guard d.gives == t.gives, d.family == t.family else { return false }
+      if t.name == d.name { return true }
+      guard let gap = t.name.lastIndex(of: " ") else { return false }
+      return t.name[..<gap] == d.name && (Int(t.name[t.name.index(after: gap)...]) ?? 0) >= 2
+    }
+    return instruments(table) == instruments(own) && table.things.values.allSatisfy(said) && shows(table, song, seats)
+  }
+
+  /// A song's own table (`own`, laid as a song is) with what waited on another one (`Wiring.carry`; `waited`: what
+  /// counts as having waited there whatever that table says of it now), and each thing where it lay there.
+  private static func laid(_ own: Wiring, with old: Wiring.Kept?, waited: Set<String>, _ says: (String) -> Wiring.Def) -> Wiring.Kept {
+    guard let old = old else { return Wiring.Kept(table: own, lies: [:]) }
+    var table = own, lies: [String: Point] = [:]
+    let here = table.carry(from: old.table, waited: waited, says)
+    for (id, at) in old.lies { if let mine = here[id] { lies[mine] = at } }
+    return Wiring.Kept(table: table, lies: lies)
+  }
+
+  /// A table of that song, with each thing where it lies (`table`). `seen`: how the table is seen; with none, or when
+  /// something has no place of its own yet, all of it is on the page. `tagged`: the highest tag an effect was given
+  /// before this table was laid.
+  private init(_ song: SongBody, _ seats: [Wiring.Def?], _ surface: Tabletop.Size, _ table: Wiring.Kept, seen: Tabletop.Camera?, tagged least: Int = 0) {
     self.seats = seats
     chains = song.chains
-    wiring = Wiring(song: song, seats: seats, says: says)
+    wiring = table.table
     base = wiring
+    // (an effect that waits has a tag too, and no effect of the song has it)
+    tagged = max(least, wiring.things.values.compactMap { $0.kind == .effect ? Wiring.effect(of: $0.type).tag : nil }.max() ?? 0)
     top = Tabletop()
     if surface.w.isFinite && surface.h.isFinite && surface.w > 0 && surface.h > 0 { top.feel.surface = Rect(x: 0, y: 0, w: surface.w, h: surface.h) }
     top.sync(with: wiring)
-    if let layout = layout { top.place(layout) }
+    top.place(Tabletop.Layout(things: table.lies, camera: seen ?? Tabletop.Camera()))
     top.settle()
-    if layout == nil { seeAll(in: surface) }
+    if seen == nil || wiring.order.contains(where: { table.lies[$0] == nil }) { seeAll(in: surface) }
   }
 
   /// The table is seen so that everything on it is on a page of that size, with a little room round it: no bigger
@@ -450,7 +501,8 @@ struct WiringPlan: Equatable {
   var idle: Bool { holds.isEmpty }
 
   /// The table says of a song what the song says: written into it, nothing of it would be another. (What waits on
-  /// the table is in no song, and hides nothing of one.) When it does not, something else changed the song: `again`.
+  /// the table is not what a song says, and hides nothing of it.) When it does not, something else changed the song:
+  /// `again`.
   func shows(_ body: SongBody) -> Bool { WiringPlan.shows(wiring, body, seats) }
   /// The song is still what the table was laid from, or what it was last written into: nothing else changed it since.
   /// (Then what the hands did since can be written into it. When it is not, writing would take back what the other
@@ -463,30 +515,29 @@ struct WiringPlan: Equatable {
   }
 
   /// The song as it is now on a table of its own, for when something else changed it: what is still there lies where
-  /// it lay (a thing is the same one by its word) and is seen as it was. When something is new, all of the table is
-  /// seen. No finger has hold of anything. What the hands did on the old table and the song never had is gone, and
-  /// what waited there (a song does not keep it yet): the line says so.
+  /// it lay (a thing is the same one by its word) and is seen as it was, and what waits on the table waits on that
+  /// one too. When something is new, all of the table is seen. No finger has hold of anything. What the hands did on
+  /// the old table and the song never had is gone, and the line says so; what they linked of the things that waited
+  /// waits again.
   func again(song: SongBody, says: (String) -> Wiring.Def) -> WiringPlan {
     let surface = Tabletop.Size(w: top.feel.surface.w, h: top.feel.surface.h)
-    var next = WiringPlan(song: song, seats: seats, says: says, surface: surface)
-    var lay = Tabletop.Layout(things: [:], camera: top.camera), lies: [String: Point] = [:], new = false
-    for (id, at) in layout.things { if let thing = wiring.things[id] { lies[thing.type] = at } }
-    for id in next.wiring.order {
-      if let at = next.wiring.things[id].flatMap({ lies[$0.type] }) { lay.things[id] = at } else { new = true }
-    }
-    next.top.place(lay)
-    next.top.settle()
-    if new { next.seeAll(in: surface) }
-    // (an effect that comes from the list gets a tag that none had on the old table either)
-    next.tagged = max(tagged, chains.of.values.map { $0.tag }.max() ?? 0)
-    let heard = wiring.sounding()
-    let waited = wiring.order.contains { id in !heard.contains(id) && wiring.things[id].map { $0.kind == .sound || $0.kind == .effect } ?? false }
-    if changed { next.say(Line(text: WiringPlan.notKept, mood: .no)) } else if waited { next.say(Line(text: WiringPlan.putAway)) }
+    // (what the song did not have when it last had the table is not the song's, whatever a hand made of it since)
+    let heard = base.sounding()
+    let waited = Set(wiring.order.filter { !heard.contains($0) })
+    let table = WiringPlan.laid(Wiring(song: song, seats: seats, says: says), with: kept, waited: waited, says)
+    // (an effect that comes from the list gets a tag that none had on the old table either, nor in the old song)
+    var next = WiringPlan(song, seats, surface, table, seen: top.camera, tagged: max(tagged, chains.of.values.map { $0.tag }.max() ?? 0))
+    if changed { next.say(Line(text: WiringPlan.notKept, mood: .no)) }
     return next
   }
 
   /// Where everything lies, to open the page again as it was left.
   var layout: Tabletop.Layout { top.layout }
+  /// What a song keeps of the table besides what it says itself (`SongBody.wiring`): the table as it is, and where
+  /// each thing lies on it.
+  var kept: Wiring.Kept { Wiring.Kept(table: wiring, lies: top.layout.things) }
+  /// No finger is on the page and nothing on the table moves: where things lie is where they stay.
+  var still: Bool { idle && top.bodies.allSatisfy { $0.speed == Point() } }
 
   // MARK: what there is to draw
 

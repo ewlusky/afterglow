@@ -701,8 +701,9 @@ struct Wiring: Codable, Equatable {
     var moves: [Move] = []
   }
 
-  /// What Atelier's song would keep: the players by their instruments' seats, and each row left to right. What waits on
-  /// the table (a sound nobody plays, a row that is nobody's) is not in a song.
+  /// What Atelier's song says of the table: the players by their instruments' seats, and each row left to right. What
+  /// waits on the table (a sound nobody plays, a row that is nobody's) is not in it: a song keeps the table itself
+  /// beside what it says (`Wiring.Kept`, WiringSong.swift), and `carry` brings what waited onto a table laid again.
   func toSong(seats: [String]) -> Song { inSong(seats: seats).song }
   /// The fibers that steer or move a knob between two things a song has, in the order of `toSong(seats:).moves`.
   func movers(seats: [String]) -> [String] { inSong(seats: seats).movers }
@@ -787,6 +788,56 @@ struct Wiring: Codable, Equatable {
       if let a = thing(m.from), let b = thing(m.to) { link(a, b, s.things[a]!.kind == .instrument ? .steers : .gives) }
     }
     return s
+  }
+
+  /// What waited on another table comes onto this one, which was laid of a song: the sounds nobody played there and the
+  /// effects of rows that were nobody's, in their rows as they stood, and the fibers that held and said nothing of the
+  /// song, each between the two things it was pulled between. Nothing this table says of its song changes by it: a thing
+  /// whose word is here already is the one here, and a fiber that would make somebody play or have something more is left
+  /// out. What the other table's song had and this one has not did not wait, and stays away. `waited`: sounds and effects
+  /// of the other table that count as having waited whatever it says of them now (a hand linked them, and no song ever
+  /// had that): they come too, and a fiber between two of them comes with them. `def`: what a type is (one that is
+  /// another kind of thing now comes as the thing it was). What comes back: the id here of each thing of the other table
+  /// that is here.
+  @discardableResult
+  mutating func carry(from old: Wiring, waited also: Set<String> = [], _ def: (String) -> Def) -> [String: String] {
+    // (what the song says, with the players as they came: only whether a fiber changes it is asked)
+    let says = toSong(seats: []), was = old.read()
+    func waited(_ t: Thing) -> Bool {
+      guard t.kind == .sound || t.kind == .effect else { return false }
+      if also.contains(t.id) { return true }
+      return t.kind == .sound ? !was.plays.contains { $0.sound == t.id } : old.row(of: t.id).map { was.owner[$0.id] == nil } ?? false
+    }
+    var here: [String: String] = [:], taken = Set<String>(), came = Set<String>()
+    // (what the other song had first: of two things of one word the song's is the song's)
+    for waits in [false, true] {
+      for t in old.order.compactMap({ old.things[$0] }) where waited(t) == waits {
+        var mine = order.first { !taken.contains($0) && things[$0]?.type == t.type }
+        if mine == nil && waits {
+          let d = def(t.type)
+          let id = add(d.kind == t.kind ? d : Def(kind: t.kind, type: t.type, name: t.name, gives: t.gives, family: t.family))
+          came.insert(id)
+          mine = id
+        }
+        if let mine = mine {
+          here[t.id] = mine
+          taken.insert(mine)
+        }
+      }
+    }
+    for r in old.rows {
+      let mine = r.effects.compactMap { here[$0] }.filter { came.contains($0) }
+      guard let to = mine.first.flatMap({ row(of: $0) })?.id else { continue }
+      for (k, effect) in mine.enumerated().dropFirst() { insert(effect, into: to, at: k) }
+    }
+    for l in old.links where l.kind == .joins {
+      // (a fiber that said something of the other song is this song's to lay, unless neither of its ends is the song's)
+      guard let a = here[l.a], let b = here[l.b], was.why[l.id] == nil || (came.contains(a) && came.contains(b)) else { continue }
+      guard !holds.contains(where: { ($0.a == a && $0.b == b) || ($0.a == b && $0.b == a) }) else { continue }
+      links.append(Link(id: mint("link"), a: a, b: b, kind: .joins))
+      if toSong(seats: []) != says { links.removeLast() }
+    }
+    return here
   }
 
   // MARK: in words
