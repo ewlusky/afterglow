@@ -503,19 +503,26 @@ final class AtelierTaps: Taps {
     return words.range(of: second, options: .regularExpression) != nil
   }
 
+  /// The names of what the stage has under its four players.
+  private var staged: [String] { (0..<4).map { parts($0).name } }
+
   /// A finger goes from one place to another and rests there before it leaves: what it carried stands where it was let
   /// go, and is not thrown.
   private func carry(from: CGPoint, to: CGPoint) {
     spot(from).press(forDuration: 0.25, thenDragTo: spot(to), withVelocity: .default, thenHoldForDuration: 0.3)
   }
 
-  /// The module of the list (at the page's left, 176 points wide, a module every 52 points: apple/Atelier/WiringList.swift)
-  /// that a finger carries to that place of the table: one of the first twelve, as level with the place as there is,
-  /// because a finger that goes more down than across moves the list and carries nothing.
-  private func module(for place: CGPoint, on page: CGRect) -> CGPoint {
-    let row = min(11, max(0, Int((place.y - page.minY - 6) / 52)))
-    return CGPoint(x: page.minX + 88, y: page.minY + 6 + 52 * CGFloat(row) + 23)
-  }
+  /// The list's module of that number, from 0: the list is at the page's left, 176 points wide, with a module every 52
+  /// points, those that play before the effects (apple/Atelier/WiringList.swift, WiringShelf.swift).
+  private func entry(_ row: Int, on page: CGRect) -> CGPoint { CGPoint(x: page.minX + 88, y: page.minY + 6 + 52 * CGFloat(row) + 23) }
+
+  /// The module of the list that a finger carries to that place of the table: one of the first twelve, as level with
+  /// the place as there is, because a finger that goes more down than across moves the list and carries nothing.
+  private func module(for place: CGPoint, on page: CGRect) -> CGPoint { entry(min(11, max(0, Int((place.y - page.minY - 6) / 52))), on: page) }
+
+  /// The corner of a sound or of an effect that lies there, as big as they are drawn now and seen no smaller than by
+  /// half: near enough to it for a fiber, and further from the middle than a finger is that takes the thing itself.
+  private func corner(of lies: CGPoint, _ across: CGFloat = -1, _ down: CGFloat = -1) -> CGPoint { CGPoint(x: lies.x + 36 * across, y: lies.y + 36 * down) }
 
   /// A module that waits on the wiring table, linked to nothing, is in no song's own words: the table keeps it. It is
   /// there after the app was closed, it is not on a new song's table, it is back when its song is, and it lies where it
@@ -566,13 +573,94 @@ final class AtelierTaps: Taps {
     picture("away")
   }
 
-  /// Fingers on the wiring table, the same ones every time. Modules are carried on to it from the list; fibers are pulled
-  /// from their corners to each other and up to where the instruments stand; they are carried about, held, tapped and
-  /// carried back to the list; and at the end come fingers that know nothing, three at once, a pinch, a turn. The app
-  /// lives through it, every player still has a sound, the stage plays what the table says, and the table says the same
-  /// after the app was closed.
+  /// What the table is for. A module that plays is carried on to it, and a fiber is pulled from its corner up to the
+  /// instruments: the one the fiber finds plays the module from then on. The table says so, the stage names it under
+  /// that player and leaves the others as they were, and both still hold after the app was closed. Carried back to the
+  /// list the module is put away, and the player has what it had.
+  /// (Where an instrument stands is not known out here. The fiber is let go across the top of the table, at another
+  /// place each time, until the table says that somebody plays the module.)
+  func testAFiberGivesAPlayerTheModule() throws {
+    try open()
+    XCTAssertTrue(until(15) { !staged.contains("") }, "not every player is on the stage: \(staged)")
+    let had = staged
+    try tap("Wires")
+    XCTAssertTrue(until(15) { wired.contains(" plays ") }, "the table says nothing: “\(wired)”")
+    let bare = settled()
+    let page = try see("Wiring table").frame
+    let left = page.minX + 176, wide = page.width - 176
+    // one that plays (the list has those first), set down low on the table where nothing stands: to the right, as far
+    // down as a finger gets that has to go more across than down. (One that a player has already is on the table.)
+    var name = "", lies = CGPoint.zero, from = CGPoint.zero
+    for row in [4, 5, 6, 3] where name.isEmpty {
+      from = entry(row, on: page)
+      let x = left + wide * 0.62
+      lies = CGPoint(x: x, y: min(page.minY + page.height * 0.72, from.y + 0.6 * (x - from.x)))
+      let before = wired
+      carry(from: from, to: lies)
+      guard until(6, { wired != before }) else {
+        note("the list's module \(row) brought nothing new: \(wired)")
+        continue
+      }
+      name = try see(" is on the table. Pull a fiber from one of its corners.").label.components(separatedBy: " is on the table.")[0]
+    }
+    XCTAssertFalse(name.isEmpty, "no module of the list came to the table")
+    XCTAssertTrue(until(10) { wired.hasSuffix(name + " stands on the table and does nothing yet.") }, "“\(name)” does not wait: “\(wired)”")
+    picture("waits")
+    // the fiber
+    var seat: Int?, fibers = 0
+    let began = Date()
+    // (the instruments stand along the top, lower the smaller the table is seen: each place across is tried at every height)
+    search: for across in [0.5, 0.3, 0.7, 0.15, 0.85, 0.4, 0.6] {
+      for down in [0.08, 0.05, 0.12, 0.17, 0.23] {
+        fibers += 1
+        carry(from: corner(of: lies), to: CGPoint(x: left + wide * CGFloat(across), y: page.minY + page.height * CGFloat(down)))
+        wait(0.8)
+        let now = wired
+        seat = (0..<4).first { table(now, has: name, at: $0) }
+        if seat != nil || -began.timeIntervalSinceNow > 150 { break search }
+      }
+    }
+    let t = try XCTUnwrap(seat, "after \(fibers) fibers to the top of the table nobody plays \(name): “\(wired)”")
+    let who = AtelierTaps.seats[t], linked = settled()
+    note("fiber \(fibers) found \(who): \(linked)")
+    picture("linked")
+    XCTAssertTrue(table(linked, has: name, at: t) && table(linked, has: had[t], at: t), "\(who) had \(had[t]) and was given \(name): \(linked)")
+    XCTAssertFalse(linked.contains("nothing yet"), "something still waits: \(linked)")
+    // the stage: the player went to the sound it was given, and nobody else was touched
+    try tap("Stage")
+    _ = until(15) { parts(t).name == name }
+    note("the stage had \(had) and has \(staged)")
+    picture("stage")
+    XCTAssertEqual(parts(t).name, name, "the table says that \(who) plays \(name), and the stage does not show it")
+    for other in 0..<4 where other != t { XCTAssertEqual(parts(other).name, had[other], "\(AtelierTaps.seats[other]) was given nothing") }
+    try tap("Wires")
+    XCTAssertTrue(until(15) { wired == linked }, "back from the stage the table says “\(wired)”, not “\(linked)”")
+    wait(4)
+    app.terminate()
+    try open(fresh: false)
+    XCTAssertTrue(until(15) { !staged.contains("") }, "not every player is on the stage: \(staged)")
+    note("after the app was closed the stage has \(staged)")
+    XCTAssertTrue(table(linked, has: parts(t).name, at: t), "after the app was closed \(who) has \(parts(t).name), and the table said: \(linked)")
+    try tap("Wires")
+    XCTAssertTrue(until(20) { wired == linked }, "after the app was closed the table says “\(wired)”, not “\(linked)”")
+    picture("again")
+    // put away, and the player has what it had
+    wait(1)
+    carry(from: lies, to: from)
+    XCTAssertTrue(until(10) { wired == bare }, "\(name) was not where it was left, or could not be put away: “\(wired)”")
+    try tap("Stage")
+    XCTAssertTrue(until(15) { parts(t).name == had[t] }, "\(name) is put away, and \(who) has \(parts(t).name), not \(had[t]) as before")
+    picture("away")
+  }
+
+  /// Fingers on the wiring table, the same ones every time. Modules are carried on to it from the list, those that play
+  /// and effects; fibers are pulled from their corners to each other and up to where the instruments stand; they are
+  /// carried about, held, tapped and carried back to the list; and at the end come fingers that know nothing, three at
+  /// once, a pinch, a turn. The app lives through it, every player still has a sound, the stage plays what the table
+  /// says, and the table says the same after the app was closed.
   /// (Where the instruments stand is not known out here, only where a module was let go: a fiber that is let go among
-  /// the instruments finds one often enough. Nothing is claimed of a single hand, only of what is left after all of them.)
+  /// the instruments finds one often enough. A hand that misses moves the table under all the others, and a module that
+  /// was linked may have gone to its row: nothing is claimed of a single hand, only of what is left after all of them.)
   func testManyHandsOnTheWiringTable() throws {
     try open()
     try tap("Wires")
@@ -585,11 +673,13 @@ final class AtelierTaps: Taps {
       return Double(x >> 33) / Double(1 << 31)
     }
     let left = page.minX + 176, wide = page.width - 176
-    /// A place on the table under the instruments and their sounds, level enough with a module of the list.
-    func ground() -> CGPoint {
-      let at = CGPoint(x: left + wide * CGFloat(0.3 + 0.55 * next()), y: page.minY + page.height * CGFloat(0.46 + 0.4 * next()))
-      let level = module(for: at, on: page).y, reach = 0.7 * (at.x - page.minX - 88)
-      return CGPoint(x: at.x, y: min(max(at.y, level - reach), level + reach))
+    /// A module of the list from its fifth on (some that play, then effects), and a place for it low on the table, right
+    /// of its middle and left of Out: as far down as a finger gets that has to go more across than down.
+    func ground() -> (from: CGPoint, to: CGPoint) {
+      let from = entry(4 + min(7, Int(next() * 8)), on: page)
+      let at = CGPoint(x: left + wide * CGFloat(0.5 + 0.26 * next()), y: page.minY + page.height * CGFloat(0.5 + 0.34 * next()))
+      let reach = 0.7 * (at.x - from.x)
+      return (from, CGPoint(x: at.x, y: min(max(at.y, from.y - reach), from.y + reach)))
     }
     /// A place among the instruments.
     func above() -> CGPoint { CGPoint(x: left + wide * CGFloat(0.06 + 0.8 * next()), y: page.minY + page.height * CGFloat(0.05 + 0.1 * next())) }
@@ -599,19 +689,19 @@ final class AtelierTaps: Taps {
       if i % 8 == 0 { note("hand \(i) after \(Int(-began.timeIntervalSinceNow)) seconds, \(lie.count) modules lie where they were let go") }
       let kind = next()
       if kind < 0.3 || lie.isEmpty {
-        let to = ground()
-        carry(from: module(for: to, on: page), to: to)
-        lie.append(to)
+        // (a sound that is on the table already stays where it is: only what the table says is new lies there)
+        let (from, to) = ground(), before = wired
+        carry(from: from, to: to)
+        if until(3, { wired != before }) { lie.append(to) }
       } else {
         let k = min(lie.count - 1, Int(next() * Double(lie.count))), at = lie[k]
-        // (a corner of a sound or of an effect, as big as they are drawn now: a little off, the finger has the thing itself)
-        let corner = CGPoint(x: at.x + (next() < 0.5 ? -36 : 36), y: at.y + (next() < 0.5 ? -36 : 36))
+        let from = corner(of: at, next() < 0.5 ? -1 : 1, next() < 0.5 ? -1 : 1)
         if kind < 0.52 {
-          carry(from: corner, to: above())
+          carry(from: from, to: above())
         } else if kind < 0.7 {
-          carry(from: corner, to: lie[min(lie.count - 1, Int(next() * Double(lie.count)))])
+          carry(from: from, to: lie[min(lie.count - 1, Int(next() * Double(lie.count)))])
         } else if kind < 0.8 {
-          let to = ground()
+          let to = ground().to
           carry(from: at, to: to)
           lie[k] = to
         } else if kind < 0.87 {
@@ -641,7 +731,8 @@ final class AtelierTaps: Taps {
       XCTAssertTrue(says.contains(seat + " plays ") && !says.contains(seat + " plays nothing yet"), "\(seat) has no sound: \(says)")
     }
     try tap("Stage")
-    XCTAssertTrue(until(15) { (0..<4).allSatisfy { !parts($0).name.isEmpty } }, "not every player is on the stage")
+    XCTAssertTrue(until(15) { !staged.contains("") }, "not every player is on the stage: \(staged)")
+    note("the stage after the hands: \(staged)")
     for t in 0..<4 {
       XCTAssertTrue(until(10) { table(says, has: parts(t).name, at: t) }, "the stage has \(parts(t).name) at \(AtelierTaps.seats[t]), and the table says: \(says)")
     }
