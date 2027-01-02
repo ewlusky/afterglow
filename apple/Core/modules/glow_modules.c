@@ -99,6 +99,7 @@ static const agm_face *const FACES[] = {   /* the face each draws itself, in the
   0,
   0,
   0,
+  0,
   0 };
 int glow_agm_count(void) { return (int)(sizeof ALL / sizeof *ALL) - 1; }
 const agm_module *glow_agm_at(int i) { return i >= 0 && i < glow_agm_count() ? ALL[i] : 0; }
