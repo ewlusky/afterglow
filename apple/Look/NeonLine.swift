@@ -19,20 +19,44 @@ enum NeonLine {
     var far = false
     /// An eye, a nose: full of light instead.
     var full = false
+    /// Colours of its own.
+    var run: Run?
+  }
+
+  /// A round spot full of light.
+  struct Dot {
+    var at: Point
+    var size: Double
+    var run: Run?
   }
 
   /// A drawing: its lines, and the outlines of what one sees only dimly through.
   struct Figure {
     var strokes: [Stroke] = []
     var bodies: [[Point]] = []
+    var dots: [Dot] = []
+
+    /// There, so many times as large.
+    func placed(at m: Point, _ k: Double) -> Figure {
+      var f = self
+      for i in strokes.indices { f.strokes[i].points = strokes[i].points.map { m + $0 * k } }
+      for i in bodies.indices { f.bodies[i] = bodies[i].map { m + $0 * k } }
+      for i in dots.indices { (f.dots[i].at, f.dots[i].size) = (m + dots[i].at * k, dots[i].size * k) }
+      return f
+    }
   }
 
   // MARK: its colours
 
-  private static let stops: [(Double, RGB)] = [(0, RGB(0xFF3D9A)), (0.42, RGB(0xFF6AD5)), (0.66, RGB(0x8FA0FF)), (1, RGB(0x2BE8FF))]
+  /// Colours that run into each other, each at its place from 0 to 1.
+  typealias Run = [(Double, RGB)]
+  static let pink: Run = [(0, RGB(0xFF3D9A)), (0.42, RGB(0xFF6AD5)), (0.66, RGB(0x8FA0FF)), (1, RGB(0x2BE8FF))]
+  static let lime: Run = [(0, RGB(0xFFF25A)), (0.3, RGB(0xA6FF5C)), (0.62, RGB(0x35F0A8)), (1, RGB(0x28C8FF))]
+  static let pond: Run = [(0, RGB(0x28C8FF)), (1, RGB(0x7A5CFF))]
+  static let rose: Run = [(0, RGB(0xFF7AC8)), (1, RGB(0xFF4F9E))]
 
-  /// The colour that far along, 0 (pink) ... 1 (blue).
-  static func colour(_ t: Double) -> RGB {
+  /// The colour that far along, 0 (pink, as long as it is that run) ... 1 (blue).
+  static func colour(_ t: Double, of stops: Run = pink) -> RGB {
     let t = min(1, max(0, t)), i = stops.firstIndex { t <= $0.0 } ?? stops.count - 1
     if i == 0 { return stops[0].1 }
     let a = stops[i - 1], b = stops[i]
@@ -88,23 +112,25 @@ enum NeonLine {
 
   // MARK: drawing it
 
-  /// From `from` (pink) to `to` (blue). `thick`: a line of the scene around it. `on`: 0 a tube without power ... 1 lit.
-  static func draw(_ f: Figure, from: Point, to: Point, thick: Double, on: Double, in list: inout LightList) {
+  /// From `from` (where the colours begin) to `to`. `thick`: a line of the scene around it. `on`: 0 a tube without power ... 1 lit.
+  /// `fine`: one large figure; where there are many, fewer shapes do.
+  static func draw(_ f: Figure, from: Point, to: Point, run: Run = pink, thick: Double, on: Double, fine: Bool = true, in list: inout LightList) {
     let way = to - from, long = max(1e-6, (way * way).sum()), lit = 0.45 + 0.55 * on, unit = thick / 2.5
-    func tint(_ p: Point) -> RGB { colour(((p - from) * way).sum() / long) }
+    func tint(_ p: Point, _ own: Run? = nil) -> RGB { own.map { colour(0.4, of: $0) } ?? colour(((p - from) * way).sum() / long, of: run) }
     func lines(_ s: Stroke, _ width: Double, _ c: (RGB) -> RGB) {
       for i in 1..<s.points.count {
         let a = s.points[i - 1], b = s.points[i]
-        list.string(a.x, a.y, b.x, b.y, line: width, c(tint((a + b) / 2)))
+        list.string(a.x, a.y, b.x, b.y, line: width, c(tint((a + b) / 2, s.run)))
       }
     }
-    for (y, a, b) in rows(f.bodies) {
-      list.box(x: a, y: y, width: b - a, height: 1, corner: 0, Ink.board.mix(tint(Point((a + b) / 2, y + 0.5)), 0.37 * lit), alpha: 0.7)
+    let high = fine ? 1.0 : 2
+    for (y, a, b) in rows(f.bodies, high) {
+      list.box(x: a, y: y, width: b - a, height: high, corner: 0, Ink.board.mix(tint(Point((a + b) / 2, y + high / 2)), (fine ? 0.37 : 0.3) * lit), alpha: 0.7)
     }
     // (its light, far and near, in patches so close that no eye finds one)
-    for (r, gap, strong) in [(26.0, 11.0, 0.1), (8.5, 3.6, 0.2)] {
+    for (r, gap, strong) in fine ? [(26.0, 11.0, 0.1), (8.5, 3.6, 0.2)] : [(26.0, 19.0, 0.12), (9.5, 7.2, 0.22)] {
       for s in f.strokes where !s.full && s.line > 0.65 {
-        along(s.points, gap * unit) { list.glow($0.x, $0.y, r * unit, tint($0), alpha: strong * (s.far ? 0.5 : 1) * on) }
+        along(s.points, gap * unit) { list.glow($0.x, $0.y, r * unit, tint($0, s.run), alpha: strong * (s.far ? 0.5 : 1) * on) }
       }
     }
     for s in f.strokes {
@@ -112,7 +138,8 @@ enum NeonLine {
         lines(s, max(1, thick * 1.15 * s.line)) { Ink.board.mix($0, lit * (s.far ? 0.62 : 1)) }
       }
     }
-    for s in f.strokes where !s.full {
+    for d in f.dots { list.dot(d.at.x, d.at.y, d.size, Ink.board.mix(tint(d.at, d.run), lit).mix(.white, (d.run == nil ? 0.5 : 0.1) * on)) }
+    for s in f.strokes where !s.full && (fine || !s.far) {
       lines(s, max(0.6, thick * 0.42 * s.line)) { Ink.board.mix($0, lit).mix(.white, (s.far ? 0.25 : 0.8) * on) }
     }
   }
@@ -140,14 +167,14 @@ enum NeonLine {
     return all.sorted()
   }
 
-  /// All of them together in rows a point high, which meet on whole points, so that no seam shows.
-  private static func rows(_ bodies: [[Point]]) -> [(y: Double, from: Double, to: Double)] {
+  /// All of them together in rows a point high, or a few, which meet on whole points, so that no seam shows.
+  private static func rows(_ bodies: [[Point]], _ high: Double) -> [(y: Double, from: Double, to: Double)] {
     var all: [(y: Double, from: Double, to: Double)] = []
     guard let top = bodies.joined().map(\.y).min(), let foot = bodies.joined().map(\.y).max() else { return all }
-    for y in stride(from: top.rounded(.down), to: foot, by: 1) {
+    for y in stride(from: (top / high).rounded(.down) * high, to: foot, by: high) {
       var spans: [(Double, Double)] = []
       for b in bodies {
-        let c = crossings(b, y + 0.5)
+        let c = crossings(b, y + high / 2)
         for i in stride(from: 0, to: c.count - 1, by: 2) { spans.append((c[i], c[i + 1])) }
       }
       spans.sort { $0.0 < $1.0 }

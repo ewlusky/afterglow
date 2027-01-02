@@ -1,5 +1,5 @@
 // The look of both apps – what an effect does, told by a line drawing: a bird on a fence that ends where the filter
-// cuts, frogs that repeat what the first one says, a cat that calls in a room. Every knob moves the part of the drawing it
+// cuts, frogs on lily pads that repeat what the first one says, a cat that calls in a room. Every knob moves the part of the drawing it
 // stands for, so that the drawing can be read, and it lives only while the effect is on: the one that calls does so when
 // something is played. Nothing flashes.
 // SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
@@ -10,7 +10,7 @@ import Foundation
 
 enum EffectScene {
   /// The most shapes a scene is made of.
-  static let room = 1500
+  static let room = 4200
 
   struct Now {
     /// The effect's number in the engine (Effects), and its three knobs, 0 ... 1.
@@ -288,36 +288,54 @@ enum EffectScene {
   /// Seconds between two of the frogs.
   static func between(_ y: Double) -> Double { 0.12 + 0.33 * y }
 
+  /// On lily pads in a pond, the next one always further away: more cutoff and the far ones are brighter, more time and they sit
+  /// further apart, more feedback and there are more of them.
   private static func frogs(_ s: Now, _ p: inout Pen) {
-    let n = 2 + Int((6 * s.z).rounded()), wide = 0.75 + 0.5 * s.y
-    var x = p.cx - p.hw + p.k * 0.3, r = p.k * 0.27, all: [(Spot, Double, Double)] = []
+    let far = -0.42, left = p.cx - p.hw, right = p.cx + p.hw
+    // (the moon goes down behind it, in stripes)
+    let m = p.at(-0.3, far), big = p.k * 0.36, rose = p.tone(RGB(0xFF7AC8)), violet = p.tone(RGB(0x7A5CFF))
+    p.list.glow(m.x, m.y - big * 0.3, big * 2, violet, alpha: 0.32 * (0.3 + 0.7 * s.on))
+    for i in 0..<22 {
+      let v = (Double(i) + 0.5) / 22, half = big * max(0, 1 - (1 - v) * (1 - v)).squareRoot(), y = m.y - big * (1 - v)
+      if v > 0.45 && i % 3 == 2 { continue }
+      p.line((m.x - half, y), (m.x + half, y), rose.mix(violet, v), big / 22 * 0.9, alpha: 0.6)
+    }
+    for i in 0..<16 {
+      let q = p.at(own(i, 31) * 1.9 - 0.95, -0.97 + own(i, 32) * 0.5)
+      p.line(q, (q.x + 0.02, q.y), p.cream, 1.2 + 1.2 * own(i, 33), alpha: 0.75)
+    }
+    for i in 0..<9 {
+      let v = pow(Double(i) / 8, 1.7), y = far + (1 - far) * v * 0.98, high = 0.004 + 0.014 * v, waves = 3.4 - 1.6 * v
+      p.path((0...16).map { j -> Spot in
+        let u = Double(j) / 16, turn = 2 * Double.pi * (u * waves + 0.1 * s.time) + Double(i) * 1.9
+        return p.at(2 * u - 1, y + high * sin(turn))
+      }, i == 0 ? p.main : p.quiet.mix(p.main, 0.15), p.thick * (i == 0 ? 0.8 : 0.55), alpha: i == 0 ? 0.95 : 0.5 - 0.12 * v)
+    }
+    let n = 2 + Int((5 * s.z).rounded()), wide = 0.66 + 0.55 * s.y
+    var x = p.cx - 0.49 * p.hw, r = p.k * 0.255, all: [(Spot, Double)] = []
     for i in 0..<n {
-      let u = Double(i) / 8
-      all.append(((x, p.cy + p.hh * (0.5 - 0.95 * u)), r, pow(0.55 + 0.4 * s.x, Double(i))))
-      x += r * 2.15 * wide
-      r *= 0.77
+      let up = (1 - pow(0.74, Double(i))) * 1.16 * (0.66 - far)
+      all.append(((x, p.cy + p.hh * (0.76 - up)), r))
+      x += r * 2.35 * wide * (1 + 0.02 * Double(i))
+      r *= 0.76
     }
-    // (the far ones first)
-    for (i, f) in all.enumerated().reversed() where f.0.x < p.cx + p.hw + f.1 {
-      frog(f.0, f.1, open: mouth(s.called - Double(i) * between(s.y)), shut: i > 0 && i % 3 == 2 ? true : blinks(s.time, i), first: i == 0, alpha: 0.2 + 0.8 * f.2, &p)
-    }
-  }
-
-  private static func frog(_ m: Spot, _ r: Double, open: Double, shut: Bool, first: Bool, alpha: Double, _ p: inout Pen) {
-    let c = first ? p.cream : p.main, w = max(1.1, p.thick * min(1, r / (p.k * 0.2)))
-    p.arc((m.x, m.y + r * 0.72), r * 1.12, r * 0.24, 0, 1, 18, p.quiet, w, alpha: alpha)
-    p.arc((m.x, m.y + r * 0.1), r * 0.9, r * 0.62, 0, 1, 24, c, w, alpha: alpha)
-    for d in [-1.0, 1.0] {
-      let e: Spot = (m.x + d * r * 0.45, m.y - r * 0.55)
-      p.list.dot(e.x, e.y, r * 0.27, Ink.board)
-      p.list.ring(e.x, e.y, r * 0.27, line: w, c, alpha: alpha)
-      p.eye((e.x + r * 0.04, e.y), r * 0.1, shut: shut, c)
-    }
-    if open > 0.04 {
-      p.list.glow(m.x, m.y + r * 0.2, r * 1.5, p.ink.main, alpha: 0.35 * open * alpha)
-      p.arc((m.x, m.y + r * 0.16), r * 0.34, r * 0.3 * open, 0, 1, 10, c, w, alpha: alpha)
-    } else {
-      p.arc((m.x, m.y - r * 0.02), r * 0.5, r * 0.24, 0.03, 0.47, 9, c, w, alpha: alpha)
+    // (the far ones first; one that would not fit is not there)
+    for (i, f) in all.enumerated().reversed() where f.0.x + f.1 * 1.95 < right + 26 {
+      let (m, r) = f, since = s.called - Double(i) * between(s.y), open = NeonCat.call(since), on = s.on * (0.25 + 0.75 * pow(0.62 + 0.36 * s.x, Double(i)))
+      let thick = max(1.1, p.thick * min(1, r / (p.k * 0.2)))
+      // (its voice goes out over the water)
+      for j in 0..<2 {
+        let u = (since - Double(j) * 0.22) / 1.1
+        if u < 0 || u >= 1 { continue }
+        let ring = (0...26).map { a -> Spot in
+          let t = Double(a) / 13 * Double.pi
+          return (m.x + r * (1.9 + 1.5 * u) * cos(t), m.y + r * 0.06 + r * (0.5 + 0.42 * u) * sin(t))
+        }
+        for a in 1...26 where min(ring[a].x, ring[a - 1].x) > left && max(ring[a].x, ring[a - 1].x) < right && ring[a].y < p.cy + p.hh {
+          p.line(ring[a - 1], ring[a], NeonLine.colour(0.5 + 0.5 * cos(Double(a) / 13 * Double.pi), of: NeonLine.lime), thick * 0.8, alpha: (1 - u) * on)
+        }
+      }
+      NeonFrog.draw(at: NeonLine.Point(m.x, m.y), size: r, open: open, shut: blinks(s.time, i) || i % 4 == 3, breath: sin(s.time * 2 + Double(i)), flower: i == 1, thick: thick, on: on, in: &p.list)
     }
   }
 

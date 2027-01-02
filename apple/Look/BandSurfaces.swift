@@ -250,7 +250,7 @@ final class FieldSurface: LightSurface {
     s.now = EffectScene.Now(kind: kind, x: to.x, y: to.y, z: third, on: on, time: time, gone: gone, called: still ? 60 : called, ink: ink)
     s.before = before
     s.after = after
-    grain = kind == 13 ? 0.11 : 0
+    grain = kind == 13 || kind == 10 ? 0.11 : 0
     list.box(x: 0, y: 0, width: s.width, height: s.height, corner: 0, Ink.board.mix(Ink.raised, 0.35 * on))
     FieldLight.draw(s, in: &list)
     // (one that is left on goes on living; one that is off stands still)

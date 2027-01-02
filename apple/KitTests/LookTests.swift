@@ -1164,6 +1164,23 @@ final class LookTests: XCTestCase {
   }
 
   /// A line that goes behind something is seen up to its edge.
+  /// More feedback brings more frogs, more time sets them further apart, and each sings after the one before it.
+  func testTheFrogsAnswer() {
+    func bright(_ open: Double) -> Int { NeonFrog.sitting(open: open, shut: false, breath: 0, far: false).strokes.count }
+    XCTAssertNotEqual(bright(0), bright(1))
+    func shapes(_ z: Double, _ called: Double) -> Int {
+      var list = LightList(room: 9000)
+      EffectScene.draw(EffectScene.Now(kind: 10, x: 0.5, y: 0.2, z: z, on: 1, time: 1, called: called, ink: Ink.effect(10)), width: 340, height: 340, margin: 26, in: &list)
+      return list.shapes.count
+    }
+    XCTAssertGreaterThan(shapes(0.5, 60), shapes(0, 60) + 200)
+    XCTAssertGreaterThan(shapes(1, 60), shapes(0.5, 60) + 200)
+    XCTAssertNotEqual(shapes(0.5, 0.1), shapes(0.5, 60))
+    for side in [NeonFrog.sitting(open: 0, shut: false, breath: 0, far: true), .init(), NeonFrog.pad] {
+      for b in side.bodies { XCTAssertEqual(b.allSatisfy { abs($0.x) < 200 && $0.y < 60 && $0.y > -210 }, true) }
+    }
+  }
+
   func testNeonHidesWhatIsBehind() {
     let square = NeonLine.lines("0 0 10 0 10 10 0 10 0 0")[0], line = NeonLine.lines("-5 5 15 5")[0]
     let seen = NeonLine.seen([line[0], SIMD2(5, 5), line[1]], behind: [square])
