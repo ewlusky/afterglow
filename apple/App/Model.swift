@@ -630,6 +630,8 @@ final class Afterglow: ObservableObject {
       let cat = n < builtIns.count ? builtIns[n].category : (mineNow[t]?.category ?? 0)
       let word = look.isKit ? "KIT" : (cat >= 0 && cat < categories.count ? categories[cat] : "")
       if let s = mineNow[t] {
+        // (the engine has names in capitals: as the list of sounds writes it)
+        look.name = s.name
         look.mine = true
         look.detail = s.pack + " · " + word
         if s.colours.count >= 2 { look.colours = [RGB(s.colours[0]), RGB(s.colours[1])] }
