@@ -747,6 +747,59 @@ final class LookTests: XCTestCase {
     XCTAssertEqual(try JSONDecoder().decode(Song.self, from: JSONSerialization.data(withJSONObject: old)).turned, [:])
   }
 
+  /// What each player's sound goes through: every effect of it is there, with knobs it has, and an old song has none.
+  func testTheStrips() throws {
+    let modules = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("modules")
+    guard FileManager.default.fileExists(atPath: modules.path) else { throw XCTSkip("no modules beside the tests here") }
+    for kind in PlayerStrip.Kind.allCases {
+      let strip = PlayerStrip(kind)
+      XCTAssertEqual(strip.effects.count, PlayerStrip.long)
+      for (sound, knobs) in PlayerStrip.made(kind) {
+        let parts = sound.split(separator: "/").map(String.init), at = modules.appendingPathComponent(parts[1])
+        let i = try XCTUnwrap(GlowInstrument(module: try Data(contentsOf: at.appendingPathComponent("module.json")), sounds: try Data(contentsOf: at.appendingPathComponent("sounds.json"))), sound)
+        XCTAssertTrue(i.isEffect)
+        XCTAssertTrue(i.sounds.contains { $0.name == parts[2] }, sound)
+        for (k, v) in knobs {
+          let row = try XCTUnwrap(i.rows.first { $0.key == k }, "\(sound): \(k)")
+          XCTAssertEqual(row.held(v), v, "\(sound): \(k)")
+        }
+      }
+    }
+    var song = Song(defaults: [0, 1, 2, 3])
+    XCTAssertEqual(song.strips?.map { $0.kind }, [.middle, .wide, .low, .drums])
+    let bass = PlayerStrip.key(2, 0, "/module/atelier.eff.eq/Flat")
+    XCTAssertEqual(song.turned[bass]?["band2.gain"], -5)
+    song.setStrip(2, .wide)
+    XCTAssertEqual(song.turned[bass]?["band2.gain"], 2)
+    song.strips?[2].pass(1, true)
+    XCTAssertEqual(song.strips?[2].own, true)
+    song.strips?[2].put(nil, at: 3)
+    let again = try JSONDecoder().decode(Song.self, from: JSONEncoder().encode(song))
+    XCTAssertEqual(again, song)
+    XCTAssertNil(again.strips?[2].effects[3])
+    song.turned["BASS"] = ["shape.bright": 0.5]
+    song.setStrips(nil)
+    XCTAssertEqual(song.turned, ["BASS": ["shape.bright": 0.5]], "nothing of them stays behind")
+
+    var old = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(Song(defaults: [0, 1, 2, 3]))) as? [String: Any])
+    for k in ["strips", "strike", "turned"] { old[k] = nil }
+    let was = try JSONDecoder().decode(Song.self, from: JSONSerialization.data(withJSONObject: old))
+    XCTAssertNil(was.strips, "a song from before sounds as it did")
+    XCTAssertEqual(was.strike, 0)
+    XCTAssertEqual(was.turned, [:])
+  }
+
+  /// A song gives its sounds a stronger strike than they were made with: that is where the knob stands at first, and not kept.
+  func testTheSongsStrike() {
+    let made = ["shape.strike": Song.newStrike]
+    func strike(_ turned: [String: Double]) -> SoundKnob? { ShapeKnobs.pages(turned: turned, made: made, has: { _ in 3 }).flatMap { $0.knobs }.first { $0.key == "shape.strike" } }
+    XCTAssertEqual(strike([:])?.moved, false)
+    XCTAssertEqual(strike([:])?.at ?? 0, (1 + Song.newStrike) / 2, accuracy: 1e-9)
+    let less = ShapeKnobs.turn("shape.strike", to: 0.5, ways: 3, turned: [:], made: made)
+    XCTAssertEqual(less, ["shape.strike": 0], "as it was made is a choice now")
+    XCTAssertEqual(ShapeKnobs.turn("shape.strike", to: (1 + Song.newStrike) / 2, ways: 3, turned: less, made: made), [:])
+  }
+
   /// The songs a person has: each comes back as it was put away, and one that cannot be read harms no other.
   func testSongsAreKeptWhole() throws {
     let folder = FileManager.default.temporaryDirectory.appendingPathComponent("shelf-\(UUID().uuidString)")
