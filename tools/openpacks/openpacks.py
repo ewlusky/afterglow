@@ -187,6 +187,18 @@ def waves(text):
         if re.fullmatch('[0-9a-f]{32}', i) and num('Source %d Enabled' % k) > 0 and int(num('Source %d Type' % k)) == 0 and i not in out: out.append(i)
     return out
 
+def old_waves(text):
+    """the waves of the synth's own that an Equator (1) preset plays, by name: it calls them by number, the plain five first, and then
+    those that Equator2 calls digital_1 and on (apple/Core/tropic/tropic.cpp, plainId)"""
+    head = re.search(r'<EQUATOR_PRESET[^>]*?\sversion="([^"]*)"', text); P = dict(re.findall(r'<PARAM\s+id="([^"]*)"\s+value="([^"]*)"', text)); out = []
+    if head and head[1].startswith('2'): return out
+    for k in (1, 2, 3):
+        n = P.get('OSC %dWaveform' % k, '')
+        if float(P.get('OSC %dEnabled' % k) or 0) > 0 and re.fullmatch('[0-9]{1,2}', n) and int(n) >= len(PLAIN):
+            w = 'digital_%d' % (int(n) + 1 - len(PLAIN))
+            if w not in out: out.append(w)
+    return out
+
 def attrs(tag): return {k: unescape(v, {'&quot;': '"', '&apos;': "'"}) for k, v in re.findall(r'\b([A-Za-z0-9_]+)="([^"]*)"', tag)}
 
 def find_packs(root, loose):
