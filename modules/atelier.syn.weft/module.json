@@ -3,7 +3,7 @@
   "kind": "sound",
   "family": "texture",
   "name": "Weft",
-  "version": 1,
+  "version": 2,
   "about": "Two sounds lie across each other like threads. A finger travels through both; where it stops, that moment goes on.",
   "tags": ["grains", "texture", "pad", "travel", "freeze", "morph"],
   "caps": {"abi": 1, "loadQ8": 20, "loadFrom": "guess"},
@@ -175,7 +175,14 @@
       "assign": true
     }
   },
-  "look": {"colors": {"back": "#1d1a17", "panel": "#2c2722", "ink": "#f2e6d3", "accent": "#d98e5f", "glow": "#8fd0c8"}, "knob": "cap", "letters": "narrow"},
+  "look": {
+    "colors": {"back": "#1f1748", "panel": "#3c2f6b", "ink": "#fff0d2", "accent": "#ff6f61", "glow": "#7bddea"},
+    "knob": "cap",
+    "letters": "round",
+    "face": { "height": 640, "draw": {
+      "pictures": ["art/felt.jpg"],
+      "words": ["Across", "Up", "First", "Second", "Tone", "Blend", "Hold", "Grain", "Scatter", "Weave", "Drift"] } }
+  },
   "phrase": [
     {"at": 0, "len": 3.5, "note": 48, "strike": 0.7, "press": 0.2},
     {"at": 0.5, "len": 3, "note": 60, "strike": 0.7, "press": 0.3, "slide": -0.6},
