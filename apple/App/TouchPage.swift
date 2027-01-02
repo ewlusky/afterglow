@@ -74,9 +74,12 @@ struct TouchPage: View {
               .padding(.horizontal, 16)
               .padding(.top, 14)
           }
-          Button { for i in 0..<3 { app.setMacro(t, i, 0.5) } } label: { Text("Back to how it was made") }
+          Button {
+            for i in 0..<3 { app.setMacro(t, i, 0.5) }
+            for k in moved(t) { app.turn(t, k.key, to: k.made) }
+          } label: { Text("Back to how it was made") }
             .buttonStyle(Chip(height: 48, round: 24))
-            .disabled(tr.macros.allSatisfy { abs($0 - 0.5) < 0.01 })
+            .disabled(tr.macros.allSatisfy { abs($0 - 0.5) < 0.01 } && moved(t).isEmpty)
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
         }
@@ -117,9 +120,14 @@ struct TouchPage: View {
 
   /// The knob that says how much the chosen touch does.
   private func depth(_ t: Int) -> SoundKnob? {
-    let n: [SoundPictures.Hand: Int] = [.strike: 15, .press: 16, .slide: 17, .glide: 18, .lift: 19]
-    guard let key = n[hand].flatMap({ ShapeKnobs.key($0) }) else { return nil }
+    guard let key = TouchPage.amounts[hand].flatMap({ ShapeKnobs.key($0) }) else { return nil }
     return app.knobs(t).lazy.flatMap { $0.knobs }.first { $0.key == key }
+  }
+  private static let amounts: [SoundPictures.Hand: Int] = [.strike: 15, .press: 16, .slide: 17, .glide: 18, .lift: 19]
+  /// Those of the five touches that were turned (the knobs of the page of every knob stay as they are).
+  private func moved(_ t: Int) -> [SoundKnob] {
+    let keys = TouchPage.amounts.values.compactMap { ShapeKnobs.key($0) }
+    return app.knobs(t).flatMap { $0.knobs }.filter { $0.moved && keys.contains($0.key) }
   }
 
   /// What the picture shows, in words.
