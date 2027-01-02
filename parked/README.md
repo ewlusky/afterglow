@@ -99,7 +99,10 @@ what the fiber in the hand would mean, what a link meant or why not. A fiber tha
 at once it is pulled out; a sound or an effect from the list is dropped where the finger is, an effect with a tag no other had
 while the page was open, so that it never comes with another one's knobs. What there is to draw comes in the page's own points,
 however the table is seen: the things with their player and whether they are heard, the fibers with their light, the places where
-a row opens. It says when the song has to be written, and writes it.
+a row opens. It says when the song has to be written, and writes it. The list at the left of the table and the names of things
+come from the app's own modules (`apple/Atelier/WiringShelf.swift`; `apple/KitTests/WiringShelfTests.swift`, over the real
+`modules/`): what plays first, then the effects in the order a row usually has them; a sound is called as the sound is, an
+effect as its module is.
 
 To take it up: a screen that draws a `WiringPlan` with plain shapes and hands it the touches, for Duet to dress, the stage asked
 for what the table changes of the sounds, and where the things lie kept in the song (`Tabletop.Layout`; a thing's id can be

@@ -302,7 +302,7 @@ struct Wiring: Codable, Equatable {
 
   /// Where an effect's kind usually stands in a row (a module's family): what works on the playing first, what makes
   /// room last. A family that is not here stands last.
-  private static let stands = ["dynamics", "tone", "dirt", "motion", "echo", "space"]
+  static let stands = ["dynamics", "tone", "dirt", "motion", "echo", "space"]
   private static func stands(_ t: Thing) -> Int { t.family.flatMap { stands.firstIndex(of: $0) } ?? stands.count }
 
   /// What one thing does to another's knobs, in words. An instrument steers: a sound or an effect, or what another
