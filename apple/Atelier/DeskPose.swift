@@ -111,6 +111,10 @@ extension StageDesk {
         after(3.6) { self.givePunches(to: 2) }
         after(4.6) { self.punch(6, 0.6, track: 2) }
       case "loops": after(3.6) { self.page = .loops }
+      case "packs", "pack":
+        // (two small packs of one's own are added as one adds them; "pack": one of them is opened: SoundsPanel.swift)
+        after(3.6) { self.model?.add(PackShots.packs()) }
+        after(6) { self.panel = .sounds }
       case "bench", "benchchords", "benchloops", "benchshape", "benchfingers":
         after(3.6) {
           self.page = .bench

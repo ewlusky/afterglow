@@ -1,4 +1,4 @@
-// AFTERGLOW for the iPhone – the sounds by what they are, on thirteen shelves, and a person's packs as their page shows them: each
+// Both apps – the sounds by what they are, on thirteen shelves, and a person's packs as their page shows them: each
 // with what it says of itself (Kit/GlowPackFile.swift), on, off, or on its way.
 // SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
 //

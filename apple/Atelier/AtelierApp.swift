@@ -103,6 +103,13 @@ final class AtelierModel: ObservableObject {
   @Published var sources: [GlowMIDI.Source] = []
   @Published var packs: [GlowPack] = []
   @Published var unread: [GlowLibrary.Unread] = []
+  /// Every pack there is, turned on or not, as their page shows them (Look/Packs.swift).
+  @Published private(set) var cards: [PackCard] = []
+  /// The sounds of the packs that are on, by the shelf each pack says they stand on, and what it says of each.
+  private(set) var shelved: [Shelf: [GlowPackSound]] = [:]
+  private(set) var lines: [String: PackLine] = [:]
+  /// Zips are on their way into the folder.
+  @Published private(set) var adding = false
   /// The library's effects, curves and modulators.
   @Published var modules: [GlowModule] = []
   /// The ids of the pack sounds the engine holds.
@@ -144,6 +151,8 @@ final class AtelierModel: ObservableObject {
   /// What is heard, as a sound file (Look/TakeViews.swift).
   private(set) lazy var takes = Takes(host) { [weak self] in self?.note = $0 }
   private let library = GlowLibrary()
+  private lazy var keeper = PackKeeper(library)
+  private var rack = PackRack()
   private var slots: GlowSlots?
   /// What a person turned on a module's sound, by its id (the desk keeps it).
   var synthKnobs: ((String) -> [String: Double])?
@@ -357,7 +366,7 @@ final class AtelierModel: ObservableObject {
       stage.wear(next)
       self.owe()
       self.choose(track: self.track)
-      if self.libraryRead { self.restore() }
+      self.bringMine()
       self.frame()
       done(true)
     }
@@ -534,7 +543,7 @@ final class AtelierModel: ObservableObject {
     stage.putBack(t.second, track: track)
     if !t.second.pack.isEmpty {
       owed[track | 4] = t.second.pack
-      if libraryRead { restore() }
+      bringMine()
     }
     frame()
   }
@@ -584,6 +593,7 @@ final class AtelierModel: ObservableObject {
     owed[track | (second ? 4 : 0)] = nil
     if track == self.track { choose(track: track) }
     frame()
+    stack()
   }
 
   func record(track: Int) { stage?.record(track: track) }
@@ -710,29 +720,67 @@ final class AtelierModel: ObservableObject {
 
   /// The folder of zips read again.
   func lookAtLibrary() {
-    library.refresh { [weak self] in self?.readLibrary() }
+    if library.wanted == nil { _ = keeper.readOn() }
+    library.refresh { [weak self] in
+      guard let self = self else { return }
+      // (the first time there is anything to turn: every pack was on until now, and stays so)
+      if self.library.wanted == nil { self.keeper.allOn() }
+      self.readLibrary()
+    }
   }
 
   /// Zips from the Files app's picker, or one opened with ATELIER: copied into the folder and read.
   func add(_ urls: [URL]) {
-    guard !urls.isEmpty else { return }
-    note = urls.count == 1 ? "Adding \(urls[0].lastPathComponent)" : "Adding \(urls.count) zips"
-    library.add(urls) { [weak self] problems in
+    guard !urls.isEmpty, !adding else { return }
+    adding = true
+    keeper.add(urls, says: { [weak self] in self?.note = $0 }) { [weak self] problems in
       guard let self = self else { return }
+      self.adding = false
       self.note = problems.joined(separator: "\n")
       self.readLibrary()
     }
   }
 
+  /// A pack on, or off again: its sounds leave the shelves, its file stays. Who plays one of them keeps it.
+  func turn(pack id: String, on: Bool) {
+    guard let card = cards.first(where: { $0.id == id }), !card.plain else { return }
+    if on { library.wanted?.insert(id) } else { library.wanted?.remove(id) }
+    keeper.keepOn()
+    rack.moving.insert(id)
+    stack()
+    library.refresh { [weak self] in
+      guard let self = self else { return }
+      self.rack.moving.remove(id)
+      self.readLibrary()
+    }
+  }
+
   /// A zip leaves the folder, with every pack in it. What the engine holds of it plays on.
-  func remove(_ pack: GlowPack) {
+  func remove(_ card: PackCard) {
     do {
-      try library.remove(file: pack.file)
+      try library.remove(file: card.file)
       note = ""
     } catch {
-      note = "\(pack.file): \(error.localizedDescription)"
+      note = "\(card.file): \(error.localizedDescription)"
+    }
+    if !card.plain {
+      library.wanted?.remove(card.id)
+      keeper.keepOn()
     }
     readLibrary()
+  }
+
+  /// One of them by its id, with what was put into it, its pack turned on or not.
+  func mine(_ id: String) -> GlowPackSound? { library.sound(id) }
+  func cover(_ id: String, side: Int, done: @escaping (UIImage?) -> Void) { keeper.cover(id, side: side, done: done) }
+  func hear(pack id: String, sound: String, done: ((String?) -> Void)?) { keeper.hear(pack: id, sound: sound, done: done) }
+  func hush() { keeper.hush() }
+
+  /// What the packs' page shows, after anything of it changed.
+  private func stack() {
+    rack.players = (0..<AtelierModel.tracks).map { packSound(track: $0).map { GlowPackSound.base(of: $0) } }
+    let new = rack.cards
+    if cards != new { cards = new }
   }
 
   /// A sound of a pack onto the track the sheet looks at, where it is: decoded if the engine does not hold it yet. `done` is told
@@ -807,13 +855,26 @@ final class AtelierModel: ObservableObject {
   }
 
   private func readLibrary() {
+    // (first: who is told of new packs finds what goes with them)
+    lines = keeper.read(into: &rack)
+    shelved = keeper.shelved(lines)
     packs = library.packs
     unread = library.unread
     modules = library.modules
     libraryRead = true
-    restore()
+    stack()
     jamsAsked = []
-    fetchJams()
+    bringMine()
+  }
+
+  /// The pack sounds the song has come back, those of a pack that is off too: it is read for them, and stays off.
+  private func bringMine() {
+    guard libraryRead else { return }
+    let played = stage.map { s in (0..<2 * AtelierModel.tracks).map { s.pack($0 & 3, second: $0 > 3) } + s.jams.packs(s) } ?? []
+    keeper.lend(for: (played + owed.values).filter { !$0.isEmpty }) { [weak self] in
+      self?.restore()
+      self?.fetchJams()
+    }
   }
 
   /// The pack sounds the tracks had when the app was last open are decoded again and put back, each onto its track
@@ -976,3 +1037,5 @@ final class AtelierModel: ObservableObject {
   }
 #endif
 }
+
+extension AtelierModel: PackHost {}
