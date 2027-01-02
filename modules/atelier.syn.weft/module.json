@@ -1,0 +1,187 @@
+{
+  "id": "atelier.syn.weft",
+  "kind": "sound",
+  "family": "texture",
+  "name": "Weft",
+  "version": 1,
+  "about": "Two sounds lie across each other like threads. A finger travels through both; where it stops, that moment goes on.",
+  "tags": ["grains", "texture", "pad", "travel", "freeze", "morph"],
+  "caps": {"abi": 1, "loadQ8": 20, "loadFrom": "guess"},
+  "rows": [
+    {"key": "across", "index": 0, "name": "Across", "def": 0.3, "min": 0, "max": 1, "unit": "norm", "main": true},
+    {"key": "up", "index": 1, "name": "Up", "def": 0.5, "min": 0, "max": 1, "unit": "norm", "main": true},
+    {"key": "blend", "index": 2, "name": "Blend", "def": 0.5, "min": 0, "max": 1, "unit": "norm", "main": true},
+    {"key": "hold", "index": 3, "name": "Hold", "def": 0.7, "min": 0, "max": 1, "unit": "norm", "main": true},
+    {"key": "first", "index": 4, "name": "First", "def": 0, "min": 0, "max": 7, "unit": "enum", "choices": ["Choir", "Bowed", "Glass", "Pipes", "Bells", "Storm", "Voltage", "Rain"], "main": true},
+    {"key": "second", "index": 5, "name": "Second", "def": 1, "min": 0, "max": 7, "unit": "enum", "choices": ["Choir", "Bowed", "Glass", "Pipes", "Bells", "Storm", "Voltage", "Rain"], "main": true},
+    {"key": "tone", "index": 6, "name": "Tone", "def": 0.6, "min": 0, "max": 1, "unit": "norm", "main": true},
+    {"key": "scatter", "index": 7, "name": "Scatter", "def": 0.25, "min": 0, "max": 1, "unit": "norm", "main": true},
+    {"key": "grain", "index": 8, "name": "Grain", "def": 160, "min": 20, "max": 500, "unit": "ms", "curve": "log"},
+    {"key": "weave", "index": 9, "name": "Weave", "def": 0, "min": 0, "max": 1, "unit": "norm"},
+    {"key": "drift", "index": 10, "name": "Drift", "def": 0.25, "min": 0, "max": 1, "unit": "norm"},
+    {"key": "reach", "index": 11, "name": "Reach", "def": 0.8, "min": 0, "max": 1, "unit": "norm"},
+    {"key": "tune1", "index": 12, "name": "First Tune", "def": 0, "min": -24, "max": 24, "unit": "semis"},
+    {"key": "tune2", "index": 13, "name": "Second Tune", "def": 0, "min": -24, "max": 24, "unit": "semis"},
+    {"key": "attack", "index": 14, "name": "Attack", "def": 0.08, "min": 0.004, "max": 4, "unit": "s", "curve": "log"},
+    {"key": "release", "index": 15, "name": "Release", "def": 0.9, "min": 0.05, "max": 6, "unit": "s", "curve": "log"},
+    {"key": "width", "index": 16, "name": "Width", "def": 0.6, "min": 0, "max": 1, "unit": "norm"},
+    {"key": "level", "index": 17, "name": "Level", "def": 0.8, "min": 0, "max": 1, "unit": "norm"}
+  ],
+  "ports": [
+    {"key": "notes", "name": "Notes", "kind": "notes", "dir": "in"},
+    {"key": "out", "name": "Out", "kind": "sound", "dir": "out"},
+    {"key": "loud", "name": "Loudness", "kind": "control", "dir": "out", "min": 0},
+    {"key": "over", "name": "Over and Under", "kind": "control", "dir": "out", "min": -1}
+  ],
+  "faces": {
+    "panel": [
+      {
+        "name": "Cloth",
+        "sections": [
+          {
+            "name": "Where",
+            "items": [
+              {
+                "as": "knob",
+                "row": "across"
+              },
+              {
+                "as": "knob",
+                "row": "up"
+              },
+              {
+                "as": "knob",
+                "row": "drift"
+              },
+              {
+                "as": "knob",
+                "row": "reach"
+              }
+            ]
+          },
+          {
+            "name": "Threads",
+            "items": [
+              {
+                "as": "choice",
+                "row": "first"
+              },
+              {
+                "as": "choice",
+                "row": "second"
+              },
+              {
+                "as": "knob",
+                "row": "blend"
+              },
+              {
+                "as": "knob",
+                "row": "weave"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "name": "Grains",
+        "sections": [
+          {
+            "name": "Pieces",
+            "items": [
+              {
+                "as": "knob",
+                "row": "hold"
+              },
+              {
+                "as": "knob",
+                "row": "grain"
+              },
+              {
+                "as": "knob",
+                "row": "scatter"
+              }
+            ]
+          },
+          {
+            "name": "Tuning",
+            "items": [
+              {
+                "as": "knob",
+                "row": "tune1"
+              },
+              {
+                "as": "knob",
+                "row": "tune2"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "name": "Out",
+        "sections": [
+          {
+            "name": "Times",
+            "items": [
+              {
+                "as": "knob",
+                "row": "attack"
+              },
+              {
+                "as": "knob",
+                "row": "release"
+              }
+            ]
+          },
+          {
+            "name": "Out",
+            "items": [
+              {
+                "as": "knob",
+                "row": "tone"
+              },
+              {
+                "as": "knob",
+                "row": "width"
+              },
+              {
+                "as": "knob",
+                "row": "level"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "lightpad": {
+      "as": "field",
+      "x": "across",
+      "y": "up",
+      "press": "hold"
+    },
+    "pencil": {
+      "press": {
+        "row": "tone",
+        "amount": 0.3
+      },
+      "tilt": {
+        "row": "blend",
+        "amount": 0.6
+      },
+      "roll": {
+        "row": "across",
+        "amount": 0.4
+      },
+      "assign": true
+    }
+  },
+  "look": {"colors": {"back": "#1d1a17", "panel": "#2c2722", "ink": "#f2e6d3", "accent": "#d98e5f", "glow": "#8fd0c8"}, "knob": "cap", "letters": "narrow"},
+  "phrase": [
+    {"at": 0, "len": 3.5, "note": 48, "strike": 0.7, "press": 0.2},
+    {"at": 0.5, "len": 3, "note": 60, "strike": 0.7, "press": 0.3, "slide": -0.6},
+    {"at": 1, "len": 2.5, "note": 67, "strike": 0.75, "press": 0.4, "slide": 0.6},
+    {"at": 4, "len": 3.5, "note": 45, "strike": 0.75, "press": 0.4},
+    {"at": 4.5, "len": 3, "note": 64, "strike": 0.6, "press": 0.2, "slide": 0.8},
+    {"at": 5, "len": 2.5, "note": 72, "strike": 0.8, "press": 0.6, "slide": -0.8}
+  ]
+}
