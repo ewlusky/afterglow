@@ -173,9 +173,11 @@ no ports, and the two things decide what the link means. [parked/README.md](park
 (the whole table as the hands left it, and where each thing lies). It is plain Swift that imports nothing of Apple's and is tested on Linux (`apple/Atelier/Wiring*.swift`,
 `apple/KitTests/Wiring*Tests.swift`), all but the screen itself (`WiringPage.swift`) and the desk's few lines for it. The shapes on it are stand-ins: how the table looks is Duet's,
 each kind of thing has one drawing function to take the place of (`WiringDraw`), and the code that moves it is ours. A Mac has drawn the page (`screens.yml` with the state
-`seated-wires`, [docs/ci-and-builds.md](docs/ci-and-builds.md#pictures-of-the-screens)); nobody has touched it, and every number of how it moves (`Tabletop.Feel` in
-`WiringMoves.swift`) is a guess. Still to do: a fiber that steers a knob cannot be made on the table (the cables on a module's back do that, and the table shows a song's).
-Ask the owner before the back of a module is taken away for it.
+`seated-wires`, [docs/ci-and-builds.md](docs/ci-and-builds.md#pictures-of-the-screens)), and a simulator's fingers have carried modules on to it, pulled at their corners and closed the
+app over it (`taps/AtelierTaps.swift`, the two tests of the wiring table: they know where a module was let go, not where the instruments stand). No person's hand has touched
+it, and every number of how it moves (`Tabletop.Feel` in `WiringMoves.swift`) is a guess.
+Still to do: a fiber that steers a knob cannot be made on the table (the cables on a module's back do that, and the table shows a song's). Ask the owner before the back of a
+module is taken away for it.
 
 Two branches are not merged and have no pull request: `claude/modular-screens` (panels that can be arranged, and saved arrangements) and `claude/chords-by-hand` (kinds and inversions of chords, and a piano that
 names what you build). Both are behind `main`. Look at them before drawing Atelier's modules or chords again. The first one changes the same four pages as the punch-ins (`EffectsPage.swift`,

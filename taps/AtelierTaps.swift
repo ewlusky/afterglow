@@ -476,6 +476,184 @@ final class AtelierTaps: Taps {
     XCTAssertTrue(until(10) { !shares.contains(one) }, "it is still there")
   }
 
+  // MARK: the wiring table
+
+  /// The wiring table in its own words, as a person hears it who does not see it (the page Wires is open).
+  private var wired: String { find("Wiring table", in: look())?.value ?? "" }
+
+  /// The table's words once nothing on it moves: the same twice, a moment apart.
+  private func settled(file: StaticString = #filePath, line: UInt = #line) -> String {
+    var says = ""
+    let rests = until(25) {
+      let first = wired
+      wait(1.5)
+      says = wired
+      return !first.isEmpty && first == says
+    }
+    XCTAssertTrue(rests, "the table never came to rest: “\(says)”", file: file, line: line)
+    return says
+  }
+
+  /// The table says that this player plays that sound, as its first or as its second.
+  private func table(_ words: String, has sound: String, at t: Int) -> Bool {
+    let seat = AtelierTaps.seats[t] + " plays "
+    if sound.isEmpty { return false }
+    if words.contains(seat + sound + ".") || words.contains(seat + sound + ", and ") { return true }
+    let second = NSRegularExpression.escapedPattern(for: seat) + "[^.]*, and " + NSRegularExpression.escapedPattern(for: sound) + " as its second sound\\."
+    return words.range(of: second, options: .regularExpression) != nil
+  }
+
+  /// A finger goes from one place to another and rests there before it leaves: what it carried stands where it was let
+  /// go, and is not thrown.
+  private func carry(from: CGPoint, to: CGPoint) {
+    spot(from).press(forDuration: 0.25, thenDragTo: spot(to), withVelocity: .default, thenHoldForDuration: 0.3)
+  }
+
+  /// The module of the list (at the page's left, 176 points wide, a module every 52 points: apple/Atelier/WiringList.swift)
+  /// that a finger carries to that place of the table: one of the first twelve, as level with the place as there is,
+  /// because a finger that goes more down than across moves the list and carries nothing.
+  private func module(for place: CGPoint, on page: CGRect) -> CGPoint {
+    let row = min(11, max(0, Int((place.y - page.minY - 6) / 52)))
+    return CGPoint(x: page.minX + 88, y: page.minY + 6 + 52 * CGFloat(row) + 23)
+  }
+
+  /// A module that waits on the wiring table, linked to nothing, is in no song's own words: the table keeps it. It is
+  /// there after the app was closed, it is not on a new song's table, it is back when its song is, and it lies where it
+  /// was left: taken there and carried on to the list, it is put away.
+  func testTheWiringTableIsAsItWasLeft() throws {
+    try open()
+    try tap("Wires")
+    XCTAssertTrue(until(15) { wired.contains(" plays ") }, "the table says nothing: “\(wired)”")
+    let bare = settled()
+    XCTAssertFalse(bare.contains("nothing yet"), "something waits on a table nobody touched: \(bare)")
+    let page = try see("Wiring table").frame            // (once the page has arrived: it is where it stays)
+    // (under all that stands on a new table, and between its sides: what is seen of the table stays what it is)
+    let lies = CGPoint(x: page.minX + 176 + (page.width - 176) * 0.42, y: page.minY + page.height * 0.72)
+    let from = module(for: lies, on: page)
+    carry(from: from, to: lies)
+    let said = try see(" is on the table. Pull a fiber from one of its corners.").label
+    let name = said.components(separatedBy: " is on the table.")[0]
+    XCTAssertTrue(until(10) { wired.hasSuffix(name + " stands on the table and does nothing yet.") }, "“\(name)” does not wait: “\(wired)”")
+    let with = settled()
+    note("a table with \(name) on it: \(with)")
+    picture("waits")
+    wait(4)                                             // (the page tells the desk once nothing moves, and the desk keeps it a moment later)
+    app.terminate()
+    try open(fresh: false)
+    try tap("Wires")
+    XCTAssertTrue(until(15) { wired == with }, "after the app was closed the table says “\(wired)”, not “\(with)”")
+    picture("again")
+    // another song has a table of its own
+    try song()
+    let first = try called()
+    try tap("New song")
+    XCTAssertTrue(until(20) { !sees("Home note") }, "no new song came")
+    try tap("Wires")
+    XCTAssertTrue(until(20) { wired.contains(" plays ") && !wired.contains("nothing yet") }, "a new song's table: “\(wired)”")
+    picture("new")
+    // and the first one's is there when it is back
+    try song()
+    try tap("Your songs (")
+    try tap(first + ", ")
+    XCTAssertTrue(until(20) { !sees("Open now") }, "the songs did not close")
+    try tap("Wires")
+    XCTAssertTrue(until(25) { wired == with }, "when its song was back the table says “\(wired)”, not “\(with)”")
+    picture("back")
+    // where it was left: the finger finds it there
+    wait(1)
+    carry(from: lies, to: from)
+    XCTAssertTrue(until(10) { wired == bare }, "“\(name)” was not where it was left, or could not be put away: “\(wired)”")
+    picture("away")
+  }
+
+  /// Fingers on the wiring table, the same ones every time. Modules are carried on to it from the list; fibers are pulled
+  /// from their corners to each other and up to where the instruments stand; they are carried about, held, tapped and
+  /// carried back to the list; and at the end come fingers that know nothing, three at once, a pinch, a turn. The app
+  /// lives through it, every player still has a sound, the stage plays what the table says, and the table says the same
+  /// after the app was closed.
+  /// (Where the instruments stand is not known out here, only where a module was let go: a fiber that is let go among
+  /// the instruments finds one often enough. Nothing is claimed of a single hand, only of what is left after all of them.)
+  func testManyHandsOnTheWiringTable() throws {
+    try open()
+    try tap("Wires")
+    XCTAssertTrue(until(15) { wired.contains(" plays ") }, "the table says nothing: “\(wired)”")
+    note("the table before the hands: \(settled())")
+    let page = try see("Wiring table").frame
+    var x: UInt64 = 20270102
+    func next() -> Double {
+      x = x &* 6364136223846793005 &+ 1442695040888963407
+      return Double(x >> 33) / Double(1 << 31)
+    }
+    let left = page.minX + 176, wide = page.width - 176
+    /// A place on the table under the instruments and their sounds, level enough with a module of the list.
+    func ground() -> CGPoint {
+      let at = CGPoint(x: left + wide * CGFloat(0.3 + 0.55 * next()), y: page.minY + page.height * CGFloat(0.46 + 0.4 * next()))
+      let level = module(for: at, on: page).y, reach = 0.7 * (at.x - page.minX - 88)
+      return CGPoint(x: at.x, y: min(max(at.y, level - reach), level + reach))
+    }
+    /// A place among the instruments.
+    func above() -> CGPoint { CGPoint(x: left + wide * CGFloat(0.06 + 0.8 * next()), y: page.minY + page.height * CGFloat(0.05 + 0.1 * next())) }
+    var lie: [CGPoint] = []                             // (where a module was let go: it lies there until something moves it)
+    let began = Date()
+    for i in 0..<30 {
+      if i % 8 == 0 { note("hand \(i) after \(Int(-began.timeIntervalSinceNow)) seconds, \(lie.count) modules lie where they were let go") }
+      let kind = next()
+      if kind < 0.3 || lie.isEmpty {
+        let to = ground()
+        carry(from: module(for: to, on: page), to: to)
+        lie.append(to)
+      } else {
+        let k = min(lie.count - 1, Int(next() * Double(lie.count))), at = lie[k]
+        // (a corner of a sound or of an effect, as big as they are drawn now: a little off, the finger has the thing itself)
+        let corner = CGPoint(x: at.x + (next() < 0.5 ? -36 : 36), y: at.y + (next() < 0.5 ? -36 : 36))
+        if kind < 0.52 {
+          carry(from: corner, to: above())
+        } else if kind < 0.7 {
+          carry(from: corner, to: lie[min(lie.count - 1, Int(next() * Double(lie.count)))])
+        } else if kind < 0.8 {
+          let to = ground()
+          carry(from: at, to: to)
+          lie[k] = to
+        } else if kind < 0.87 {
+          carry(from: at, to: module(for: at, on: page))
+          lie.remove(at: k)
+        } else if kind < 0.94 {
+          spot(at).tap()
+        } else {
+          spot(at).press(forDuration: 0.8)
+        }
+      }
+      XCTAssertEqual(app.state, .runningForeground, "the app went away at hand \(i)")
+    }
+    picture("hands")
+    let surface = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Wiring table")).firstMatch
+    XCTAssertTrue(surface.waitForExistence(timeout: 5), "no wiring table to lay fingers on")
+    surface.tap(withNumberOfTaps: 1, numberOfTouches: 3)
+    surface.pinch(withScale: 0.6, velocity: -1.5)
+    surface.rotate(0.8, withVelocity: 1.5)
+    surface.pinch(withScale: 1.5, velocity: 1.5)
+    XCTAssertEqual(app.state, .runningForeground, "the app went away under many fingers")
+    let says = settled()
+    note("the table after the hands: \(says)")
+    picture("after")
+    for t in 0..<4 {
+      let seat = AtelierTaps.seats[t]
+      XCTAssertTrue(says.contains(seat + " plays ") && !says.contains(seat + " plays nothing yet"), "\(seat) has no sound: \(says)")
+    }
+    try tap("Stage")
+    XCTAssertTrue(until(15) { (0..<4).allSatisfy { !parts($0).name.isEmpty } }, "not every player is on the stage")
+    for t in 0..<4 {
+      XCTAssertTrue(until(10) { table(says, has: parts(t).name, at: t) }, "the stage has \(parts(t).name) at \(AtelierTaps.seats[t]), and the table says: \(says)")
+    }
+    picture("stage")
+    wait(4)
+    app.terminate()
+    try open(fresh: false)
+    try tap("Wires")
+    XCTAssertTrue(until(20) { wired == says }, "after the app was closed the table says “\(wired)”, not “\(says)”")
+    picture("again")
+  }
+
   func testNoFingerLeavesANote() throws {
     try open()
     let pads = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Pads"))
@@ -494,7 +672,7 @@ final class AtelierTaps: Taps {
 
   func testAuditOfEveryPage() throws {
     try open()
-    for page in ["Stage", "Sound", "Chords", "Effects", "Loops"] {
+    for page in ["Stage", "Sound", "Chords", "Effects", "Loops", "Wires"] {
       try tap(page)
       wait(1.5)
       audit(page)
