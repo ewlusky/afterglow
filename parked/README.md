@@ -151,14 +151,16 @@ decided in the page, which stays outside this repository; when they change there
 | File | What |
 |---|---|
 | `gl.js` | the light: one list of quads, one shader, one call |
-| `wire.js` | the 31 shapes, and `GRIP`: where each thing's amber bead sits |
+| `wire.js` | the 31 shapes, and `GRIP`: where the mark sits that says a thing can be dragged |
 | `rope.js` | a fiber: sixteen points |
 | `cat.js` | what can stand on the table: names, colours, sizes |
 | `table.js` | the camera (`see`, `touch`), sky, ground and sun, the hands, springs and throws |
 | `things.json` | the 31 shapes at rest as points, faces and lines, made from `wire.js` |
 
-`table.js` is there to be read and measured, not run: the page, its rules, its sound and the compiled modules are not here. Two checks
-run alone: `node parked/wiring-table/draft/shapes.test.cjs` (`things.json` is what `wire.js` draws, line for line) and
+The mark itself (an amber bead here, `bead()` in `table.js`) is being drawn anew: keep it one function, and leave it empty for now.
+
+`table.js` is there to be read and measured, not run: the page, its rules, its sound and the compiled modules are not here. Three checks
+run alone: `node parked/wiring-table/draft/names.test.cjs` (every file reads in strict mode, so no name is taken twice), `node parked/wiring-table/draft/shapes.test.cjs` (`things.json` is what `wire.js` draws, line for line) and
 `node parked/wiring-table/draft/rope.test.cjs` (a fiber comes to rest, holds when it is torn about, and is reeled in).
 
 ## The clean sawtooth

@@ -1,5 +1,6 @@
 // The table: what fingers do, how things move, and the picture of it. The rules are in rules.js, the fibers in rope.js, the shapes in wire.js,
 // the light in gl.js, the sound in sound.js. MIT, (c) 2026 Evan (ewlusky)
+'use strict';
 {
 const $ = (q) => document.querySelector(q), cv = $('#glass'), SUN = Rules.SUN, SLOT = Rules.SLOT, still = matchMedia('(prefers-reduced-motion: reduce)');
 const lerp = (a, b, t) => a + (b - a) * t, clamp = (x, a, b) => x < a ? a : x > b ? b : x, mix = (a, b, t) => [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
@@ -186,8 +187,8 @@ function ahead() {
   for (const r of routes) for (let c = floor(a / L); c <= floor(b / L); c++) for (const q of r.l) { const at = c * L + q[0]; if (at < a || at >= b) continue; const t = Sound.t0 + at * 60 / Song.BPM, id = serial++, f = round(t * sr); out.push([f, r.to, 1, id, q[1], q[3]]); out.push([f + round(q[2] * 60 / Song.BPM * sr), r.to, 2, id, 0, 0]); wait.push({ t, r, n: q[1], v: q[3] }); sounding.push({ id, to: r.to, who: r.who, t, end: t + q[2] * 60 / Song.BPM }); }
   sent = b; Sound.send(out);
 }
-function seen(r, n, v) { const q = Q[r.to]; if (!q) return; const c = CAT[S.objs[r.who].t].rgb; if (r.via) { for (const l of S.links) if ((l.k === 'notes' && l.a === r.who && l.b === r.via)) bead(l.id, c, v); setTimeout(() => { for (const l of S.links) if (l.k === 'feed' && l.a === r.via && l.b === r.to) bead(l.id, c, v); }, 90); for (const i of S.chains[r.via] ? S.chains[r.via].items : []) Q[i].hit = 1; } else for (const l of S.links) if (l.a === r.who && l.b === r.to) bead(l.id, c, v); q.hit = max(q.hit, .5 + v * .5); q.n = n; }
-function bead(id, c, v) { const r = ropes.get(id); if (r && r.fill >= 1) { r.beads.push({ u: 0, c, v }); if (r.beads.length > 10) r.beads.shift(); } }
+function seen(r, n, v) { const q = Q[r.to]; if (!q) return; const c = CAT[S.objs[r.who].t].rgb; if (r.via) { for (const l of S.links) if ((l.k === 'notes' && l.a === r.who && l.b === r.via)) sendNote(l.id, c, v); setTimeout(() => { for (const l of S.links) if (l.k === 'feed' && l.a === r.via && l.b === r.to) sendNote(l.id, c, v); }, 90); for (const i of S.chains[r.via] ? S.chains[r.via].items : []) Q[i].hit = 1; } else for (const l of S.links) if (l.a === r.who && l.b === r.to) sendNote(l.id, c, v); q.hit = max(q.hit, .5 + v * .5); q.n = n; }
+function sendNote(id, c, v) { const r = ropes.get(id); if (r && r.fill >= 1) { r.beads.push({ u: 0, c, v }); if (r.beads.length > 10) r.beads.shift(); } }
 function toggle() { if (!playing) { Sound.start(); playing = true; sent = 0; Sound.play(Sound.now() + .12); } else { playing = false; Sound.play(-1); sounding.length = wait.length = 0; } bar(); pick(sel); }
 // a short note when a fiber completes a way, so that the join is heard even while the table is still
 function ping(l) { const ys = l.k === 'play' ? [l.b] : l.k === 'notes' ? S.links.filter((q) => q.k === 'feed' && q.a === l.b).map((q) => q.b) : l.k === 'feed' ? [l.b] : l.k === 'sound' ? [l.a] : []; for (const y of ys) { if (!(flow.syn[y] || []).length) continue; const r = routes.find((q) => q.to === y); if (!r) continue; const go = () => { if (playing || !S.objs[y]) return; const t = Sound.now() + .03, sr = Sound.ctx ? Sound.ctx.sampleRate : 48000, out = []; r.l.slice(0, 4).forEach((q, i) => { const id = serial++, f = round((t + i * .13) * sr); out.push([f, y, 1, id, q[1], .7], [f + round(.5 * sr), y, 2, id, 0, 0]); setTimeout(() => seen(r, q[1], .7), i * 130); }); Sound.send(out); }; let k = 0; const w = () => { if (Sound.fail || Sound.have[y] === 2) setTimeout(go, 260); else if (k++ < 30) setTimeout(w, 120); }; w(); } }
@@ -256,6 +257,7 @@ function thing(id, q, dim) {
   if (!locked || q.bead > .02) { const g = W.at(...GRIP[c.model]); q.bead = lerp(q.bead === undefined ? 1 : q.bead, locked ? 0 : q.touch || q.drag ? 1.4 : 1, still.matches ? 1 : .3); bead(g[0], g[1], clamp(4.7 * s, 3.4, 9) * q.bead, min(1, dim * 1.6)); }
 }
 // the amber bead: flat, with a dark edge, and the only thing on the table of this colour that gives no light
+// (its look is being drawn anew: what it will be goes in bead() below and nowhere else. Where it sits, when it grows and when it is gone stay)
 const AMBER = hex('#F7C14A'), disc = (x, y, r) => Array.from({ length: 14 }, (_, i) => [x + cos(i / 14 * TAU) * r, y + sin(i / 14 * TAU) * r]);
 function bead(x, y, r, a) { G.face(disc(x, y, r + 1.9), INK, a); G.face(disc(x, y, r), AMBER, a); }
 const spread = (id, q) => { const w = Sound.lv[id] && Sound.lv[id][1], b = q.b = q.b || new Float32Array(24); for (let i = 0; i < 24; i++) b[i] = lerp(b[i], w && w.length ? min(1, abs(w[i % w.length]) * 5) : 0, .18); return b; };
