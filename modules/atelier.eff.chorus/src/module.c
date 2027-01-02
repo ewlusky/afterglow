@@ -360,3 +360,6 @@ AGM_EXPORT(atelier_eff_chorus) = {
     sizeof(agm_module), AGM_ABI, "atelier.eff.chorus",
     ch_size, ch_open, 0, ch_say, ch_render, 0, 0, 0
 };
+
+#include "drawn.h"
+AGM_FACE(atelier_eff_chorus) = { sizeof(agm_face), sizeof(nl_seen), nl_draw };
