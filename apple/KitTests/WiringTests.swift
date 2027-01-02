@@ -486,4 +486,172 @@ final class WiringTests: XCTestCase {
     t.s.connect(third, t.modelDelay)   // behind the one of its own kind, before the echo
     XCTAssertEqual(t.s.outRow?.effects.map { t.s.things[$0]?.name ?? "" }, ["Compressor 2", "EQ", "EQ 2", "Echo Machine"])
   }
+
+  // what waited on a table comes onto one that is laid of the song again, and the song stays what it says
+  func testWhatWaitedComesOntoATableLaidAgain() throws {
+    func id(_ s: Wiring, _ type: String, _ nth: Int = 0) -> String? {
+      let all = s.order.filter { s.things[$0]?.type == type }
+      return all.indices.contains(nth) ? all[nth] : nil
+    }
+    func waiting(_ s: Wiring) -> [[String]] { s.fibers().filter { $0.kind == .waits }.map { [$0.a, $0.b] } }
+    func name(_ s: Wiring, _ id: String?) -> String? { id.flatMap { s.things[$0]?.name } }
+    func row(_ s: Wiring, _ id: String?) -> [String]? { id.flatMap { s.row(of: $0) }?.effects }
+    /// (a table that makes sense: read back from what it is written as, it is the same)
+    func whole(_ s: Wiring) throws -> Bool { try JSONDecoder().decode(Wiring.self, from: JSONEncoder().encode(s)) == s }
+    let seats = WiringTests.seats
+    // the song's table, and by hand: Weft with a row of two hanging on it, a Bitcrusher alone, Bellows that nobody plays,
+    // and a second Chorus
+    var old = Wiring.fromSong(WiringTests.song, def)
+    let had = old.order.count
+    let weft = old.add(def("weft")), phaser = old.add(def("phaser")), flanger = old.add(def("flanger"))
+    let crush = old.add(def("bitcrusher")), bellows = old.add(def("bellows")), chorus2 = old.add(def("chorus"))
+    old.connect(weft, phaser)
+    XCTAssertTrue(old.insert(flanger, into: try XCTUnwrap(old.row(of: phaser)).id, at: 0))
+    XCTAssertEqual(old.toSong(seats: seats), WiringTests.song, "what waits is in no song")
+    // laid again of the same song: all of it is there as it stood, after what the song has
+    var s = Wiring.fromSong(WiringTests.song, def)
+    let here = s.carry(from: old, def)
+    XCTAssertEqual(s.toSong(seats: seats), WiringTests.song)
+    XCTAssertEqual(s.order.dropFirst(had).map { s.things[$0]?.name }, ["Weft", "Phaser", "Flanger", "Bitcrusher", "Bellows", "Chorus 2"])
+    XCTAssertEqual(row(s, here[phaser]), [here[flanger], here[phaser]].compactMap { $0 }, "the row as it stood, left to right")
+    XCTAssertEqual(row(s, here[crush]), [here[crush]].compactMap { $0 })
+    XCTAssertEqual(waiting(s), [[here[weft], here[phaser]].compactMap { $0 }], "and the fiber between the two it was pulled between")
+    XCTAssertTrue(try whole(s))
+    // every thing of the old table is here, the same one by its word: the song's Chorus is the song's, the other is another
+    XCTAssertEqual(here.count, old.order.count)
+    for i in old.order { XCTAssertEqual(here[i].flatMap { s.things[$0]?.type }, old.things[i]?.type) }
+    XCTAssertEqual(Set(here.values).count, old.order.count, "each is one thing here")
+    XCTAssertEqual(id(old, "chorus").flatMap { here[$0] }, id(s, "chorus"))
+    XCTAssertEqual(here[chorus2], id(s, "chorus", 1))
+    XCTAssertEqual(here[bellows], id(s, "bellows"))
+    // (whichever of the two came to the old table first)
+    var early = Wiring()
+    let first = early.add(def("chorus")), keys = early.add(def("keys")), prism = early.add(def("prism")), second = early.add(def("chorus"))
+    early.connect(keys, prism)
+    early.connect(second, keys)
+    var one = Wiring.fromSong(early.toSong(seats: seats), def)
+    let both = one.carry(from: early, def)
+    XCTAssertEqual(name(one, both[second]), "Chorus")
+    XCTAssertEqual(name(one, both[first]), "Chorus 2")
+    XCTAssertEqual(one.toSong(seats: seats).players.first?.effects, ["chorus"])
+    // (there the row hung on the keys, here it hangs on their sound: a fiber that said something of the song is the
+    // song's to lay, and does not come a second time)
+    XCTAssertEqual(one.links.count, 2)
+    XCTAssertTrue(try whole(one))
+    // carried once more it is all there already: nothing comes twice
+    let size = s.order.count, links = s.links.count
+    s.carry(from: old, def)
+    XCTAssertEqual(s.order.count, size)
+    XCTAssertEqual(s.links.count, links)
+    // a song that something else changed: the keys play Weft now and have no row, and nothing goes through a row for everything
+    var other = WiringTests.song
+    other.players[1] = player("keys", ["weft"], [])
+    other.everything = []
+    other.moves = []
+    var n = Wiring.fromSong(other, def)
+    let now = n.carry(from: old, def)
+    XCTAssertEqual(n.toSong(seats: seats), other, "nothing that waited makes the song another")
+    XCTAssertEqual(n.order.filter { n.things[$0]?.type == "weft" }.count, 1, "Weft is the song's now, and stands there once")
+    XCTAssertEqual(now[weft], id(n, "weft"))
+    // (the fiber from Weft to its row would make that row the keys': it is left out, and the row waits by itself)
+    XCTAssertEqual(row(n, now[phaser]), [now[flanger], now[phaser]].compactMap { $0 })
+    XCTAssertEqual(waiting(n), [])
+    // what the old song had and the new one has not did not wait: it is gone
+    for gone in ["prism", "model-delay", "eq"] { XCTAssertNil(id(n, gone), gone) }
+    XCTAssertNil(id(old, "chorus").flatMap { now[$0] })
+    XCTAssertEqual(name(n, now[chorus2]), "Chorus", "a name that went with the song is free again")
+    XCTAssertEqual(n.order.filter { n.things[$0]?.type == "chorus" }.count, 1)
+    XCTAssertTrue(try whole(n))
+    // a player with a row of its own plays Weft: the fiber to the row that waits is there, and waits
+    var third = WiringTests.song
+    third.players[3] = player("screen", ["weft"], ["filter"])
+    var m = Wiring.fromSong(third, def)
+    let then = m.carry(from: old, def)
+    XCTAssertEqual(m.toSong(seats: seats), third)
+    XCTAssertEqual(waiting(m), [[then[weft], then[phaser]].compactMap { $0 }])
+    XCTAssertTrue(try whole(m))
+    // effects of the song that stood in one row there stand where the song has them now: only what came is set in rows
+    var split = WiringTests.song
+    split.players[1] = player("keys", ["prism"], ["model-delay"])
+    split.players[3] = player("screen", ["larynx"], ["chorus"])
+    split.moves = []
+    var apart = Wiring.fromSong(split, def)
+    apart.carry(from: old, def)
+    XCTAssertEqual(apart.toSong(seats: seats), split)
+    XCTAssertTrue(try whole(apart))
+    // a word that is nothing now (its module is gone) comes as the thing it was
+    var bare = Wiring.fromSong(WiringTests.song, def)
+    let kept = bare.carry(from: old) { $0 == "phaser" ? Wiring.Def(kind: .sound, type: $0, name: "Nothing") : self.def($0) }
+    XCTAssertEqual(kept[phaser].flatMap { bare.things[$0]?.kind }, .effect)
+    XCTAssertEqual(name(bare, kept[phaser]), "Phaser")
+    XCTAssertEqual(row(bare, kept[phaser]), [kept[flanger], kept[phaser]].compactMap { $0 })
+    XCTAssertTrue(try whole(bare))
+  }
+
+  func testWhatTheSongNeverHadWaitsThoughAHandLinkedItSince() throws {
+    func id(_ s: Wiring, _ type: String) -> String? { s.order.first { s.things[$0]?.type == type } }
+    func waiting(_ s: Wiring) -> [[String]] { s.fibers().filter { $0.kind == .waits }.map { [$0.a, $0.b] } }
+    func row(_ s: Wiring, _ id: String?) -> [String]? { id.flatMap { s.row(of: $0) }?.effects }
+    func whole(_ s: Wiring) throws -> Bool { try JSONDecoder().decode(Wiring.self, from: JSONEncoder().encode(s)) == s }
+    let seats = WiringTests.seats
+    // Weft and a row of two came from the list and waited, Weft with a fiber to the row. Then a hand linked the screen
+    // to Weft: it plays Weft too, through that row. No song ever had that
+    var old = Wiring.fromSong(WiringTests.song, def)
+    let weft = old.add(def("weft")), phaser = old.add(def("phaser")), flanger = old.add(def("flanger"))
+    old.connect(weft, phaser)
+    XCTAssertTrue(old.insert(flanger, into: try XCTUnwrap(old.row(of: phaser)).id, at: 0))
+    XCTAssertNotNil(old.connect(try XCTUnwrap(id(old, "screen")), weft).yes)
+    XCTAssertEqual(old.toSong(seats: seats).players[3], player("screen", ["larynx", "weft"], ["flanger", "phaser"]))
+    // meanwhile something else changed the song: the right pad plays Knell alone. Laid again with nothing said of them,
+    // the three are what the other table said the song has, which this song has not: they are gone
+    var other = WiringTests.song
+    other.players[2] = player("pad-right", ["knell"], [])
+    var gone = Wiring.fromSong(other, def)
+    gone.carry(from: old, def)
+    XCTAssertEqual(gone.toSong(seats: seats), other)
+    for type in ["weft", "phaser", "flanger"] { XCTAssertNil(id(gone, type), type) }
+    // said to have waited (the song never had them), they wait again: the row as it stood, and the fiber between Weft
+    // and the row, which said something only while the screen played Weft
+    let said: Set<String> = [weft, phaser, flanger]
+    var n = Wiring.fromSong(other, def)
+    let here = n.carry(from: old, waited: said, def)
+    XCTAssertEqual(n.toSong(seats: seats), other, "the song is what it says")
+    for i in said { XCTAssertNotNil(here[i], (old.things[i]?.name ?? i) + " is not there") }
+    XCTAssertEqual(row(n, here[phaser]), [here[flanger], here[phaser]].compactMap { $0 })
+    XCTAssertEqual(waiting(n), [[here[weft], here[phaser]].compactMap { $0 }])
+    for i in said { XCTAssertFalse(n.sounding().contains(here[i] ?? ""), (old.things[i]?.name ?? i) + " waits") }
+    XCTAssertEqual(n.links.count, Wiring.fromSong(other, def).links.count + 1, "the fiber from the screen to Weft is the hand's, and is not there")
+    XCTAssertEqual(here.count, old.order.count - 1, "all but Tine, which went with the song")
+    XCTAssertNil(id(old, "tine").flatMap { here[$0] })
+    XCTAssertTrue(try whole(n))
+    // (nor is the hand's fiber there where it would say nothing: the screen has two sounds in this song)
+    var full = other
+    full.players[3] = player("screen", ["larynx", "chops"], [])
+    var f = Wiring.fromSong(full, def)
+    let there = f.carry(from: old, waited: said, def)
+    XCTAssertEqual(f.toSong(seats: seats), full)
+    XCTAssertEqual(waiting(f), [[there[weft], there[phaser]].compactMap { $0 }])
+    XCTAssertTrue(try whole(f))
+    // one of them that the song has now is the song's, once; the others wait, and no fiber makes them the song's
+    var played = other
+    played.players[3] = player("screen", ["larynx", "weft"], [])
+    var m = Wiring.fromSong(played, def)
+    let now = m.carry(from: old, waited: said, def)
+    XCTAssertEqual(m.toSong(seats: seats), played)
+    XCTAssertEqual(m.order.filter { m.things[$0]?.type == "weft" }.count, 1)
+    XCTAssertEqual(now[weft], id(m, "weft"))
+    XCTAssertTrue(m.sounding().contains(now[weft] ?? ""))
+    XCTAssertEqual(row(m, now[phaser]), [now[flanger], now[phaser]].compactMap { $0 })
+    XCTAssertEqual(waiting(m), [])
+    XCTAssertTrue(try whole(m))
+    // only a sound or an effect can have waited: an instrument that is said to have, and is not the song's, does not come
+    var few = other
+    few.players.removeLast()
+    var k = Wiring.fromSong(few, def)
+    k.carry(from: old, waited: [try XCTUnwrap(id(old, "screen")), Wiring.out, "nothing"], def)
+    XCTAssertEqual(k.toSong(seats: Array(seats.prefix(3))), few)
+    XCTAssertNil(id(k, "screen"))
+    XCTAssertEqual(k.order.filter { k.things[$0]?.kind == .out }.count, 1)
+    XCTAssertTrue(try whole(k))
+  }
 }

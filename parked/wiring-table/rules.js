@@ -468,8 +468,9 @@
     return connect(s, l.a, l.b).fiber;
   }
 
-  /// What Atelier's song would keep: the players by their instruments' order, and each row left to right. What waits on
-  /// the table (a sound nobody plays, a row that is nobody's) is not in a song.
+  /// What Atelier's song says of the table: the players by their instruments' order, and each row left to right. What
+  /// waits on the table (a sound nobody plays, a row that is nobody's) is not in it: the app's song keeps the table
+  /// itself beside what it says, and `carry` brings what waited onto a table laid again.
   function toSong(s, seats) {
     const d = read(s), type = id => s.things[id].type, players = [];
     const ctls = s.order.filter(i => s.things[i].kind === "ctl").sort((a, b) => seats.indexOf(type(a)) - seats.indexOf(type(b)));
@@ -531,6 +532,57 @@
     return s;
   }
 
+  /// What waited on another table comes onto this one, which was laid of a song: the sounds nobody played there and the
+  /// effects of rows that were nobody's, in their rows as they stood, and the fibers that held and said nothing of the
+  /// song, each between the two things it was pulled between. Nothing this table says of its song changes by it: a thing
+  /// whose word is here already is the one here, and a fiber that would make somebody play or have something more is left
+  /// out. What the other table's song had and this one has not did not wait, and stays away. `also`: sounds and effects
+  /// of the other table that count as having waited whatever it says of them now (a hand linked them, and no song ever
+  /// had that): they come too, and a fiber between two of them comes with them. `defOf`: what a type is (one that is
+  /// another kind of thing now comes as the thing it was). What comes back: the id here of each thing of the other table
+  /// that is here.
+  function carry(s, old, defOf, also) {
+    // (what the song says, with the players as they came: only whether a fiber changes it is asked)
+    const says = JSON.stringify(toSong(s, [])), was = read(old), said = new Set(also || []);
+    const waited = id => {
+      const t = old.things[id];
+      if (t.kind !== "snd" && t.kind !== "fx") return false;
+      if (said.has(id)) return true;
+      return t.kind === "snd" ? !was.plays.some(p => p.snd === id) : was.owner[rowOf(old, id).id] === undefined;
+    };
+    const here = {}, taken = new Set(), came = new Set();
+    const same = id => s.order.find(i => !taken.has(i) && s.things[i].type === old.things[id].type);
+    // (what the other song had first: of two things of one word the song's is the song's)
+    for (const waits of [false, true]) {
+      for (const id of old.order) {
+        if (waited(id) !== waits) continue;
+        let mine = same(id);
+        if (!mine && waits) {
+          const t = old.things[id], d = defOf(t.type);
+          mine = add(s, d && d.kind === t.kind ? d : { kind: t.kind, type: t.type, name: t.name, gives: t.gives, family: t.family });
+          came.add(mine);
+        }
+        if (mine) {
+          here[id] = mine;
+          taken.add(mine);
+        }
+      }
+    }
+    for (const r of old.rows) {
+      const mine = r.fx.map(f => here[f]).filter(f => came.has(f));
+      for (let k = 1; k < mine.length; k++) insert(s, mine[k], rowOf(s, mine[0]).id, k);
+    }
+    for (const l of old.links) {
+      const a = here[l.a], b = here[l.b];
+      // (a fiber that said something of the other song is this song's to lay, unless neither of its ends is the song's)
+      if (l.kind !== "joins" || !a || !b || (was.why[l.id] && !(came.has(a) && came.has(b)))) continue;
+      if (s.links.some(z => z.kind === "joins" && ((z.a === a && z.b === b) || (z.a === b && z.b === a)))) continue;
+      s.links.push({ id: "link" + s.n++, a, b, kind: "joins" });
+      if (JSON.stringify(toSong(s, [])) !== says) s.links.pop();
+    }
+    return here;
+  }
+
   /// The table in plain sentences: what VoiceOver would read, and what a list would show.
   function inWords(s) {
     const d = read(s), name = id => s.things[id].name, lines = [], lit = sounding(s);
@@ -555,6 +607,6 @@
     return lines;
   }
 
-  WT.rules = { MAX_ROW, MAX_SOUNDS, create, add, remove, read, verdict, connect, cut, insert, takeOut, fibers, sounding, flow, rowOn, rowOf, outRow, soundsOf, playersOf, other, alter, toSong, fromSong, inWords };
+  WT.rules = { MAX_ROW, MAX_SOUNDS, create, add, remove, read, verdict, connect, cut, insert, takeOut, fibers, sounding, flow, rowOn, rowOf, outRow, soundsOf, playersOf, other, alter, toSong, fromSong, carry, inWords };
   if (typeof module !== "undefined") module.exports = WT;
 })(typeof window !== "undefined" ? window : globalThis);
