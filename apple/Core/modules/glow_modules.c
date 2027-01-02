@@ -20,6 +20,7 @@ extern const agm_module agm_atelier_eff_simple_delay;
 extern const agm_module agm_atelier_eff_simple_dist;
 extern const agm_module agm_atelier_eff_utility_gain;
 extern const agm_module agm_atelier_syn_bellows;
+extern const agm_module agm_atelier_syn_chordglide;
 #ifdef DEBUG
 extern const agm_module agm_atelier_syn_example;
 #endif
@@ -48,6 +49,7 @@ static const agm_module *const ALL[] = {
   &agm_atelier_eff_simple_dist,
   &agm_atelier_eff_utility_gain,
   &agm_atelier_syn_bellows,
+  &agm_atelier_syn_chordglide,
 #ifdef DEBUG
   &agm_atelier_syn_example,
 #endif
