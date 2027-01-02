@@ -140,8 +140,9 @@ final class SoundPictures: ObservableObject {
     }
   }
 
-  /// What each touch does to a sound with its knobs where they are. `done` on the main thread.
-  func answers(_ key: SoundKey, mine: GlowPackSound?, knobs: [Double], hands: [Hand], done: @escaping ([Hand: Answer]) -> Void) {
+  /// What each touch does to a sound with its knobs where they are (`shape`: what was turned on it, GS_SHAPE in their order).
+  /// `done` on the main thread.
+  func answers(_ key: SoundKey, mine: GlowPackSound?, knobs: [Double], shape: [Float] = [], hands: [Hand], done: @escaping ([Hand: Answer]) -> Void) {
     queue.async { [weak self] in
       var out: [Hand: Answer] = [:]
       if let self = self {
@@ -150,7 +151,7 @@ final class SoundPictures: ObservableObject {
           let n = SoundPictures.number(key, slot)
           var got: [Hand: Answer] = [:]
           for h in hands {
-            guard let a = SoundPictures.measure(engine, n, h.without, k), let b = SoundPictures.measure(engine, n, h.hand, k) else { continue }
+            guard let a = SoundPictures.measure(engine, n, h.without, k, shape: shape), let b = SoundPictures.measure(engine, n, h.hand, k, shape: shape) else { continue }
             got[h] = self.answer(h, a, b)
           }
           return got
@@ -247,9 +248,9 @@ final class SoundPictures: ObservableObject {
     return slot
   }
 
-  private static func measure(_ engine: GlowEngine, _ sound: Int, _ hand: glow_hand, _ knobs: [Float], through effect: Effect? = nil) -> [Float]? {
+  private static func measure(_ engine: GlowEngine, _ sound: Int, _ hand: glow_hand, _ knobs: [Float], shape: [Float] = [], through effect: Effect? = nil) -> [Float]? {
     let fx = effect.map { glow_touch_fx(kind: Int32($0.kind), x: Float($0.x), y: Float($0.y), z: Float($0.z)) }
-    return engine.picture(of: sound, knobs: knobs, hand: hand, through: fx)
+    return engine.picture(of: sound, knobs: knobs, shape: shape, hand: hand, through: fx)
   }
 
   /// Two measurements of one sound held against each other as they are (an effect may change all that sounds have in

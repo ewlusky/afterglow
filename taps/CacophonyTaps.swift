@@ -5,9 +5,11 @@
 //   pads              testPads, testNoFingerLeavesANote, testFirstLoop
 //   chords, arp       testChordsPage, testChordsCanBeHit; testArpPage
 //   effects, beat     testEffectsPage; testBeat
+//   a loop's length   testALoopOfSoManyBars
 //   loops and mixer   testMixer, testMuteAndClear, testUndoAndRedo,
 //                     testALoopIsClearedWhileItGoes
-//   sounds            testLovedSounds, testClosingSoundsKeepsTheChoice, testFindingASoundByAWord, testRecentHasEverySoundOneStayedWith
+//   sounds            testASynthsKnobs, testEverySoundsKnobs, testLovedSounds, testClosingSoundsKeepsTheChoice, testFindingASoundByAWord, testRecentHasEverySoundOneStayedWith
+//   packs             testPacks
 //   touch             testTouchPage
 //   the song          testSongPage; its songs testTwoSongsKeepTheirLoops, testNamingCopyingAndDeletingASong
 //   a recording       testRecordingTheSoundHasACountInAndNoClick, testARecordingThatWasCutOffIsKept
@@ -75,6 +77,35 @@ final class CacophonyTaps: Taps {
     try tap("Loop it now")
     XCTAssertTrue(state(kit, within: 25, goes))
     picture("loop")
+  }
+
+  /// A length chosen first: the take closes by itself. A longer one chosen while it is recorded counts too, a bar of drums goes
+  /// under eight bars of something else, and Auto is as it was.
+  func testALoopOfSoManyBars() throws {
+    try open()
+    XCTAssertTrue(try see("Loop length, as long as you play").chosen, "Auto is not what a new song has")
+    try tap("Loop length, 4 bars")
+    try front(0)
+    try tap("Record")
+    try see("Recording, 4 bars left", within: 20)
+    picture("four bars")
+    try tap("Loop length, 8 bars")
+    try see("8 bars long", within: 5)
+    try play(3)
+    XCTAssertTrue(state(0, within: 40) { $0.hasSuffix(" of 8") }, "it did not close on its eighth bar: \(states)")
+    picture("eight bars")
+    try tap("Loop length, 1 bar")
+    try front(kit)
+    try tap("Record")
+    try play(1)
+    XCTAssertTrue(state(kit, within: 15) { $0 == "1 bar" }, "no loop of one bar beside eight: \(states)")
+    XCTAssertTrue(states[0].hasSuffix(" of 8"), "the first loop is another: \(states)")
+    try tap("Loop length, as long as you play")
+    try front(1)
+    try tap("Record")
+    try see("Recording, bar 2", within: 20)
+    try tap("Loop it now")
+    XCTAssertTrue(state(1, within: 35, goes), "Auto does not close with Loop it: \(states)")
   }
 
   /// B2 of the first round: a long finger on Record took the loop off for good.
@@ -404,7 +435,17 @@ final class CacophonyTaps: Taps {
     XCTAssertTrue(until(5) { look().contains { $0.label == "Stop" } }, "the app's finger does not play")
     wait(2)
     picture("shows")
-    XCTAssertTrue(until(40) { sees("Show me") }, "the app's finger never ends")
+    // (what comes next is the sound's own phrase: heard once, then the light waits for the person)
+    XCTAssertTrue(until(40) { sees("Learn") }, "the app's finger never ends")
+    try tap("Learn")
+    XCTAssertTrue(sees("Its own phrase", within: 5), "no phrase to learn")
+    wait(2)
+    picture("learn-listens")
+    XCTAssertTrue(sees("Your turn", within: 40), "the phrase never ends")
+    wait(0.5)
+    picture("learn-turn")
+    try tap("Stop")
+    try see("Show me")
     try tap("The next sound")
     XCTAssertTrue(until(5) { tabs[0].label != was })
     try tap("The sound before")
@@ -596,20 +637,29 @@ final class CacophonyTaps: Taps {
     try front(0)
     try tap("Touch")
     try see("Back to the pads")
-    let rows = look().filter { $0.type == .button && $0.frame.height > 60 && $0.frame.height < 76 && $0.frame.width > 300 }
+    let rows = look().filter { $0.type == .button && $0.frame.height > 60 && $0.frame.height < 78 && $0.frame.width > 300 }
     note("what the hands do: \(rows.map { $0.label })")
     XCTAssertEqual(rows.count, 5)
     for r in rows {
-      spot(r.middle).tap()
+      place(r, 0.5, 0.2).tap()                         // (under its name is how much of it)
       XCTAssertTrue(until(5) { look().contains { $0.type == .button && $0.chosen && abs($0.frame.minY - r.frame.minY) < 2 } }, "\(r.label) is not chosen")
       wait(1)
     }
-    let knobs = look().filter { $0.value.hasSuffix(" percent") }.map { $0.label }
+    // (the sound's own three, and how much each of the touches does)
+    let faders = look().filter { $0.value.hasSuffix(" percent") }, much = faders.filter { $0.label.hasPrefix("How much ") }
+    let knobs = faders.filter { !$0.label.hasPrefix("How much ") }.map { $0.label }
     XCTAssertEqual(knobs.count, 3, "\(knobs)")
+    XCTAssertEqual(much.count, 5, "\(faders.map { $0.label })")
     for (i, k) in knobs.enumerated() { try slide(k, to: [0.2, 0.7, 0.9][i]) }
+    for a in much {
+      let more = a.value != "90 percent" && a.value != "100 percent"
+      try slide(a.label, to: more ? 0.9 : 0.2)
+      XCTAssertTrue(sees(more ? "does more now" : "does less now", within: 5), a.label)
+    }
     picture("turned")
     spot(try reach("Back to how it was made").middle).tap()
-    XCTAssertTrue(until(5) { look().filter { $0.value == "50 percent" }.count == 3 })
+    XCTAssertTrue(until(5) { look().filter { l in knobs.contains(l.label) && l.value == "50 percent" }.count == 3 })
+    for a in much { XCTAssertTrue(says(a.label, a.value), "\(a.label) was \(a.value) and is \(fader(a.label)?.value ?? "gone")") }
     try tap("Back to the pads")
     try see("Keep that")
     try front(kit)
@@ -644,6 +694,44 @@ final class CacophonyTaps: Taps {
     picture("mine")
     try tap("Close")
     try see("Keep that")
+  }
+
+  /// Two packs and a file of covers, added as one adds them (App/Shots.swift makes them): on the shelf, looked into, played, turned
+  /// off and on, and taken away for good.
+  func testPacks() throws {
+    app.launchEnvironment = [variable: "packs"]
+    app.launch()
+    try see("First Light", within: 120)
+    try see("Low Tide")
+    XCTAssertFalse(sees("Covers"), "the file of covers is shown as if it were a pack")
+    XCTAssertTrue(until(10) { look().contains { $0.label.contains("First Light") && $0.label.contains("2 sounds") } }, "it is not on: \(look().map { $0.label }.filter { $0.contains("Light") })")
+    XCTAssertTrue(sees("Bells and plucks for a quiet morning"))
+    picture("packs")
+    try tap("First Light")
+    try see("Turn off")
+    picture("pack")
+    try tap("Glass Bell")
+    XCTAssertTrue(until(20) { look().contains { $0.chosen && $0.label.hasPrefix("Glass Bell,") } }, "the sound is not on the instrument")
+    try see("From First Light")
+    try tap("Turn off")
+    try see("Turn on")
+    try tap("All packs")
+    try see("Off, one sound plays")
+    try tap("First Light")
+    try tap("Turn on")
+    try see("Turn off", within: 20)
+    // (it lies at the end of the page, under the strip that plays the sound)
+    let size = app.frame.size
+    spot(CGPoint(x: size.width * 0.6, y: size.height * 0.62)).press(forDuration: 0.05, thenDragTo: spot(CGPoint(x: size.width * 0.6, y: size.height * 0.28)))
+    wait(1)
+    picture("pack-end")
+    try tap("Remove First Light.zip")
+    try see("Remove this pack?")
+    try tap("Remove")
+    XCTAssertTrue(until(10) { !sees("First Light") }, "it is still there")
+    try see("Low Tide")
+    try tap("Close")
+    XCTAssertFalse(tabs[0].label.contains("Glass Bell"), "its sound plays on")
   }
 
   /// Apple's own page for Bluetooth comes and goes. (A simulator has no Bluetooth: iOS may say so.)
@@ -753,6 +841,7 @@ final class CacophonyTaps: Taps {
     try slide(tabs[1].label + ", how loud", to: 0.3, upright: true)
     try tap("Mute " + tabs[2].label)
     try tap("Pads")
+    try tap("Loop length, 8 bars")
   }
 
   /// All that the app says of the song that is open, page by page, with its loops stopped.
@@ -830,7 +919,7 @@ final class CacophonyTaps: Taps {
     try fill()
     let was = try reading()
     for line in was { note(line) }
-    for what in ["Key F♯ dorian, speed 103", "Chords as = the seven of the key", ", changed", "Inversion = 1st", "Show the strings", "beat: The beat: Funk", ", Left on", "loop 2 = Plays", "= Muted"] {
+    for what in ["Key F♯ dorian, speed 103", "Chords as = the seven of the key", ", changed", "Inversion = 1st", "Loop length, 8 bars, chosen", "Show the strings", "beat: The beat: Funk", ", Left on", "loop 2 = Plays", "= Muted"] {
       XCTAssertTrue(was.contains { $0.contains(what) }, "“\(what)” is nowhere: the test sets it, or does not read it")
     }
     wait(3)
@@ -938,6 +1027,83 @@ final class CacophonyTaps: Taps {
     note("was \(was), is \(now)")
     XCTAssertNotEqual(now, was, "closing put the old sound back")
     XCTAssertTrue(sees(now + ". All sounds"))
+  }
+
+  /// A synth's sound from their own list, and its knobs: turned, kept when the page is closed, and put back.
+  func testASynthsKnobs() throws {
+    try open()
+    try front(0)
+    try tap(". All sounds")
+    try tap("Synths")
+    wait(2)
+    picture("synths")
+    let all = tiles
+    note("the synths' sounds on view: \(all)")
+    XCTAssertFalse(all.isEmpty, "no synth's sound")
+    guard !all.isEmpty else { return }
+    try tap(all[all.count / 2])
+    wait(1.5)
+    try tap("Close")
+    try see("Keep that")
+    try tap("Touch")
+    try see("Back to the pads")
+    spot(try reach("All ").middle).tap()
+    try see("Close the knobs")
+    wait(1)
+    picture("knobs")
+    XCTAssertFalse(try see("Back to how it was made").enabled, "nothing was turned yet")
+    let knobs = look().filter { $0.frame.width > 90 && $0.frame.height > 100 && $0.frame.height < 150 && !$0.value.isEmpty }
+    note("knobs: \(knobs.map { $0.label + " " + $0.value })")
+    let one = try XCTUnwrap(knobs.first)
+    spot(one.middle).press(forDuration: 0.05, thenDragTo: spot(CGPoint(x: one.middle.x, y: one.middle.y + 70)))
+    wait(0.6)                                          // (two quick touches would put it back)
+    spot(one.middle).press(forDuration: 0.05, thenDragTo: spot(CGPoint(x: one.middle.x, y: one.middle.y - 35)))
+    let now = try XCTUnwrap(look().first { $0.label == one.label && !$0.value.isEmpty }).value
+    note("\(one.label): \(one.value), then \(now)")
+    XCTAssertNotEqual(now, one.value, "the knob did not turn")
+    picture("knobs-turned")
+    try tap("Close the knobs")
+    spot(try reach("All ").middle).tap()
+    try see("Close the knobs")
+    XCTAssertEqual(look().first { $0.label == one.label && !$0.value.isEmpty }?.value, now, "it was not kept")
+    try tap("Back to how it was made")
+    XCTAssertTrue(until(5) { look().first { $0.label == one.label && !$0.value.isEmpty }?.value == one.value })
+    try tap("Close the knobs")
+    try tap("Back to the pads")
+    try see("Keep that")
+  }
+
+  /// Every built-in sound has knobs too: one is turned, kept, and put back; and the chosen touch has its own on the page before.
+  func testEverySoundsKnobs() throws {
+    try open()
+    try front(0)
+    try tap("Touch")
+    try see("Back to the pads")
+    XCTAssertTrue(look().contains { $0.label.hasPrefix("How much ") }, "the touch has no knob of its own")
+    spot(try reach("All ").middle).tap()
+    try see("Close the knobs")
+    wait(1)
+    picture("every-knob")
+    for page in ["Shape", "Space", "Hand", "Sound"] {
+      try tap(page)
+      wait(0.5)
+      note("\(page): \(look().filter { $0.frame.width > 90 && $0.frame.height > 100 && $0.frame.height < 150 && !$0.value.isEmpty }.map { $0.label + " " + $0.value })")
+    }
+    let one = try XCTUnwrap(look().first { $0.label == "Brightness" && !$0.value.isEmpty })
+    spot(one.middle).press(forDuration: 0.05, thenDragTo: spot(CGPoint(x: one.middle.x, y: one.middle.y + 60)))
+    let now = try XCTUnwrap(look().first { $0.label == "Brightness" && !$0.value.isEmpty }).value
+    note("Brightness: \(one.value), then \(now)")
+    XCTAssertNotEqual(now, one.value, "the knob did not turn")
+    picture("every-knob-turned")
+    try tap("Close the knobs")
+    spot(try reach("All ").middle).tap()
+    try see("Close the knobs")
+    XCTAssertEqual(look().first { $0.label == "Brightness" && !$0.value.isEmpty }?.value, now, "it was not kept")
+    try tap("Back to how it was made")
+    XCTAssertTrue(until(5) { look().first { $0.label == "Brightness" && !$0.value.isEmpty }?.value == one.value })
+    try tap("Close the knobs")
+    try tap("Back to the pads")
+    try see("Keep that")
   }
 
   func testFindingASoundByAWord() throws {

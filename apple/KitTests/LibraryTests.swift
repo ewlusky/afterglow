@@ -262,6 +262,112 @@ final class LibraryTests: XCTestCase {
     XCTAssertTrue(try sound(library, "First Pack", "Grain").isTropic, "what is not only samples is a sound for TROPIC")
   }
 
+  /// A pack of one's own is shown by what it says of itself and read when it is turned on, with the recordings it needs.
+  func testPacksOfOnesOwnAreReadWhenTheyAreTurnedOn() throws {
+    let library = try self.library(["Test Pack.zip"])
+    library.wanted = []
+    let deep = library.folder.appendingPathComponent("My packs"), from = try madeUp()
+    try FileManager.default.createDirectory(at: deep, withIntermediateDirectories: true)
+    for name in ["Own Pack.zip", "Own Samples.zip"] { try FileManager.default.copyItem(at: from.appendingPathComponent(name), to: deep.appendingPathComponent(name)) }
+    library.reload()
+    XCTAssertEqual(library.cards.map { $0.pack.id }, ["mine", "shared"], "a folder in the folder is looked into")
+    XCTAssertEqual(library.cards.map { $0.isOpen }, [false, false])
+    XCTAssertEqual(library.cards[0].pack.sounds.map { $0.name }, ["Far Away", "Wave", "Gone"])
+    XCTAssertEqual(library.packs.map { $0.name }, ["Test Pack"], "a plain zip is always read")
+    XCTAssertTrue(library.unread.isEmpty)
+    let far = GlowPackFile.shelf + "mine/Far"
+    XCTAssertNil(library.sound(far))
+
+    // its picture, and one of its sounds, while it is off
+    let seen = expectation(description: "the picture"), lent = expectation(description: "a sound of it"), none = expectation(description: "no such pack")
+    library.cover("mine") { data in
+      XCTAssertEqual(data.map { String(decoding: $0, as: UTF8.self) }, "a picture")
+      seen.fulfill()
+    }
+    library.lend("mine") { why in
+      XCTAssertNil(why)
+      lent.fulfill()
+    }
+    library.lend("nobody's") { why in
+      XCTAssertNotNil(why)
+      none.fulfill()
+    }
+    wait(for: [seen, lent, none], timeout: 30)
+    XCTAssertGreaterThan(try GlowLibrary.prepare(try XCTUnwrap(library.sound(far))).bytes, 80_000, "with the recordings of the pack it needs")
+    XCTAssertEqual(library.packs.count, 1, "it is not turned on by that")
+    library.reload()
+    XCTAssertNotNil(library.sound(far), "and stays, as long as its file does")
+
+    library.wanted = ["mine"]
+    library.reload()
+    XCTAssertEqual(library.cards.map { $0.isOpen }, [true, true], "what it needs is read with it")
+    let pack = try XCTUnwrap(library.packs.first { $0.name == "My Own" })
+    XCTAssertEqual(library.packs.count, 2, "recordings are no pack to look at")
+    XCTAssertEqual(pack.sounds.map { $0.id }, [far, GlowPackFile.shelf + "mine/Wave"], "in the pack's own order, whatever its file is called")
+    XCTAssertEqual(pack.sounds[0].name, "Far Away")
+    XCTAssertEqual(pack.skipped.map { $0.name }, ["Gone"])
+    XCTAssertGreaterThan(try GlowLibrary.prepare(pack.sounds[0]).bytes, 80_000)
+
+    library.wanted = []
+    library.reload()
+    XCTAssertEqual(library.packs.map { $0.name }, ["Test Pack"])
+    XCTAssertTrue(FileManager.default.fileExists(atPath: deep.appendingPathComponent("Own Pack.zip").path), "turned off is not taken away")
+    try library.remove(file: "Own Pack.zip")
+    XCTAssertFalse(FileManager.default.fileExists(atPath: deep.appendingPathComponent("Own Pack.zip").path))
+    XCTAssertEqual(library.cards.map { $0.pack.id }, ["shared"])
+
+    // added from anywhere: turned on
+    let added = expectation(description: "it is in")
+    library.add([from.appendingPathComponent("Own Pack.zip")]) { said in
+      XCTAssertEqual(said, [])
+      added.fulfill()
+    }
+    wait(for: [added], timeout: 30)
+    XCTAssertEqual(library.wanted, ["mine"])
+    XCTAssertNotNil(library.packs.first { $0.name == "My Own" })
+
+    // a file of covers that comes later gives the pack another picture, and is no pack itself
+    let before = try XCTUnwrap(library.cards.first { $0.pack.id == "mine" }?.picture)
+    XCTAssertNil(library.cards.first { $0.pack.id == "shared" }?.picture)
+    let covered = expectation(description: "the covers are in"), newer = expectation(description: "the newer picture")
+    var steps: [String] = []
+    library.add(["Own Covers.zip", "Own Pack.zip"].map { from.appendingPathComponent($0) }, each: { n, file in steps.append("\(n) \(file)") }) { said in
+      XCTAssertEqual(said, [])
+      covered.fulfill()
+    }
+    wait(for: [covered], timeout: 30)
+    XCTAssertEqual(steps, ["0 Own Covers.zip", "1 Own Pack.zip"])
+    XCTAssertEqual(library.cards.map { $0.pack.id }, ["mine", "shared"])
+    XCTAssertEqual(library.wanted, ["mine"])
+    XCTAssertNotEqual(library.cards.first { $0.pack.id == "mine" }?.picture, before)
+    XCTAssertEqual(library.cards.first { $0.pack.id == "mine" }?.colours, [0x0A0B0C, 0xF0E0D0])
+    XCTAssertEqual(library.cards.first { $0.pack.id == "shared" }?.colours, [0x112233, 0xAABBCC])
+    library.cover("mine") { data in
+      XCTAssertEqual(data.map { String(decoding: $0, as: UTF8.self) }, "a newer picture")
+      newer.fulfill()
+    }
+    wait(for: [newer], timeout: 30)
+    // the same pack once more under another name: the one that is here stays, though the other's name comes first
+    let twin = library.folder.deletingLastPathComponent().appendingPathComponent(UUID().uuidString), again = expectation(description: "said")
+    try FileManager.default.createDirectory(at: twin, withIntermediateDirectories: true)
+    addTeardownBlock { try? FileManager.default.removeItem(at: twin) }
+    try FileManager.default.copyItem(at: from.appendingPathComponent("Own Pack.zip"), to: twin.appendingPathComponent("A Copy.zip"))
+    library.add([twin.appendingPathComponent("A Copy.zip")]) { said in
+      XCTAssertEqual(said.count, 1)
+      again.fulfill()
+    }
+    wait(for: [again], timeout: 30)
+    XCTAssertEqual(library.cards.first { $0.pack.id == "mine" }?.file, "Own Pack.zip")
+    XCTAssertTrue(library.unread.isEmpty, "the copy did not stay")
+    try library.remove(file: "Own Covers.zip")
+    library.reload()
+    XCTAssertEqual(library.cards.first { $0.pack.id == "mine" }?.picture, before, "without it the pack's own again")
+
+    library.wanted = nil
+    library.reload()
+    XCTAssertEqual(library.cards.map { $0.isOpen }, [true, true], "an app that has no page for it reads every one")
+  }
+
   /// A module that is built in (modules/; a debug build has the example): its files read, each of its sounds in a slot and played.
   func testAModulesSoundsPlayInTheSlots() throws {
     let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("modules")

@@ -27,7 +27,7 @@ For the iPad `-turned` is landscape. They come out of the job's log as JPEG in b
 - A Swift for Linux: the layers of the Docker image `swift:noble`, unpacked to a folder (Swift 6.4.4 worked). Put it on the PATH for `swiftc` only, and keep the system's clang for C:
   `PATH=/tmp/swift/usr/bin:$PATH CC=/usr/bin/clang sh apple/KitTests/linux.sh`. With Swift's own clang, `engine.wasm` gets another hash than CI's.
 - `linux.sh` runs real tests of everything that imports nothing of Apple's. So keep logic out of files that import SwiftUI, UIKit, AVFoundation or CoreMIDI.
-- The screens can be type-checked against stand-ins for Apple's modules: Tokamak (Apache 2) for SwiftUI, a page of signatures for the rest ([parked/synth-helpers](../parked/README.md) has the synth's).
+- The screens can be type-checked against stand-ins for Apple's modules: Tokamak (Apache 2) for SwiftUI, a page of signatures for the rest ([parked/synth-helpers](../parked/README.md) has the synth's, `parked/wiring-table/stub` the wiring page's, with a script that names the long expressions).
   About 6,000 lines checked that way compiled on a Mac at the first try. The Mac still decides.
 - Xcode 26 gives up on long expressions that Xcode 27 takes. `swiftc -Xfrontend -warn-long-expression-type-checking=300` finds them; give their parts explicit types.
 - XcodeGen builds on Linux too (set USER and LOGNAME).

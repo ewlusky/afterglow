@@ -151,8 +151,10 @@ targets:
     platform: iOS
     sources:
       - path: KitTests
-        # (linux.sh runs what it can where there is no Mac; DeskTests and ArrangeTests are ATELIER's, and these tests live in AFTERGLOW)
-        excludes: ["*.sh", DeskTests.swift, ArrangeTests.swift]
+        # (linux.sh runs what it can where there is no Mac; DeskTests, ArrangeTests and the wiring table's tests (WiringTests, WiringSongTests,
+        # WiringMovesTests) are ATELIER's, and these tests live in AFTERGLOW. The wiring table's are left out by their name, so that one
+        # more of them does not change this file, and with it run the synth's builds.)
+        excludes: ["*.sh", DeskTests.swift, ArrangeTests.swift, "Wiring*Tests.swift"]
       - path: Core/test/golden
         buildPhase: resources
       # the pack reader's own C test, run in the simulator (KitTests/LibraryTests.swift), over made-up packs that are
@@ -183,6 +185,11 @@ targets:
     sources:
       - path: App
       - path: Look            # (colours, type, sound pictures, loop rings, lit pads: the same for both apps)
+    postCompileScripts: &modules
+      # (into the app beside its other resources: Kit/GlowLibrary.swift `instruments`)
+      - name: What the modules say of themselves, and their pictures
+        script: python3 "$SRCROOT/tools/modules.py" --into "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/modules" "$CONFIGURATION"
+        basedOnDependencyAnalysis: false
     info:
       path: App/Info.plist
       properties:
@@ -205,11 +212,7 @@ targets:
       - path: Arrange         # (the letters and the arrangement on the loops' page)
       - path: Look            # (the same look as AFTERGLOW's, with its type)
       - path: App/PrivacyInfo.xcprivacy       # (one manifest: both apps are the same Kit and Core)
-    postCompileScripts:
-      # (into the app beside its other resources: Kit/GlowLibrary.swift `instruments`)
-      - name: What the modules say of themselves, and their pictures
-        script: python3 "$SRCROOT/tools/modules.py" --into "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/modules" "$CONFIGURATION"
-        basedOnDependencyAnalysis: false
+    postCompileScripts: *modules
     info:
       path: Made/Atelier-Info.plist
       properties:

@@ -740,6 +740,16 @@ if (real) {
       + 'module\tm\tmodulator\tSteps\nset\tLevel\t1\nnode\t0\t0\t0\nnode\t1\t1\t0\n']]);
   zips['Tropic Samples.zip'] = zipOf([['glowsets.txt', `${far} Sounds/A/A.sfz\n`], ['Sounds/A/A.wav', wavOf(tone(44100, 1, 44100, 100, 0, 5), 'i16')],
     ['Sounds/A/A.sfz', '<region> sample=A.wav lokey=0 hikey=127 pitch_keycenter=69 loop_mode=loop_continuous loop_start=0 loop_end=44099\n']]);
+  // packs of one's own (tools/openpacks/README.md): what each is stands first in it, and the recordings are in one that it names.
+  // (The native reader lists them by that; to a page they are zips like any other)
+  const own = (o) => ['glowpack.json', JSON.stringify({ glowpack: 1, version: 1, line: '', colours: ['#112233', '#AABBCC'], needs: [], sounds: [], ...o })];
+  const entry = (id, name, category) => ({ id: `mine/${id}`, name, category, engine: 'Equator2', tags: ['warm'], memory_mb: 1, load: 0.1 });
+  zips['Own Pack.zip'] = zipOf([own({ id: 'mine', name: 'My Own', kind: 'sounds', cover: 'cover.jpg', needs: ['shared'], sounds: [entry('Far', 'Far Away', 'Keys'), entry('Wave', 'Wave', 'Bass'), entry('Gone', 'Gone', 'Pads')] }),
+    ['cover.jpg', 'a picture'], ['mine/mine.manifest', '<SoundPack name="mine">\n<Preset name="Wave" engine="Equator2" path="Presets/001.equatorpreset"/>\n<Preset name="Far" engine="Equator2" path="Presets/002.equatorpreset"/>\n</SoundPack>'],
+    ['mine/Presets/001.equatorpreset', madeUp('wave/sine.equatorpreset')], ['mine/Presets/002.equatorpreset', madeUp('sampler/key 66.equatorpreset')], ['glowneeds.txt', `${far} shared\n`]]);
+  zips['Own Covers.zip'] = zipOf([own({ id: 'covers', name: 'Covers', kind: 'covers', version: 7, covers: { mine: { cover: 'mine.jpg', colours: ['#0A0B0C', '#F0E0D0'] }, later: { cover: 'later.jpg' } } }), ['mine.jpg', 'a newer picture']]);
+  zips['Own Samples.zip'] = zipOf([own({ id: 'shared', name: 'Shared', kind: 'samples' }), ['glowsets.txt', `${far} Sounds/A/A.sfz\n`], ['Sounds/A/A.wav', wavOf(tone(44100, 1, 44100, 100, 0, 5), 'i16')],
+    ['Sounds/A/A.sfz', '<region> sample=A.wav lokey=0 hikey=127 pitch_keycenter=69 loop_mode=loop_continuous loop_start=0 loop_end=44099\n']]);
   const whole = zips['Test Pack.zip'];
   zips['Not A Zip.zip'] = Buffer.from('this is not a zip file at all, only some text that is long enough');
   zips['Cut Short.zip'] = whole.subarray(0, whole.length >> 1);

@@ -59,6 +59,20 @@ extension StageDesk {
           q.finger(.down, 3, x: 1000, y: 1000, z: 0.5)
           q.turn = 1
         }
+      case "wires":
+        // (the wiring table: an effect is put on it from the list, and a fiber pulled to it from the keys' corner)
+        after(3.6) { self.page = .wires }
+        after(4.6) {
+          let life = self.wires, side = Tabletop.Point(x: WiringList.width, y: 0)
+          guard let row = life.list.rows.first(where: { $0.isEffect }) else { return }
+          life.down(1, at: row.frame.mid, time: 0)
+          life.up(1, at: row.frame.mid, time: 0.05)
+          guard let shapes = life.plan?.shapes, let keys = shapes.first(where: { $0.name == Seats.name(1) }), let effect = shapes.first(where: { $0.name == row.name }) else { return }
+          let from = keys.frame.corners[2] + side, to = effect.frame.mid + side
+          life.down(1, at: from, time: 1)
+          for k in 1...10 { life.moved(1, at: from + (to - from) * (Double(k) / 10), time: 1 + 0.03 * Double(k)) }
+          life.up(1, at: to, time: 1.3)
+        }
       case "effects":
         after(3.6) {
           self.page = .effects

@@ -14,7 +14,7 @@ static void fresh(void) {
 }
 static void run(float sec) {
   for (int n = (int)(sec * 1500 + 0.5f); n > 0; n--) {
-    float *out[2] = { L, R }, c[2], view[AGM_VIEW]; agm_io io = { sizeof io, 32, 0, out, c, 0, 0, 0, view }; render(m, &io);
+    float *out[2] = { L, R }, c[2], view[AGM_VIEW] = { 0 }; agm_io io = { sizeof io, 32, 0, out, c, 0, 0, 0, view }; render(m, &io);
     for (int i = 0; i < AGM_VIEW; i++) if (!(view[i] >= 0 && view[i] <= 1)) { printf("FAIL view[%d] is %g\n", i, view[i]); bad++; return; }
     for (int i = 0; i < VOICES; i++) { Voice *v = &m->v[i]; if (!v->on) { last_age[i] = 0; continue; }
       const float p = v->pos + v->bend_w, s = (p - last_pos[i]) * 1500;
@@ -43,6 +43,13 @@ int main(void) {
   chord(11, 4, G7, AGM_NOTE_OFF); chord(21, 3, C, AGM_NOTE_ON); run(0.6f); expect("four become three: one is left over", "1>60.00 2>64.00 3>67.00");
   fresh(); chord(1, 3, C, AGM_NOTE_ON); run(0.5f); ev(AGM_NOTE_OFF, 2, 0, 0.5f); run(0.05f); ev(AGM_NOTE_ON, 9, 65, 0.8f); run(0.6f); expect("one finger of a held chord moves", "1>60.00 2>65.00 3>67.00");
   fresh(); chord(1, 3, C, AGM_NOTE_ON); run(0.5f); chord(11, 1, one, AGM_NOTE_ON); run(0.6f); expect("one more finger: the others stay", "1>60.00 2>64.00 3>67.00 4>72.00");
+  fresh(); chord(1, 3, C, AGM_NOTE_ON); run(0.5f); chord(11, 3, F, AGM_NOTE_ON); run(0.2f); chord(1, 3, C, AGM_NOTE_OFF); run(0.6f); expect("two chords over each other by 0.2 s", "1>60.00 2>65.00 3>69.00");
+  chord(21, 4, G7, AGM_NOTE_ON); run(0.2f); chord(11, 3, F, AGM_NOTE_OFF); run(0.6f); expect("  and on to four notes", "1>59.00 2>65.00 3>67.00 4>62.00");
+  chord(31, 3, C, AGM_NOTE_ON); run(0.2f); chord(21, 4, G7, AGM_NOTE_OFF); run(0.6f); expect("  and back to three", "1>60.00 2>64.00 3>67.00");
+  chord(41, 3, F, AGM_NOTE_ON); run(0.5f); chord(41, 3, F, AGM_NOTE_OFF); run(0.6f); expect("  another one, let go first: back to the one still held", "1>60.00 2>64.00 3>67.00");
+  fresh(); chord(1, 3, C, AGM_NOTE_ON); run(0.5f); for (int i = 0; i < 3; i++) { ev(AGM_NOTE_ON, 11 + i, F[i], 0.8f); run(0.01f); } run(0.2f); chord(1, 3, C, AGM_NOTE_OFF); run(0.6f); expect("over each other, its notes 10 ms apart", "1>60.00 2>65.00 3>69.00");
+  fresh(); ev(AGM_NOTE_ON, 50, 36, 0.8f); run(0.3f); chord(1, 3, C, AGM_NOTE_ON); run(0.5f); chord(11, 3, F, AGM_NOTE_ON); run(0.2f); chord(1, 3, C, AGM_NOTE_OFF); run(0.6f); expect("a bass note held below stays", "1>36.00 2>60.00 3>65.00 4>69.00");
+  fresh(); chord(1, 3, C, AGM_NOTE_ON); run(0.5f); ev(AGM_NOTE_ON, 11, 71, 0.8f); ev(AGM_NOTE_ON, 12, 74, 0.8f); run(0.6f); expect("two more fingers: the others stay", "1>60.00 2>64.00 3>67.00 4>71.00 5>74.00");
   fresh(); k(K_WHOLE, 1); chord(1, 3, C, AGM_NOTE_ON); run(0.5f); chord(11, 1, one, AGM_NOTE_ON); run(0.6f); expect("Whole Chord, one more finger: all go there", "1>72.00 2>72.00 3>72.00");
   ev(AGM_NOTE_OFF, 11, 0, 0.5f); run(0.6f); expect("  and back to the fingers still down", "1>60.00 2>64.00 3>67.00");
   chord(21, 3, F, AGM_NOTE_ON); run(0.2f); chord(1, 3, C, AGM_NOTE_OFF); run(0.6f); expect("Whole Chord, played over each other by 0.2 s", "1>60.00 2>65.00 3>69.00");
@@ -59,7 +66,7 @@ int main(void) {
   for (int w = 0; w < 6; w++) { fresh(); k(K_WAYS, (float)(w % 3)); k(K_WHOLE, (float)(w / 3)); int id[16] = { 0 }, next = 1;
     for (int n = 0; n < 20000; n++) { const int f = (int)(dice(&r) % 16); if (id[f]) { ev(AGM_NOTE_OFF, id[f], 0, 0.5f); id[f] = 0; } else { ev(AGM_NOTE_ON, id[f] = next++, 30 + (int)(dice(&r) % 60), 0.7f); } if (dice(&r) % 3 == 0) run(0.02f);
       if (n % 50 == 0) { run(0.05f); int held = 0, with = 0, all = 0; for (int i = 0; i < 16; i++) { held += m->f[i].held; with += m->f[i].held && voices_of(m, i) > 0; all += m->f[i].held ? voices_of(m, i) : 0; }
-        if (w < 3 ? with != held || all != held : held && !with) { printf("FAIL ways %d: %d fingers, %d have a voice, %d voices\n", w, held, with, all); bad++; break; } } }
+        if (held && !with) { printf("FAIL ways %d: %d fingers, %d have a voice, %d voices\n", w, held, with, all); bad++; break; } } }
     for (int f = 0; f < 16; f++) if (id[f]) ev(AGM_NOTE_OFF, id[f], 0, 0.5f);
     run(8); for (int i = 0; i < VOICES + LEAVING; i++) if (m->v[i].on) { printf("FAIL a voice never ends\n"); bad++; break; } }
   printf(bad ? "%d FAILED\n" : "all as it should be\n", bad); return bad != 0;

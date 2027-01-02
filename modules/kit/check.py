@@ -21,6 +21,7 @@ FAMILIES = ['keys', 'pluck', 'bass', 'lead', 'pad', 'strings', 'winds', 'voice',
             'dynamics', 'tone', 'space', 'echo', 'motion', 'dirt', 'sequence', 'chords', 'utility']
 UNITS = ['norm', 'pan', 'bool', 'enum', 'count', 'gain', 's', 'ms', 'hz', 'db', 'ratio', 'semis', 'deg', 'beats', 'percent']
 STEPS = ('bool', 'enum', 'count')         # whole numbers only
+VIEW = 256                               # AGM_VIEW in agm.h
 PORTS = ['sound', 'notes', 'control']
 HEADERS = set('math.h string.h stdint.h stddef.h stdbool.h float.h limits.h tgmath.h assert.h stdalign.h cmath cstring cstdint '
               'cstddef cfloat climits algorithm array utility type_traits limits new initializer_list complex numeric '
@@ -111,6 +112,21 @@ def light(c):
     return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]
 
 
+def look_moves(face, p):
+    """What a face of items does with the sound, in words: a picture that only comes and goes is a lamp, and a face of lamps flashes."""
+    items = [it for it in face['items'] if isinstance(it, dict)]
+    heard = [it for it in items if it.get('as') == 'picture' and 'by' in it]
+    lamps = [it for it in heard if it.get('move') in ('show', 'fade')]
+    live = len(heard) - len(lamps) + sum(1 for it in items if it.get('as') == 'curve')
+    if lamps and not live: p.warn(f'look.face: {len(lamps)} pictures follow the sound and all of them only show or fade: the face blinks, and nothing on it moves. Let the sound move something: a picture that turns, goes somewhere or grows, a curve, or a face the module draws itself')
+    elif len(lamps) > 12 and len(lamps) > 3 * live: p.warn(f'look.face: of what follows the sound, {len(lamps)} pictures only show or fade and {live} things move. A face says more when what is heard moves')
+    large = sorted((it for it in lamps if it['w'] * it['h'] > 34000), key=lambda it: -it['w'] * it['h'])       # (a quarter of what the eye takes in at once on an iPad)
+    if large: p.warn(f'look.face: {len(large)} large pictures only show or fade with the sound (the largest, {large[0].get("file")}, is {large[0]["w"]:g} by {large[0]["h"]:g}). A part of the screen this large that goes light and dark more than three times a second is a flash, and a flash harms some people (WCAG 2.3.1): let them move instead, or make them small, or slow')
+    drawn = {it.get('row') for it in items if it.get('as') in ('picture', 'value') and 'row' in it}
+    for it in items:
+        if it.get('as') in ('knob', 'switch', 'choice') and it.get('style') == 'none' and it.get('row') not in drawn: p.warn(f'look.face, {it["as"]} {it.get("row")}: its style is none, and no picture or value follows {it.get("row")}: nothing shows where it stands')
+
+
 def check_look(folder, look, keys, p, plays=True):
     """The module's own style: colours, letters, knobs, and if it likes a face with its own artwork."""
     if look is None: return
@@ -130,6 +146,15 @@ def check_look(folder, look, keys, p, plays=True):
         h = face['height']
         if not number(h) or not 200 <= h <= 1000: p.fail('look.face.height: 200 to 1000 (the width is always 1000)'); return
         if 'art' in face: picture(face['art'])
+        if 'draw' in face:                       # the module draws it itself (agm.h): the code is held to it when it runs
+            dr = face['draw']; ok = isinstance(dr, dict) and not set(dr) - {'pictures', 'words'}
+            pics, wds = (dr.get('pictures', []), dr.get('words', [])) if ok else ([], [])
+            if 'items' in face: p.fail('look.face: a face is listed (items) or drawn by the module (draw), not both'); return
+            if not ok or not isinstance(pics, list) or not isinstance(wds, list) or len(pics) > 256 or len(wds) > 256: p.fail('look.face.draw: { "pictures": [ up to 256 of art/name.svg, .png or .jpg ], "words": [ up to 256 texts ] }'); return
+            for f in pics: picture(f)
+            for w in wds:
+                if not text(w, 60): p.fail(f'look.face.draw.words: each a text of 1 to 60 characters, not {w!r}'[:200])
+            return
         touch = []
         for it in face['items']:
             kind = it['as']; at = f'look.face, {kind} {it.get("row") or it.get("rows") or it.get("text") or it.get("file") or ""}'
@@ -161,13 +186,14 @@ def check_look(folder, look, keys, p, plays=True):
                 r = keys.get(it.get('row'))
                 if 'row' in it and (r is None or 'by' in it): p.fail(f'{at}: no row {it["row"]!r}' if r is None else f'{at}: it moves by a view number or with a row, not both')
                 if 'at' in it and (r is None or r.get('unit') not in ('bool', 'enum', 'count') or not number(it['at']) or not r['min'] <= it['at'] <= r['max']): p.fail(f'{at}: at is one value of a switch, a choice or a count')
-                if ('by' in it or 'row' in it) and (not isinstance(it.get('by', 0), int) or not 0 <= it.get('by', 0) < 128 or it.get('move') not in ('turn', 'fade', 'show', 'right', 'up', 'grow') or not number(it.get('to'))): p.fail(f'{at}: by (a view number 0 to 127) or row, move (turn, fade, show, right, up, grow) and to (how far)')
+                if ('by' in it or 'row' in it) and (not isinstance(it.get('by', 0), int) or not 0 <= it.get('by', 0) < VIEW or it.get('move') not in ('turn', 'fade', 'show', 'right', 'up', 'grow') or not number(it.get('to'))): p.fail(f'{at}: by (a view number 0 to {VIEW - 1}) or row, move (turn, fade, show, right, up, grow) and to (how far)')
             elif kind == 'curve':
                 a, c = it['view']
-                if not isinstance(a, int) or not isinstance(c, int) or a < 0 or c < 2 or a + c > 128: p.fail(f'{at}: view is [first, count] inside 0 to 127')
+                if not isinstance(a, int) or not isinstance(c, int) or a < 0 or c < 2 or a + c > VIEW: p.fail(f'{at}: view is [first, count] inside 0 to {VIEW - 1}')
                 if it.get('draw', 'line') not in ('line', 'fill', 'mirror', 'bars', 'dots', 'ring') or not number(it.get('line', 4)) or not 1 <= it.get('line', 4) <= 40: p.fail(f'{at}: draw is line, fill, mirror, bars, dots or ring, and line (how thick) 1 to 40')
             else: p.fail(f'look.face: as {kind!r} is not {", ".join(CONTROLS)}, text, value, picture or curve')
         if not touch: p.fail('look.face: put some controls on it')
+        look_moves(face, p)
     except (KeyError, TypeError, ValueError, AttributeError) as e: p.fail(f'look.face: {{ height, art, items: [ {{ as, x, y, w, h, ... }} ] }} ({type(e).__name__}: {e})')
 
 
@@ -336,10 +362,17 @@ def check_sounds(folder, d, p):
     return out
 
 
+def draws(m):
+    """Does the module draw its own face (look.face.draw)?"""
+    look = m.get('look'); face = look.get('face') if isinstance(look, dict) else None
+    return isinstance(face, dict) and isinstance(face.get('draw'), dict)
+
+
 def gen_h(d, sounds):
     def f(x): return f'{float(x)!r}f'.replace('inff', '0.0f')
     def s(x): return '"' + ''.join(chr(b) if 32 <= b < 127 and b not in (34, 92, 63) else f'\\{b:03o}' for b in x.encode()) + '"'
     mid = d['m']['id']; n = d['n']; ph = d['phrase'] or [dict(at=0, len=1, note=60, strike=0.8)]
+    face = (d['m'].get('look') or {}).get('face') or {}
     chord = list(dict.fromkeys(d['notes']))[:8] or [48, 52, 55, 60, 64, 67, 72, 76]
     if not n['notes', 'in']: ph = []
     rows = ',\n'.join(f'  {{ {s(r["key"])}, {f(r["def"])}, {f(r["min"])}, {f(r["max"])}, {int(r["unit"] in STEPS)}, {int(r.get("curve") == "log")} }}' for r in d['rows'])
@@ -363,7 +396,12 @@ static const float SOUND_KNOBS[][{len(d["rows"])}] = {{ {", ".join("{ " + ", ".j
 static const float CONTROL_MIN[] = {{ {", ".join(map(f, d["ctl"] + [0]))} }};
 static const int CHORD_KEYS[] = {{ {", ".join(map(str, chord))} }};
 static const struct {{ float at, len; int note; float strike, press, slide; }} PHRASE[] = {{ {", ".join(f"{{ {f(q['at'])}, {f(q['len'])}, {q['note']}, {f(q['strike'])}, {f(q.get('press', 0))}, {f(q.get('slide', 0))} }}" for q in ph + [dict(at=0, len=0, note=0, strike=0)])} }};
-'''
+''' + (f'''#define HAS_FACE 1
+#define F agm_face_{re.sub("[.-]", "_", mid)}
+extern const agm_face F;
+#define FACE_HEIGHT {f(face["height"])}
+enum {{ N_PICTURES = {len(face["draw"].get("pictures", []))}, N_WORDS = {len(face["draw"].get("words", []))} }};
+''' if draws(d["m"]) else "")
 
 
 def compiler():
@@ -434,12 +472,14 @@ def build_and_play(folder, main, d, sounds, a, p):
         if r.stdout.strip(): print(r.stdout.strip())
         if r.returncode: p.fail('it does not compile'); return
         look, want = symbols(obj), 'agm_' + re.sub('[.-]', '_', d['m']['id'])
+        face = 'agm_face_' + want[4:] if draws(d['m']) else None
         if look is None: p.warn('could not look inside the object file here, so calls and changing globals were not checked. With `python -m pip install ziglang` and CC="python -m ziglang cc" they are')
         for name, here, shared, writable in look or []:
             if not here and name not in ALLOWED: p.fail(f'it calls {name}, which a module may not use (no memory, files, locks, printing or time)')
-            if here and shared and name != want: p.fail(f'{name} is visible outside: make it static, or it will clash with another module')
+            if here and shared and name not in (want, face): p.fail(f'{name} is visible outside: make it static, or it will clash with another module' + (' (a face the module draws needs look.face.draw in module.json)' if name == 'agm_face_' + want[4:] else ''))
             if writable: p.fail(f'{name} is a global that changes: put it in the copy\'s own memory, or make it const')
         if look and not any(n == want and h and s for n, h, s, _ in look): p.fail(f'it does not export {want}: end the code with AGM_EXPORT({want[4:]}) = {{ ... }};'); return
+        if look and face and not any(n == face and h and s for n, h, s, _ in look): p.fail(f'module.json has look.face.draw, but the code does not export {face}: AGM_FACE({want[4:]}) = {{ sizeof(agm_face), sizeof(what it keeps), draw }};'); return
         with open(os.path.join(tmp, 'gen.h'), 'w', encoding='utf-8') as f: f.write(gen_h(d, sounds))
         san = ['-fsanitize=address,undefined', '-fno-sanitize-recover=undefined', '-fno-omit-frame-pointer'] if a.asan else []
         o1, o2, exe = os.path.join(tmp, 'm.o'), os.path.join(tmp, 'h.o'), os.path.join(tmp, 'play.exe')
@@ -532,7 +572,7 @@ def left_over(folder, m):
             with open(os.path.join(*at), 'rb') as f: return f.read().replace(b'\r\n', b'\n')
         except OSError: return None
     starts = [os.path.join(MODULES, 'atelier.syn.example'), os.path.join(HERE, 'start', 'atelier.eff.start')]
-    if any(os.path.abspath(folder) == os.path.abspath(s) for s in starts): return []
+    if any(os.path.abspath(folder) == os.path.abspath(s) for s in starts + [os.path.join(MODULES, 'atelier.eff.example')]): return []
     left = [w for w, yes in (('about', m.get('about') == 'Not described yet.'), ('the tag "example"', 'example' in m.get('tags', []))) if yes]
     for at, w in ((('sounds.json',), 'its sounds'), (('art', 'face.svg'), 'its face')):
         mine = read(folder, *at)

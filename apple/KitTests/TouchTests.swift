@@ -84,6 +84,9 @@ final class TouchTests: XCTestCase {
     XCTAssertEqual(ink.max() ?? 0, 1, accuracy: 0.05)
     let room = try XCTUnwrap(engine.picture(of: 0, knobs: knobs, hand: plain, through: glow_touch_fx(kind: 13, x: 0.8, y: 0.8, z: 0.8)))
     XCTAssertNotEqual(room, a, "an effect changes it")
+    // (Brightness down, as a person turned it)
+    XCTAssertNotEqual(try XCTUnwrap(engine.picture(of: 0, knobs: knobs, shape: [-1], hand: plain)), a)
+    XCTAssertEqual(try XCTUnwrap(engine.picture(of: 0, knobs: knobs, hand: plain)), a, "nothing of it is left")
     XCTAssertNil(engine.picture(of: 0, knobs: [], hand: plain))
   }
 }

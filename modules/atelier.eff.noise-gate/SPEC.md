@@ -112,3 +112,16 @@ knobs on the face; panel pages carry every row.
 - `module.json`, `agm.h` and the kit are draft until the first module plays in the app.
 - An idea from review (not done yet): show gate gain and detector level in `io->view` for a face
   lamp/curve, since an open/closed gate indicator matters more than the raw waveform.
+
+## What it tells its face (2 January 2027)
+
+`render` writes to `view` while somebody looks; `src/seen.h` lists every place and its scale. 65 to 67 are the gate and the rhythm as
+before. New: how far open each side is (68, 69), how loud what comes through is and how loud it is before the gate (70 to 72); these five
+were first written for the owl by the faces' designer. And for a face that is drawn: the level going in as the gate hears it, after its
+own Low cut and High cut (73), what the gate keeps of that level (74), and where the gate opens and where it shuts (75, 76). 73 to 76 share
+one scale, the Threshold row's, so they can be drawn against one another: the gate opens when 73 passes 75 and shuts when 74 is under 76.
+This is the idea from review in the open items above.
+
+The sound did not change: `python modules/kit/same.py modules/atelier.eff.noise-gate --from 899c810` says it is the same to the last bit
+in all nine ways of playing it. The numbers are held against a sound whose answer is known by `modules/kit/test_seen.py`: a tone that grows 14 dB a
+second reads as the level it has, and the gate is shut until that level has passed where it opens.

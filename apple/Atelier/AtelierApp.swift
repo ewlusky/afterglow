@@ -555,6 +555,28 @@ final class AtelierModel: ObservableObject {
     put(number, track: track, second: stage?.atSecond[track] ?? false)
   }
 
+  /// The same at one of its two places, whichever it is at (the wiring table).
+  func setSound(_ number: Int, track: Int, second: Bool) {
+    guard track >= 0, track < AtelierModel.tracks else { return }
+    picked(track | (second ? 4 : 0))
+    put(number, track: track, second: second)
+  }
+  /// Its second sound comes up into its first place: as loud as it was there, where it stood between the speakers, its
+  /// knobs where they were turned to. false, and nothing is done: it has none, or a pack's that is still on its way.
+  /// (The second place keeps it too: `takeOutSecond` empties that.)
+  func promoteSecond(track: Int) -> Bool {
+    guard let stage = stage, let engine = engine, track >= 0, track < AtelierModel.tracks, let s = stage.second(track) else { return false }
+    let number = Int(engine.get(GS_TWO_SOUND, track))
+    guard number >= 0 else { return false }
+    picked(track)
+    put(number, track: track, second: false)
+    stage.setLevel(s.level, track: track, second: false)
+    stage.setPan(s.pan, track: track, second: false)
+    for i in 0..<3 where s.knobs.indices.contains(i) { engine.set(GS_MACRO, track | i << 2, s.knobs[i]) }
+    frame()
+    return true
+  }
+
   private func put(_ number: Int, track: Int, second: Bool) {
     guard let stage = stage else { return }
     let pack = (slots?.held ?? []).compactMap { $0 }.first { $0.sound == number }?.id ?? ""
@@ -716,11 +738,12 @@ final class AtelierModel: ObservableObject {
   /// A sound of a pack onto the track the sheet looks at, where it is: decoded if the engine does not hold it yet. `done` is told
   /// the track, and whether it was its second place, once the sound is on it (not when it could not be made ready, or another was picked meanwhile).
   /// While another is being decoded it waits its turn: the last one asked for on a track is the one that track gets.
-  func play(_ sound: GlowPackSound, done: ((Int, Bool) -> Void)? = nil) {
-    let place = self.place(track)
-    guard slots != nil, !comingHere.contains(where: { $0.place == place && $0.sound.id == sound.id }) else { return }
+  func play(_ sound: GlowPackSound, done: ((Int, Bool) -> Void)? = nil) { play(sound, at: place(track), done: done) }
+  /// The same onto a place that is said: a track, or that | 4 for its second (the wiring table).
+  func play(_ sound: GlowPackSound, at place: Int, done: ((Int, Bool) -> Void)? = nil) {
+    guard slots != nil, place >= 0, place < 2 * AtelierModel.tracks, !comingHere.contains(where: { $0.place == place && $0.sound.id == sound.id }) else { return }
     let pick = picked(place)
-    let next = Asked(sound: sound, place: place, letter: stage?.jams.at[track] ?? -1, pick: pick, done: done), busy = decoding != nil
+    let next = Asked(sound: sound, place: place, letter: stage?.jams.at[place & 3] ?? -1, pick: pick, done: done), busy = decoding != nil
     show(next)
     guard busy else { return load(next) }
     asked.removeAll { $0.spot == next.spot }

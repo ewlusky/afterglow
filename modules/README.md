@@ -14,10 +14,13 @@ app does the rest: it plays the module from any device, saves it in songs, loops
 | [CONTRACT.md](CONTRACT.md) | every rule and every field. Read it before you write code |
 | [agm.h](agm.h) | the interface: the only header of ours that you include |
 | [atelier.syn.example](atelier.syn.example) | a small finished module that passes every check. Copy its shape |
+| [atelier.eff.example](atelier.eff.example) | a small effect that draws its own face: a tape, with nothing on it that is a knob. Read its `src/face.h` before you draw one |
 | [kit/new.py](kit/new.py) | makes your folder, ready to be changed |
 | [parts.h](kit/start/atelier.eff.start/src/parts.h) | small parts for an effect: knobs that walk, delay lines, switches that don't click, a mix, a picture. An effect's folder starts with a copy, which is yours; an instrument may copy it too |
 | [kit/check.py](kit/check.py) | tests a module the way we do, and writes its sounds as wav files |
 | [kit/face.py](kit/face.py) | draws its faces into a web page, so that you can look at them |
+| [kit/same.py](kit/same.py) | says whether a module still sounds the same to the last bit after a change that should change nothing a player hears |
+| [kit/seen.py](kit/seen.py) | prints what an effect tells its face while a made-up sound goes through it |
 | [CHANGES.md](CHANGES.md) | what is new in the kit |
 
 ## What makes a good one
@@ -58,10 +61,19 @@ SPEC.md what was never tried: we run the check and send you what it says.
 
        python modules/kit/check.py modules/<id> --numbers numbers.md
 
+   After a change that should change nothing a player hears (a number for the face, tidier code), ask whether it still sounds the
+   same to the last bit. This holds the folder as it is against the last commit, or with `--from` against any other:
+
+       python modules/kit/same.py modules/<id>
+
 5. **Make the sounds** in `sounds.json`, and listen. `--wav OUT` writes the phrase of each sound as a wav file. If you
    can't listen, look at the numbers: loudness, spectrum over time, and how both change with press and strike.
 6. **Draw it.** `python modules/kit/face.py modules/<id> face.html` makes a page to look at.
    Its first picture is live: knobs turn, choices change, and what follows the sound moves.
+   For an effect, `python modules/kit/seen.py modules/<id> 128 8` prints the numbers its `render` writes to `view` while a made-up
+   sound goes through it (here numbers 128 to 135), so that you see what a picture has to work with before you draw it.
+   A face can be a drawing with things placed on it, or your own code can draw it sixty times a second (CONTRACT.md, "A face the module
+   draws"): take that for a face that bends, travels or is taken by the hand. The page then runs your module itself.
 7. **Send it** when the check says `OK`. See below.
 
 ## Things that go wrong the first time

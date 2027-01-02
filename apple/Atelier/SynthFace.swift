@@ -24,6 +24,8 @@ struct SynthFace: View {
       let k = SynthFace.scale(face, width: Double(geo.size.width), height: Double(geo.size.height))
       ZStack(alignment: .topLeading) {
         if let art = face.art { SynthArt(module: s.of.id, file: art).frame(width: 1000 * k, height: face.height * k).accessibilityHidden(true) }
+        // (the module draws it itself: then it lists nothing, and its own code says each frame what is seen and what a finger can take)
+        if let d = face.draws { DrawnFace(s: s, draws: d, k: k, under: under).frame(width: 1000 * k, height: face.height * k) }
         ForEach(Array(face.items.enumerated()), id: \.offset) { _, i in
           item(i, k).frame(width: i.w * k, height: i.h * k).offset(x: i.x * k, y: i.y * k)
         }
@@ -207,7 +209,7 @@ struct SynthArt: View {
     return c
   }()
 
-  private var picture: UIImage? {
+  static func image(module: String, file: String) -> UIImage? {
     if file.hasSuffix(".svg") { return UIImage(named: GlowInstrument.drawing(module, file)) }
     let name = (module + "/" + file) as NSString
     if let had = SynthArt.read.object(forKey: name) { return had }
@@ -215,7 +217,336 @@ struct SynthArt: View {
     SynthArt.read.setObject(new, forKey: name, cost: Int(new.size.width * new.scale * new.size.height * new.scale) * 4)
     return new
   }
-  var body: some View { if let p = picture { Image(uiImage: p).resizable() } else { Color.clear } }
+  var body: some View { if let p = SynthArt.image(module: module, file: file) { Image(uiImage: p).resizable() } else { Color.clear } }
+}
+
+/// A face the module draws itself (modules/agm.h, "A face the module draws itself"): its own code lists sixty times a second what
+/// is seen, GlowCore makes the list safe, and this paints it by the rules modules/kit/list.js paints by (CONTRACT.md has them).
+/// A finger takes what the face says can be taken, up to four at once, and what the face turns goes the way every knob goes.
+/// With Reduce Motion the module is told, and then moves only what is heard and what a finger does.
+private struct DrawnFace: View {
+  @EnvironmentObject private var desk: StageDesk
+  @Environment(\.accessibilityReduceMotion) private var calm
+  let s: (id: String, of: GlowInstrument, sound: Int)
+  let draws: GlowInstrument.Draws
+  let k: Double
+  /// It lies under the same face, opened large: it stands as it is.
+  let under: Bool
+  @State private var life = DrawnLife()
+
+  var body: some View {
+    ZStack(alignment: .topLeading) {
+      TimelineView(.animation(minimumInterval: 1.0 / 60, paused: under)) { t in
+        let value = tick(t.date)
+        Canvas { gc, _ in
+          guard let f = life.face else { return }
+          DrawnFace.paint(gc, k: k, entries: f.entries, corners: f.corners, pictures: life.pictures, words: draws.words, rows: s.of.rows, value: value, letters: s.of.letters)
+        }
+      }
+      .accessibilityHidden(true)
+      .allowsHitTesting(false)      // (or the drawing takes a touch where nothing can be taken, and what lies under the face never gets it)
+      DrawnTouch(life: life, asked: { asked($0) }).accessibilityHidden(true)
+      // what a finger can take, for VoiceOver and for a switch: each row of each handle where the handle lies (looked for twice a second)
+      TimelineView(.periodic(from: .now, by: 0.5)) { _ in
+        ZStack(alignment: .topLeading) {
+          ForEach(reach(), id: \.id) { r in
+            Color.clear
+              .accessibilityElement()
+              .accessibilityLabel(r.of.name)
+              .accessibilityValue(r.of.says(desk.knob(s, r.row)))
+              .accessibilityAdjustableAction { d in nudge(r.row, d == .increment ? 1 : -1) }
+              .frame(width: r.w * k, height: r.h * k).offset(x: r.x * k, y: r.y * k)
+          }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+      }
+      .allowsHitTesting(false)
+    }
+  }
+
+  /// The module's list for this moment, and each row as it stands. What the face turns is turned after the screen is drawn.
+  private func tick(_ at: Date) -> [Double] {
+    life.open(s.of)
+    let value = s.of.rows.indices.map { desk.knob(s, $0) }, hand = desk.model?.hand(s.id)
+    hand?.watch(true)           // (a copy that came into its slot just now does not know yet that it is seen)
+    let turned = life.frame(at: at, value: value, seen: hand?.view ?? [], song: hand?.song, calm: calm)
+    // (a knob must not be turned while the screen is being put together)
+    if !turned.isEmpty { DispatchQueue.main.async { for t in turned where s.of.rows.indices.contains(t.row) { desk.turn(s, t.row, to: t.to) } } }
+    return value
+  }
+
+  /// A finger went up: a tap steps a switch or a choice on, two taps send rows back to where the sound has them.
+  private func asked(_ what: GlowDrawnFace.Asked) {
+    switch what {
+    case .nothing: break
+    case .step(let row):
+      if s.of.rows.indices.contains(row), let f = life.face { desk.turn(s, row, to: f.stepped(row, from: desk.knob(s, row))) }
+    case .home(let rows):
+      for row in rows where s.of.rows.indices.contains(row) { desk.turn(s, row, to: s.of.sounds[s.sound].knobs[row]) }
+    }
+  }
+
+  private struct Reach { let id: String, row: Int, of: GlowInstrument.Row, x: Double, y: Double, w: Double, h: Double }
+  /// Each row a handle moves, with its part of the handle's place: two rows share it side by side.
+  private func reach() -> [Reach] {
+    (life.face?.handles ?? []).enumerated().flatMap { n, h -> [Reach] in
+      let rows = h.rows.filter { s.of.rows.indices.contains($0) }, wide = h.w / Double(max(1, rows.count))
+      return rows.enumerated().map { i, row in Reach(id: "\(n).\(row)", row: row, of: s.of.rows[row], x: h.x + Double(i) * wide, y: h.y, w: wide, h: h.h) }
+    }
+  }
+  /// A step up or down without a finger on the glass: a twentieth of the way, or one for a row of whole numbers.
+  private func nudge(_ row: Int, _ by: Double) {
+    let r = s.of.rows[row], v = desk.knob(s, row)
+    desk.turn(s, row, to: r.steps ? min(r.max, max(r.min, v + by)) : r.value(at: min(1, max(0, r.travel(v) + 0.05 * by))))
+  }
+
+  private static func colour(_ c: UInt32) -> Color {
+    let p = GlowDrawn.parts(c)
+    return Color(.sRGB, red: p.r, green: p.g, blue: p.b, opacity: p.a)
+  }
+  /// The line through an entry's corners, straight or smooth.
+  private static func path(_ e: GlowDrawn.Entry, _ corners: [GlowDrawn.Point], closed: Bool) -> Path {
+    var p = Path()
+    guard e.first >= 0, e.count >= 2, e.first + e.count <= corners.count else { return p }
+    let c = Array(corners[e.first..<(e.first + e.count)])
+    if e.flags.contains(.pairs) {                 // (every two corners a stroke of their own)
+      for k in stride(from: 0, to: c.count - 1, by: 2) {
+        p.move(to: CGPoint(x: c[k].x, y: c[k].y))
+        p.addLine(to: CGPoint(x: c[k + 1].x, y: c[k + 1].y))
+      }
+      return p
+    }
+    p.move(to: CGPoint(x: c[0].x, y: c[0].y))
+    if e.flags.contains(.smooth) {
+      for q in GlowDrawn.smooth(c, closed: closed) { p.addCurve(to: CGPoint(x: q.to.x, y: q.to.y), control1: CGPoint(x: q.c1.x, y: q.c1.y), control2: CGPoint(x: q.c2.x, y: q.c2.y)) }
+    } else {
+      for q in c.dropFirst() { p.addLine(to: CGPoint(x: q.x, y: q.y)) }
+    }
+    if closed { p.closeSubpath() }
+    return p
+  }
+
+  /// An oval or a part of it (GlowDrawn.arc). wedge: from the middle, as a filled part is.
+  private static func oval(_ cx: Double, _ cy: Double, _ rx: Double, _ ry: Double, from: Double, to: Double, wedge: Bool, close: Bool) -> Path {
+    let a = GlowDrawn.arc(cx: cx, cy: cy, rx: rx, ry: ry, from: from, to: to)
+    var p = Path()
+    if wedge {
+      p.move(to: CGPoint(x: cx, y: cy))
+      p.addLine(to: CGPoint(x: a.start.x, y: a.start.y))
+    } else { p.move(to: CGPoint(x: a.start.x, y: a.start.y)) }
+    for q in a.pieces { p.addCurve(to: CGPoint(x: q.to.x, y: q.to.y), control1: CGPoint(x: q.c1.x, y: q.c1.y), control2: CGPoint(x: q.c2.x, y: q.c2.y)) }
+    if close { p.closeSubpath() }
+    return p
+  }
+
+  /// Paints a list. k: how large the face stands (its own width is 1000). The list is safe already (modules/kit/list.h): every
+  /// picture, word and row it names is there, every number is a number, and what opens is closed.
+  static func paint(_ whole: GraphicsContext, k: Double, entries: [GlowDrawn.Entry], corners: [GlowDrawn.Point], pictures: [UIImage?], words: [String], rows: [GlowInstrument.Row], value: [Double], letters: String) {
+    var gc = whole, seen = 1.0
+    var open: [(gc: GraphicsContext, seen: Double)] = [], had: [Int: GraphicsContext.ResolvedImage] = [:]
+    gc.scaleBy(x: CGFloat(k), y: CGFloat(k))
+    for e in entries {
+      let adds = e.flags.contains(.add)
+      switch e.what {
+      case .picture:
+        guard pictures.indices.contains(e.id), let im = pictures[e.id] else { continue }
+        let r = had[e.id] ?? gc.resolve(Image(uiImage: im))
+        had[e.id] = r
+        var g = gc
+        g.opacity = seen * e.a
+        g.blendMode = adds ? .plusLighter : .normal
+        if e.p.0 <= 0, e.p.1 <= 0, e.p.2 >= 1, e.p.3 >= 1 { g.draw(r, in: CGRect(x: e.x, y: e.y, width: e.w, height: e.h)) } else {
+          // (a part of the file: the whole of it lies so that the part fills the box, and the rest is cut off)
+          let w = GlowDrawn.whole(part: (e.p.0, e.p.1, e.p.2, e.p.3), box: (e.x, e.y, e.w, e.h))
+          g.clip(to: Path(CGRect(x: e.x, y: e.y, width: e.w, height: e.h)))
+          g.draw(r, in: CGRect(x: w.x, y: w.y, width: w.w, height: w.h))
+        }
+      case .shape:
+        gc.opacity = seen
+        gc.blendMode = adds ? .plusLighter : .normal
+        // (two colours: from the first at one place to the second at another)
+        if e.flags.contains(.run) {
+          gc.fill(path(e, corners, closed: true), with: .linearGradient(Gradient(colors: [colour(e.colour), colour(e.colour2)]), startPoint: CGPoint(x: e.p.0, y: e.p.1), endPoint: CGPoint(x: e.p.2, y: e.p.3)))
+        } else { gc.fill(path(e, corners, closed: true), with: .color(colour(e.colour))) }
+      case .line:
+        gc.opacity = seen
+        gc.blendMode = adds ? .plusLighter : .normal
+        let round = e.flags.contains(.round)
+        gc.stroke(path(e, corners, closed: e.flags.contains(.closed)), with: .color(colour(e.colour)),
+                  style: StrokeStyle(lineWidth: CGFloat(e.a), lineCap: round ? .round : .butt, lineJoin: round ? .round : .miter, miterLimit: 10, dash: e.p.0 > 0 ? [CGFloat(e.p.0), CGFloat(e.p.1)] : []))
+      case .oval:
+        // (the core has made its part: from p.0, 0 or more and under 360, clockwise to p.1, more by up to a whole turn)
+        gc.opacity = seen
+        gc.blendMode = adds ? .plusLighter : .normal
+        let rx = e.w / 2, ry = e.h / 2, cx = e.x + rx, cy = e.y + ry, whole = e.p.1 - e.p.0 >= 359.99, round = e.flags.contains(.round)
+        if e.a > 0 {
+          gc.stroke(oval(cx, cy, rx, ry, from: e.p.0, to: e.p.1, wedge: false, close: whole), with: .color(colour(e.colour)),
+                    style: StrokeStyle(lineWidth: CGFloat(e.a), lineCap: round ? .round : .butt, lineJoin: round ? .round : .miter, miterLimit: 10))
+        } else if e.flags.contains(.run) {
+          // (from the middle to the rim: painted as a circle of 1 that is stretched)
+          var g = gc
+          g.translateBy(x: CGFloat(cx), y: CGFloat(cy))
+          g.scaleBy(x: CGFloat(rx), y: CGFloat(ry))
+          g.fill(oval(0, 0, 1, 1, from: e.p.0, to: e.p.1, wedge: !whole, close: true),
+                 with: .radialGradient(Gradient(colors: [colour(e.colour), colour(e.colour2)]), center: .zero, startRadius: 0, endRadius: 1))
+        } else { gc.fill(oval(cx, cy, rx, ry, from: e.p.0, to: e.p.1, wedge: !whole, close: true), with: .color(colour(e.colour))) }
+      case .move:
+        open.append((gc, seen))
+        let m = GlowDrawn.sheet(x: e.x, y: e.y, turn: e.a, lean: e.p.0, w: e.w, h: e.h)
+        gc.concatenate(CGAffineTransform(a: CGFloat(m.a), b: CGFloat(m.b), c: CGFloat(m.c), d: CGFloat(m.d), tx: CGFloat(m.tx), ty: CGFloat(m.ty)))
+        seen *= e.p.1
+      case .window:
+        open.append((gc, seen))
+        gc.clip(to: path(e, corners, closed: true))
+      case .back:
+        if let was = open.popLast() { (gc, seen) = was }
+      case .words, .value, .number:
+        let says: String
+        if e.what == .words { says = words.indices.contains(e.id) ? words[e.id] : "" } else if e.what == .number {
+          // (a number of the module's own, in a unit it names: written as any value of that unit is)
+          let unit = GlowDrawn.units.indices.contains(e.id) ? GlowDrawn.units[e.id] : ""
+          says = GlowInstrument.Row.written(unit == "count" ? (e.p.0 + 0.5).rounded(.down) : e.p.0, unit: unit)
+        } else {
+          guard rows.indices.contains(e.id), value.indices.contains(e.id) else { continue }
+          says = rows[e.id].says(e.flags.contains(.other) ? e.p.0 : value[e.id])
+        }
+        let r = gc.resolve(Text(says).font(SynthFace.font(e.a, letters)).foregroundColor(colour(e.colour)))
+        let centre = e.flags.contains(.center), right = e.flags.contains(.right), anchor: UnitPoint = centre ? .center : right ? .trailing : .leading
+        // (too long for its box: smaller, about where it is held)
+        let fit = GlowDrawn.fit(wide: Double(r.measure(in: CGSize(width: CGFloat.infinity, height: CGFloat.infinity)).width), box: e.w)
+        var g = gc
+        g.opacity = seen
+        g.blendMode = .normal
+        g.translateBy(x: CGFloat(centre ? e.x + e.w / 2 : right ? e.x + e.w : e.x), y: CGFloat(e.y + e.h / 2))
+        g.scaleBy(x: CGFloat(fit), y: CGFloat(fit))
+        if e.flags.contains(.edge) {
+          // (an edge round the letters: the same letters eight times round their place, under them)
+          let under = gc.resolve(Text(says).font(SynthFace.font(e.a, letters)).foregroundColor(colour(e.colour2)))
+          for q in GlowDrawn.edge(size: e.a) { g.draw(under, at: CGPoint(x: q.x, y: q.y), anchor: anchor) }
+        }
+        g.draw(r, at: .zero, anchor: anchor)
+      }
+    }
+  }
+}
+
+/// A face the module draws itself as it stands before anything sounds, with its first sound's knobs and nothing moving: for a
+/// card. The module is asked once (half a second of frames, so that what glides has arrived), and the list is kept.
+struct DrawnStill: View {
+  let of: GlowInstrument
+  private static var kept: [String: (entries: [GlowDrawn.Entry], corners: [GlowDrawn.Point])] = [:]
+
+  private static func list(_ of: GlowInstrument) -> (entries: [GlowDrawn.Entry], corners: [GlowDrawn.Point])? {
+    if let had = kept[of.id] { return had }
+    guard let f = GlowDrawnFace(of), let value = of.sounds.first?.knobs else { return nil }
+    for n in 0..<30 { f.frame(value: value, seen: [], time: Double(n) / 60, step: n == 0 ? 0 : 1.0 / 60, calm: true) }
+    kept[of.id] = (f.entries, f.corners)
+    return kept[of.id]
+  }
+
+  var body: some View {
+    Canvas { gc, size in
+      guard let d = of.face?.draws, let value = of.sounds.first?.knobs, let still = DrawnStill.list(of) else { return }
+      DrawnFace.paint(gc, k: Double(size.width) / 1000, entries: still.entries, corners: still.corners, pictures: d.pictures.map { SynthArt.image(module: of.id, file: $0) },
+                      words: d.words, rows: of.rows, value: value, letters: of.letters)
+    }
+    .accessibilityHidden(true)
+  }
+}
+
+/// What a drawn face keeps while it is on screen: the module's face at work, its pictures, and its own clock (which stands
+/// while the face is not drawn, so that nothing on it jumps).
+private final class DrawnLife {
+  private(set) var face: GlowDrawnFace?
+  private(set) var pictures: [UIImage?] = []
+  private var module = ""
+  private var last: Date?
+  private var clock = 0.0
+
+  func open(_ of: GlowInstrument) {
+    guard of.id != module else { return }
+    module = of.id
+    face = GlowDrawnFace(of)
+    pictures = (of.face?.draws?.pictures ?? []).map { SynthArt.image(module: of.id, file: $0) }
+    (last, clock) = (nil, 0)
+  }
+  /// The frame for this moment: asked for the same moment again, what is there stands. Returns what the face turns.
+  func frame(at: Date, value: [Double], seen: [Float], song: GlowDrawnFace.Song?, calm: Bool) -> [(row: Int, to: Double)] {
+    guard let face else { return [] }
+    if let l = last, at <= l { return [] }
+    let step = last.map { min(0.1, at.timeIntervalSince($0)) } ?? 0
+    last = at
+    clock += step
+    return face.frame(value: value, seen: seen, song: song, time: clock, step: step, calm: calm)
+  }
+}
+
+/// Fingers on a drawn face: each one that comes down where the face says something can be taken holds that until it goes up.
+/// Where nothing can be taken the touch is not the face's, and goes to what lies under it.
+/// Give no view that holds a live face a tap gesture of its own: it takes the taps (a switch, the two taps that bring a knob home)
+/// and leaves the face only the drags. Seen on the MacBook, 2 January 2027, with a gesture a test added; the app has none there.
+private struct DrawnTouch: UIViewRepresentable {
+  let life: DrawnLife
+  let asked: (GlowDrawnFace.Asked) -> Void
+
+  func makeUIView(context: Context) -> Glass {
+    let v = Glass()
+    v.backgroundColor = .clear
+    v.isMultipleTouchEnabled = true
+    v.isAccessibilityElement = false
+    return v
+  }
+  func updateUIView(_ v: Glass, context: Context) { (v.life, v.asked) = (life, asked) }
+  static func dismantleUIView(_ v: Glass, coordinator: ()) { v.gone() }
+
+  final class Glass: UIView {
+    var life: DrawnLife?
+    var asked: (GlowDrawnFace.Asked) -> Void = { _ in }
+    private var who: [ObjectIdentifier: Int] = [:]
+    private var number = 1          // (the next finger's; `next` is UIResponder's own name)
+
+    /// A place of this view in the face's units: it is 1000 wide.
+    private func place(_ p: CGPoint) -> (x: Double, y: Double) {
+      let unit = bounds.width > 0 ? 1000 / Double(bounds.width) : 0
+      return (Double(p.x) * unit, Double(p.y) * unit)
+    }
+    override func point(inside p: CGPoint, with event: UIEvent?) -> Bool {
+      guard bounds.contains(p), let f = life?.face else { return false }
+      let q = place(p)
+      return f.handles.contains { $0.holds(q.x, q.y) }
+    }
+    override func touchesBegan(_ all: Set<UITouch>, with event: UIEvent?) {
+      guard let f = life?.face else { return }
+      for t in all {
+        let q = place(t.location(in: self))
+        if f.down(number, x: q.x, y: q.y, time: t.timestamp) {
+          who[ObjectIdentifier(t)] = number
+          number += 1
+        }
+      }
+    }
+    override func touchesMoved(_ all: Set<UITouch>, with event: UIEvent?) {
+      guard let f = life?.face else { return }
+      for t in all {
+        guard let n = who[ObjectIdentifier(t)] else { continue }
+        let q = place(t.location(in: self))
+        f.moved(n, x: q.x, y: q.y)
+      }
+    }
+    override func touchesEnded(_ all: Set<UITouch>, with event: UIEvent?) { left(all, lost: false) }
+    override func touchesCancelled(_ all: Set<UITouch>, with event: UIEvent?) { left(all, lost: true) }
+    private func left(_ all: Set<UITouch>, lost: Bool) {
+      for t in all {
+        guard let n = who.removeValue(forKey: ObjectIdentifier(t)) else { continue }
+        asked(life?.face?.up(n, time: t.timestamp, lost: lost) ?? .nothing)
+      }
+    }
+    /// The face leaves the screen: whatever was held is let go.
+    func gone() {
+      for n in who.values { _ = life?.face?.up(n, time: 0, lost: true) }
+      who = [:]
+    }
+  }
 }
 
 /// A knob on a face: it turns under a finger as every knob of the app does, and says its value while it is held.

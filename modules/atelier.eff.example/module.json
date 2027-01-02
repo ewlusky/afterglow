@@ -1,0 +1,39 @@
+{
+  "id": "atelier.eff.example",
+  "kind": "effect",
+  "family": "echo",
+  "name": "Example Echo",
+  "version": 1,
+  "about": "A plain echo that draws its own face: it shows how a module does that.",
+  "tags": ["echo", "example"],
+  "caps": { "abi": 1, "loadQ8": 4, "loadFrom": "guess" },
+  "rows": [
+    { "key": "time", "index": 0, "name": "Time", "def": 330, "min": 20, "max": 1500, "unit": "ms", "curve": "log", "main": true },
+    { "key": "again", "index": 1, "name": "Again", "def": 0.4, "min": 0, "max": 0.95, "unit": "norm", "main": true },
+    { "key": "tone", "index": 2, "name": "Tone", "def": 5000, "min": 300, "max": 16000, "unit": "hz", "curve": "log", "main": true },
+    { "key": "tape", "index": 3, "name": "Tape", "def": 0, "min": 0, "max": 1, "unit": "bool", "main": false },
+    { "key": "mix", "index": 4, "name": "Mix", "def": 0.35, "min": 0, "max": 1, "unit": "norm", "main": true }
+  ],
+  "ports": [
+    { "key": "in", "name": "In", "kind": "sound", "dir": "in" },
+    { "key": "out", "name": "Out", "kind": "sound", "dir": "out" }
+  ],
+  "faces": {
+    "panel": [
+      { "name": "Echo", "sections": [
+        { "name": "Echo", "items": [ { "as": "knob", "row": "time" }, { "as": "knob", "row": "again" }, { "as": "knob", "row": "tone" }, { "as": "switch", "row": "tape" } ] },
+        { "name": "Out", "items": [ { "as": "knob", "row": "mix" } ] }
+      ] }
+    ],
+    "lightpad": { "as": "field", "x": "time", "y": "again" }
+  },
+  "look": {
+    "colors": { "back": "#10141c", "panel": "#1a2130", "ink": "#eef3ff", "accent": "#ff8f5c", "glow": "#ffd2b8" },
+    "knob": "arc",
+    "letters": "plain",
+    "face": {
+      "height": 430,
+      "draw": { "pictures": ["art/reel.svg"], "words": ["Time", "Again", "Tone", "Mix", "Tape"] }
+    }
+  }
+}

@@ -8,7 +8,7 @@ import Foundation
 import GlowKit
 
 enum StagePage: Int, CaseIterable {
-  case stage, hub, bench, sound, chords, effects, loops
+  case stage, hub, bench, sound, chords, effects, loops, wires
 
   var title: String {
     switch self {
@@ -19,6 +19,7 @@ enum StagePage: Int, CaseIterable {
     case .chords: return "Chords"
     case .effects: return "Effects"
     case .loops: return "Loops"
+    case .wires: return "Wires"
     }
   }
   /// It is one player's: the four of them stand beside it, the one in front joined to it.
@@ -312,6 +313,8 @@ enum StageGuide {
       if Parts.rows(m.picture.sets) > 2 { return Line(small: "Tap a loop to bring it in, or a letter for the whole part.") }
       if m.picture.memory >= 60 { return Line(small: "The loops have used \(m.picture.memory) % of their room. Clear one you do not need.") }
       return Line(small: "Tap a row to record it, or for what its loop can do.")
+    // (the wiring table says what the hand is doing, and what the rules made of it: WiringPlan.line)
+    case .wires: return Line(small: m.shown.isEmpty ? WiringPlan.rest : m.shown)
     }
   }
 

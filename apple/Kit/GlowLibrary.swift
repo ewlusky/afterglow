@@ -153,6 +153,12 @@ public final class GlowHand {
       n = Int(AGM_VIEW)
     }
   }
+  /// The song as its last block heard it, while its face is watched: whether it runs, beats a minute, its place in beats.
+  public var song: GlowDrawnFace.Song {
+    var s = glow_song()
+    glow_agm_song(raw, &s)
+    return (s.playing != 0, Double(s.tempo), Double(s.beat))
+  }
   /// The cables that go into it, in place of those that did. (One that stays as it was is not touched.)
   public func wire(_ all: [GlowWire]) {
     for i in 0..<Int(GLOW_AGM_CABLES) {
@@ -281,39 +287,81 @@ extension GlowEngine {
 /// of the old file, half of the new. Nobody else reaches the copy, and its name is taken away as soon as it is open, so
 /// that it is gone when it is closed, whatever becomes of the app.
 final class GlowZip {
+  /// Its file's name, and where that lies: in the folder, or in a folder of it.
   let file: String
+  let url: URL
   let size: Int
   let changed: Date
-  let zip: OpaquePointer
-  let scan: OpaquePointer
+  /// What a pack of one's own says of itself (GlowPackFile). A zip without that is a plain one, which is always read.
+  let card: GlowPackFile?
+  /// What is in it; nil for a pack of one's own that is not turned on. (Turned on or off it is another GlowZip over the same open file.)
+  let scan: OpaquePointer?
+  private let held: Held
+  var zip: OpaquePointer { held.zip }
   /// The folder's zips as they were when this one was last listed, itself among them: where a preset's samples are
   /// looked for. (Weak: a zip that has left the folder is not kept open by the others.)
   private let beside = OSAllocatedUnfairLock(uncheckedState: [Weak]())
   private struct Weak { weak var zip: GlowZip? }
-  private let source: OpenFile
 
+  /// The open file and its directory, closed with the last that reads in it.
+  private final class Held {
+    let zip: OpaquePointer
+    private let source: OpenFile
+    init(_ copy: OpenFile) throws {
+      var why: UnsafePointer<CChar>?
+      guard let z = glow_zip_open_read(OpenFile.read, Unmanaged.passUnretained(copy).toOpaque(), copy.size, &why) else {
+        throw GlowLibrary.Failure(GlowLibrary.text(why, or: "it is not a zip"))
+      }
+      (source, zip) = (copy, z)
+    }
+    deinit { glow_zip_close(zip) }
+
+    /// One of its files whole; nil where there is none of that name, or one larger than `most`.
+    func bytes(_ name: String, most: Int) -> Data? {
+      let at = glow_zip_find(zip, name)
+      guard at >= 0, glow_zip_size(zip, at) <= UInt64(most) else { return nil }
+      var n = 0
+      var own: UnsafeMutableRawPointer?
+      var why: UnsafePointer<CChar>?
+      guard let b = glow_zip_bytes(zip, at, &n, &own, &why) else { return nil }
+      defer { free(own) }
+      return Data(bytes: b, count: n)
+    }
+  }
+
+  /// A plain zip is read at once; of a pack of one's own only what it says of itself.
   init(url: URL, size: Int, changed: Date) throws {
-    file = url.lastPathComponent
-    self.size = size
-    self.changed = changed
-    let copy = try GlowZip.copy(url)
+    (file, self.url, self.size, self.changed) = (url.lastPathComponent, url, size, changed)
+    held = try Held(try GlowZip.copy(url))
+    // (at the top of the zip, and nowhere else)
+    card = try held.bytes(GlowPackFile.name, most: 4 << 20).map { try GlowPackFile($0) }
+    scan = try card == nil ? GlowZip.scan(held, url.deletingPathExtension().lastPathComponent) : nil
+  }
+
+  private init(_ z: GlowZip, scan: OpaquePointer?) {
+    (file, url, size, changed, card, held, self.scan) = (z.file, z.url, z.size, z.changed, z.card, z.held, scan)
+  }
+  /// The same zip with what is in it read, or without that.
+  func opened() throws -> GlowZip {
+    if scan != nil { return self }
+    return GlowZip(self, scan: try GlowZip.scan(held, card?.id ?? url.deletingPathExtension().lastPathComponent))
+  }
+  func closed() -> GlowZip { card == nil || scan == nil ? self : GlowZip(self, scan: nil) }
+
+  private static func scan(_ held: Held, _ name: String) throws -> OpaquePointer {
     var why: UnsafePointer<CChar>?
-    guard let z = glow_zip_open_read(OpenFile.read, Unmanaged.passUnretained(copy).toOpaque(), copy.size, &why) else {
-      throw GlowLibrary.Failure(GlowLibrary.text(why, or: "it is not a zip"))
-    }
-    guard let s = glow_scan_zip(z, url.deletingPathExtension().lastPathComponent, &why) else {
-      let said = GlowLibrary.text(why, or: "it could not be read")
-      glow_zip_close(z)
-      throw GlowLibrary.Failure(said)
-    }
-    source = copy
-    zip = z
-    scan = s
+    guard let s = glow_scan_zip(held.zip, name, &why) else { throw GlowLibrary.Failure(GlowLibrary.text(why, or: "it could not be read")) }
+    return s
   }
 
   deinit {
-    glow_scan_free(scan)
-    glow_zip_close(zip)
+    if let scan = scan { glow_scan_free(scan) }
+  }
+
+  /// A pack's picture, as it lies in the zip: its own, or one of those a file of covers has.
+  func cover(_ id: String) -> Data? {
+    guard let card = card, let name = card.isCovers ? card.covers[id]?.file : card.id == id ? card.cover : nil else { return nil }
+    return held.bytes(name, most: 8 << 20)
   }
 
   /// A file that is open for reading, for as long as this is there.
@@ -379,7 +427,8 @@ final class GlowZip {
 
   /// Its effects, curves and modulators.
   func modules() -> [GlowModule] {
-    (0..<glow_scan_modules(scan)).compactMap { i in
+    guard let scan = scan else { return [] }
+    return (0..<glow_scan_modules(scan)).compactMap { i in
       guard let raw = glow_scan_module(scan, i) else { return nil }
       let m = raw.pointee
       var kind = GlowModule.Kind.effect
@@ -402,6 +451,8 @@ final class GlowZip {
 
   /// Its packs, as the library lists them.
   func packs() -> [GlowPack] {
+    guard let scan = scan else { return [] }
+    if let card = card { return card.isSamples ? [] : [pack(card, scan)] }
     var out: [GlowPack] = []
     for i in 0..<Int(glow_scan_packs(scan)) {
       let p = glow_scan_pack(scan, Int32(i)).pointee
@@ -438,6 +489,32 @@ final class GlowZip {
   }
 }
 
+extension GlowZip {
+  /// A pack of one's own: the sounds it lists, in its order, under the names and ids it gives them.
+  fileprivate func pack(_ card: GlowPackFile, _ scan: OpaquePointer) -> GlowPack {
+    var found: [String: UnsafePointer<glow_psound>] = [:], why: [String: String] = [:]
+    for i in 0..<Int(glow_scan_packs(scan)) {
+      let p = glow_scan_pack(scan, Int32(i)).pointee
+      for j in 0..<Int(p.nsounds) {
+        let raw = p.sounds + j, id = GlowLibrary.text(raw.pointee.id).lowercased()
+        if found[id] == nil { found[id] = raw }
+      }
+      for j in 0..<Int(p.nskipped) { why[GlowLibrary.text((p.skipped + j).pointee.name).lowercased()] = GlowLibrary.text((p.skipped + j).pointee.why) }
+    }
+    var sounds: [GlowPackSound] = [], skipped: [GlowPack.Skipped] = []
+    for s in card.sounds {
+      guard let raw = found[s.id.lowercased()] else {
+        skipped.append(GlowPack.Skipped(id: skipped.count, name: s.name, why: why[s.name.lowercased()] ?? "it is not in the pack"))
+        continue
+      }
+      let r = raw.pointee
+      sounds.append(GlowPackSound(id: GlowPackFile.shelf + s.id, name: s.name, pack: card.name, isKit: r.kit != 0, category: Int(r.cat), colours: [r.col.0 & 0xFF_FFFF, r.col.1 & 0xFF_FFFF],
+                                  tags: s.tags.joined(separator: " "), about: GlowLibrary.text(r.desc), zones: Int(r.nz), isSynth: r.voice != nil, isTropic: r.preset >= 0, zip: self, raw: raw, modules: []))
+    }
+    return GlowPack(id: GlowPackFile.shelf + card.id, name: card.name, kind: .noise, file: file, sounds: sounds, skipped: skipped)
+  }
+}
+
 public final class GlowLibrary {
   public struct Failure: LocalizedError {
     public let text: String
@@ -466,6 +543,28 @@ public final class GlowLibrary {
   /// Every effect, chain, curve and modulator of the folder's zips, by name. Main thread.
   public private(set) var modules: [GlowModule] = []
 
+  /// A pack of one's own that lies in the folder, turned on or not.
+  public struct Card {
+    public let pack: GlowPackFile
+    /// Its zip's name and size.
+    public let file: String
+    public let bytes: Int
+    /// What is in it is read.
+    public let isOpen: Bool
+    /// Why it is not, though it was asked for.
+    public let why: String?
+    /// Where its picture comes from: another word when it is another picture. Nil: it has none.
+    public let picture: String?
+    /// The two colours it is shown in: the pack's own, or those that came with a later picture.
+    public let colours: [UInt32]
+  }
+  /// Every one of them, packs of recordings too, by name. Main thread.
+  public private(set) var cards: [Card] = []
+  /// The ids of those that are to be read, with what they need; `reload` or `refresh` does it. Nil: every one.
+  public var wanted: Set<String>?
+  /// Packs that are not turned on and were read all the same, for one of their sounds, each with the zips it needs.
+  private var lent: [String: (pack: GlowPack, zips: [GlowZip])] = [:]
+
   private var zips: [String: GlowZip] = [:]
   private let work = DispatchQueue(label: "com.evanlusky.glow.library", qos: .userInitiated)
 
@@ -475,11 +574,57 @@ public final class GlowLibrary {
     var packs: [GlowPack] = []
     var unread: [Unread] = []
     var modules: [GlowModule] = []
+    var cards: [Card] = []
+  }
+
+  /// The sounds of a pack that is not turned on, for a song that plays one or to hear one: `sound` finds them from then on, and
+  /// `packs` does not list them. Nothing but their names is in memory until one is made ready. `done` is called on the main thread
+  /// with what is wrong: nil when the sounds are there.
+  public func lend(_ id: String, done: @escaping (String?) -> Void) {
+    if lent[id] != nil || packs.contains(where: { $0.id == GlowPackFile.shelf + id }) { return done(nil) }
+    let all = zips.values.filter { $0.card != nil }
+    guard let card = all.first(where: { $0.card?.id == id })?.card, !card.isSamples else { return done("The pack is not here.") }
+    let with = GlowPackFile.read([id], of: all.compactMap { $0.card })
+    work.async {
+      let answer = Result { () throws -> (pack: GlowPack, zips: [GlowZip]) in
+        let open = try all.filter { with.contains($0.card?.id ?? "") }.map { try $0.opened() }
+        for zip in open where !all.contains(where: { $0 === zip }) { zip.stand(beside: open) }
+        guard let pack = open.first(where: { $0.card?.id == id })?.packs().first else { throw Failure("The pack is not here.") }
+        return (pack, open)
+      }
+      DispatchQueue.main.async {
+        switch answer {
+        case .success(let found):
+          // (the folder was read again meanwhile, and the pack has left it)
+          guard self.cards.contains(where: { $0.pack.id == id }) else { return done("The pack is not here.") }
+          self.lent[id] = found
+          done(nil)
+        case .failure(let error): done(error.localizedDescription)
+        }
+      }
+    }
+  }
+
+  /// How large one of the folder's zips is.
+  public func bytes(of file: String) -> Int { zips[file]?.size ?? 0 }
+
+  /// The file of covers that has a pack's picture: of several the newest. It goes before the pack's own.
+  private static func pictured(_ id: String, in zips: [GlowZip]) -> GlowZip? {
+    zips.filter { $0.card?.covers[id] != nil }.max { a, b in (a.card?.version ?? 0, b.file) < (b.card?.version ?? 0, a.file) }
+  }
+
+  /// A pack's picture as it lies in its zip, or in a file of covers. Any time, from the main thread; it is read on another.
+  public func cover(_ id: String, done: @escaping (Data?) -> Void) {
+    let zip = GlowLibrary.pictured(id, in: Array(zips.values)) ?? zips.values.first { $0.card?.id == id }
+    DispatchQueue.global(qos: .userInitiated).async {
+      let data = zip?.cover(id)
+      DispatchQueue.main.async { done(data) }
+    }
   }
 
   /// A sound by its id, with what was put into it. A module whose zip has left the folder is left out; nil when the
   /// sound's own has.
-  public func sound(_ id: String) -> GlowPackSound? { GlowLibrary.sound(id, of: packs, modules) }
+  public func sound(_ id: String) -> GlowPackSound? { GlowLibrary.sound(id, of: packs + lent.values.map { $0.pack }, modules) }
   public static func sound(_ id: String, of packs: [GlowPack], _ modules: [GlowModule]) -> GlowPackSound? {
     let parts = id.split(separator: GlowPackSound.and).map(String.init)
     guard let base = parts.first, let s = (GlowPackSound.isInstrument(base) ? instruments : packs).lazy.flatMap({ $0.sounds }).first(where: { $0.id == base }) else { return nil }
@@ -511,15 +656,15 @@ public final class GlowLibrary {
 
   /// Every zip of the folder read, here and now (a zip that has not changed is not read again). Main thread.
   public func reload() {
-    take(GlowLibrary.read(folder, known: zips))
+    take(GlowLibrary.read(folder, known: zips, wanted: wanted))
   }
 
   /// The same off the main thread; `done` is called on it when `packs` is what the folder holds.
   public func refresh(_ done: @escaping () -> Void) {
     let folder = self.folder
-    let known = zips
+    let known = zips, wanted = self.wanted
     work.async {
-      let shelf = GlowLibrary.read(folder, known: known)
+      let shelf = GlowLibrary.read(folder, known: known, wanted: wanted)
       DispatchQueue.main.async {
         self.take(shelf)
         done()
@@ -530,12 +675,16 @@ public final class GlowLibrary {
   /// Zips from anywhere (the Files app's picker, another app) copied into the folder; one of the same name is
   /// replaced. `done` is called on the main thread with what went wrong, one line a file: nothing when all are in.
   /// A file that turns out to be no zip of sounds does not stay.
-  public func add(_ urls: [URL], done: @escaping ([String]) -> Void) {
+  public func add(_ urls: [URL], done: @escaping ([String]) -> Void) { add(urls, each: { _, _ in }, done: done) }
+  /// The same, and `each` is called on the main thread before every one: how many were before it, and its name. A large one that lies in
+  /// a cloud takes as long as it takes to come down, and iOS does not say how far it is.
+  public func add(_ urls: [URL], each: @escaping (Int, String) -> Void, done: @escaping ([String]) -> Void) {
     let folder = self.folder
     work.async {
       var names: [String] = []
       var failed: [String] = []
-      for url in urls {
+      for (n, url) in urls.enumerated() {
+        DispatchQueue.main.async { each(n, url.lastPathComponent) }
         do {
           names.append(try GlowLibrary.copy(url, into: folder).lastPathComponent)
         } catch {
@@ -547,7 +696,12 @@ public final class GlowLibrary {
       DispatchQueue.main.async {
         for name in copied { self.zips[name] = nil }
         self.refresh {
-          done(notCopied + self.dropUnread(copied))
+          let said = notCopied + self.dropUnread(copied)
+          // (who adds a pack wants to play it: it is turned on)
+          let new = Set(self.cards.filter { copied.contains($0.file) && !$0.pack.isSamples && !$0.isOpen }.map { $0.pack.id })
+          guard self.wanted != nil, !new.isEmpty else { return done(said) }
+          self.wanted?.formUnion(new)
+          self.refresh { done(said) }
         }
       }
     }
@@ -564,11 +718,13 @@ public final class GlowLibrary {
   /// A zip out of the folder for good, with every pack it holds. A sound of it that an engine has plays on.
   public func remove(file: String) throws {
     do {
-      try FileManager.default.removeItem(at: folder.appendingPathComponent(file))
+      try FileManager.default.removeItem(at: zips[file]?.url ?? folder.appendingPathComponent(file))
     } catch {
       throw Failure("it could not be removed: " + error.localizedDescription)
     }
     zips[file] = nil
+    cards.removeAll { $0.file == file }
+    lent = lent.filter { !$0.value.zips.contains { $0.file == file } }
     packs.removeAll { $0.file == file }
     modules.removeAll { $0.zip.file == file }
     unread.removeAll { $0.id == file }
@@ -579,6 +735,11 @@ public final class GlowLibrary {
     packs = shelf.packs
     modules = shelf.modules
     unread = shelf.unread
+    cards = shelf.cards
+    // (a pack that is turned on now, and one whose file or whose recordings' file is another or gone, is lent no more)
+    lent = lent.filter { _, l in
+      !packs.contains { $0.id == l.pack.id } && l.zips.allSatisfy { z in zips[z.file].map { $0.size == z.size && $0.changed == z.changed } ?? false }
+    }
   }
 
   /// Of the files just added, those that are not read: each leaves the folder, and what was wrong with it is said.
@@ -600,6 +761,10 @@ public final class GlowLibrary {
     let files = FileManager.default
     let to = folder.appendingPathComponent(url.lastPathComponent)
     if url.standardizedFileURL.path == to.standardizedFileURL.path { return to }      // (it lies in the folder already)
+    // (the same file is here, from an earlier time that did not get to the end: it does not come down again)
+    let about: Set<URLResourceKey> = [.fileSizeKey, .contentModificationDateKey]
+    if let a = try? url.resourceValues(forKeys: about), let b = try? to.resourceValues(forKeys: about), let size = a.fileSize, size > 0, size == b.fileSize,
+       let was = a.contentModificationDate, let at = b.contentModificationDate, abs(was.timeIntervalSince(at)) < 1 { return to }
     // (copied beside its place first: half a copy is never read. And read as iOS asks a file of somebody else's to
     // be read: one that lies in iCloud and is not on the device yet is fetched first, and nobody writes it meanwhile)
     let part = folder.appendingPathComponent("." + GlowZip.mine + UUID().uuidString + ".part")
@@ -608,6 +773,9 @@ public final class GlowLibrary {
     NSFileCoordinator(filePresenter: nil).coordinate(readingItemAt: url, options: [], error: &refused) { readable in
       do {
         try files.copyItem(at: readable, to: part)
+        // (a provider of files has been seen to hand over the beginning of a large one as if it were all of it)
+        let size = (try? files.attributesOfItem(atPath: part.path)[.size] as? NSNumber)?.intValue ?? 0
+        if let whole = (try? url.resourceValues(forKeys: about))?.fileSize, size < whole { throw Failure("only part of it arrived. Add it once more") }
         if files.fileExists(atPath: to.path) { try files.removeItem(at: to) }
         try files.moveItem(at: part, to: to)
       } catch {
@@ -621,43 +789,86 @@ public final class GlowLibrary {
     return to
   }
 
-  private static func read(_ folder: URL, known: [String: GlowZip]) -> Shelf {
+  /// The zips of the folder and of the folders in it, one deep: of two of one name the first. (iOS's own Inbox is not looked into:
+  /// what is opened with the app is copied out of it.)
+  private static func files(_ folder: URL, _ keys: Set<URLResourceKey>) -> [URL] {
+    func list(_ u: URL) -> [URL] {
+      ((try? FileManager.default.contentsOfDirectory(at: u, includingPropertiesForKeys: Array(keys), options: [.skipsHiddenFiles])) ?? []).sorted { $0.lastPathComponent < $1.lastPathComponent }
+    }
+    let here = list(folder)
+    let inside = here.filter { $0.lastPathComponent != "Inbox" && ((try? $0.resourceValues(forKeys: keys).isDirectory) ?? false) }.flatMap(list)
+    var seen = Set<String>()
+    return (here + inside).filter { url in
+      url.pathExtension.lowercased() == "zip" && ((try? url.resourceValues(forKeys: keys).isRegularFile) ?? false) && seen.insert(url.lastPathComponent).inserted
+    }
+  }
+
+  private static func read(_ folder: URL, known: [String: GlowZip], wanted: Set<String>?) -> Shelf {
     var shelf = Shelf()
-    let keys: Set<URLResourceKey> = [.fileSizeKey, .contentModificationDateKey, .isRegularFileKey]
-    let found = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: Array(keys), options: [.skipsHiddenFiles])) ?? []
-    for url in found where url.pathExtension.lowercased() == "zip" {
+    var all: [GlowZip] = []
+    let keys: Set<URLResourceKey> = [.fileSizeKey, .contentModificationDateKey, .isRegularFileKey, .isDirectoryKey]
+    for url in files(folder, keys) {
       let values = try? url.resourceValues(forKeys: keys)
-      guard values?.isRegularFile ?? false else { continue }
       let name = url.lastPathComponent
       let size = values?.fileSize ?? 0
       let changed = values?.contentModificationDate ?? Date.distantPast
-      var zip = known[name]
-      if let old = zip, old.size != size || old.changed != changed { zip = nil }
-      if zip == nil {
-        do {
-          zip = try GlowZip(url: url, size: size, changed: changed)
-        } catch {
-          let head = (try? FileHandle(forReadingFrom: url)).flatMap { try? $0.read(upToCount: 8) } ?? Data()
-          shelf.unread.append(Unread(id: name, why: GlowPackWords.unread(error.localizedDescription, head: [UInt8](head), size: size)))
+      if let old = known[name], old.size == size, old.changed == changed, old.url == url {
+        all.append(old)
+        continue
+      }
+      do {
+        all.append(try GlowZip(url: url, size: size, changed: changed))
+      } catch let wrong as GlowPackFile.Wrong {
+        shelf.unread.append(Unread(id: name, why: wrong.text))
+        continue
+      } catch {
+        let head = (try? FileHandle(forReadingFrom: url)).flatMap { try? $0.read(upToCount: 8) } ?? Data()
+        shelf.unread.append(Unread(id: name, why: GlowPackWords.unread(error.localizedDescription, head: [UInt8](head), size: size)))
+        continue
+      }
+      // (a pack can be added again from where it came: it does not have to fill a backup of the device)
+      var mark = URLResourceValues()
+      mark.isExcludedFromBackup = true
+      var file = url
+      try? file.setResourceValues(mark)
+    }
+    // (of two files with one pack the newer version, and only that; of the same version the one that was here before)
+    var newest: [String: GlowZip] = [:]
+    for z in all.filter({ known[$0.file] != nil }) + all.filter({ known[$0.file] == nil }) { if let c = z.card, c.version > newest[c.id]?.card?.version ?? -1 { newest[c.id] = z } }
+    let covers = newest.values.filter { $0.card?.isCovers ?? false }
+    let here = newest.values.compactMap { $0.card }.filter { !$0.isCovers }, read = GlowPackFile.read(wanted ?? Set(here.map { $0.id }), of: here)
+    for zip in all {
+      var zip = zip
+      if let c = zip.card {
+        guard newest[c.id] === zip else {
+          shelf.unread.append(Unread(id: zip.file, why: "Another file has the same pack, \(c.name), and that one is used."))
           continue
         }
-        // (a pack can be added again from where it came: it does not have to fill a backup of the device)
-        var mark = URLResourceValues()
-        mark.isExcludedFromBackup = true
-        var file = url
-        try? file.setResourceValues(mark)
+        if c.isCovers {
+          shelf.zips[zip.file] = zip
+          continue
+        }
+        var why: String?
+        do {
+          zip = try read.contains(c.id) ? zip.opened() : zip.closed()
+        } catch {
+          why = GlowPackWords.unread(error.localizedDescription, head: Array("PK".utf8), size: zip.size)
+          shelf.unread.append(Unread(id: zip.file, why: why ?? ""))
+        }
+        let later = pictured(c.id, in: covers)
+        shelf.cards.append(Card(pack: c, file: zip.file, bytes: zip.size, isOpen: zip.scan != nil, why: why, picture: later.map { "\($0.file) \($0.card?.version ?? 0) \($0.size)" } ?? c.cover.map { "\($0) \(c.version) \(zip.size)" }, colours: later?.card?.covers[c.id]?.colours ?? c.colours))
       }
-      guard let read = zip else { continue }
-      shelf.zips[name] = read
-      let packs = read.packs(), modules = read.modules()
+      shelf.zips[zip.file] = zip
+      let packs = zip.packs(), modules = zip.modules()
       shelf.modules.append(contentsOf: modules)
-      if packs.isEmpty && modules.isEmpty {
-        shelf.unread.append(Unread(id: name, why: GlowPackWords.nothing(in: read.names)))
+      if zip.card == nil && packs.isEmpty && modules.isEmpty {
+        shelf.unread.append(Unread(id: zip.file, why: GlowPackWords.nothing(in: zip.names)))
       }
       shelf.packs.append(contentsOf: packs)
     }
-    let all = shelf.zips.sorted { $0.key < $1.key }.map { $0.value }
-    for zip in all { zip.stand(beside: all) }
+    let open = shelf.zips.filter { $0.value.scan != nil }.sorted { $0.key < $1.key }.map { $0.value }
+    for zip in open { zip.stand(beside: open) }
+    shelf.cards.sort { $0.pack.name.localizedStandardCompare($1.pack.name) == .orderedAscending }
     shelf.packs.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     shelf.modules.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     shelf.unread.sort { $0.id.localizedStandardCompare($1.id) == .orderedAscending }
@@ -708,7 +919,7 @@ public final class GlowLibrary {
   /// A file of a module that is built in: "art/back.png".
   public static func file(of module: String, _ name: String) -> URL? { Bundle.main.resourceURL?.appendingPathComponent("modules/" + module + "/" + name) }
 
-  /// The instruments and effects built into this app, each with its sounds as a pack has them. (Cacophony has none.)
+  /// The instruments and effects built into this app, each with its sounds as a pack has them.
   public static let instruments: [GlowPack] = Bundle.main.resourceURL.map { instruments(in: $0.appendingPathComponent("modules", isDirectory: true)) } ?? []
   /// The ones whose files are in that folder.
   public static func instruments(in folder: URL) -> [GlowPack] {
@@ -753,7 +964,7 @@ public final class GlowLibrary {
 
   private static func tropic(_ sound: GlowPackSound, budget: Double) throws -> GlowReady {
     let zips = sound.zip.shelf
-    var scans: [OpaquePointer] = zips.map { $0.scan }
+    var scans: [OpaquePointer] = zips.compactMap { $0.scan }
     var made = glow_tropic_made()
     var why = [CChar](repeating: 0, count: 256)
     // (the rate is only where it starts: the engine says its own when the sound goes into a slot)
