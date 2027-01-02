@@ -94,6 +94,8 @@ final class StageDesk: ObservableObject {
   private(set) weak var model: AtelierModel?
   private var watching: Set<AnyCancellable> = []
   private var kept: DispatchWorkItem?
+  /// What the stage kept when it was last looked at.
+  private var stood: GlowStage.Kept?
   /// The engine was given cables.
   private var strung = false
   /// The surfaces that are on the screen: woken when something sounds.
@@ -177,6 +179,11 @@ final class StageDesk: ObservableObject {
   /// Something changed that a person or an instrument did.
   private func look() {
     guard ready else { return }
+    // (a sound came or went, perhaps while nothing plays: the stage keeps that at once, so what else knows it is kept too)
+    if let now = model?.stage?.kept, now != stood {
+      stood = now
+      keepSoon()
+    }
     leaveEmpties()
     read()
     wire()
@@ -233,6 +240,9 @@ final class StageDesk: ObservableObject {
     synthKnobs.keep(in: .standard)
     cables.keep(in: .standard)
     Wiring.Kept.keep(wiring, in: .standard)
+    // (the loops' letters hold every player's sounds as well, and a start goes by theirs: kept later than the stage's own,
+    // they take back a sound that was picked since)
+    jam.keep()
   }
   private func keepSoon() {
     kept?.cancel()
@@ -246,10 +256,7 @@ final class StageDesk: ObservableObject {
     // (where things lie on the wiring table, if the page did not come to say so)
     wires.rest(self)
     kept?.cancel()
-    if ready {
-      keepNow()
-      jam.keep()
-    }
+    if ready { keepNow() }
     quiet()
     for s in surfaces { (s.it as? FingerSurface)?.releaseAll() }
   }
