@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""The modules that are built into Atelier: writes apple/Core/modules, one small file for each module of modules/ and the list,
+"""The modules that are built into the apps: writes apple/Core/modules, one small file for each module of modules/ and the list,
 and apple/Atelier/ModuleArt.xcassets, their drawings.
 
   python3 apple/tools/modules.py           writes them (after a module came in, or left)
   python3 apple/tools/modules.py --check   writes nothing; fails when the ones in the tree are not what it would write
   python3 apple/tools/modules.py --into DIR [Debug]
                                            what the modules say of themselves (module.json, sounds.json, art) into DIR/<id>:
-                                           Xcode runs it when it builds Atelier (apple/project.yml)
+                                           Xcode runs it when it builds either app (apple/project.yml)
 
 The example (a folder whose name ends in .example) is in debug builds only: the tests and the pictures of the screens have it.
 SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky)."""

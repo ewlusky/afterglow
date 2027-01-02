@@ -7,7 +7,7 @@
 //   effects, beat     testEffectsPage; testBeat
 //   loops and mixer   testMixer, testMuteAndClear, testUndoAndRedo,
 //                     testALoopIsClearedWhileItGoes
-//   sounds            testLovedSounds, testClosingSoundsKeepsTheChoice, testFindingASoundByAWord, testRecentHasEverySoundOneStayedWith
+//   sounds            testASynthsKnobs, testEverySoundsKnobs, testLovedSounds, testClosingSoundsKeepsTheChoice, testFindingASoundByAWord, testRecentHasEverySoundOneStayedWith
 //   touch             testTouchPage
 //   the song          testSongPage; its songs testTwoSongsKeepTheirLoops, testNamingCopyingAndDeletingASong
 //   a recording       testRecordingTheSoundHasACountInAndNoClick, testARecordingThatWasCutOffIsKept
@@ -604,12 +604,18 @@ final class CacophonyTaps: Taps {
       XCTAssertTrue(until(5) { look().contains { $0.type == .button && $0.chosen && abs($0.frame.minY - r.frame.minY) < 2 } }, "\(r.label) is not chosen")
       wait(1)
     }
-    let knobs = look().filter { $0.value.hasSuffix(" percent") }.map { $0.label }
+    // (the sound's own three, and how much the touch does that was chosen last)
+    let faders = look().filter { $0.value.hasSuffix(" percent") }, much = faders.filter { $0.label.hasPrefix("How much ") }
+    let knobs = faders.filter { !$0.label.hasPrefix("How much ") }.map { $0.label }
     XCTAssertEqual(knobs.count, 3, "\(knobs)")
+    XCTAssertEqual(much.count, 1, "\(faders.map { $0.label })")
     for (i, k) in knobs.enumerated() { try slide(k, to: [0.2, 0.7, 0.9][i]) }
+    let amount = try XCTUnwrap(much.first)
+    try slide(amount.label, to: amount.value == "90 percent" ? 0.2 : 0.9)
     picture("turned")
     spot(try reach("Back to how it was made").middle).tap()
-    XCTAssertTrue(until(5) { look().filter { $0.value == "50 percent" }.count == 3 })
+    XCTAssertTrue(until(5) { look().filter { l in knobs.contains(l.label) && l.value == "50 percent" }.count == 3 })
+    XCTAssertTrue(says(amount.label, amount.value), "\(amount.label) was \(amount.value) and is \(fader(amount.label)?.value ?? "gone")")
     try tap("Back to the pads")
     try see("Keep that")
     try front(kit)
@@ -938,6 +944,83 @@ final class CacophonyTaps: Taps {
     note("was \(was), is \(now)")
     XCTAssertNotEqual(now, was, "closing put the old sound back")
     XCTAssertTrue(sees(now + ". All sounds"))
+  }
+
+  /// A synth's sound from their own list, and its knobs: turned, kept when the page is closed, and put back.
+  func testASynthsKnobs() throws {
+    try open()
+    try front(0)
+    try tap(". All sounds")
+    try tap("Synths")
+    wait(2)
+    picture("synths")
+    let all = tiles
+    note("the synths' sounds on view: \(all)")
+    XCTAssertFalse(all.isEmpty, "no synth's sound")
+    guard !all.isEmpty else { return }
+    try tap(all[all.count / 2])
+    wait(1.5)
+    try tap("Close")
+    try see("Keep that")
+    try tap("Touch")
+    try see("Back to the pads")
+    spot(try reach("All ").middle).tap()
+    try see("Close the knobs")
+    wait(1)
+    picture("knobs")
+    XCTAssertFalse(try see("Back to how it was made").enabled, "nothing was turned yet")
+    let knobs = look().filter { $0.frame.width > 90 && $0.frame.height > 100 && $0.frame.height < 150 && !$0.value.isEmpty }
+    note("knobs: \(knobs.map { $0.label + " " + $0.value })")
+    let one = try XCTUnwrap(knobs.first)
+    spot(one.middle).press(forDuration: 0.05, thenDragTo: spot(CGPoint(x: one.middle.x, y: one.middle.y + 70)))
+    wait(0.6)                                          // (two quick touches would put it back)
+    spot(one.middle).press(forDuration: 0.05, thenDragTo: spot(CGPoint(x: one.middle.x, y: one.middle.y - 35)))
+    let now = try XCTUnwrap(look().first { $0.label == one.label && !$0.value.isEmpty }).value
+    note("\(one.label): \(one.value), then \(now)")
+    XCTAssertNotEqual(now, one.value, "the knob did not turn")
+    picture("knobs-turned")
+    try tap("Close the knobs")
+    spot(try reach("All ").middle).tap()
+    try see("Close the knobs")
+    XCTAssertEqual(look().first { $0.label == one.label && !$0.value.isEmpty }?.value, now, "it was not kept")
+    try tap("Back to how it was made")
+    XCTAssertTrue(until(5) { look().first { $0.label == one.label && !$0.value.isEmpty }?.value == one.value })
+    try tap("Close the knobs")
+    try tap("Back to the pads")
+    try see("Keep that")
+  }
+
+  /// Every built-in sound has knobs too: one is turned, kept, and put back; and the chosen touch has its own on the page before.
+  func testEverySoundsKnobs() throws {
+    try open()
+    try front(0)
+    try tap("Touch")
+    try see("Back to the pads")
+    XCTAssertTrue(look().contains { $0.label.hasPrefix("How much ") }, "the touch has no knob of its own")
+    spot(try reach("All ").middle).tap()
+    try see("Close the knobs")
+    wait(1)
+    picture("every-knob")
+    for page in ["Shape", "Space", "Hand", "Sound"] {
+      try tap(page)
+      wait(0.5)
+      note("\(page): \(look().filter { $0.frame.width > 90 && $0.frame.height > 100 && $0.frame.height < 150 && !$0.value.isEmpty }.map { $0.label + " " + $0.value })")
+    }
+    let one = try XCTUnwrap(look().first { $0.label == "Brightness" && !$0.value.isEmpty })
+    spot(one.middle).press(forDuration: 0.05, thenDragTo: spot(CGPoint(x: one.middle.x, y: one.middle.y + 60)))
+    let now = try XCTUnwrap(look().first { $0.label == "Brightness" && !$0.value.isEmpty }).value
+    note("Brightness: \(one.value), then \(now)")
+    XCTAssertNotEqual(now, one.value, "the knob did not turn")
+    picture("every-knob-turned")
+    try tap("Close the knobs")
+    spot(try reach("All ").middle).tap()
+    try see("Close the knobs")
+    XCTAssertEqual(look().first { $0.label == "Brightness" && !$0.value.isEmpty }?.value, now, "it was not kept")
+    try tap("Back to how it was made")
+    XCTAssertTrue(until(5) { look().first { $0.label == "Brightness" && !$0.value.isEmpty }?.value == one.value })
+    try tap("Close the knobs")
+    try tap("Back to the pads")
+    try see("Keep that")
   }
 
   func testFindingASoundByAWord() throws {

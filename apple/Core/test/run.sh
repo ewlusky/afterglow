@@ -297,6 +297,10 @@ if [ "$kind" = plain ] || [ "$kind" = asan ]; then
   # shellcheck disable=SC2086
   $CC $FLAGS -I "$core" -I "$core/include" -I "$root/app" -I "$root/ipad/core" -o "$out/fxto" "$here/fxto.c" "$e"/*.o $LIBS
   $RUN "$out/fxto" || fails=$((fails + 1))
+  # The twenty knobs every sound has (AG_SHAPE), each on every built-in sound.
+  # shellcheck disable=SC2086
+  $CC $FLAGS -I "$core" -I "$core/include" -I "$root/app" -I "$root/ipad/core" -o "$out/shapetest" "$here/shapetest.c" "$e"/*.o $LIBS
+  $RUN "$out/shapetest" || fails=$((fails + 1))
   # The module hub's first path (AG_HUB, ADR-001 Slice 1a): the groove's twin and a written loop from its notes. The
   # engine's copies are built again with the note hook (AG_NOTE_HOOK) so every note-on and note-off played is seen.
   eh="$out/hub"; rm -rf "$eh"; mkdir -p "$eh"; pids=
