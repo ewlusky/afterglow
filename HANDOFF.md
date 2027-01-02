@@ -168,6 +168,15 @@ and Grain Delay (fifteen grains). For that `view` grew to 256 numbers. `python3 
 is the same to the last bit; use it for every change of this kind. `python3 modules/kit/seen.py modules/<id> 128 8` prints what an effect writes, and `modules/kit/test_seen.py` holds the four
 effects' numbers against sounds whose answer is known (CI runs it, and since then the modules' own tests as well).
 
+**Atelier has a wiring table,** the page Wires, last in the header: instruments, sounds and effects stand on it as things, a fiber of light is pulled from one to another, there are
+no ports, and the two things decide what the link means. [parked/README.md](parked/README.md#the-wiring-tables-rules) tells the rules, the page, and what a song keeps of the table
+(the whole table as the hands left it, and where each thing lies). It is plain Swift that imports nothing of Apple's and is tested on Linux (`apple/Atelier/Wiring*.swift`,
+`apple/KitTests/Wiring*Tests.swift`), all but the screen itself (`WiringPage.swift`) and the desk's few lines for it. The shapes on it are stand-ins: how the table looks is Duet's,
+each kind of thing has one drawing function to take the place of (`WiringDraw`), and the code that moves it is ours. A Mac has drawn the page (`screens.yml` with the state
+`seated-wires`, [docs/ci-and-builds.md](docs/ci-and-builds.md#pictures-of-the-screens)); nobody has touched it, and every number of how it moves (`Tabletop.Feel` in
+`WiringMoves.swift`) is a guess. Still to do: a fiber that steers a knob cannot be made on the table (the cables on a module's back do that, and the table shows a song's).
+Ask the owner before the back of a module is taken away for it.
+
 Two branches are not merged and have no pull request: `claude/modular-screens` (panels that can be arranged, and saved arrangements) and `claude/chords-by-hand` (kinds and inversions of chords, and a piano that
 names what you build). Both are behind `main`. Look at them before drawing Atelier's modules or chords again. The first one changes the same four pages as the punch-ins (`EffectsPage.swift`,
 `SoundsPanel.swift`, `SoundPage.swift`, `StageDesk.swift`).
@@ -180,6 +189,8 @@ firmware is at 0.10. Names such as `rack-q8` or `cypher2-q6` in comments are que
 - **Both apps on the real iPhone and iPad:** play them, and say what is right and what is wrong. In Atelier the punch-ins too: Effects, then the pads.
   Since 30 December also the effects' drawings, the landscape on the Sound page, and a chord made by hand while the arp goes on and off.
 - **The chord pad with a real Lightpad and LUMI keys:** a tap on the pad's side button turns it over. Do the colours come at the right moment, and do the four quadrants sit well under the fingers?
+- **The Wires page in Atelier:** drop modules on the table, pull fibers between things, throw them about, and say what is right and what is wrong: what a link means, how far a thing
+  slides, how a fiber hangs. Its plain shapes are not the look.
 - **Steer with a real Lightpad:** choose it in a pad's menu, pick a knob for each way, and say whether the reach, the way back and Hold feel right.
 - **The work on the PC that is not pushed:** the Lightpad as key caps, and the edit of `SourceProcessor.cpp`.
 - **The App Store Connect entry for ATELIER Synth,** then which of its 23 sounds to keep.

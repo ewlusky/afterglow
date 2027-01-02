@@ -34,7 +34,7 @@ arrives, not on the screens' thread; and give `glow_play_touch` the packet's tim
 The owner wants Atelier's wiring as a table: instruments, sounds and effects stand on it as things, a fiber of light is pulled from
 one to another, there are no ports, and the two things decide what the link means. What cannot work does not connect. Duet draws
 that table; `rules.js` is only the deciding, so that a draft, the app and a saved song mean the same by a link.
-`node parked/wiring-table/rules.test.js` (27 tests, on the real modules of `modules/`; nine are named after the owner's sentences).
+`node parked/wiring-table/rules.test.js` (29 tests, on the real modules of `modules/`; nine are named after the owner's sentences).
 
 A fiber stays between the two things it was pulled between. The table keeps only things, rows of effects and fibers, and
 `read` says what they mean together: who plays what, through which row. So instrument, effect and synth can be linked in any
