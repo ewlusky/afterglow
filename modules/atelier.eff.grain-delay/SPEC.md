@@ -167,3 +167,15 @@ and the loudness (64):
 | 65 to 127 | how brightly each splinter burns, row by row from the lowest pitch, each row from now to long ago |
 
 The pictures were modelled and rendered for this module (Blender). Nothing in `src/face.h` is read by the sound: the output of every sound is the same, sample for sample, as in version 3.
+
+## What it tells a face that draws its grains (2 January 2027)
+
+`render` writes fifteen places to `view` from 128 on while somebody looks, one grain to a place, seven numbers each: which grain it is (it
+changes exactly when another grain takes the place), how long ago what it plays was played, its pitch, how loud it is in what comes out,
+its side, which way it plays, and how far through it is. `src/seen.h` lists them with their scales. A grain keeps its place while it
+sounds; with Rate and Density at their most about ten sound at once, so fifteen places hold them all. 65 to 127 stay the 63 splinters of
+the face it has today (`src/face.h`).
+
+Each grain now carries a number of its own, counted from 1, which only the picture reads. The sound did not change:
+`python modules/kit/same.py modules/atelier.eff.grain-delay --from 899c810` says it is the same to the last bit in all nine ways of
+playing it.

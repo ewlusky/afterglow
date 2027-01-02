@@ -29,6 +29,10 @@ enum {
 };
 
 #define BR_WALKS 9
+#define BR_SEEN_BANDS 20
+/* what the picture keeps (seen.h): each band's filter and what it remembers on each side, how strong each band is, and the reverb
+   alone as this block had it */
+typedef struct { int looked, made; double k[BR_SEEN_BANDS][3], z[2][BR_SEEN_BANDS][4]; float power[2][BR_SEEN_BANDS], wet[2][AGM_BLOCK]; } br_seen;
 
 typedef struct {
     double b0, b1, b2, a1, a2;
@@ -71,6 +75,8 @@ typedef struct {
     double shim_age;
     size_t shim_off, shim_cap, shim_n, shim_w;
     int kill_n, kill_t;
+    double seen_l, seen_r;          /* what this frame had of the reverb alone: seen.h */
+    br_seen seen;
 } br_state;
 
 static const float br_defaults[BR_ROWS] = {
@@ -678,6 +684,8 @@ static void br_process_frame(br_state *st, float *ring, float raw_l, float raw_r
         wl *= wet_scale;
         wr *= wet_scale;
     }
+    st->seen_l = wl;
+    st->seen_r = wr;
 
     yl = br_limit(br_finite_sample((st->dry_gain * dry_l + st->mix_s * wl)
                                    * st->level_gain));
@@ -725,6 +733,8 @@ static double *br_walked(br_state *st, int k)
                                     &st->side_gain, &st->decay, &st->shim_inject, &st->diffusion };
     return all[k];
 }
+
+#include "seen.h"
 
 static void br_render(void *me, const agm_io *io)
 {
@@ -786,13 +796,15 @@ static void br_render(void *me, const agm_io *io)
             int i = done + sy;
             for (int k = 0; k < BR_WALKS; ++k) if (st->walk_step[k] != 0.0) *br_walked(st, k) += st->walk_step[k];
             br_process_frame(st, ring, in_l[i], in_r[i], &out_l[i], &out_r[i]);
+            if (io->view && i < AGM_BLOCK) { st->seen.wet[0][i] = (float)st->seen_l; st->seen.wet[1][i] = (float)st->seen_r; }
         }
         for (int k = 0; k < BR_WALKS; ++k) *br_walked(st, k) = st->walk_was[k] = st->walk_to[k];
         done += n;
     }
 
     if (io->light) for (int i = 0; i < AGM_SQUARES; ++i) io->light[i] = 0.0f;
-    if (io->view) br_scope(st, out_l, out_r, frames, io->view);
+    if (io->view) { br_scope(st, out_l, out_r, frames, io->view); br_look(st, io); }
+    else st->seen.looked = 0;
 }
 
 AGM_EXPORT(atelier_eff_big_reverb) = {

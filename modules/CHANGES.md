@@ -1,5 +1,20 @@
 # Changes in the module kit
 
+## 2 January 2027
+
+- **`view` has 256 numbers** (`AGM_VIEW`; it had 128). A face that is drawn can show far more than a listed one could, and the first such
+  faces needed the room. Nothing else changes: a module that writes 128 still works, and `picture` and `curve` may now name any of the 256.
+- **`kit/same.py` says whether a module still sounds the same to the last bit** after a change that should change nothing a player hears:
+  it builds the module as it is and as it was in a commit, plays both through the same sixteen made-up seconds nine ways (blocks of 256, of
+  32 and of mixed sizes; nobody looking, somebody looking, somebody looking now and then), and names the first tenth of a second that
+  differs. It also says when what is heard depends on whether somebody looks at the face, which must never be.
+- CONTRACT.md says what a level in `view` has to do: the screen looks far less often than `render` runs, so keep the highest and let it
+  fall, or what came between two looks is never seen.
+- Four effects tell a drawn face more, each in `src/seen.h` with every place and scale: Simple Delay (how late each echo comes, how much
+  comes round, the level going in, and the line itself in 48 pieces a side), Noise Gate (the level as the gate hears it, what it keeps,
+  where it opens and shuts), Big Reverb (the reverb alone in 20 bands a side), Grain Delay (fifteen grains, seven numbers each). None of
+  them sounds different: `same.py` holds each against 899c810.
+
 ## 1 January 2027
 
 - **A module can draw its own face.** With `look.face.draw` in module.json and a second name in the code (`AGM_FACE`), the module's own `draw` says

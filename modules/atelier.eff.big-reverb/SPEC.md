@@ -219,3 +219,13 @@ Rows 0 to 9 follow source config order; new rows go at the end.
 ## Moved by something else
 
 A cable can swing a knob over its whole travel many times a second. Mix, Level, Decay, Density and the other gains walk frame by frame, and Size moves every place in the lines by half a frame a frame at most: turned fast it swoops, as a tape does, and never crackles.
+
+## What it tells its face (2 January 2027)
+
+For a face that is drawn, `render` writes the reverb alone to `view` from 128 on while somebody looks: 20 bands on each side, from 40 Hz to
+16 kHz, each nearly half an octave wide, in dB. "Alone" is what Mix at its most would let through, before Mix and Level. `src/seen.h` lists
+the places, the bands and the scale. The bands are 40 small filters that run only while the face is on screen; the check's load number did
+not move beyond what it varies by from run to run. The face the module has today uses none of them.
+
+The sound did not change: `python modules/kit/same.py modules/atelier.eff.big-reverb --from 899c810` says it is the same to the last bit
+in all nine ways of playing it.
