@@ -28,13 +28,15 @@ struct Wiring: Codable, Equatable {
     fileprivate var rank: Int { self == .instrument ? 0 : self == .sound ? 1 : self == .effect ? 2 : 3 }
   }
 
-  /// What can come onto the table: its type (a seat of the stage, or a module by the last part of its id), its name, and
-  /// what it gives besides its sound (Chops its hits and its kick, Larynx its mouth).
+  /// What can come onto the table: its type (a seat of the stage, or a module by the last part of its id), its name,
+  /// what it gives besides its sound (Chops its hits and its kick, Larynx its mouth), and a module's family, which says
+  /// where an effect usually stands in a row.
   struct Def: Equatable {
     let kind: Kind
     let type: String
     let name: String
     var gives: [String] = []
+    var family: String? = nil
   }
   struct Thing: Codable, Equatable {
     let id: String
@@ -42,8 +44,9 @@ struct Wiring: Codable, Equatable {
     let type: String
     /// The second of a type is "Chorus 2".
     let name: String
-    /// None: it moves nobody's knobs.
+    /// What its module gives besides its sound. (A sound that gives nothing of its own still has how loud it plays.)
     let gives: [String]
+    var family: String? = nil
   }
   /// Effects that stand together, from left to right: the left one comes first.
   struct Row: Codable, Equatable {
@@ -120,7 +123,7 @@ struct Wiring: Codable, Equatable {
       name = def.name + " \(k)"
       k += 1
     }
-    things[id] = Thing(id: id, kind: def.kind, type: def.type, name: name, gives: def.gives)
+    things[id] = Thing(id: id, kind: def.kind, type: def.type, name: name, gives: def.gives, family: def.family)
     order.append(id)
     if def.kind == .effect { rows.append(Row(id: mint("row"), effects: [id])) }
     return id
@@ -297,16 +300,29 @@ struct Wiring: Codable, Equatable {
   private static func no(_ why: String, _ mood: Verdict.Mood = .no) -> Verdict { .refused(Verdict.No(why: why, mood: mood)) }
   private static let full = "A row holds four effects. Take one out first."
 
+  /// Where an effect's kind usually stands in a row (a module's family): what works on the playing first, what makes
+  /// room last. A family that is not here stands last.
+  private static let stands = ["dynamics", "tone", "dirt", "motion", "echo", "space"]
+  private static func stands(_ t: Thing) -> Int { t.family.flatMap { stands.firstIndex(of: $0) } ?? stands.count }
+
+  /// What one thing does to another's knobs, in words. An instrument steers: a sound or an effect, or what another
+  /// instrument plays. A module moves with what it gives (Chops its hits); a sound that gives nothing of its own still
+  /// has how loud it plays.
+  private static func steersSay(_ from: Thing, _ to: Thing) -> String { from.name + " steers " + (to.kind == .instrument ? "what " + to.name + " plays" : to.name) }
+  private static func movesSay(_ from: Thing, _ to: Thing) -> String { from.name + " moves " + to.name + (from.gives.isEmpty ? " with how loud it plays" : " with what it gives") }
+  private static func controlSay(_ how: Link.Kind, _ from: Thing, _ to: Thing) -> String { how == .steers ? steersSay(from, to) : movesSay(from, to) }
   /// One thing moves the knobs of another: an instrument steers, a module gives.
   private func control(_ how: Link.Kind, _ from: Thing, _ to: Thing) -> Verdict {
     if links.contains(where: { $0.kind == how && $0.a == from.id && $0.b == to.id }) {
-      return Wiring.no(from.name + " already " + (how == .steers ? "steers " : "moves ") + to.name + ".", .already)
+      return Wiring.no(from.name + " already " + (how == .steers ? "steers " : "moves ") + (to.kind == .instrument ? "what " + to.name + " plays" : to.name) + ".", .already)
     }
-    let say = how == .steers ? from.name + " steers " + to.name : from.name + " moves " + to.name + " with what it gives"
-    return .means(Verdict.Yes(does: how.does, say: say, link: Tie(a: from.id, b: to.id, kind: how), from: from.id, to: to.id))
+    return .means(Verdict.Yes(does: how.does, say: Wiring.controlSay(how, from, to), link: Tie(a: from.id, b: to.id, kind: how), from: from.id, to: to.id))
   }
-  /// (the one the fiber came from gives, if it can; else the other; nil: neither gives anything)
-  private func give(_ A: Thing, _ B: Thing) -> Verdict? { !A.gives.isEmpty ? control(.gives, A, B) : !B.gives.isEmpty ? control(.gives, B, A) : nil }
+  /// Who of two would move the other: the one the fiber came from, if it can; else the other; nil: neither can. A
+  /// sound always can (how loud it plays), an effect only with what its module gives.
+  private static func canGive(_ t: Thing) -> Bool { !t.gives.isEmpty || t.kind == .sound }
+  private static func giver(_ A: Thing, _ B: Thing) -> (from: Thing, to: Thing)? { canGive(A) ? (A, B) : canGive(B) ? (B, A) : nil }
+  private func give(_ A: Thing, _ B: Thing) -> Verdict? { Wiring.giver(A, B).map { control(.gives, $0.from, $0.to) } }
 
   /// What a fiber from `a` to `b` would mean. Nothing is changed. `hint`: where an effect that comes to a row should
   /// stand (left is earlier); between two effects it is where `a` is, seen from `b`.
@@ -314,18 +330,31 @@ struct Wiring: Codable, Equatable {
     guard let A = things[a], let B = things[b], a != b else { return Wiring.no("A fiber needs two things.") }
     var x = A, y = B
     if x.kind.rank > y.kind.rank { (x, y) = (B, A) }
-    let d = read(), link = Tie(a: a, b: b, kind: .joins), place = hint == .left ? "first" : "last"
+    let d = read(), link = Tie(a: a, b: b, kind: .joins)
     func name(_ id: String) -> String { things[id]!.name }
     func names(_ r: Row) -> String { r.effects.map(name).joined(separator: ", then ") }
     func three(_ who: Thing, _ with: String, _ by: String) -> Verdict {
       Wiring.no(who.name + " would have three sounds: " + name(with) + " comes along with " + by + ". Pull one out first.")
     }
-    func end(_ r: Row) -> Int { hint == .left ? 0 : r.effects.count }
+    // Where a row that comes by a fiber stands in the row it comes to: at the side it is told (`hint`), else where its
+    // kind usually stands ("on whatever side you think it's best"), behind those of its own kind.
+    func place(_ r: Row, in into: Row) -> (at: Int, say: String) {
+      var at = hint == .left ? 0 : into.effects.count
+      if hint == nil {
+        let k = Wiring.stands(things[r.effects[0]]!)
+        if let i = into.effects.firstIndex(where: { Wiring.stands(things[$0]!) > k }) { at = i }
+      }
+      return (at, at == 0 ? "first" : at == into.effects.count ? "last" : "before " + name(into.effects[at]))
+    }
     func come(_ r: Row) -> String { names(r) + (r.effects.count > 1 ? " come to " : " comes to ") }
 
     switch (x.kind, y.kind) {
     case (.instrument, .instrument):
-      return Wiring.no("Two instruments can't play each other. Link each to a sound.")
+      // (one instrument as the wheels of another: the one the fiber came from steers what the other plays; pulled back
+      // the other way, it turns round)
+      if links.contains(where: { $0.kind == .steers && $0.a == a && $0.b == b }) { return Wiring.no(A.name + " already steers what " + B.name + " plays.", .already) }
+      let back = links.filter { $0.kind == .steers && $0.a == b && $0.b == a }.map { $0.id }, idle = sounds(of: b, d).isEmpty
+      return .means(Verdict.Yes(does: .steers, say: Wiring.steersSay(A, B) + (idle ? ". " + B.name + " plays nothing yet" : ""), link: Tie(a: a, b: b, kind: .steers), drop: back, idle: idle, from: a, to: b))
 
     case (.instrument, .sound):
       let mine = sounds(of: x.id, d)
@@ -359,7 +388,8 @@ struct Wiring: Codable, Equatable {
       let idle = mine.count + along.count == 0
       if let own = row(on: x.id, d) {
         if own.effects.count + r.effects.count > EffectChains.long { return Wiring.no(Wiring.full) }
-        return .means(Verdict.Yes(does: .through, say: come(r) + x.name + "'s row, " + place, snap: Snap(from: r.id, to: own.id, at: end(own)), instrument: x.id, idle: idle))
+        let w = place(r, in: own)
+        return .means(Verdict.Yes(does: .through, say: come(r) + x.name + "'s row, " + w.say, snap: Snap(from: r.id, to: own.id, at: w.at), instrument: x.id, idle: idle))
       }
       return .means(Verdict.Yes(does: .through, say: x.name + " goes through " + names(r) + (idle ? ". It still needs a sound" : ""), link: link, instrument: x.id, idle: idle))
 
@@ -375,7 +405,7 @@ struct Wiring: Codable, Equatable {
         if o == Wiring.out { return Wiring.no(y.name + " works on everything already, " + x.name + " too.", .already) }
         // the row is an instrument's: that instrument plays the sound, through it
         let who = things[o]!, mine = sounds(of: o, d)
-        if mine.contains(x.id) { return give(x, y) ?? Wiring.no(x.name + " already goes through " + y.name + ".", .already) }
+        if mine.contains(x.id) { return give(A, B) ?? Wiring.no(x.name + " already goes through " + y.name + ".", .already) }
         if mine.count >= Wiring.places { return Wiring.no(who.name + " already has two sounds. Pull one out first.") }
         let wait = by.isEmpty ? waitingRow(x.id, d) : nil, along = wait.map { w in waiting(on: w, d).filter { $0 != x.id } } ?? []
         if mine.count + 1 + along.count > Wiring.places { return three(who, along[0], x.name) }
@@ -396,15 +426,17 @@ struct Wiring: Codable, Equatable {
         if let own = row(on: one, d) {
           // ("that effect will just snap on to the one that's already there")
           if own.effects.count + r.effects.count > EffectChains.long { return Wiring.no(Wiring.full) }
-          return .means(Verdict.Yes(does: .through, say: come(r) + names(own) + ", " + place, snap: Snap(from: r.id, to: own.id, at: end(own)), instrument: one))
+          let w = place(r, in: own)
+          return .means(Verdict.Yes(does: .through, say: come(r) + names(own) + ", " + w.say, snap: Snap(from: r.id, to: own.id, at: w.at), instrument: one))
         }
         return .means(Verdict.Yes(does: .through, say: x.name + " goes through " + names(r), link: link, instrument: one))
       }
       if let had = waitingRow(x.id, d) {
-        if had.id == r.id { return give(x, y) ?? Wiring.no(x.name + " already goes through " + y.name + ".", .already) }
+        if had.id == r.id { return give(A, B) ?? Wiring.no(x.name + " already goes through " + y.name + ".", .already) }
         if !loose(r) { return Wiring.no("Both have effects already. Lift one out to move it.") }
         if had.effects.count + r.effects.count > EffectChains.long { return Wiring.no(Wiring.full) }
-        return .means(Verdict.Yes(does: .through, say: come(r) + names(had) + ", " + place, snap: Snap(from: r.id, to: had.id, at: end(had)), idle: true))
+        let w = place(r, in: had)
+        return .means(Verdict.Yes(does: .through, say: come(r) + names(had) + ", " + w.say, snap: Snap(from: r.id, to: had.id, at: w.at), idle: true))
       }
       if waiting(on: r, d).count >= Wiring.places { return Wiring.no("Two sounds hang on that row already.") }
       return .means(Verdict.Yes(does: .through, say: x.name + " goes through " + names(r) + ". Nobody plays it yet", link: link, idle: true))
@@ -422,10 +454,16 @@ struct Wiring: Codable, Equatable {
       if !la && !lb { return give(A, B) ?? Wiring.no("Both stand in rows that are linked already. Lift one out to move it.") }
       let swap = !la && lb, go = swap ? B : A, stay = swap ? A : B, from = swap ? rb : ra, to = swap ? ra : rb
       if from.effects.count + to.effects.count > EffectChains.long { return Wiring.no(Wiring.full) }
+      let idle = d.owner[to.id] == nil, stays = to.effects.firstIndex(of: stay.id)!
+      guard let hint = hint else {
+        // (nobody said on which side it stood: it goes where its kind usually stands)
+        let at = place(from, in: to).at, side: Side = at <= stays ? .left : .right
+        let say = go.name + " comes " + (side == .left ? "before " : "after ") + stay.name + ", where its kind usually stands"
+        return .means(Verdict.Yes(does: .joins, say: say, snap: Snap(from: from.id, to: to.id, at: at), idle: idle, side: side))
+      }
       let side: Side = (hint == .left) != swap ? .left : .right
       let say = go.name + " stands " + side.rawValue + " of " + stay.name + ", so it comes " + (side == .left ? "before" : "after") + " it"
-      let at = to.effects.firstIndex(of: stay.id)! + (side == .left ? 0 : 1)
-      return .means(Verdict.Yes(does: .joins, say: say, snap: Snap(from: from.id, to: to.id, at: at), idle: d.owner[to.id] == nil, side: side))
+      return .means(Verdict.Yes(does: .joins, say: say, snap: Snap(from: from.id, to: to.id, at: stays + (side == .left ? 0 : 1)), idle: idle, side: side))
 
     case (.effect, .out):
       let r = row(of: x.id)!
@@ -437,7 +475,7 @@ struct Wiring: Codable, Equatable {
       let say = names(r) + (r.effects.count > 1 ? " work" : " works") + " on everything, just before Out"
       guard let out = outRow else { return .means(Verdict.Yes(does: .everything, say: say, link: link)) }
       if out.effects.count + r.effects.count > EffectChains.long { return Wiring.no(Wiring.full) }
-      return .means(Verdict.Yes(does: .everything, say: say, snap: Snap(from: r.id, to: out.id, at: end(out))))
+      return .means(Verdict.Yes(does: .everything, say: say, snap: Snap(from: r.id, to: out.id, at: place(r, in: out).at)))
 
     default:
       return Wiring.no("That does nothing.")
@@ -613,10 +651,9 @@ struct Wiring: Codable, Equatable {
     let (x, y) = ends(l)
     switch l.kind {
     case .joins:
-      if x.kind == .instrument { return Other(does: .steers, say: x.name + " steers " + y.name, from: x.id, to: y.id) }
-      if x.kind == .sound && y.kind == .effect && !(x.gives.isEmpty && y.gives.isEmpty) {
-        let from = x.gives.isEmpty ? y : x, to = x.gives.isEmpty ? x : y
-        return Other(does: .gives, say: from.name + " moves " + to.name + " with what it gives", from: from.id, to: to.id)
+      if x.kind == .instrument { return Other(does: .steers, say: Wiring.steersSay(x, y), from: x.id, to: y.id) }
+      if x.kind == .sound && y.kind == .effect, let g = Wiring.giver(things[l.a]!, things[l.b]!) {
+        return Other(does: .gives, say: Wiring.movesSay(g.from, g.to), from: g.from.id, to: g.to.id)
       }
       return nil
     case .steers:
@@ -773,9 +810,7 @@ struct Wiring: Codable, Equatable {
       }
     }
     if let o = outRow { lines.append("Everything goes through " + then(o) + ", just before Out.") }
-    for l in links where l.kind != .joins {
-      lines.append(name(l.a) + (l.kind == .steers ? " steers " : " moves ") + name(l.b) + (l.kind == .gives ? " with what it gives." : "."))
-    }
+    for l in links where l.kind != .joins { lines.append(Wiring.controlSay(l.kind, things[l.a]!, things[l.b]!) + ".") }
     let idle = order.filter { $0 != Wiring.out && things[$0]!.kind != .instrument && !lit.contains($0) }.map(name)
     if !idle.isEmpty { lines.append(list(idle) + (idle.count > 1 ? " stand" : " stands") + " on the table and " + (idle.count > 1 ? "do" : "does") + " nothing yet.") }
     return lines

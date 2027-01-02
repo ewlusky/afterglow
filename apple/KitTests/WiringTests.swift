@@ -10,7 +10,7 @@ import XCTest
 
 final class WiringTests: XCTestCase {
   // What can stand on the table: the four seats of the stage, and every module. A module gives what its ports send out
-  // besides its sound (Chops its hits and its kick, Larynx its mouth).
+  // besides its sound (Chops its hits and its kick, Larynx its mouth), and its family says where an effect usually stands.
   private static let instruments = [
     Wiring.Def(kind: .instrument, type: "pad-left", name: "Lightpad"),
     Wiring.Def(kind: .instrument, type: "keys", name: "LUMI Keys"),
@@ -27,6 +27,7 @@ final class WiringTests: XCTestCase {
       }
       let id: String
       let kind: String
+      let family: String?
       let name: String
       let ports: [Port]?
     }
@@ -37,7 +38,7 @@ final class WiringTests: XCTestCase {
       guard let data = try? Data(contentsOf: modules.appendingPathComponent(dir).appendingPathComponent("module.json")) else { continue }
       guard let m = try? JSONDecoder().decode(Module.self, from: data) else { continue }
       let type = m.id.split(separator: ".", omittingEmptySubsequences: false).dropFirst(2).joined(separator: ".")
-      defs[type] = Wiring.Def(kind: m.kind == "effect" ? .effect : .sound, type: type, name: m.name, gives: (m.ports ?? []).filter { $0.dir == "out" && $0.kind != "sound" }.map { $0.name })
+      defs[type] = Wiring.Def(kind: m.kind == "effect" ? .effect : .sound, type: type, name: m.name, gives: (m.ports ?? []).filter { $0.dir == "out" && $0.kind != "sound" }.map { $0.name }, family: m.family)
     }
     return defs
   }()
@@ -95,7 +96,7 @@ final class WiringTests: XCTestCase {
   // "We don't even need separate ports, it's all by context and anything that doesn't work doesn't connect."
   func testWhatDoesNotWorkDoesNotConnect() {
     var t = table()
-    for (a, b) in [(t.pad, t.keys), (t.pad, Wiring.out), (t.prism, Wiring.out), (t.prism, t.knell)] {
+    for (a, b) in [(t.pad, Wiring.out), (t.prism, Wiring.out), (t.pad, t.pad), (t.chorus, t.chorus)] {
       let v = t.s.connect(a, b)
       XCTAssertEqual(v.ok, false)
       XCTAssertGreaterThan(v.no?.why.count ?? 0, 10, "it says why, in a sentence")
@@ -181,10 +182,12 @@ final class WiringTests: XCTestCase {
     let second = t.s.connect(t.filter, t.prism)
     XCTAssertTrue(second.ok)
     XCTAssertNil(second.yes?.fiber, "no second fiber: it snaps on")
-    XCTAssertEqual(players(t)[0].effects, ["chorus", "filter"])
-    // (the object can be the instrument as well, and the side is the one the effect stood on)
-    t.s.connect(t.pad, t.eq, hint: .left)
-    XCTAssertEqual(players(t)[0].effects, ["eq", "chorus", "filter"])
+    // ("on whatever side you think it's best": where its kind usually stands, a filter before a chorus)
+    XCTAssertEqual(second.yes?.say, "Filter comes to Chorus, first")
+    XCTAssertEqual(players(t)[0].effects, ["filter", "chorus"])
+    // (the object can be the instrument as well; told a side, the effect stands there)
+    t.s.connect(t.pad, t.eq, hint: .right)
+    XCTAssertEqual(players(t)[0].effects, ["filter", "chorus", "eq"])
     XCTAssertEqual(t.s.links.count, 2)
   }
 
@@ -222,7 +225,7 @@ final class WiringTests: XCTestCase {
     t.s.connect(t.prism, t.chorus)
     t.s.connect(t.pad, t.knell)
     t.s.connect(t.knell, t.filter)   // linked to the second sound: it is the same row
-    XCTAssertEqual(players(t)[0], player("pad-left", ["prism", "knell"], ["chorus", "filter"]))
+    XCTAssertEqual(players(t)[0], player("pad-left", ["prism", "knell"], ["filter", "chorus"]))
     // a sound that comes with a row of its own: the two rows become one, the instrument's first
     t.s.connect(t.keys, t.larynx)
     t.s.connect(t.larynx, t.eq)
@@ -334,9 +337,11 @@ final class WiringTests: XCTestCase {
     XCTAssertEqual(t.s.other(g)?.does, .plays)
     t.s.alter(g)
     XCTAssertEqual(players(t)[0].sounds, ["prism"])
-    // (Chops gives its hits; Prism gives nothing)
-    XCTAssertEqual(t.s.connect(t.chops, t.knell).yes?.does, .gives)
-    XCTAssertEqual(t.s.connect(t.prism, t.knell).ok, false)
+    // (Chops gives its hits; Prism gives nothing of its own, and still has how loud it plays)
+    XCTAssertEqual(t.s.connect(t.chops, t.knell).yes?.say, "Chops moves Knell with what it gives")
+    XCTAssertEqual(t.s.connect(t.prism, t.knell).yes?.say, "Prism moves Knell with how loud it plays")
+    XCTAssertEqual(t.s.connect(t.prism, t.knell).no?.mood, .already)
+    XCTAssertEqual(t.s.connect(t.knell, t.prism).yes?.from, t.knell, "the one the fiber came from moves the other")
     let through = t.s.connect(t.chops, t.filter).yes?.fiber ?? ""
     XCTAssertEqual(t.s.other(through)?.does, .gives)
   }
@@ -408,7 +413,7 @@ final class WiringTests: XCTestCase {
   func testAnEffectMovedAlongItsOwnRow() {
     var t = table()
     t.s.connect(t.pad, t.prism)
-    for f in [t.chorus, t.filter, t.eq] { t.s.connect(f, t.prism) }
+    for f in [t.chorus, t.filter, t.eq] { t.s.connect(f, t.prism, hint: .right) }
     let row = t.s.row(of: t.chorus)?.id ?? ""
     // (the place is a gap of the row as it stands, the moved effect still in it: 0 is before the first)
     XCTAssertTrue(t.s.insert(t.chorus, into: row, at: 2))   // from the first place into the gap between the other two
@@ -444,5 +449,41 @@ final class WiringTests: XCTestCase {
     t.s.connect(t.screen, t.eq)
     t.s.cut(t.s.links.first { $0.a == t.keys && $0.b == t.knell }?.id ?? "")
     XCTAssertEqual(t.s.verdict(t.filter, Wiring.out).no?.why, "Filter hangs on Knell. Pull that fiber out first.")
+  }
+
+  // one instrument can be the wheels of another: it steers what the other plays, and pulled back the other way it turns round
+  func testOneInstrumentCanBeTheWheelsOfAnother() {
+    var t = table()
+    let v = t.s.connect(t.pad, t.keys)
+    XCTAssertEqual(v.yes?.does, .steers)
+    XCTAssertEqual(v.yes?.say, "Lightpad steers what LUMI Keys plays. LUMI Keys plays nothing yet")
+    t.s.connect(t.keys, t.prism)
+    XCTAssertEqual(t.s.verdict(t.pad, t.keys).no?.mood, .already)
+    XCTAssertEqual(Array(players(t).prefix(2)), [player("pad-left", [], []), player("keys", ["prism"], [])], "it plays nothing of the other's")
+    XCTAssertEqual(song(t).moves, [Wiring.Song.Move(from: .player(0), to: .player(1))])
+    XCTAssertTrue(t.s.inWords().contains("Lightpad steers what LUMI Keys plays."))
+    let back = t.s.connect(t.keys, t.pad)   // pulled back the other way
+    XCTAssertEqual(back.yes?.say, "LUMI Keys steers what Lightpad plays. Lightpad plays nothing yet")
+    XCTAssertEqual(t.s.links.filter { $0.kind == .steers }.map { [$0.a, $0.b] }, [[t.keys, t.pad]], "it turned round")
+    XCTAssertEqual(Wiring.fromSong(song(t), def).toSong(seats: WiringTests.seats), song(t), "and a song keeps it")
+  }
+
+  // an effect that comes by a fiber stands where its kind usually stands; told a side, it stands there
+  func testAnEffectByFiberStandsWhereItsKindUsuallyStands() {
+    var t = table()
+    t.s.connect(t.pad, t.prism)
+    XCTAssertEqual(t.s.connect(t.roomReverb, t.prism).yes?.say, "Prism goes through Room Reverb")
+    XCTAssertEqual(t.s.connect(t.compressor, t.prism).yes?.say, "Compressor comes to Room Reverb, first")
+    XCTAssertEqual(t.s.connect(t.chorus, t.pad).yes?.say, "Chorus comes to Lightpad's row, before Room Reverb")
+    XCTAssertEqual(players(t)[0].effects, ["compressor", "chorus", "room-reverb"])
+    XCTAssertEqual(t.s.connect(t.filter, t.prism, hint: .right).yes?.say, "Filter comes to Compressor, then Chorus, then Room Reverb, last")
+    XCTAssertEqual(players(t)[0].effects, ["compressor", "chorus", "room-reverb", "filter"])
+    // two effects that hang on nothing, and the row for everything, the same way
+    XCTAssertEqual(t.s.connect(t.modelDelay, t.eq).yes?.say, "Echo Machine comes after EQ, where its kind usually stands")
+    t.s.connect(t.eq, Wiring.out)
+    let second = t.s.add(def("compressor")), third = t.s.add(def("eq"))
+    t.s.connect(second, Wiring.out)
+    t.s.connect(third, t.modelDelay)   // behind the one of its own kind, before the echo
+    XCTAssertEqual(t.s.outRow?.effects.map { t.s.things[$0]?.name ?? "" }, ["Compressor 2", "EQ", "EQ 2", "Echo Machine"])
   }
 }

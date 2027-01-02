@@ -35,6 +35,7 @@
     for (let k = 2; taken.includes(name); k++) name = def.name + " " + k;
     s.things[id] = { id, kind: def.kind, type: def.type, name };
     if (def.gives && def.gives.length) s.things[id].gives = def.gives.slice();
+    if (def.family) s.things[id].family = def.family;
     s.order.push(id);
     if (def.kind === "fx") s.rows.push({ id: "row" + s.n++, fx: [id] });
     return id;
@@ -126,13 +127,27 @@
   const yes = (does, say, more) => Object.assign({ ok: true, does, say, link: null, snap: null, drop: [] }, more || {});
   const FULL = "A row holds four effects. Take one out first.";
 
+  /// Where an effect's kind usually stands in a row (a module's family): what works on the playing first, what makes
+  /// room last. A family that is not here stands last.
+  const STANDS = ["dynamics", "tone", "dirt", "motion", "echo", "space"];
+  const stands = t => { const i = STANDS.indexOf(t.family); return i < 0 ? STANDS.length : i; };
+
+  /// What one thing does to another's knobs, in words. An instrument steers: a sound or an effect, or what another
+  /// instrument plays. A module moves with what it gives (Chops its hits); a sound that gives nothing of its own still
+  /// has how loud it plays.
+  const steersSay = (from, to) => from.name + " steers " + (to.kind === "ctl" ? "what " + to.name + " plays" : to.name);
+  const movesSay = (from, to) => from.name + " moves " + to.name + (from.gives ? " with what it gives" : " with how loud it plays");
+  const controlSay = (how, from, to) => how === "steers" ? steersSay(from, to) : movesSay(from, to);
   /// One thing moves the knobs of another: an instrument steers, a module gives.
   function control(s, how, from, to) {
-    if (s.links.some(l => l.kind === how && l.a === from.id && l.b === to.id)) return no(from.name + " already " + (how === "steers" ? "steers " : "moves ") + to.name + ".", "already");
-    return yes(how, how === "steers" ? from.name + " steers " + to.name : from.name + " moves " + to.name + " with what it gives", { from: from.id, to: to.id, link: { a: from.id, b: to.id, kind: how } });
+    if (s.links.some(l => l.kind === how && l.a === from.id && l.b === to.id)) return no(from.name + " already " + (how === "steers" ? "steers " : "moves ") + (to.kind === "ctl" ? "what " + to.name + " plays" : to.name) + ".", "already");
+    return yes(how, controlSay(how, from, to), { from: from.id, to: to.id, link: { a: from.id, b: to.id, kind: how } });
   }
-  /// (the one the fiber came from gives, if it can; else the other; null: neither gives anything)
-  const give = (s, A, B) => A.gives ? control(s, "gives", A, B) : B.gives ? control(s, "gives", B, A) : null;
+  /// Who of two would move the other: the one the fiber came from, if it can; else the other; null: neither can. A
+  /// sound always can (how loud it plays), an effect only with what its module gives.
+  const canGive = t => !!t.gives || t.kind === "snd";
+  const giver = (A, B) => canGive(A) ? [A, B] : canGive(B) ? [B, A] : null;
+  const give = (s, A, B) => { const g = giver(A, B); return g ? control(s, "gives", g[0], g[1]) : null; };
 
   /// What a fiber from `a` to `b` would mean. Nothing is changed. `hint.side`: "left" or "right", where an effect that
   /// comes to a row should stand (left is earlier); between two effects it is where `a` is, seen from `b`.
@@ -149,11 +164,25 @@
     if (RANK[x.kind] > RANK[y.kind]) { x = B; y = A; }
     const d = read(s), name = id => s.things[id].name, names = r => r.fx.map(name).join(", then ");
     const three = (who, with_, by) => no(who.name + " would have three sounds: " + name(with_) + " comes along with " + by + ". Pull one out first.");
-    const end = r => hint.side === "left" ? 0 : r.fx.length;
+    // Where a row that comes by a fiber stands in the row it comes to: at the side it is told (`hint.side`), else where
+    // its kind usually stands ("on whatever side you think it's best"), behind those of its own kind.
+    const where = (r, into) => {
+      let at = hint.side === "left" ? 0 : into.fx.length;
+      if (!hint.side) {
+        const k = stands(s.things[r.fx[0]]), i = into.fx.findIndex(f => stands(s.things[f]) > k);
+        if (i >= 0) at = i;
+      }
+      return { at, place: at === 0 ? "first" : at === into.fx.length ? "last" : "before " + name(into.fx[at]) };
+    };
 
     switch (x.kind + "+" + y.kind) {
-      case "ctl+ctl":
-        return no("Two instruments can't play each other. Link each to a sound.");
+      case "ctl+ctl": {
+        // (one instrument as the wheels of another: the one the fiber came from steers what the other plays; pulled
+        // back the other way, it turns round)
+        if (s.links.some(l => l.kind === "steers" && l.a === a && l.b === b)) return no(A.name + " already steers what " + B.name + " plays.", "already");
+        const back = s.links.filter(l => l.kind === "steers" && l.a === b && l.b === a).map(l => l.id), idle = !soundsOf(s, b, d).length;
+        return yes("steers", steersSay(A, B) + (idle ? ". " + B.name + " plays nothing yet" : ""), { from: a, to: b, link: { a, b, kind: "steers" }, drop: back, idle });
+      }
 
       case "ctl+snd": {
         const mine = soundsOf(s, x.id, d);
@@ -184,7 +213,8 @@
         const idle = mine.length + along.length === 0;
         if (own) {
           if (own.fx.length + r.fx.length > MAX_ROW) return no(FULL);
-          return yes("through", names(r) + (r.fx.length > 1 ? " come to " : " comes to ") + x.name + "'s row, " + (hint.side === "left" ? "first" : "last"), { ctl: x.id, snap: { from: r.id, to: own.id, at: end(own) }, idle });
+          const w = where(r, own);
+          return yes("through", names(r) + (r.fx.length > 1 ? " come to " : " comes to ") + x.name + "'s row, " + w.place, { ctl: x.id, snap: { from: r.id, to: own.id, at: w.at }, idle });
         }
         return yes("through", x.name + " goes through " + names(r) + (idle ? ". It still needs a sound" : ""), { ctl: x.id, link: { a, b }, idle });
       }
@@ -201,7 +231,7 @@
         if (o !== undefined) {
           // the row is an instrument's: that instrument plays the sound, through it
           const who = s.things[o], mine = soundsOf(s, o, d);
-          if (mine.includes(x.id)) return give(s, x, y) || no(x.name + " already goes through " + y.name + ".", "already");
+          if (mine.includes(x.id)) return give(s, A, B) || no(x.name + " already goes through " + y.name + ".", "already");
           if (mine.length >= MAX_SOUNDS) return no(who.name + " already has two sounds. Pull one out first.");
           const wait = players.length ? null : waitingRow(s, d, x.id), along = wait ? waitingOn(s, d, wait).filter(z => z !== x.id) : [];
           if (mine.length + 1 + along.length > MAX_SOUNDS) return three(who, along[0], x.name);
@@ -221,16 +251,18 @@
           if (own) {
             // ("that effect will just snap on to the one that's already there")
             if (own.fx.length + r.fx.length > MAX_ROW) return no(FULL);
-            return yes("through", names(r) + (r.fx.length > 1 ? " come to " : " comes to ") + names(own) + ", " + (hint.side === "left" ? "first" : "last"), { ctl: who.id, snap: { from: r.id, to: own.id, at: end(own) } });
+            const w = where(r, own);
+            return yes("through", names(r) + (r.fx.length > 1 ? " come to " : " comes to ") + names(own) + ", " + w.place, { ctl: who.id, snap: { from: r.id, to: own.id, at: w.at } });
           }
           return yes("through", x.name + " goes through " + names(r), { ctl: who.id, link: { a, b } });
         }
         const had = waitingRow(s, d, x.id);
-        if (had === r) return give(s, x, y) || no(x.name + " already goes through " + y.name + ".", "already");
+        if (had === r) return give(s, A, B) || no(x.name + " already goes through " + y.name + ".", "already");
         if (had) {
           if (!loose(s, r)) return no("Both have effects already. Lift one out to move it.");
           if (had.fx.length + r.fx.length > MAX_ROW) return no(FULL);
-          return yes("through", names(r) + (r.fx.length > 1 ? " come to " : " comes to ") + names(had) + ", " + (hint.side === "left" ? "first" : "last"), { snap: { from: r.id, to: had.id, at: end(had) }, idle: true });
+          const w = where(r, had);
+          return yes("through", names(r) + (r.fx.length > 1 ? " come to " : " comes to ") + names(had) + ", " + w.place, { snap: { from: r.id, to: had.id, at: w.at }, idle: true });
         }
         if (waitingOn(s, d, r).length >= MAX_SOUNDS) return no("Two sounds hang on that row already.");
         return yes("through", x.name + " goes through " + names(r) + ". Nobody plays it yet", { link: { a, b }, idle: true });
@@ -249,9 +281,15 @@
         if (!la && !lb) return give(s, A, B) || no("Both stand in rows that are linked already. Lift one out to move it.");
         const swap = !la && lb, go = swap ? B : A, stay = swap ? A : B, from = swap ? rb : ra, to = swap ? ra : rb;
         if (from.fx.length + to.fx.length > MAX_ROW) return no(FULL);
+        const idle = d.owner[to.id] === undefined;
+        if (!hint.side) {
+          // (nobody said on which side it stood: it goes where its kind usually stands)
+          const at = where(from, to).at, side = at <= to.fx.indexOf(stay.id) ? "left" : "right";
+          return yes("joins", go.name + " comes " + (side === "left" ? "before " : "after ") + stay.name + ", where its kind usually stands", { snap: { from: from.id, to: to.id, at }, side, idle });
+        }
         const side = (hint.side === "left") !== swap ? "left" : "right";
         return yes("joins", go.name + " stands " + side + " of " + stay.name + ", so it comes " + (side === "left" ? "before" : "after") + " it",
-          { snap: { from: from.id, to: to.id, at: to.fx.indexOf(stay.id) + (side === "left" ? 0 : 1) }, side, idle: d.owner[to.id] === undefined });
+          { snap: { from: from.id, to: to.id, at: to.fx.indexOf(stay.id) + (side === "left" ? 0 : 1) }, side, idle });
       }
 
       case "fx+out": {
@@ -262,7 +300,7 @@
         const say = names(r) + (r.fx.length > 1 ? " work" : " works") + " on everything, just before Out";
         if (!out) return yes("everything", say, { link: { a, b } });
         if (out.fx.length + r.fx.length > MAX_ROW) return no(FULL);
-        return yes("everything", say, { snap: { from: r.id, to: out.id, at: end(out) } });
+        return yes("everything", say, { snap: { from: r.id, to: out.id, at: where(r, out).at } });
       }
     }
     return no("That does nothing.");
@@ -401,10 +439,10 @@
     if (!l) return null;
     const [x, y] = ends(s, l);
     if (l.kind === "joins") {
-      if (x.kind === "ctl") return { does: "steers", from: x.id, to: y.id, say: x.name + " steers " + y.name };
-      if (x.kind === "snd" && y.kind === "fx" && (x.gives || y.gives)) {
-        const from = x.gives ? x : y, to = x.gives ? y : x;
-        return { does: "gives", from: from.id, to: to.id, say: from.name + " moves " + to.name + " with what it gives" };
+      if (x.kind === "ctl") return { does: "steers", from: x.id, to: y.id, say: steersSay(x, y) };
+      if (x.kind === "snd" && y.kind === "fx") {
+        const [from, to] = giver(s.things[l.a], s.things[l.b]);
+        return { does: "gives", from: from.id, to: to.id, say: movesSay(from, to) };
       }
       return null;
     }
@@ -511,7 +549,7 @@
     }
     const o = outRow(s);
     if (o) lines.push("Everything goes through " + then(o) + ", just before Out.");
-    for (const l of s.links) if (l.kind !== "joins") lines.push(name(l.a) + (l.kind === "steers" ? " steers " : " moves ") + name(l.b) + (l.kind === "gives" ? " with what it gives." : "."));
+    for (const l of s.links) if (l.kind !== "joins") lines.push(controlSay(l.kind, s.things[l.a], s.things[l.b]) + ".");
     const idle = s.order.filter(i => i !== "out" && s.things[i].kind !== "ctl" && !lit.has(i)).map(name);
     if (idle.length) lines.push(list(idle) + (idle.length > 1 ? " stand" : " stands") + " on the table and " + (idle.length > 1 ? "do" : "does") + " nothing yet.");
     return lines;

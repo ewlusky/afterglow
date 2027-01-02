@@ -12,7 +12,7 @@ folder; when it is settled that nobody will need it, delete it.
 | `synth-mac-window.patch` | ATELIER Synth's first window on a Mac opens in the middle of the screen, not at the left edge (three lines) | someone with a Mac to try it: `sh apple/Synth/mac.sh` | `git am parked/synth-mac-window.patch` |
 | `fm1-release/` | what a signed release of the FM-1 firmware needs: The Firmware Hub's card, `release.sh`, the workflow and the picture | the owner playing AFTERGLOW 0.10 on the FM-1 and saying "release it" | see below |
 | `synth-helpers/` | scripts for work on ATELIER Synth without a Mac: stand-ins for Apple's modules, a script that breaks the code on purpose to see whether the tests notice, pictures of the screen | nothing; they are tools | put your own paths in place of `/tmp/wt` (a checkout of this repo) and `/tmp/swift` (Swift for Linux). Make the folders first: `build/w` (run `core_go.sh`, then `core_breaks.py`, from inside it), `build/stub` (copy `stub/` there), `build/face/svg`; `swift_breaks.py` needs one run of `apple/Synth/KitTests/linux.sh` before it |
-| `wiring-table/` | the rules of Atelier's wiring table as code with nothing of a screen in it (`rules.js`: what a fiber between two things means, what a song keeps of it), and 25 tests, nine of them named after the owner's own sentences. The app has the same rules in Swift (`apple/Atelier/Wiring.swift`), and no screen uses them yet | the owner playing the table that Duet draws ([#344](https://github.com/ewlusky/afterglow/issues/344)) and saying that the links feel right | see below |
+| `wiring-table/` | the rules of Atelier's wiring table as code with nothing of a screen in it (`rules.js`: what a fiber between two things means, what a song keeps of it), and 27 tests, nine of them named after the owner's own sentences. The app has the same rules in Swift (`apple/Atelier/Wiring.swift`), and no screen uses them yet | the owner playing the table that Duet draws ([#344](https://github.com/ewlusky/afterglow/issues/344)) and saying that the links feel right | see below |
 
 ## The Lightpad's rectangles
 
@@ -34,7 +34,7 @@ arrives, not on the screens' thread; and give `glow_play_touch` the packet's tim
 The owner wants Atelier's wiring as a table: instruments, sounds and effects stand on it as things, a fiber of light is pulled from
 one to another, there are no ports, and the two things decide what the link means. What cannot work does not connect. Duet draws
 that table; `rules.js` is only the deciding, so that a draft, the app and a saved song mean the same by a link.
-`node parked/wiring-table/rules.test.js` (25 tests, on the real modules of `modules/`; nine are named after the owner's sentences).
+`node parked/wiring-table/rules.test.js` (27 tests, on the real modules of `modules/`; nine are named after the owner's sentences).
 
 A fiber stays between the two things it was pulled between. The table keeps only things, rows of effects and fibers, and
 `read` says what they mean together: who plays what, through which row. So instrument, effect and synth can be linked in any
@@ -46,12 +46,13 @@ order and make the same song.
 | an instrument and an effect that is nobody's yet | the instrument goes through it, and still needs a sound | the player's chain |
 | an effect of an instrument's row and a sound | that instrument plays the sound, through the row | the player's sound |
 | a sound and an effect that is nobody's yet | the sound goes through it; it is the row of whoever plays the sound | the player's chain |
-| a second effect and a thing that has a row | it snaps on to that row and no fiber stays, at the side it stood on | the order of the chain |
-| an effect and an effect | the one that no fiber holds comes to the other's row, the left one first | the order of the chain |
+| a second effect and a thing that has a row | it snaps on to that row and no fiber stays: where its kind usually stands (a module's family: dynamics, tone, dirt, motion, echo, space), or at the side it is told | the order of the chain |
+| an effect and an effect | the one that no fiber holds comes to the other's row, the left one first; where nobody says a side, where its kind usually stands | the order of the chain |
 | an effect that is nobody's and Out | it works on everything, just before Out | the chain for everything |
 | an instrument and what is its own already, or an effect in somebody's row | the instrument steers its knobs | a cable from the player, or from a hand's lanes (Steer) |
-| a sound and a sound | the first moves the second with what it gives (Chops its hits), if it gives anything | a cable from a module's port |
-| two instruments, an instrument and Out, a sound and Out, an effect of a row and Out | refused, with a sentence that says what to do in its place | |
+| an instrument and an instrument | the one the fiber came from steers what the other plays (one Lightpad as the wheels of another); pulled back the other way, it turns round | the same cables, into the other's seat |
+| a sound and a sound | the one the fiber came from moves the other: with what its module gives (Chops its hits), or with how loud it plays | a cable from a module's port, or from its player's loudness |
+| an instrument and Out, a sound and Out, an effect of a row and Out | refused, with a sentence that says what to do in its place | |
 
 From the engine: two sounds for an instrument, four effects in a row, one row for an instrument (its two sounds share it), and a
 row for each player, so two instruments that play one sound each keep their own effects. Everything that sounds reaches Out by
@@ -61,6 +62,10 @@ lie, and what waits on the table (a sound nobody plays yet, a row that is nobody
 
 An effect lifted out of a row goes alone: the fiber that held the row stays with the row, what moves the effect's knobs goes with
 the effect.
+
+Three of these are from the page Duet made for the owner to play with ([#344](https://github.com/ewlusky/afterglow/issues/344)), so that
+the page and the app mean the same: two instruments, where an effect that comes by a fiber stands, and that every sound can move
+another. Where the two still differ is said there.
 
 Not in it yet: which knob a "steers" or "gives" fiber turns and how far (today's cables have a row and a depth from -1 to 1); the
 waves (Swing, Rise, Chance) as things; which of an instrument's two sounds is the first, once a fiber is pulled out and put back.
