@@ -18,6 +18,8 @@ final class StageDesk: ObservableObject {
       if oldValue == .sounds { leaveEmpties() }
     }
   }
+  /// The files to pick a pack of a person's own from are up (StageFrame shows them, over any page).
+  @Published var addingPack = false
   /// The player in front: the one tapped last, or on the stage the one somebody plays. Its sound, chords and Record are
   /// what the screens are about.
   @Published private(set) var front = 1
@@ -913,6 +915,13 @@ final class StageDesk: ObservableObject {
   }
   /// Another screen of it: nothing the last one started plays on.
   func turnBench() { quiet() }
+
+  /// A pack of a person's own is to be added, asked for away from the sounds: they come up, where it says how far that
+  /// is and where its sounds will stand, and over them the files to pick it from.
+  func addPack() {
+    openSounds()
+    addingPack = true
+  }
 
   /// The sounds: on the bench its own list, elsewhere a panel over the page.
   func openSounds() {

@@ -167,7 +167,7 @@ private struct Wheel: View {
           if let s = desk.tuned(wheel) {
             if desk.book.piano {
               ChordPiano(chord: s.voiced, sounding: desk.front < live.now.sounding.count ? live.now.sounding[desk.front] : [], ink: ink, root: s.root, closed: laying,
-                         name: wheel.says(s), tap: key)
+                         stays: true, name: wheel.says(s), tap: key)
             } else {
               StringsView(ringing: desk.strings, notes: ChordStrings.notes(s), ink: ink, root: s.root, closed: desk.stringsRest, name: wheel.says(s), play: string)
             }

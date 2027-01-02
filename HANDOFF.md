@@ -59,6 +59,18 @@ Atelier, and no real Lightpad or Pencil has played them.
 The rest is in ["Not checked yet"](apple/README.md#not-checked-yet); the trials that need real instruments are in
 [docs/hardware-trials.md](docs/hardware-trials.md).
 
+**The owner played Atelier on the iPad mini on 2 January 2027** and was not happy with it: shallow, flat, one colour, knobs that all look alike, and a Sound page
+that shows little of what the hands do. What came of that day:
+
+- The Sound page and the keys are being built again from a draft of Duet's that the owner liked ([issue 363](https://github.com/ewlusky/afterglow/issues/363)).
+  Nobody builds a second one; the engine's side of it is reviewed there.
+- The piano under the chords stays where it is: nineteen white keys from C, the same under every chord the wheel makes (`ChordKeys.board` with `stays`, in Atelier
+  only; Cacophony's is as it was). They are narrow on an iPad mini, 18 to 23 points: made to be seen first, and a tap on one is harder than it was.
+- A pack is added from a button beside the field that finds a sound, on every view of the sounds, not only among a person's own. The files come up over any page
+  (`desk.addingPack` in `StageFrame.swift`), and `desk.addPack()` is the one call for a settings button that is still to come.
+- Still open from that day: the Apple Pencil as the fourth player, the arp's order and octaves, a settings button at the upper right, icons in place of sentences,
+  the loops, and what did not fit the screen.
+
 ## The preset engines
 
 Each loads a preset file as it is and plays it as an MPE instrument. In the apps such a preset is a sound like any other, out of a zip
