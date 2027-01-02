@@ -115,7 +115,7 @@ static void lv_dragon(ink *q, lv_seen *s, const agm_look *now, float drv, float 
   ink_oval(q, G(50, -14), 4.6f, 4.6f, 0, 0xfff4b0ffu, 0); ink_oval(q, G(51, -14), 2.2f, 2.2f, 0, LV_INK, 0);
   /* near wing */
   TRI(q, GRN(0.82f), G(8, -10), G(20, wy - 10), G(-10, wy - 2)); TRI(q, GRN(0.64f), G(8, -10), G(-10, wy - 2), G(-42, wy * 0.7f + 6)); TRI(q, GRN(0.44f), G(8, -10), G(-42, wy * 0.7f + 6), G(-20, -4));
-  ink_mark(q, G(-2, 2)); q->m = was;
+  ink_bead(q, now, 0, G(-2, 2), 6, LV_INK); q->m = was;
   const float X = minf(880, maxf(120, x + 24)), up = maxf(20, y - 72), below = y + 60, XX = X + (x < 300 ? 60 : 10);
   ink_word(q, LW_DRIVE, X - 5, up, 19, LV_CRM, LV_INK, AGM_RIGHT); ink_value(q, SD_DRIVE, X + 5, up, 19, LV_CRM, LV_INK, 0);
   ink_word(q, LW_TONE, XX - 5, below, 17, LV_SUN, LV_INK, AGM_RIGHT); ink_value(q, SD_TONE, XX + 5, below, 17, LV_SUN, LV_INK, 0);
@@ -123,40 +123,40 @@ static void lv_dragon(ink *q, lv_seen *s, const agm_look *now, float drv, float 
 }
 
 static float lv_hang(float x, float Y, float d, float u, int up) { return up ? Y - 10 + d * 4 * u * (1 - u) : x - 46 + 92 * u; }
-static void lv_things(ink *q, lv_seen *s, const float *p) {
+static void lv_things(ink *q, lv_seen *s, const agm_look *now, const float *p) {
   const float Y = 550, T = s->t; const ink_sheet was = q->m; float x = 64;
   { /* Bass: the boulder that goes into the fire first */
-    const float r = 13 + 23 * p[SD_BASS]; lv_solid(q, s, &s->rough, x, Y + 30 - r, r, T * 0.25f, LV_ROCK, 5, 0.12f, 0.95f); ink_mark(q, x, Y + 30 - r); }
+    const float r = 13 + 23 * p[SD_BASS]; lv_solid(q, s, &s->rough, x, Y + 30 - r, r, T * 0.25f, LV_ROCK, 5, 0.12f, 0.95f); ink_bead(q, now, 1, x, Y + 30 - r, 6, LV_INK); }
   { x += 124.5f; const float y = Y - 2, R = 25; /* Fuzz: the cactus grows its spines */
     for (int i = 0; i < 14; i++) {
       const float a = (float)i / 14 * TAU + 0.1f, L = 3 + 18 * p[SD_FUZZ] * (1 + 0.06f * sinf(T * 11 + (float)i * 2));
       TRI(q, STL(0.95f - 0.3f * (float)(i % 2)), x + (R - 3) * cosf(a - 0.1f), y + (R - 3) * sinf(a - 0.1f), x + (R + L) * cosf(a), y + (R + L) * sinf(a), x + (R - 3) * cosf(a + 0.1f), y + (R - 3) * sinf(a + 0.1f));
     }
-    lv_solid(q, s, &s->smooth, x, y, 26, 0.3f + 0.1f * sinf(T), LV_GRN, 5, 0.1f, 0.8f); TRI(q, HOT(0.6f), x - 9, y - 24, x - 3, y - 36, x + 1, y - 24); TRI(q, HOT(0.8f), x - 3, y - 24, x + 5, y - 37, x + 9, y - 23); ink_mark(q, x, y + 2); }
+    lv_solid(q, s, &s->smooth, x, y, 26, 0.3f + 0.1f * sinf(T), LV_GRN, 5, 0.1f, 0.8f); TRI(q, HOT(0.6f), x - 9, y - 24, x - 3, y - 36, x + 1, y - 24); TRI(q, HOT(0.8f), x - 3, y - 24, x + 5, y - 37, x + 9, y - 23); ink_bead(q, now, 2, x, y + 2, 6, LV_INK); }
   { x += 124.5f; const float o = (0.08f + 0.50f * p[SD_BITE]) * (1 + 0.05f * sinf(T * 3)); /* Bite: jaws */
     for (int e = -1; e <= 1; e += 2) {
       const float E = (float)e, c = e < 0 ? 0.44f : 0.72f; sheet_move(q, x + 30, Y + 4); sheet_turn(q, E * o);
       TRI(q, GRN(c), 6, 0, -20, E * -19, -62, E * -5); TRI(q, GRN(c - 0.16f), 6, 0, -62, E * -5, -60, 0);
       for (int k = 0; k < 5; k++) { const float n = (float)k * 11; TRI(q, STL(0.95f - 0.2f * (float)(k % 2)), -56 + n, 0, -46 + n, 0, -51 + n, E * (7 + 5 * p[SD_BITE])); }
-      if (e > 0) { ink_oval(q, -22, -11, 4.4f, 4.4f, 0, 0xfff4b0ffu, 0); ink_oval(q, -23, -11, 2, 2, 0, LV_INK, 0); ink_mark(q, -44, -9); }
+      if (e > 0) { ink_oval(q, -22, -11, 4.4f, 4.4f, 0, 0xfff4b0ffu, 0); ink_oval(q, -23, -11, 2, 2, 0, LV_INK, 0); }
       q->m = was;
     }
-    TRI(q, GRN(0.3f), x + 28, Y - 10, x + 48, Y + 6, x + 28, Y + 18); }
+    TRI(q, GRN(0.3f), x + 28, Y - 10, x + 48, Y + 6, x + 28, Y + 18); ink_bead(q, now, 3, x + 32, Y + 4, 6, LV_INK); }
   { x += 124.5f; const float d = 4 + 38 * p[SD_SAG] * (1 + 0.08f * sinf(T * 2.2f)); /* Sag: the bridge gives way under a load */
     for (int e = -1; e <= 1; e += 2) { const float X = x + (float)e * 50; TRI(q, WOOD(0.7f), X - 5, Y - 28, X, Y - 28, X - 4, Y + 36); QUAD(q, WOOD(0.35f), X, Y - 28, X + 5, Y - 28, X + 4, Y + 36, X - 4, Y + 36); }
     for (int i = 0; i < 7; i++) {
       const float u = ((float)i + 0.08f) / 7, v = ((float)i + 0.92f) / 7, ax = lv_hang(x, Y, d, u, 0), ay = lv_hang(x, Y, d, u, 1), bx = lv_hang(x, Y, d, v, 0), by = lv_hang(x, Y, d, v, 1);
       TRI(q, WOOD(0.9f - 0.12f * (float)(i % 2)), ax, ay, bx, by, bx, by + 4); TRI(q, WOOD(0.5f), ax, ay, bx, by + 4, ax, ay + 6);
     }
-    const float my = lv_hang(x, Y, d, 0.5f, 1); lv_solid(q, s, &s->smooth, x, my - 10, 12, T * 0.3f, LV_HOT, 5, 0.2f, 0.8f); ink_mark(q, x, my - 10); }
+    const float my = lv_hang(x, Y, d, 0.5f, 1); lv_solid(q, s, &s->smooth, x, my - 10, 12, T * 0.3f, LV_HOT, 5, 0.2f, 0.8f); ink_bead(q, now, 4, x, my - 10, 6, LV_INK); }
   { x += 124.5f; const float y0 = Y - 32, h = 12 + 50 * p[SD_GATE]; /* Gate: it comes down on what is quiet */
     for (int e = -1; e <= 1; e += 2) { const float X = x + (float)e * 42; TRI(q, ROCK(0.72f), X - 9, Y + 34, X - 9, Y - 38, X + 2, Y + 34); TRI(q, ROCK(0.5f), X - 9, Y - 38, X + 9, Y - 38, X + 2, Y + 34); TRI(q, ROCK(0.34f), X + 9, Y - 38, X + 9, Y + 34, X + 2, Y + 34); }
     for (int i = 0; i < 5; i++) { const float a = x - 27 + 13.5f * (float)i; QUAD(q, STL(0.72f), a - 2.6f, y0, a, y0, a, y0 + h, a - 2.6f, y0 + h - 6); QUAD(q, STL(0.45f), a, y0, a + 2.6f, y0, a + 2.6f, y0 + h - 6, a, y0 + h); }
     for (float k = 0; k < h - 8; k += 16) QUAD(q, STL(0.58f), x - 32, y0 + 8 + k, x + 32, y0 + 8 + k, x + 32, y0 + 11 + k, x - 32, y0 + 11 + k);
-    TRI(q, ROCK(0.85f), x - 54, Y - 40, x, Y - 53, x + 54, Y - 40); QUAD(q, ROCK(0.6f), x - 54, Y - 40, x + 54, Y - 40, x + 50, Y - 31, x - 50, Y - 31); ink_mark(q, x, y0 + h - 4); }
+    TRI(q, ROCK(0.85f), x - 54, Y - 40, x, Y - 53, x + 54, Y - 40); QUAD(q, ROCK(0.6f), x - 54, Y - 40, x + 54, Y - 40, x + 50, Y - 31, x - 50, Y - 31); ink_bead(q, now, 5, x, y0 + h - 4, 6, LV_INK); }
   { x += 124.5f; const float X = x + 8 * sinf(T * 1.2f), y = Y + 14 - 38 * p[SD_AIR] + 2 * sinf(T * 2); /* Air: a kite that wants higher */
     ink_begin(q); ink_to(q, x - 28, Y + 36); ink_bend(q, x - 28, Y + 36, x - 20, y + 24, X, y + 6, 8); ink_line(q, 1.8f, 0xdce8ffffu);
-    sheet_move(q, X, y); sheet_turn(q, 0.16f * sinf(T * 1.4f)); TRI(q, STL(0.9f), 0, -25, -18, -4, 0, -2); TRI(q, STL(0.66f), 0, -25, 18, -4, 0, -2); TRI(q, HOT(0.8f), -18, -4, 0, 24, 0, -2); TRI(q, HOT(0.55f), 18, -4, 0, 24, 0, -2); ink_mark(q, 0, -4); q->m = was;
+    sheet_move(q, X, y); sheet_turn(q, 0.16f * sinf(T * 1.4f)); TRI(q, STL(0.9f), 0, -25, -18, -4, 0, -2); TRI(q, STL(0.66f), 0, -25, 18, -4, 0, -2); TRI(q, HOT(0.8f), -18, -4, 0, 24, 0, -2); TRI(q, HOT(0.55f), 18, -4, 0, 24, 0, -2); ink_bead(q, now, 6, 0, -4, 6, LV_INK); q->m = was;
     for (int k = 0; k < 3; k++) { const float n = (float)k, u = X + 5 * sinf(T * 3 - n) - n * 5, w = y + 30 + n * 9; if (w > Y + 34) break; TRI(q, HOT(0.85f - 0.1f * n), u - 5, w - 3, u, w, u - 5, w + 3); TRI(q, HOT(0.6f), u + 5, w - 3, u, w, u + 5, w + 3); } }
   { x += 124.5f; const float m = p[SD_MIX], y = Y + 32, h = 56, t = y - 4 - (h - 8) * m, w = mixf(22, 36, m * 0.9f) - 4; /* Mix: how full the crucible is */
     QUAD(q, STL(0.34f), x - 22, y, x - 36, y - h, x + 36, y - h, x + 22, y);
@@ -164,11 +164,11 @@ static void lv_things(ink *q, lv_seen *s, const float *p) {
       TRI(q, HOT(0.46f), x - 18, y - 4, x - w, t, x, y - 4); TRI(q, HOT(0.66f), x - w, t, x + w, t, x, y - 4); TRI(q, HOT(0.34f), x + w, t, x + 18, y - 4, x, y - 4);
       for (int k = 0; k < 4; k++) { const float n = (float)k; TRI(q, HOT(0.95f - 0.12f * (float)(k % 2)), x - w + n * w / 2, t, x - w + (n + 1) * w / 2, t, x - w + (n + 0.5f) * w / 2, t - 3 - 3 * sinf(T * 3 + n * 2)); }
     }
-    QUAD(q, STL(0.85f), x - 27, y, x - 41, y - h, x - 36, y - h, x - 22, y); QUAD(q, STL(0.5f), x + 22, y, x + 36, y - h, x + 41, y - h, x + 27, y); QUAD(q, STL(0.68f), x - 27, y, x + 27, y, x + 22, y + 6, x - 22, y + 6); ink_mark(q, x, t); }
+    QUAD(q, STL(0.85f), x - 27, y, x - 41, y - h, x - 36, y - h, x - 22, y); QUAD(q, STL(0.5f), x + 22, y, x + 36, y - h, x + 41, y - h, x + 27, y); QUAD(q, STL(0.68f), x - 27, y, x + 27, y, x + 22, y + 6, x - 22, y + 6); ink_bead(q, now, 7, x, t, 6, LV_INK); }
   { x += 124.5f; /* Level: a horn */
     TRI(q, WOOD(0.9f), x - 42, Y - 5, x + 4, Y - 28, x + 4, Y - 2); TRI(q, WOOD(0.66f), x - 42, Y - 5, x + 4, Y - 2, x - 42, Y + 7); TRI(q, WOOD(0.4f), x - 42, Y + 7, x + 4, Y - 2, x + 4, Y + 28); TRI(q, WOOD(0.24f), x + 4, Y - 28, x + 12, Y, x + 4, Y + 28);
     for (int i = 0; i < 4; i++) { const float on = in1(p[SD_LEVEL] * 4.2f - (float)i), r = 20 + 9 * (float)i + 1.5f * sinf(T * 5 - (float)i); if (on <= 0) continue; q->seen = on; QUAD(q, HOT(0.9f - 0.1f * (float)i), x + r * 0.7317f, Y - r * 0.818f, x + r + 5, Y, x + r * 0.7317f, Y + r * 0.818f, x + r - 1, Y); q->seen = 1; }
-    ink_mark(q, x - 8, Y - 1); }
+    ink_bead(q, now, 8, x - 8, Y - 1, 6, LV_INK); }
   for (int i = 0; i < 8; i++) { x = 64 + 124.5f * (float)i; ink_word(q, LW_BASS + i, x, 604, 16, 0xffb98affu, LV_INK, AGM_CENTER); ink_value(q, LV_THING[i], x, 624, 18, LV_CRM, LV_INK, AGM_CENTER); agm_handle(q->to, 1 + i, x - 58, 488, 116, 148, LV_THING[i], -1); }
 }
 
@@ -201,6 +201,6 @@ static void lv_draw(void *keep, const agm_look *now, agm_list *to) {
   }
   for (int i = 0; i < SD_FIELDS; i++) lv_volcano(&q, i, s->heat[i], s->t);
   lv_dragon(&q, s, now, p[SD_DRIVE], p[SD_TONE]);
-  lv_things(&q, s, p);
+  lv_things(&q, s, now, p);
 }
 #endif

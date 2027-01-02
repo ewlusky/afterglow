@@ -37,6 +37,14 @@ static inline float row_of(const ink_row *r, float p) {
   return minf(r->hi, maxf(r->lo, w));
 }
 
+/* where row `row` stands (0..1) while a finger may hold `handle`, whose first or second row it is (which 0 or 1). right: how far to the
+ * right a finger goes for the whole of it, up: how far up (less than 0: the other way, 0: that way does nothing). It is turned here too */
+static inline float ink_hold(const agm_look *now, agm_list *to, const ink_row *rows, int handle, int which, int row, float right, float up) {
+  const agm_finger *f = agm_held(now, handle); if (!f) return row_at(&rows[row], now->row[row]);
+  const float p = in1(row_at(&rows[row], f->was[which]) + (right != 0 ? (f->x - f->x0) / right : 0) - (up != 0 ? (f->y - f->y0) / up : 0));
+  const float v = row_of(&rows[row], p); agm_set(to, row, v); return rows[row].steps ? row_at(&rows[row], v) : p;
+}
+
 /* ---- colours: 0xRRGGBBAA ---- */
 static inline uint32_t faint(uint32_t c, float seen) { return (c & 0xffffff00u) | (uint32_t)((float)(c & 255) * in1(seen) + 0.5f); }
 static inline uint32_t blend(uint32_t a, uint32_t b, float t) {
@@ -78,6 +86,18 @@ static inline void ink_arc(ink *q, float x, float y, float rx, float ry, float f
 }
 static inline agm_draw *ink_fill(ink *q, uint32_t c) { return agm_shape(q->to, q->first, faint(c, q->seen)); }
 static inline agm_draw *ink_line(ink *q, float thick, uint32_t c) { return agm_line(q->to, q->first, thick * sheet_size(q), faint(c, q->seen)); }
+/* filled, and a line all the way round it. Either is left out with a colour of 0 */
+static inline void ink_both(ink *q, uint32_t c, float thick, uint32_t line) { if (c) ink_fill(q, c); if (line) ink_line(q, thick, line)->flags |= AGM_CLOSED; }
+/* a colour that runs from (x0, y0) to (x1, y1), as the sheet lies now */
+static inline agm_draw *ink_run(ink *q, uint32_t c, float x0, float y0, uint32_t c2, float x1, float y1) {
+  const ink_sheet *m = &q->m; agm_draw *d = ink_fill(q, c); d->flags |= AGM_RUN; d->color2 = faint(c2, q->seen);
+  d->p[0] = m->a * x0 + m->c * y0 + m->e; d->p[1] = m->b * x0 + m->d * y0 + m->f; d->p[2] = m->a * x1 + m->c * y1 + m->e; d->p[3] = m->b * x1 + m->d * y1 + m->f;
+  return d;
+}
+/* a line through n points */
+static inline agm_draw *ink_path(ink *q, float thick, uint32_t c, const float *p, int n) { ink_begin(q); for (int i = 0; i < n; i++) ink_to(q, p[2 * i], p[2 * i + 1]); return ink_line(q, thick, c); }
+#define LINE(q, thick, c, ...) ink_path(q, thick, c, (const float[]){ __VA_ARGS__ }, (int)(sizeof((const float[]){ __VA_ARGS__ }) / 8))
+static inline agm_draw *ink_box(ink *q, float x, float y, float w, float h, uint32_t c) { ink_begin(q); ink_to(q, x, y); ink_to(q, x + w, y); ink_to(q, x + w, y + h); ink_to(q, x, y + h); return ink_fill(q, c); }
 /* an oval, turned by r. It is an oval of the list while the sheet is straight, else a smooth shape of twelve corners */
 static inline agm_draw *ink_oval(ink *q, float x, float y, float rx, float ry, float r, uint32_t c, float thick) {
   const ink_sheet *m = &q->m; agm_draw *d;
@@ -108,11 +128,15 @@ static inline void ink_word(ink *q, int id, float x, float y, float size, uint32
 static inline void ink_value(ink *q, int row, float x, float y, float size, uint32_t c, uint32_t edge, uint32_t flags) { agm_value(q->to, row, INK_AT(q, x, y), 0, 0, size, faint(c, q->seen), flags | AGM_EDGE)->color2 = faint(edge, q->seen); }
 static inline void ink_number(ink *q, float v, int as, float x, float y, float size, uint32_t c, uint32_t edge, uint32_t flags) { agm_number(q->to, v, as, INK_AT(q, x, y), 0, 0, size, faint(c, q->seen), flags | AGM_EDGE)->color2 = faint(edge, q->seen); }
 
-/* ---- the one sign that is the same on every face: a small amber gem on each thing a finger can move, and on nothing else ---- */
-static inline void ink_mark(ink *q, float x, float y) {
-  const float r = 8;
-  ink_begin(q); ink_to(q, x, y - r - 3); ink_to(q, x + r + 3, y); ink_to(q, x, y + r + 3); ink_to(q, x - r - 3, y); ink_fill(q, 0x1a0e24ffu);
-  ink_begin(q); ink_to(q, x, y - r); ink_to(q, x + r, y); ink_to(q, x, y + r); ink_to(q, x - r, y); ink_fill(q, 0xf7c14affu);
-  ink_begin(q); ink_to(q, x, y - r); ink_to(q, x, y); ink_to(q, x - r, y); ink_fill(q, 0xffe7a8ffu);
+/* ---- the one sign that is the same on every face: a small amber bead on each thing a finger can drag, and on nothing else. It lies on the
+ * thing, where one would take hold of it, goes along with it, and is larger while a finger holds it. sides: 0 for a disc, or the corners
+ * it has on a face whose things have corners. edge: the face's own darkest colour ---- */
+static inline void ink_bead(ink *q, const agm_look *now, int handle, float x, float y, int sides, uint32_t edge) {
+  const float r = agm_held(now, handle) ? 11.2f : 8, k = 1 / sheet_size(q);
+  for (int i = 0; i < 2; i++) {
+    const float R = (i ? r : r + 3) * k; const uint32_t c = i ? 0xf7c14affu : edge;
+    if (!sides) { ink_oval(q, x, y, R, R, 0, c, 0); continue; }
+    ink_begin(q); for (int n = 0; n < sides; n++) { const float a = ((float)n + 0.5f) * TAU / (float)sides; ink_to(q, x + R * 1.1f * cosf(a), y + R * 1.1f * sinf(a)); } ink_fill(q, c);
+  }
 }
 #endif
