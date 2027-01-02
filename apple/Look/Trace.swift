@@ -108,7 +108,7 @@ enum TracePlot: String, CaseIterable {
     func says(_ whole: [String]) -> Bool { whole.contains { words.contains($0) } }
     if has(["low cut", "high pass", "highpass", "dry below", "thin"]) { return .lowcut }
     if has(["feedback", "repeat", "echo", "delay"]) || says(["time"]) { return .echo }
-    if has(["reson", "peak", "squelch"]) || says(["res", "q", "ring"]) { return .peak }
+    if has(["reson", "peak", "squelch"]) || says(["res", "q", "ring", "bell"]) { return .peak }
     if has(["cutoff", "bright", "tone", "filter", "dark", "warm", "color", "colour", "high", "air", "open"]) || says(["cut", "lows"]) { return .cut }
     if has(["drive", "growl", "dirt", "grit", "bite", "crush", "fuzz", "distort", "satur", "fold", "harsh"]) || says(["fm", "edge"]) { return .growl }
     if has(["attack", "swell", "fade", "soft", "bow"]) { return .env }

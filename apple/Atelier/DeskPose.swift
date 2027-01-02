@@ -76,6 +76,21 @@ extension StageDesk {
           for k in 1...10 { life.moved(1, at: from + (to - from) * (Double(k) / 10), time: 1 + 0.03 * Double(k)) }
           life.up(1, at: to, time: 1.3)
         }
+      case "tablecard":
+        // (the card of the wiring table's light over the whole screen, for a picture to set beside the draft's own:
+        // WiringCard.swift. Nothing but a Mac runs the shader, so this picture is the check of it)
+        after(3.6) {
+          let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+          guard let window = scenes.compactMap({ $0.keyWindow ?? $0.windows.first }).first else { return }
+          let card = WiringSurface()
+          card.frame = window.bounds
+          card.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+          card.compose = { light, size, _ in
+            WiringCard.draw(into: &light, w: Double(size.width), h: Double(size.height))
+            return true
+          }
+          window.addSubview(card)
+        }
       case "effects":
         after(3.6) {
           self.page = .effects

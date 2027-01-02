@@ -98,7 +98,7 @@ struct HeaderBar: View {
         buttons.frame(maxWidth: layout.lineBelow ? nil : .infinity, alignment: .trailing)
       }
       .frame(height: StageLayout.header)
-      if layout.lineBelow { Readout().frame(width: layout.readout, height: 42).frame(maxWidth: .infinity).frame(height: 44) }
+      if layout.lineBelow { Readout().frame(width: layout.readout, height: 39).frame(maxWidth: .infinity).frame(height: 44, alignment: .bottom) }
     }
   }
 

@@ -2,7 +2,8 @@
 # The Swift tests that need nothing of Apple's, where there is no Mac: the stage (StageTests.swift) against the real
 # core and the pretend instruments, the touch layouts (TouchTests.swift) on the real core, the recorded loops' file (KeepTests.swift), what both apps draw and say
 # (LookTests.swift), ATELIER's screens without a screen (DeskTests.swift), the rules of its wiring table (WiringTests.swift) and how
-# that table moves (WiringMovesTests.swift), and its page without a screen (WiringPlanTests.swift, WiringShelfTests.swift, WiringListTests.swift, WiringLifeTests.swift).
+# that table moves (WiringMovesTests.swift), its page without a screen (WiringPlanTests.swift, WiringShelfTests.swift, WiringListTests.swift, WiringLifeTests.swift),
+# and its shapes in line and its light against what the draft of the table draws (WiringWireTests.swift, WiringLightTests.swift; apple/tools/table).
 # SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
 #
 #   sh apple/KitTests/linux.sh
@@ -12,7 +13,7 @@
 # every test of the files in TESTS below is run. Then each app's plain files (LOOK, and its own) are compiled as a
 # module named as the app is, for the tests that import it. StageTests, TouchTests, KeepTests and LookTests run in the app's tests
 # on a Mac too (.github/workflows/apple.yml, mac-app); this is the quick answer before that one. (DeskTests, ArrangeTests and
-# WiringTests (with WiringSongTests, WiringMovesTests, WiringPlanTests, WiringShelfTests, WiringListTests and WiringLifeTests) run only here: a Mac's tests live inside AFTERGLOW, which has none of ATELIER's files.) A test file that imports nothing of
+# WiringTests (with WiringSongTests, WiringMovesTests, WiringPlanTests, WiringShelfTests, WiringListTests, WiringLifeTests, WiringWireTests and WiringLightTests) run only here: a Mac's tests live inside AFTERGLOW, which has none of ATELIER's files.) A test file that imports nothing of
 # Apple's and needs no file of the app's bundle can join TESTS. Where there is no swiftc it says so and ends with 0:
 # nothing was tested.
 # With GLOW_NEED_SWIFT=1 (CI) that is a failure instead, so that a green run always means the tests ran.
@@ -99,5 +100,5 @@ run kit none $TESTS
 plain Afterglow $LOOK App/Guide.swift App/Parts.swift App/Snap.swift App/Beat.swift App/Extras.swift App/LoopLength.swift App/Lesson.swift App/AmountLight.swift App/Song.swift App/SoundKnobs.swift App/SoundIndex.swift App/Packs.swift App/Strip.swift App/SongBody.swift
 run look Afterglow LookTests
 # shellcheck disable=SC2086
-plain Atelier $LOOK Arrange/Arrangement.swift Arrange/Arranging.swift Atelier/StageGuide.swift Atelier/Told.swift Atelier/Dials.swift Atelier/Chains.swift Atelier/Cables.swift Atelier/Wiring.swift Atelier/WiringSong.swift Atelier/WiringMoves.swift Atelier/WiringPlan.swift Atelier/WiringShelf.swift Atelier/WiringList.swift Atelier/WiringLife.swift Atelier/BackPlan.swift Atelier/Layouts.swift Atelier/Bench.swift Atelier/Hub.swift Atelier/Rack.swift Atelier/SynthPages.swift Atelier/SongBody.swift
-run desk Atelier DeskTests ArrangeTests WiringTests WiringSongTests WiringMovesTests WiringPlanTests WiringShelfTests WiringListTests WiringLifeTests
+plain Atelier $LOOK Arrange/Arrangement.swift Arrange/Arranging.swift Atelier/StageGuide.swift Atelier/Told.swift Atelier/Dials.swift Atelier/Chains.swift Atelier/Cables.swift Atelier/Wiring.swift Atelier/WiringSong.swift Atelier/WiringMoves.swift Atelier/WiringPlan.swift Atelier/WiringShelf.swift Atelier/WiringList.swift Atelier/WiringLife.swift Atelier/WiringWire.swift Atelier/WiringShapes.swift Atelier/WiringLight.swift Atelier/WiringCard.swift Atelier/BackPlan.swift Atelier/Layouts.swift Atelier/Bench.swift Atelier/Hub.swift Atelier/Rack.swift Atelier/SynthPages.swift Atelier/SongBody.swift
+run desk Atelier DeskTests ArrangeTests WiringTests WiringSongTests WiringMovesTests WiringPlanTests WiringShelfTests WiringListTests WiringLifeTests WiringWireTests WiringLightTests

@@ -130,18 +130,46 @@ table's. When the song is written and read, and what the desk is told, is in `ap
 (`apple/KitTests/WiringLifeTests.swift`, against a made-up desk): a picture changes nothing of the desk, what has to be told is
 told right after it and once, the time the page is away is none of the table's, and a turned iPad keeps the table in view.
 Only the screen itself is not tested here: `apple/Atelier/WiringPage.swift` hands the touches on and draws with plain lines, one
-function for each kind of thing (`WiringDraw`), so that a better drawing takes that function's place. The stage is asked in steps
+function for each kind of thing (`WiringDraw`), so that a better drawing takes that function's place. (That drawing is a port of
+Duet's draft of the table. Its wireframes and its light are in the app's code and tested against the draft's own files, and not on
+the page yet: [HANDOFF.md](../HANDOFF.md), `apple/tools/table/gold.mjs`.) The stage is asked in steps
 (`Wiring.Song.Asked.steps`, done by `StageDesk.stand`): a sound that is linked is heard at once, one whose fiber is pulled out is
 gone, and a second sound that becomes the first comes up with what it was turned to.
 
-Before a Mac is asked, `sh parked/wiring-table/stub/check.sh` type-checks `WiringPage.swift` on Linux (after one run of
-`apple/KitTests/linux.sh`), against stand-ins for Apple's modules: the synth's (`parked/synth-helpers/stub`) and the signatures
-of what the page draws with (`stub/SwiftUI-more.swift`), and of the app's own files that need a Mac (`stub/AppStub.swift`). It
+Before a Mac is asked, `sh parked/wiring-table/stub/check.sh` type-checks `WiringPage.swift` and `WiringSurface.swift` (the view
+that draws the table's light) on Linux (after one run of `apple/KitTests/linux.sh`), against stand-ins for Apple's modules: the
+synth's (`parked/synth-helpers/stub`) and the signatures of what the page draws with (`stub/SwiftUI-more.swift`), of Metal
+(`stub/MetalKit.swift`), and of the app's own files that need a Mac (`stub/AppStub.swift`). It
 shows that the page's own code holds together and names an expression that takes the compiler long, which the older Xcode of
 `screens.yml` gives up on. It cannot show that Apple's calls are spelled as Apple has them: the Mac still decides.
 
-To take it up: the look (Duet's), a fiber that steers with a knob and a depth of its own, so that it can be made on the table,
+To take it up: the look (Duet's draft: its scene, its camera and its fibers are still to be ported), a fiber that steers with a knob and a depth of its own, so that it can be made on the table,
 and a player with no sound in the engine.
+
+## The wiring table's drawing
+
+`wiring-table/draft/` is the drawing code of the table that Duet draws, as the app's port is held against it. Look and feel are
+decided in the page, which stays outside this repository; when they change there, these files change after it.
+
+| File | What |
+|---|---|
+| `gl.js` | the light: one list of quads, one shader, one call |
+| `wire.js` | the 31 shapes, and `GRIP`: where the mark sits that says a thing can be dragged |
+| `rope.js` | a fiber: sixteen points |
+| `cat.js` | what can stand on the table: names, colours, sizes |
+| `table.js` | the camera (`see`, `touch`), sky, ground and sun, the hands, springs and throws |
+| `things.json` | the 31 shapes at rest as points, faces and lines, made from `wire.js` |
+
+The mark itself (an amber bead here, `bead()` in `table.js`) is being drawn anew: keep it one function, and leave it empty for now.
+
+`table.js` is there to be read and measured, not run: the page, its rules, its sound and the compiled modules are not here. (One statement of
+it is run: the loop that paints a thing's parts, which the judge below takes out of the file as it stands.) Three checks
+run alone: `node parked/wiring-table/draft/names.test.cjs` (every file reads in strict mode, so no name is taken twice), `node parked/wiring-table/draft/shapes.test.cjs` (`things.json` is what `wire.js` draws, line for line) and
+`node parked/wiring-table/draft/rope.test.cjs` (a fiber comes to rest, holds when it is torn about, and is reeled in).
+
+The app's port is held against these files by `apple/tools/table/gold.mjs`, which writes what they draw and what the app's Swift must
+draw as well. After new files: `node apple/tools/table/gold.mjs --write`, and the Swift follows until its tests pass
+([HANDOFF.md](../HANDOFF.md)). `table.yml` runs the three checks and that judge whenever these files change.
 
 ## The clean sawtooth
 
