@@ -8,6 +8,7 @@
 //   loops and mixer   testMixer, testMuteAndClear, testUndoAndRedo,
 //                     testALoopIsClearedWhileItGoes
 //   sounds            testASynthsKnobs, testEverySoundsKnobs, testLovedSounds, testClosingSoundsKeepsTheChoice, testFindingASoundByAWord, testRecentHasEverySoundOneStayedWith
+//   packs             testPacks
 //   touch             testTouchPage
 //   the song          testSongPage; its songs testTwoSongsKeepTheirLoops, testNamingCopyingAndDeletingASong
 //   a recording       testRecordingTheSoundHasACountInAndNoClick, testARecordingThatWasCutOffIsKept
@@ -650,6 +651,38 @@ final class CacophonyTaps: Taps {
     picture("mine")
     try tap("Close")
     try see("Keep that")
+  }
+
+  /// Two packs and a file of covers, added as one adds them (App/Shots.swift makes them): on the shelf, looked into, played, turned
+  /// off and on, and taken away for good.
+  func testPacks() throws {
+    app.launchEnvironment = [variable: "packs"]
+    app.launch()
+    try see("First Light", within: 120)
+    try see("Low Tide")
+    XCTAssertFalse(sees("Covers"), "the file of covers is shown as if it were a pack")
+    XCTAssertTrue(until(10) { look().contains { $0.label.contains("First Light") && $0.label.contains("2 sounds") } }, "it is not on: \(look().map { $0.label }.filter { $0.contains("Light") })")
+    XCTAssertTrue(sees("Bells and plucks for a quiet morning"))
+    picture("packs")
+    try tap("First Light")
+    try see("Turn off")
+    picture("pack")
+    try tap("Glass Bell")
+    XCTAssertTrue(until(20) { chosen("Glass Bell") }, "the sound is not on the instrument")
+    try tap("Turn off")
+    try see("Turn on")
+    try tap("All packs")
+    try see("Off, one sound plays")
+    try tap("First Light")
+    try tap("Turn on")
+    try see("Turn off", within: 20)
+    try tap("Remove First Light.zip")
+    try see("Remove this pack?")
+    try tap("Remove")
+    XCTAssertTrue(until(10) { !sees("First Light") }, "it is still there")
+    try see("Low Tide")
+    try tap("Close")
+    XCTAssertFalse(tabs[0].label.contains("Glass Bell"), "its sound plays on")
   }
 
   /// Apple's own page for Bluetooth comes and goes. (A simulator has no Bluetooth: iOS may say so.)
