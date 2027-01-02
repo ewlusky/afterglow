@@ -74,6 +74,7 @@
 #define ag_punch_fx GLOW_NS(ag_punch_fx)
 #define ag_punch_name GLOW_NS(ag_punch_name)
 #define ag_says GLOW_NS(ag_says)
+#define ag_shape_has GLOW_NS(ag_shape_has)
 #define ag_smp_voices GLOW_NS(ag_smp_voices)
 #define ag_sound_cat GLOW_NS(ag_sound_cat)
 #define ag_sound_col GLOW_NS(ag_sound_col)

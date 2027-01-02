@@ -612,6 +612,135 @@ final class LookTests: XCTestCase {
     XCTAssertEqual(Extras.wear(.new, engine), first)
   }
 
+  /// Every knob of every synth that is built in: on a page once, turned all the way, put back, and the same after the song was
+  /// closed and opened.
+  /// What sounds are found by is made once for a library, however often is looked; a large one is looked through in no time.
+  func testALargeLibraryIsFoundIn() {
+    let index = SoundIndex<Int>()
+    var made = 0
+    func read(_ age: Int) {
+      index.read(at: age) {
+        made += 1
+        return (0..<10_000).map { .init(id: "mine/\($0)", name: "Sound \($0)", about: $0 % 7 == 0 ? "Été bass" : "Deep pads", sound: $0) }
+      }
+    }
+    for _ in 0..<50 { read(1) }
+    XCTAssertEqual(made, 1)
+    XCTAssertEqual(index.find("sound 777").first?.sound, 777)
+    XCTAssertEqual(index.find("ete bass 7").prefix(2).map { $0.sound }, [7, 70])
+    XCTAssertEqual(index.of(["mine/5", "mine/none", "mine/3"]).map { $0.sound }, [5, 3])
+    let from = Date()
+    for _ in 0..<5 { _ = index.find("nothing of that name") }
+    let each = Date().timeIntervalSince(from) / 5
+    print("a search among 10,000 sounds: \(Int(each * 1000)) ms")
+    XCTAssertLessThan(each, 0.5)                          // (not made for speed here: a tenth of that on a phone)
+    read(2)
+    XCTAssertEqual(made, 2)
+  }
+
+  /// The packs as their page shows them: on, off, lent to the song, and what a player waits for.
+  func testThePacksOnTheirPage() throws {
+    func pack(_ json: String) throws -> GlowPackFile { try GlowPackFile(Data(json.utf8)) }
+    let low = try pack(##"{"glowpack":1,"id":"low-end","name":"Low End","line":"Basses","version":2,"colours":["#112233","#445566"],"cover":"cover.jpg","needs":["shared","gone"],"sounds":[{"id":"low-end/Sub","name":"Sub One","category":"Bass","engine":"Equator2","tags":["warm"]},{"id":"low-end/Odd","name":"Odd","category":"Kazoo"}]}"##)
+    let air = try pack(##"{"glowpack":1,"id":"air","name":"Air"}"##), shared = try pack(##"{"glowpack":1,"id":"shared","name":"Shared sets","kind":"samples"}"##)
+    var rack = PackRack()
+    rack.here = [PackRack.Here(pack: low, file: "Low End.zip", bytes: 9, isOpen: false, why: nil), PackRack.Here(pack: air, file: "Air.zip", bytes: 5, isOpen: true, why: nil),
+                 PackRack.Here(pack: shared, file: "s.zip", bytes: 7, isOpen: true, why: nil)]
+    rack.plain = [PackRack.Plain(file: "Old Pack.zip", bytes: 3, sounds: [])]
+    rack.on = ["air"]
+    rack.players = [nil, "/pack/low-end/Sub", "Old Pack.zip/Old/Bell", "/pack/low-end/Sub\u{1F}more"]
+    var cards = rack.cards
+    XCTAssertEqual(cards.map { $0.name }, ["Air", "Low End", "Old Pack"], "recordings are no pack to choose")
+    XCTAssertEqual(cards.map { $0.state }, [.on, .lent, .on])
+    XCTAssertEqual(cards.map { $0.players }, [[], [1, 3], [2]])
+    XCTAssertEqual(cards.map { $0.plain }, [false, false, true])
+    XCTAssertEqual(cards[1].needs, [PackNeed(id: "shared", name: "Shared sets", bytes: 7, here: true), PackNeed(id: "gone", name: "gone", bytes: 0, here: false)])
+    XCTAssertEqual(cards[1].sounds.map { $0.id }, ["/pack/low-end/Sub", "/pack/low-end/Odd"], "what is in it is known while it is off")
+    XCTAssertEqual(cards[1].sounds.map { $0.shelf }, [.bass, .textures])
+
+    rack.players = []
+    XCTAssertEqual(rack.cards[1].state, .off)
+    rack.moving = ["low-end"]
+    XCTAssertEqual(rack.cards[1].state, .loading)
+    rack.moving = []
+    rack.here[0] = PackRack.Here(pack: low, file: "Low End.zip", bytes: 9, isOpen: false, why: "Part of it is missing.")
+    rack.on = ["low-end"]
+    cards = rack.cards
+    XCTAssertEqual(cards[1].state, .cannot("Part of it is missing."))
+    XCTAssertEqual(cards[0].state, .off)
+
+    XCTAssertEqual(rack.line(of: "/pack/low-end/Sub\u{1F}more")?.name, "Sub One")
+    XCTAssertNil(rack.line(of: "Old Pack.zip/Old/Bell"))
+    XCTAssertEqual(rack.name(of: "/pack/low-end/Sub"), "Low End")
+    XCTAssertEqual(rack.name(of: "/pack/lost/Sub"), "lost")
+    XCTAssertEqual(rack.name(of: "Old Pack.zip/Old/Bell"), "Old Pack.zip")
+  }
+
+  func testEverySoundHasAShelf() {
+    XCTAssertEqual((0..<7).map { Shelf(category: $0) }, [.keys, .plucks, .bass, .leads, .pads, .textures, .drums])
+    XCTAssertEqual(Shelf.own("STRINGS", category: 4), .strings)
+    XCTAssertEqual(Shelf.own("REESE", category: 2), .bass)
+    XCTAssertEqual(Shelf.synth("atelier.syn.larynx", category: 3), .voices)
+    XCTAssertEqual(Shelf.synth("atelier.syn.prism", category: 4), .pads)
+    XCTAssertEqual(Shelf(said: " lead"), .leads)
+    XCTAssertNil(Shelf(said: "Kazoo"))
+  }
+
+  /// The knobs every sound has: what does nothing on a sound is not there, one that only adds begins at nothing, and what stands as
+  /// the sound was made is not kept.
+  func testTheKnobsOfEverySound() {
+    let ways: (Int) -> Int = { $0 == 0 ? 3 : $0 == 1 ? 2 : $0 == 2 ? 1 : $0 == 3 ? 0 : 3 }
+    let made = ShapeKnobs.pages(turned: [:], has: ways)
+    XCTAssertEqual(made.map { $0.name }, ["Sound", "Shape", "Space", "Hand"])
+    XCTAssertEqual(made.flatMap { $0.knobs }.count, ShapeKnobs.count - 1)
+    XCTAssertEqual(made[0].knobs.prefix(3).map { $0.at }, [0.5, 0, 1])
+    XCTAssertFalse(made.flatMap { $0.knobs }.contains { $0.moved || $0.says != "As made" })
+    for n in 0..<ShapeKnobs.count { XCTAssertEqual(ShapeKnobs.key(n).flatMap { ShapeKnobs.number($0) }, n) }
+    var turned = ShapeKnobs.turn("shape.bright", to: 0, ways: 3, turned: [:])
+    turned = ShapeKnobs.turn("shape.res", to: 0.25, ways: 2, turned: turned)
+    turned = ShapeKnobs.turn("shape.drive", to: 0.25, ways: 1, turned: turned)
+    XCTAssertEqual(turned, ["shape.bright": -1, "shape.res": 0.25, "shape.drive": -0.75])
+    XCTAssertEqual(ShapeKnobs.pages(turned: turned, has: ways)[0].knobs.prefix(3).map { $0.at }, [0, 0.25, 0.25])
+    XCTAssertEqual(ShapeKnobs.pages(turned: turned, has: ways)[0].knobs.prefix(3).map { $0.says }, ["−100", "+25", "−75"])
+    for (k, w) in [("shape.bright", 3), ("shape.res", 2), ("shape.drive", 1)] { turned = ShapeKnobs.turn(k, to: w == 3 ? 0.5 : w == 2 ? 0 : 1, ways: w, turned: turned) }
+    XCTAssertEqual(turned, [:])
+    XCTAssertEqual(ShapeKnobs.pages(turned: [:], has: { _ in 0 }), [])
+  }
+
+  func testASynthsKnobsAreKeptWithTheSong() throws {
+    let modules = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("modules")
+    var synths = 0
+    for id in try FileManager.default.contentsOfDirectory(atPath: modules.path).sorted() {
+      let at = modules.appendingPathComponent(id)
+      guard let m = try? Data(contentsOf: at.appendingPathComponent("module.json")), let s = try? Data(contentsOf: at.appendingPathComponent("sounds.json")),
+            let i = GlowInstrument(module: m, sounds: s), !i.isEffect else { continue }
+      synths += 1
+      for n in i.sounds.indices {
+        let made = SoundKnobs.pages(i, sound: n, turned: [:]).flatMap { $0.knobs }
+        XCTAssertEqual(Set(made.map { $0.key }), Set(i.rows.map { $0.key }), "\(i.name): every knob is somewhere")
+        XCTAssertFalse(made.contains { $0.moved }, "\(i.name), \(i.sounds[n].name): as it was made")
+        var song = Song(defaults: [0, 1, 2, 3])
+        for k in made { song.turned["x", default: [:]] = SoundKnobs.turn(k.key, to: k.made < 0.5 ? 1 : 0, i, sound: n, turned: song.turned["x"] ?? [:]) }
+        let again = try JSONDecoder().decode(Song.self, from: JSONEncoder().encode(song))
+        XCTAssertEqual(again, song)
+        let now = SoundKnobs.pages(i, sound: n, turned: again.turned["x"] ?? [:]).flatMap { $0.knobs }
+        for (a, b) in zip(made, now) {
+          XCTAssertEqual(b.at, a.made < 0.5 ? 1 : 0, accuracy: 1e-9, "\(i.name), \(a.name)")
+          XCTAssertTrue(b.moved)
+          XCTAssertFalse(b.says.isEmpty)
+        }
+        var back = again.turned["x"] ?? [:]
+        for k in made { back = SoundKnobs.turn(k.key, to: k.made, i, sound: n, turned: back) }
+        XCTAssertEqual(back, [:], "\(i.name), \(i.sounds[n].name): a knob that is back where it was is not kept")
+      }
+    }
+    XCTAssertGreaterThan(synths, 4)
+    // (a song from before there was this)
+    var old = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(Song(defaults: [0, 1, 2, 3]))) as? [String: Any])
+    old["turned"] = nil
+    XCTAssertEqual(try JSONDecoder().decode(Song.self, from: JSONSerialization.data(withJSONObject: old)).turned, [:])
+  }
+
   /// The songs a person has: each comes back as it was put away, and one that cannot be read harms no other.
   func testSongsAreKeptWhole() throws {
     let folder = FileManager.default.temporaryDirectory.appendingPathComponent("shelf-\(UUID().uuidString)")

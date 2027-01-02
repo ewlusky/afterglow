@@ -18,6 +18,8 @@ struct TouchPage: View {
   /// Which measurement is awaited: an older one that comes late is not shown.
   @State private var asked = 0
   @State private var later: DispatchWorkItem?
+  /// Every knob of the sound (KnobsPage).
+  @State private var knobs = false
 
   var body: some View {
     let t = app.song.selected, look = app.looks[t], tr = app.song.tracks[t], ink = Ink.track(t)
@@ -54,9 +56,30 @@ struct TouchPage: View {
           }
           .padding(.horizontal, 20)
           .padding(.top, 14)
-          Button { for i in 0..<3 { app.setMacro(t, i, 0.5) } } label: { Text("Back to how it was made") }
+          // (how much of the touch chosen above: the same knob stands on the page of every knob)
+          if let k = depth(t) {
+            VStack(alignment: .leading, spacing: 2) {
+              Text("How much \(hand.name.lowercased())").font(.look(15)).foregroundColor(Ink.cream.color)
+              DotFader(label: "How much \(hand.name.lowercased())", value: k.at, ink: ink, reset: k.made, steps: 24) { app.turn(t, k.key, to: $0) }.frame(height: 40)
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 14)
+          }
+          if !app.knobs(t).isEmpty {
+            Button {
+              desk.stopTrying()
+              knobs = true
+            } label: { Label("All \(app.knobs(t).reduce(0) { $0 + $1.knobs.count }) knobs", systemImage: "slider.horizontal.3") }
+              .buttonStyle(Chip(on: true, height: 48, round: 24))
+              .padding(.horizontal, 16)
+              .padding(.top, 14)
+          }
+          Button {
+            for i in 0..<3 { app.setMacro(t, i, 0.5) }
+            for k in moved(t) { app.turn(t, k.key, to: k.made) }
+          } label: { Text("Back to how it was made") }
             .buttonStyle(Chip(height: 48, round: 24))
-            .disabled(tr.macros.allSatisfy { abs($0 - 0.5) < 0.01 })
+            .disabled(tr.macros.allSatisfy { abs($0 - 0.5) < 0.01 } && moved(t).isEmpty)
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
         }
@@ -70,6 +93,9 @@ struct TouchPage: View {
     .onAppear {
       if look.isKit { hand = .strike }
       measure()
+      #if DEBUG
+      if Shots.asked == "knobs" { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { knobs = true } }
+      #endif
     }
     // (a Lightpad's side button takes the next instrument, also while this is open)
     .onChange(of: StripSurface.key(app, t)) { _, _ in
@@ -89,6 +115,19 @@ struct TouchPage: View {
       DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: w)
     }
     .onDisappear { desk.stopTrying() }
+    .fullScreenCover(isPresented: $knobs) { KnobsPage().environmentObject(app).environmentObject(desk) }
+  }
+
+  /// The knob that says how much the chosen touch does.
+  private func depth(_ t: Int) -> SoundKnob? {
+    guard let key = TouchPage.amounts[hand].flatMap({ ShapeKnobs.key($0) }) else { return nil }
+    return app.knobs(t).lazy.flatMap { $0.knobs }.first { $0.key == key }
+  }
+  private static let amounts: [SoundPictures.Hand: Int] = [.strike: 15, .press: 16, .slide: 17, .glide: 18, .lift: 19]
+  /// Those of the five touches that were turned (the knobs of the page of every knob stay as they are).
+  private func moved(_ t: Int) -> [SoundKnob] {
+    let keys = TouchPage.amounts.values.compactMap { ShapeKnobs.key($0) }
+    return app.knobs(t).flatMap { $0.knobs }.filter { $0.moved && keys.contains($0.key) }
   }
 
   /// What the picture shows, in words.
