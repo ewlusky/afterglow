@@ -177,6 +177,10 @@ each kind of thing has one drawing function to take the place of (`WiringDraw`),
 to the instruments and closed the app over it (`taps/AtelierTaps.swift`, the three tests of the wiring table: they read the table in its words and know where a module was let
 go, not where the instruments stand; the list's measures and the size of a thing are written into them, so they change when those do). No person's hand has touched it, and
 every number of how it moves (`Tabletop.Feel` in `WiringMoves.swift`) is a guess.
+Those tests end the app without a warning, and so they found what no other test did: the loops' letters keep every player's sounds too (`desk.jams.v1`, `JamDesk.keep`), a start
+goes by theirs, and they were written only while something played or when the app left the screen. A sound picked in silence was gone after such an end. The desk now keeps the
+letters with the rest, a moment after a sound comes or goes (`StageDesk.look` and `keepNow`). A change to the arrangement made in silence still waits for the next note or for
+the app to leave the screen.
 Still to do: a fiber that steers a knob cannot be made on the table (the cables on a module's back do that, and the table shows a song's). Ask the owner before the back of a
 module is taken away for it.
 
