@@ -8,18 +8,12 @@ import UIKit
 import GlowKit
 import GlowCore
 
-/// The words of the line, which change by themselves: a message goes away after a few seconds. Apart from the desk, so that only the
-/// line is made again for them. A page that was made again with an open menu on it took the row from under the finger.
-final class LineWords: ObservableObject {
-  @Published fileprivate(set) var line = Line(small: "")
-  /// The way back, while the line tells of a change to the loops.
-  @Published fileprivate(set) var offer: LineOffer?
-  /// What the hand holds: a note, a chord, a drum.
-  @Published fileprivate(set) var read = ""
-}
-
 final class Desk: ObservableObject {
-  let words = LineWords()
+  @Published private(set) var line = Line(small: "")
+  /// The way back, while the line tells of a change to the loops.
+  @Published private(set) var offer: LineOffer?
+  /// What the hand holds: a note, a chord, a drum.
+  @Published private(set) var read = ""
   /// What each tab says of its loop.
   @Published fileprivate(set) var states = ["", "", "", ""]
   /// "Show me" is under way.
@@ -117,7 +111,6 @@ final class Desk: ObservableObject {
     if let engine = app.engine { extras = Extras.begin(engine, .standard) }
     NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification).sink { [weak self] _ in self?.rest() }.store(in: &watching)
     // (@Published tells before it changes: the words are made a moment later, once for all that changed together)
-    app.onToast = { [weak self] in DispatchQueue.main.async { self?.speak() } }
     app.objectWillChange.receive(on: DispatchQueue.main).sink { [weak self] in self?.speak() }.store(in: &watching)
     pictures.objectWillChange.receive(on: DispatchQueue.main).sink { [weak self] in self?.strip?.wake() }.store(in: &watching)
     // (a person's own sound put back at the start is known before the library is read, and has no picture until then)
@@ -182,9 +175,9 @@ final class Desk: ObservableObject {
     }
     if look.loading && m.note == nil { m.note = "\(m.names[m.selected]) is on its way." }
     let made = showLine ?? Guide.line(m)
-    if made != words.line { words.line = made }
+    if made != line { line = made }
     let back = showLine == nil ? Guide.offer(m) : nil
-    if back != words.offer { words.offer = back }
+    if back != offer { offer = back }
     let free = m.page == .chords && !m.isKit && !m.single && made == Guide.chords(m)
     if free != shapes { shapes = free }
   }
@@ -243,7 +236,7 @@ final class Desk: ObservableObject {
         s = name(last) + (abs(glide) > 0.12 ? (glide > 0 ? " +" : " −") + String(format: "%.1f", abs(glide)) : "")
       }
     }
-    if s != words.read { words.read = s }
+    if s != read { read = s }
     if !notes.isEmpty, shows, pads?.played ?? false { stopShowing() }     // (a person's own finger: their turn)
   }
 

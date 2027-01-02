@@ -91,10 +91,7 @@ final class Afterglow: ObservableObject {
   @Published private(set) var looks: [TrackLook] = Array(repeating: TrackLook(), count: Afterglow.tracks)
   @Published private(set) var grid = GridLook()
   @Published private(set) var transport = Transport()
-  /// The player's message on the line, for a few seconds. Not published: only the line shows it, and the pages need not be made again
-  /// when it goes (LineWords).
-  private(set) var toast: Toast? { didSet { if toast != oldValue { onToast?() } } }
-  var onToast: (() -> Void)?
+  @Published private(set) var toast: Toast?
   @Published var showMixer = false {
     didSet { if showMixer != oldValue { onRelease?() } }
   }
