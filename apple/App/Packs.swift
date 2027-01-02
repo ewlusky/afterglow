@@ -88,7 +88,7 @@ struct PackCard: Identifiable, Equatable {
 /// The packs there are, put together from what the library found, what is turned on and what the song plays.
 struct PackRack {
   struct Here {
-    let pack: GlowPackFile, file: String, bytes: Int, isOpen: Bool, why: String?, picture: String?
+    let pack: GlowPackFile, file: String, bytes: Int, isOpen: Bool, why: String?, picture: String?, colours: [UInt32]
   }
   struct Plain {
     let file: String, bytes: Int, sounds: [PackLine]
@@ -105,7 +105,7 @@ struct PackRack {
     let own = here.filter { !$0.pack.isSamples }.map { h -> PackCard in
       let p = h.pack, who = players.indices.filter { players[$0].flatMap { GlowPackFile.pack(of: $0) } == p.id }
       let state: PackState = moving.contains(p.id) ? .loading : h.why.map { PackState.cannot($0) } ?? (on.contains(p.id) ? (h.isOpen ? .on : .loading) : who.isEmpty ? .off : .lent)
-      return PackCard(id: p.id, name: p.name, line: p.line, colours: p.colours, version: p.version, sounds: p.sounds.map(PackRack.line), file: h.file, bytes: h.bytes,
+      return PackCard(id: p.id, name: p.name, line: p.line, colours: h.colours, version: p.version, sounds: p.sounds.map(PackRack.line), file: h.file, bytes: h.bytes,
                       needs: p.needs.map { n in PackNeed(id: n, name: byId[n]?.pack.name ?? n, bytes: byId[n]?.bytes ?? 0, here: byId[n] != nil) },
                       state: state, players: who, picture: h.picture, plain: false)
     }

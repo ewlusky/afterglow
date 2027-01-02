@@ -57,7 +57,7 @@ enum Shots {
     }
     return [pack("first-light", "First Light", "Bells and plucks for a quiet morning", ["#FFB36B", "#7FD6FF"], [("Glass Bell", "Keys", 440), ("Thin Pluck", "Plucks", 880)]),
             pack("low-tide", "Low Tide", "Round basses", ["#3FA7A0", "#F2E8D5"], [("Deep Sine", "Bass", 110)]),
-            zipped([("glowpack.json", say(["id": "covers", "kind": "covers", "covers": ["first-light": "first-light.jpg"]])), ("first-light.jpg", picture)], folder.appendingPathComponent("Covers.zip"))].compactMap { $0 }
+            zipped([("glowpack.json", say(["id": "covers", "kind": "covers", "covers": ["first-light": ["cover": "first-light.jpg"]]])), ("first-light.jpg", picture)], folder.appendingPathComponent("Covers.zip"))].compactMap { $0 }
   }
 
   /// Half a second of a sine that dies away, as a WAV file (the key it is at: A4 is 440).

@@ -340,6 +340,8 @@ final class LibraryTests: XCTestCase {
     XCTAssertEqual(library.cards.map { $0.pack.id }, ["mine", "shared"])
     XCTAssertEqual(library.wanted, ["mine"])
     XCTAssertNotEqual(library.cards.first { $0.pack.id == "mine" }?.picture, before)
+    XCTAssertEqual(library.cards.first { $0.pack.id == "mine" }?.colours, [0x0A0B0C, 0xF0E0D0])
+    XCTAssertEqual(library.cards.first { $0.pack.id == "shared" }?.colours, [0x112233, 0xAABBCC])
     library.cover("mine") { data in
       XCTAssertEqual(data.map { String(decoding: $0, as: UTF8.self) }, "a newer picture")
       newer.fulfill()

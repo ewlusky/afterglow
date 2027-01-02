@@ -3,8 +3,10 @@
 
     python3 covers.py <folder of pictures> [<where to>/Covers.zip]
 
-The folder holds one picture a pack, called by the pack's id ("low-end.jpg"): a JPEG of 1024 x 1024, 400 KB at most. In the app
-it is added like a pack. What is in it goes before a pack's own cover, and the next one of the same name takes its place.
+The folder holds one picture a pack, called by the pack's id ("low-end.jpg"): a JPEG of 1024 x 1024, 400 KB at most. A covers.json
+beside them, {"low-end": {"colours": ["#112233", "#AABBCC"]}}, says which two colours go with a picture; without it a pack keeps its
+own. In the app the zip is added like a pack. What is in it goes before a pack's own cover, and the next of the same name takes its
+place.
 
 SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky)."""
 import json, os, re, sys, time, zipfile
@@ -38,10 +40,19 @@ def gather(folder):
         else: good[i] = b
     return good, wrong
 
-def write(path, covers, version):
+def colours(folder):
+    """{pack id: two colours} out of covers.json, where there is one"""
+    at = os.path.join(folder, 'covers.json')
+    if not os.path.exists(at): return {}
+    say = json.load(open(at, encoding='utf-8')); two = {i: v.get('colours') for i, v in say.items() if v.get('colours')}
+    for i, c in two.items():
+        if len(c) != 2 or not all(re.fullmatch('#[0-9A-Fa-f]{6}', x) for x in c): sys.exit('Nothing was written: covers.json gives %s other than two colours like #112233.' % i)
+    return two
+
+def write(path, covers, version, two={}):
     part = path + '.part'
     with zipfile.ZipFile(part, 'w', zipfile.ZIP_STORED) as z:
-        z.writestr('glowpack.json', json.dumps({'glowpack': 1, 'id': 'covers', 'name': 'Covers', 'kind': 'covers', 'version': version, 'covers': {i: i + '.jpg' for i in covers}}, indent=1))
+        z.writestr('glowpack.json', json.dumps({'glowpack': 1, 'id': 'covers', 'name': 'Covers', 'kind': 'covers', 'version': version, 'covers': {i: {'cover': i + '.jpg', **({'colours': two[i]} if i in two else {})} for i in covers}}, indent=1))
         for i, b in covers.items(): z.writestr(i + '.jpg', b)
     os.replace(part, path)
 
@@ -50,6 +61,6 @@ def main():
     folder = sys.argv[1]; to = sys.argv[2] if len(sys.argv) > 2 else os.path.join(folder, 'Covers.zip'); good, wrong = gather(folder)
     for w in wrong: print('  ' + w)
     if wrong or not good: sys.exit('Nothing was written: %s.' % ('put the above right first' if wrong else 'there is no picture in ' + folder))
-    write(to, good, int(time.time())); print('%s: covers for %d packs, %.1f MB' % (to, len(good), os.path.getsize(to) / 1e6))
+    write(to, good, int(time.time()), colours(folder)); print('%s: covers for %d packs, %.1f MB' % (to, len(good), os.path.getsize(to) / 1e6))
 
 if __name__ == '__main__': main()

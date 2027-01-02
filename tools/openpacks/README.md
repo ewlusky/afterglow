@@ -109,7 +109,8 @@ presets that TROPIC plays (`glow_tropic.h`), the pages do not.
 one's own, each picture called by its pack's id (`low-end.jpg`, 1024 x 1024, 400 KB at most). It is added in the app like a pack, so
 packs of hundreds of megabytes need not be copied again for their pictures. A cover in it goes before the pack's own, and of several
 such files the newest counts. Its `glowpack.json`: `{"glowpack": 1, "id": "covers", "kind": "covers", "version": n, "covers": {"<pack
-id>": "<file in the zip>"}}`. An app that does not know the kind takes it for a pack without sounds.
+id>": {"cover": "<file in the zip>", "colours": ["#RRGGBB", "#RRGGBB"]}}}`. The two colours may be missing: the pack keeps its own. They
+come from a `covers.json` beside the pictures, which has the same shape as that `covers`. An app that does not know the kind takes it for a pack without sounds.
 
 ## Who reads it
 

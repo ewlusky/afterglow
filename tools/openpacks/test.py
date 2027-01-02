@@ -95,8 +95,8 @@ def covers_late(t, run):
     def draw(name, side): subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=teal:s=%dx%d' % (side, side), '-frames:v', '1', os.path.join(d, name)], check=True)
     draw('low-end.jpg', 1024); draw('air.jpg', 512); tool = os.path.join(HERE, 'covers.py'); to = os.path.join(d, 'Covers.zip'); r = run(tool, d)
     ok(r.returncode != 0 and 'air.jpg: 512 x 512' in r.stdout and not os.path.exists(to), 'covers: a picture of another size is said, and nothing is written')
-    draw('air.jpg', 1024); r = run(tool, d); z = zipfile.ZipFile(to); say = json.loads(z.read('glowpack.json'))
-    ok(r.returncode == 0 and z.namelist()[0] == 'glowpack.json' and (say['kind'], say['covers']) == ('covers', {'air': 'air.jpg', 'low-end': 'low-end.jpg'}), 'covers: what it is stands first, and which pack each is for')
+    draw('air.jpg', 1024); put(os.path.join(d, 'covers.json'), json.dumps({'air': {'cover': 'air.jpg', 'colours': ['#112233', '#AABBCC'], 'style': 'x'}})); r = run(tool, d); z = zipfile.ZipFile(to); say = json.loads(z.read('glowpack.json'))
+    ok(r.returncode == 0 and z.namelist()[0] == 'glowpack.json' and (say['kind'], say['covers']) == ('covers', {'air': {'cover': 'air.jpg', 'colours': ['#112233', '#AABBCC']}, 'low-end': {'cover': 'low-end.jpg'}}), 'covers: what it is stands first, and which pack each is for')
     ok(z.read('air.jpg') == open(os.path.join(d, 'air.jpg'), 'rb').read() and say['version'] > 0, 'covers: the pictures as they were, and a newer one later has a higher version')
 
 def own_library(t, run):

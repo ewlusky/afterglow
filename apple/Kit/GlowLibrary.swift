@@ -354,7 +354,7 @@ final class GlowZip {
 
   /// A pack's picture, as it lies in the zip: its own, or one of those a file of covers has.
   func cover(_ id: String) -> Data? {
-    guard let card = card, let name = card.isCovers ? card.covers[id] : card.id == id ? card.cover : nil else { return nil }
+    guard let card = card, let name = card.isCovers ? card.covers[id]?.file : card.id == id ? card.cover : nil else { return nil }
     return held.bytes(name, most: 8 << 20)
   }
 
@@ -549,6 +549,8 @@ public final class GlowLibrary {
     public let why: String?
     /// Where its picture comes from: another word when it is another picture. Nil: it has none.
     public let picture: String?
+    /// The two colours it is shown in: the pack's own, or those that came with a later picture.
+    public let colours: [UInt32]
   }
   /// Every one of them, packs of recordings too, by name. Main thread.
   public private(set) var cards: [Card] = []
@@ -847,7 +849,8 @@ public final class GlowLibrary {
           why = GlowPackWords.unread(error.localizedDescription, head: Array("PK".utf8), size: zip.size)
           shelf.unread.append(Unread(id: zip.file, why: why ?? ""))
         }
-        shelf.cards.append(Card(pack: c, file: zip.file, bytes: zip.size, isOpen: zip.scan != nil, why: why, picture: pictured(c.id, in: covers).map { "\($0.file) \($0.card?.version ?? 0) \($0.size)" } ?? c.cover.map { "\($0) \(c.version) \(zip.size)" }))
+        let later = pictured(c.id, in: covers)
+        shelf.cards.append(Card(pack: c, file: zip.file, bytes: zip.size, isOpen: zip.scan != nil, why: why, picture: later.map { "\($0.file) \($0.card?.version ?? 0) \($0.size)" } ?? c.cover.map { "\($0) \(c.version) \(zip.size)" }, colours: later?.card?.covers[c.id]?.colours ?? c.colours))
       }
       shelf.zips[zip.file] = zip
       let packs = zip.packs(), modules = zip.modules()

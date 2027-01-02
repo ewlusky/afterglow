@@ -644,8 +644,8 @@ final class LookTests: XCTestCase {
     let low = try pack(##"{"glowpack":1,"id":"low-end","name":"Low End","line":"Basses","version":2,"colours":["#112233","#445566"],"cover":"cover.jpg","needs":["shared","gone"],"sounds":[{"id":"low-end/Sub","name":"Sub One","category":"Bass","engine":"Equator2","tags":["warm"]},{"id":"low-end/Odd","name":"Odd","category":"Kazoo"}]}"##)
     let air = try pack(##"{"glowpack":1,"id":"air","name":"Air"}"##), shared = try pack(##"{"glowpack":1,"id":"shared","name":"Shared sets","kind":"samples"}"##)
     var rack = PackRack()
-    rack.here = [PackRack.Here(pack: low, file: "Low End.zip", bytes: 9, isOpen: false, why: nil, picture: nil), PackRack.Here(pack: air, file: "Air.zip", bytes: 5, isOpen: true, why: nil, picture: nil),
-                 PackRack.Here(pack: shared, file: "s.zip", bytes: 7, isOpen: true, why: nil, picture: nil)]
+    rack.here = [PackRack.Here(pack: low, file: "Low End.zip", bytes: 9, isOpen: false, why: nil, picture: nil, colours: low.colours), PackRack.Here(pack: air, file: "Air.zip", bytes: 5, isOpen: true, why: nil, picture: nil, colours: air.colours),
+                 PackRack.Here(pack: shared, file: "s.zip", bytes: 7, isOpen: true, why: nil, picture: nil, colours: shared.colours)]
     rack.plain = [PackRack.Plain(file: "Old Pack.zip", bytes: 3, sounds: [])]
     rack.on = ["air"]
     rack.players = [nil, "/pack/low-end/Sub", "Old Pack.zip/Old/Bell", "/pack/low-end/Sub\u{1F}more"]
@@ -663,7 +663,7 @@ final class LookTests: XCTestCase {
     rack.moving = ["low-end"]
     XCTAssertEqual(rack.cards[1].state, .loading)
     rack.moving = []
-    rack.here[0] = PackRack.Here(pack: low, file: "Low End.zip", bytes: 9, isOpen: false, why: "Part of it is missing.", picture: nil)
+    rack.here[0] = PackRack.Here(pack: low, file: "Low End.zip", bytes: 9, isOpen: false, why: "Part of it is missing.", picture: nil, colours: low.colours)
     rack.on = ["low-end"]
     cards = rack.cards
     XCTAssertEqual(cards[1].state, .cannot("Part of it is missing."))
@@ -675,8 +675,9 @@ final class LookTests: XCTestCase {
     XCTAssertEqual(rack.name(of: "/pack/lost/Sub"), "lost")
     XCTAssertEqual(rack.name(of: "Old Pack.zip/Old/Bell"), "Old Pack.zip")
 
-    rack.here[0] = PackRack.Here(pack: low, file: "Low End.zip", bytes: 9, isOpen: false, why: nil, picture: "Covers.zip 2 80")
+    rack.here[0] = PackRack.Here(pack: low, file: "Low End.zip", bytes: 9, isOpen: false, why: nil, picture: "Covers.zip 2 80", colours: [1, 2])
     XCTAssertEqual(rack.cards.map { $0.picture }, [nil, "Covers.zip 2 80", nil], "as the library says, not as the pack does")
+    XCTAssertEqual(rack.cards[1].colours, [1, 2])
     XCTAssertEqual(PackRack.says(adding: "Low End.zip", 2, of: 28), "Adding 3 of 28: Low End")
     XCTAssertEqual(PackRack.says(adding: "Air.zip", 0, of: 1), "Adding Air")
   }

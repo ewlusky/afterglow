@@ -971,7 +971,7 @@ final class Afterglow: ObservableObject {
 
   private func readLibrary() {
     // (first: who is told of new packs finds what goes with them)
-    rack.here = library.cards.map { PackRack.Here(pack: $0.pack, file: $0.file, bytes: $0.bytes, isOpen: $0.isOpen, why: $0.why, picture: $0.picture) }
+    rack.here = library.cards.map { PackRack.Here(pack: $0.pack, file: $0.file, bytes: $0.bytes, isOpen: $0.isOpen, why: $0.why, picture: $0.picture, colours: $0.colours) }
     rack.on = library.wanted ?? []
     let own = library.packs.filter { $0.id.hasPrefix(GlowPackFile.shelf) }
     rack.plain = Dictionary(grouping: library.packs.filter { !$0.id.hasPrefix(GlowPackFile.shelf) }) { $0.file }.sorted { $0.key < $1.key }.map { file, packs in
