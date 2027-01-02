@@ -1161,9 +1161,16 @@ final class LookTests: XCTestCase {
       XCTAssertTrue(walked)
       XCTAssertGreaterThan(most - least, 0.5)
     }
+    // (and in a wide room, where the way is long: it never changes its height at once)
+    var last = NeonCat.place(0, deep: 0.3, halfWidth: 320, halfHeight: 150), low = 1.0
+    for i in 1..<(120 * 900) {
+      let c = NeonCat.place(Double(i) / 120, deep: 0.3, halfWidth: 320, halfHeight: 150)
+      XCTAssertLessThan(abs(c.tall - last.tall), 0.03, "after \(Double(i) / 120) seconds")
+      (last, low) = (c, min(low, c.tall))
+    }
+    XCTAssertLessThan(low, 0.82)
   }
 
-  /// A line that goes behind something is seen up to its edge.
   /// More feedback brings more frogs, more time sets them further apart, and each sings after the one before it.
   func testTheFrogsAnswer() {
     func bright(_ open: Double) -> Int { NeonFrog.sitting(open: open, shut: false, breath: 0, far: false).strokes.count }
@@ -1181,6 +1188,7 @@ final class LookTests: XCTestCase {
     }
   }
 
+  /// A line that goes behind something is seen up to its edge.
   func testNeonHidesWhatIsBehind() {
     let square = NeonLine.lines("0 0 10 0 10 10 0 10 0 0")[0], line = NeonLine.lines("-5 5 15 5")[0]
     let seen = NeonLine.seen([line[0], SIMD2(5, 5), line[1]], behind: [square])
