@@ -69,6 +69,24 @@ level at 0 dB copies the input bit for bit while the wet path keeps running.
   duck states and the drift offsets, and snaps the rows.
 - No allocation or lock on the audio thread after construction; all state lives in the copy.
 
+## Face
+
+A room in a paper theatre. Its walls stand one behind the other, and the armchair at the far end is as far away as the room is big (Size: drag it).
+Behind each wall is a light that glows when the sound gets there, and what one plays flies out as paper birds of light, touches the far wall and comes
+back. The carpet soaks up the high tones (Damping), the window freezes the room over (Freeze: tap), a mobile swings as the room moves (Motion). On the
+ledge: a cuckoo that calls so late (Pre-delay), a bear that hides with the low tones (Low cut), a mouse that ducks while one plays (Step back), a
+lantern (Mix) and books (Level). The module draws all of it itself (`src/drawn.h`, with the pencil in `src/ink.h`), and whatever a finger can drag
+carries a small amber bead.
+
+What `src/face.h` writes into `io->view` for it, after the wave (0 to 63) and the loudness (64), levels as (dB + 60) / 72:
+
+| view | what |
+|---|---|
+| 70 to 90 | six lights, the nearest wall first, for each of six sizes of the room |
+| 128 | the level going in |
+
+Nothing of the face is read by the sound: `kit/same.py` says that it is the same as before, to the last bit.
+
 ## Tests to write / notes
 
 - Comb lengths at 48 kHz: `floor(48000 * base / 44100)` (+23 spread right), each ring

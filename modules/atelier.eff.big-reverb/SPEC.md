@@ -164,6 +164,19 @@ Rows 0 to 9 follow source config order; new rows go at the end.
   "Motion & Air" panel page, which the contract allows. Lightpad field drives `size` across and
   `decay` up. `main` marks size, decay, density, dampgain, predelay, early, late and mix.
 
+## Face
+
+A valley at sunset. Every 90 ms a new ridge rises in front: the reverb alone just then, low tones by the road and high ones outside, left and right.
+It rolls away as time passes, so a long tail fills the valley to the horizon, and a neon gate stands on the road where the tail has died away: drag it
+nearer or further for Decay. The plain before the first ridge is the Pre-delay, and the car stands at its edge; two palms set the valley's width
+(Size), the sun its Mix, a star the Shimmer, a neon sign shows what is kept of every pitch (Low, Damping), and the duck puts its head under while you
+play (Duck). The module draws all of it itself (`src/drawn.h`, with the pencil in `src/ink.h`), and whatever a finger can drag carries a small amber
+bead.
+
+It reads the numbers that "What it tells its face" lists.
+
+Nothing of the face is read by the sound: `kit/same.py` says that it is the same as before, to the last bit.
+
 ## Changes, 31 Dec 2026
 
 - The wet was 10 dB under the dry and a hall rang only 1.1 s. Decay is now RT60 itself, walking
@@ -225,7 +238,7 @@ A cable can swing a knob over its whole travel many times a second. Mix, Level, 
 For a face that is drawn, `render` writes the reverb alone to `view` from 128 on while somebody looks: 20 bands on each side, from 40 Hz to
 16 kHz, each nearly half an octave wide, in dB. "Alone" is what Mix at its most would let through, before Mix and Level. `src/seen.h` lists
 the places, the bands and the scale. The bands are 40 small filters that run only while the face is on screen; the check's load number did
-not move beyond what it varies by from run to run. The face the module has today uses none of them.
+not move beyond what it varies by from run to run.
 
 The sound did not change: `python modules/kit/same.py modules/atelier.eff.big-reverb --from 899c810` says it is the same to the last bit
 in all nine ways of playing it. The numbers are held against a sound whose answer is known by `modules/kit/test_seen.py`: 200 Hz and 3 kHz stand in

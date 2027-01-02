@@ -474,3 +474,6 @@ AGM_EXPORT(atelier_eff_flanger) = {
     sizeof(agm_module), AGM_ABI, "atelier.eff.flanger",
     fl_size, fl_open, 0, fl_say, fl_render, 0, 0, 0
 };
+
+#include "drawn.h"
+AGM_FACE(atelier_eff_flanger) = { sizeof(agm_face), sizeof(sp_seen), sp_draw };

@@ -31,8 +31,8 @@ enum {
 #define BR_WALKS 9
 #define BR_SEEN_BANDS 20
 /* what the picture keeps (seen.h): each band's filter and what it remembers on each side, how strong each band is, and the reverb
-   alone as this block had it */
-typedef struct { int looked, made; double k[BR_SEEN_BANDS][3], z[2][BR_SEEN_BANDS][4]; float power[2][BR_SEEN_BANDS], wet[2][AGM_BLOCK]; } br_seen;
+   alone as this block had it, and how loud it is that goes in */
+typedef struct { int looked, made; double k[BR_SEEN_BANDS][3], z[2][BR_SEEN_BANDS][4]; float power[2][BR_SEEN_BANDS], wet[2][AGM_BLOCK], in; } br_seen;
 
 typedef struct {
     double b0, b1, b2, a1, a2;
@@ -811,3 +811,6 @@ AGM_EXPORT(atelier_eff_big_reverb) = {
     sizeof(agm_module), AGM_ABI, "atelier.eff.big-reverb",
     br_size, br_open, 0, br_say, br_render, 0, 0, 0
 };
+
+#include "drawn.h"
+AGM_FACE(atelier_eff_big_reverb) = { sizeof(agm_face), sizeof(vl_seen), vl_draw };

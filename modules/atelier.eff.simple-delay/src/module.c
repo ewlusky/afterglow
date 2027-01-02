@@ -355,3 +355,6 @@ AGM_EXPORT(atelier_eff_simple_delay) = {
     sizeof(agm_module), AGM_ABI, "atelier.eff.simple-delay",
     dl_size, dl_open, 0, dl_say, dl_render, 0, 0, 0
 };
+
+#include "drawn.h"
+AGM_FACE(atelier_eff_simple_delay) = { sizeof(agm_face), sizeof(ct_seen), ct_draw };

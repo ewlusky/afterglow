@@ -4,12 +4,23 @@
 
    view 0..63 and 64 are the wave and the level, as before.
         65..127  the curve, 0 (all the way down) to 1, for a sound from -1 to 1 before Push; it bends over when Kind changes
+        128, 129 the level going in (before Push) and the level coming out, the louder side:  (dB + 60) / 72
    Only for a picture: nothing here touches the sound, and it runs only while somebody looks. */
 #ifndef MD_FACE_H
 #define MD_FACE_H
 
 #define MD_POINTS 63
-typedef struct { float y[MD_POINTS]; int made; } md_face;
+typedef struct { float y[MD_POINTS], level[4]; int made; } md_face;
+
+/* a level as a face reads it: the highest of the last moments, which rises at once and falls half the way in a tenth of a second, as
+   (dB + 60) / 72 */
+static float md_level(float *kept, const float *x, int frames, float rate)
+{
+    float v; *kept *= expf(-6.931f * (float)frames / rate);
+    for (int i = 0; i < frames; ++i) { const float a = fabsf(x[i]); if (a > *kept && a < 64.0f) *kept = a; }
+    v = (20.0f * log10f(*kept + 1e-6f) + 60.0f) / 60.0f;
+    return v < 0.0f ? 0.0f : v > 1.2f ? 1.0f : v / 1.2f;
+}
 
 static void md_look(const md_state *st, md_face *f, const agm_io *io)
 {
@@ -34,5 +45,9 @@ static void md_look(const md_state *st, md_face *f, const agm_io *io)
         io->view[65 + n] = f->y[n];
     }
     f->made = 1;
+    for (int k = 0; k < 2; ++k) {
+        const float l = md_level(&f->level[2 * k], k ? io->out[0] : io->in[0], io->frames, (float)st->sr), r = md_level(&f->level[2 * k + 1], k ? io->out[1] : io->in[1], io->frames, (float)st->sr);
+        io->view[128 + k] = l > r ? l : r;
+    }
 }
 #endif

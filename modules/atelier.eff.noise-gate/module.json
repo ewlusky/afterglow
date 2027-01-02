@@ -3,7 +3,7 @@
   "kind": "effect",
   "family": "dynamics",
   "name": "Noise Gate",
-  "version": 2,
+  "version": 3,
   "about": "A noise gate that also chops the sound in the song's time, in eight rhythms.",
   "tags": ["gate", "rhythm", "trance gate", "dynamics", "noise", "sidechain"],
   "caps": { "abi": 1, "loadQ8": 4, "loadFrom": "guess" },
@@ -67,30 +67,11 @@
     "lightpad": { "as": "field", "x": "length", "y": "chop" }
   },
   "look": {
-    "colors": {
-      "back": "#0d0b16",
-      "panel": "#1b1730",
-      "ink": "#ece9fa",
-      "accent": "#9a8cff",
-      "glow": "#cfc8ff"
-    },
+    "colors": {"back": "#14122f", "panel": "#2c2b66", "ink": "#fff3da", "accent": "#ee8a55", "glow": "#ffe3b0"},
     "knob": "dot",
     "letters": "round",
-    "face": {
-      "height": 440,
-      "art": "art/face.svg",
-      "items": [
-        { "as": "curve", "view": [0, 64], "x": 40, "y": 35, "w": 540, "h": 175, "color": "#cfc8ff" },
-        { "as": "picture", "file": "art/emblem.svg", "x": 720, "y": 25, "w": 210, "h": 210, "by": 64, "move": "fade", "to": 1.0 },
-        { "as": "knob", "row": "attack", "x": 40, "y": 290, "w": 100, "h": 110 },
-        { "as": "knob", "row": "hold", "x": 160, "y": 290, "w": 100, "h": 110 },
-        { "as": "knob", "row": "release", "x": 280, "y": 290, "w": 100, "h": 110 },
-        { "as": "knob", "row": "threshold", "x": 400, "y": 290, "w": 100, "h": 110 },
-        { "as": "knob", "row": "hysteresis", "x": 520, "y": 290, "w": 100, "h": 110 },
-        { "as": "knob", "row": "mix", "x": 640, "y": 290, "w": 100, "h": 110 },
-        { "as": "knob", "row": "lowpass", "x": 760, "y": 290, "w": 100, "h": 110 },
-        { "as": "knob", "row": "highpass", "x": 880, "y": 290, "w": 100, "h": 110 }
-      ]
-    }
+    "face": { "height": 640, "draw": {
+      "pictures": ["art/sky.jpg", "art/beak.png", "art/bird.png", "art/body.png", "art/bough.png", "art/cloud.png", "art/dorm.png", "art/ear.png", "art/feet.png", "art/front.png", "art/hare.png", "art/head.png", "art/hill0.png", "art/hill1.png", "art/hill2.png", "art/iris.png", "art/leaf0.png", "art/leaf1.png", "art/leaf2.png", "art/leaf3.png", "art/lid.png", "art/moon.png", "art/mothbody.png", "art/mothwing.png", "art/pupil.png", "art/shade.png", "art/snail.png", "art/star.png", "art/tag.png", "art/tuft.png", "art/wing.png"],
+      "words": ["Threshold", "Mix", "Attack", "Hold", "Release", "Length", "Chop"] } }
   }
 }

@@ -1,5 +1,5 @@
 /* What the Grain Delay tells a face that draws its grains one by one: the numbers `render` writes to `view` from 128 on while
-   somebody looks. (65..127 are the 63 splinters of the face it has now: face.h.) Only for a picture: nothing here touches the
+   somebody looks. Only for a picture: nothing here touches the
    sound (kit/same.py holds it against the sound before), and it runs only while somebody looks.
    SPDX-License-Identifier: MIT - Copyright (c) 2027 Evan (ewlusky).
 
@@ -17,12 +17,28 @@
 
    A grain keeps its place as long as it sounds. A new one takes the place that has been free the longest, so a face has time to
    let the old one go. Two grains begin at a time, one more to each side; with Rate and Density at their most about ten sound at
-   once. Should there ever be more than fifteen, the ones that find no place are not shown. */
+   once. Should there ever be more than fifteen, the ones that find no place are not shown.
+
+   233, 234   the level going in and the level coming out, the louder side of each: (dB + 60) / 60. They rise at once and fall half the
+              way in a tenth of a second */
 #ifndef GD_SEEN_H
 #define GD_SEEN_H
 
-enum { GD_SEEN_FIRST = 128, GD_SEEN_EACH = 7,
+enum { GD_SEEN_FIRST = 128, GD_SEEN_EACH = 7, GD_SEEN_IN = 233, GD_SEEN_OUT = 234,
        GD_SEEN_NUMBER = 0, GD_SEEN_AGO = 1, GD_SEEN_PITCH = 2, GD_SEEN_LOUD = 3, GD_SEEN_SIDE = 4, GD_SEEN_WAY = 5, GD_SEEN_LIFE = 6 };   /* GD_SEEN_PLACES: module.c */
+
+/* how loud a block is beside what was kept of the last ones */
+static float gd_seen_level(float kept, const float *l, const float *r, int frames, double rate)
+{
+    kept *= expf(-6.931f * (float)frames / (float)rate);
+    for (int i = 0; i < frames; ++i) {
+        const float a = fabsf(l[i]), b = fabsf(r[i]);
+        if (a > kept && a < 64.0f) kept = a;
+        if (b > kept && b < 64.0f) kept = b;
+    }
+    return kept;
+}
+static float gd_seen_db(float a) { const float v = (20.0f * log10f(a + 1e-6f) + 60.0f) / 60.0f; return v < 0.0f ? 0.0f : v > 1.0f ? 1.0f : v; }
 
 static void gd_seen_look(gd_state *st, const float *ring, const agm_io *io)
 {
@@ -69,5 +85,7 @@ static void gd_seen_look(gd_state *st, const float *ring, const agm_io *io)
         if (to[GD_SEEN_LOUD] < 1e-4f) to[GD_SEEN_LOUD] = 0.0f;
         for (int k = 0; k < GD_SEEN_EACH; ++k) io->view[GD_SEEN_FIRST + GD_SEEN_EACH * p + k] = to[k];
     }
+    f->in = gd_seen_level(f->in, io->in[0], io->in[1], io->frames, st->sr); io->view[GD_SEEN_IN] = gd_seen_db(f->in);
+    f->out = gd_seen_level(f->out, io->out[0], io->out[1], io->frames, st->sr); io->view[GD_SEEN_OUT] = gd_seen_db(f->out);
 }
 #endif

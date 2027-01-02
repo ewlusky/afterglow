@@ -5,6 +5,7 @@
 
    view 0..63 and 64 are the wave and the level, as before.
         65..108  how brightly each of 44 rings shines, from the middle outwards: a third of it in silence, all while the sound is loud
+        109      how loud it is that comes in, 0 to 1, from -50 to -10 dB
    Only for a picture: nothing here touches the sound, and it runs only while somebody looks. */
 #ifndef FL_FACE_H
 #define FL_FACE_H
@@ -24,6 +25,7 @@ static void fl_look(const fl_state *st, fl_face *f, const agm_io *io)
     v = (20.0f * log10f(peak + 1e-6f) + 50.0f) / 40.0f;
     v = v < 0.0f ? 0.0f : v > 1.0f ? 1.0f : v;
     f->loud = v > f->loud ? v : v + (f->loud - v) * fall;
+    io->view[109] = f->loud;
     for (int n = 0; n < FL_RINGS; ++n) {
         const double w = 2.0 * FL_PI * 2000.0 * (n + 0.5) / FL_RINGS / st->sr;
         double sum = 0.0;

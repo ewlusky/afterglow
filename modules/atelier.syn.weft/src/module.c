@@ -325,3 +325,6 @@ static void render(void *me, const agm_io *io) {
 }
 
 AGM_EXPORT(atelier_syn_weft) = { sizeof(agm_module), AGM_ABI, "atelier.syn.weft", size, open, 0, say, render, 0, 0, 0 };
+
+#include "drawn.h"
+AGM_FACE(atelier_syn_weft) = { sizeof(agm_face), sizeof(cl_seen), cl_draw };

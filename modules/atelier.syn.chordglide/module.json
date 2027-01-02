@@ -3,7 +3,7 @@
   "kind": "sound",
   "family": "pad",
   "name": "Murmuration",
-  "version": 2,
+  "version": 3,
   "about": "Play a chord, then the next: every voice slides to its new note by its own way, and opens up as it flies.",
   "tags": ["glide", "chords", "pad", "choir", "strings", "portamento"],
   "caps": {"abi": 1, "loadQ8": 10, "loadFrom": "guess"},
@@ -193,7 +193,14 @@
       "assign": true
     }
   },
-  "look": {"colors": {"back": "#151a2e", "panel": "#232b47", "ink": "#f3ead8", "accent": "#ff9d6c", "glow": "#ffd9a0"}, "knob": "arc", "letters": "round"},
+  "look": {
+    "colors": {"back": "#131d35", "panel": "#1e355a", "ink": "#fff1d6", "accent": "#e2543f", "glow": "#f9c888"},
+    "knob": "arc",
+    "letters": "round",
+    "face": { "height": 640, "draw": {
+      "pictures": ["art/evening.jpg"],
+      "words": ["Glow", "Wave", "Tone", "Time", "Beats", "Lean", "Ways", "Trail", "Body", "Whole chord"] } }
+  },
   "phrase": [
     {"at": 0, "len": 1.9, "note": 48, "strike": 0.7, "press": 0.2},
     {"at": 0, "len": 1.9, "note": 60, "strike": 0.7, "press": 0.2},
