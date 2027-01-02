@@ -29,7 +29,11 @@ typedef struct {
     double position, step, left, right;
     double from;                         /* the delay it was started with: Time turned later moves only the grains to come */
     int age, peak, end;
+    unsigned number;                     /* its own, counted from 1: only the picture reads it (seen.h) */
 } gd_grain;
+
+#define GD_SEEN_PLACES 15
+typedef struct { int looked, next; unsigned number[GD_SEEN_PLACES], held[GD_SEEN_PLACES]; float shown[GD_SEEN_PLACES][7]; } gd_seen;   /* what the picture of the grains keeps: seen.h */
 
 typedef struct {
     double sr;
@@ -52,6 +56,8 @@ typedef struct {
     int active;
     float scope_x[GD_SCOPE_KEPT];
     int scope_at;
+    unsigned born;                       /* grains so far */
+    gd_seen seen;
 } gd_state;
 
 typedef struct { float lit[64]; } gd_face;       /* what face.h keeps, between the state and the ring */
@@ -165,6 +171,7 @@ static double gd_read(const gd_state *st, const float *ring, int ch, double fram
 }
 
 #include "face.h"
+#include "seen.h"
 
 static void gd_write(gd_state *st, float *ring, double left, double right)
 {
@@ -405,6 +412,7 @@ static void gd_launch(gd_state *st)
             g->age = 0;
             g->peak = st->peak;
             g->end = st->end;
+            g->number = ++st->born;
         }
     }
 }
@@ -579,7 +587,8 @@ static void gd_render(void *me, const agm_io *io)
     if (io->view) {
         gd_scope(st, out_l, out_r, frames, io->view);
         gd_look(st, (gd_face *)((unsigned char *)st + sizeof(gd_state)), ring, io);
-    }
+        gd_seen_look(st, ring, io);
+    } else st->seen.looked = 0;
 }
 
 AGM_EXPORT(atelier_eff_grain_delay) = {

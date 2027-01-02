@@ -77,6 +77,100 @@ final class InstrumentTests: XCTestCase {
     XCTAssertEqual(GlowInstrument.drawing(m.id, f.art ?? ""), "atelier_syn_example_art_face")
   }
 
+  func testAFaceTheModuleDrawsIsRead() throws {
+    let m = try XCTUnwrap(try read("atelier.eff.example")), f = try XCTUnwrap(m.face), d = try XCTUnwrap(f.draws)
+    XCTAssertEqual(f.height, 430)
+    XCTAssertEqual(d.pictures, ["art/reel.svg"])
+    XCTAssertEqual(d.words, ["Time", "Again", "Tone", "Mix", "Tape"])
+    XCTAssertTrue(f.items.isEmpty, "nothing is listed: the module lists it, every frame")
+    XCTAssertEqual(f.least, 0)
+    XCTAssertNil(try XCTUnwrap(try read("atelier.syn.example")).face?.draws, "a face of items is not drawn by its module")
+    XCTAssertEqual(GlowInstrument.drawing(m.id, d.pictures[0]), "atelier_eff_example_art_reel")
+  }
+
+  /// The sums of painting a module's list (GlowDrawn): modules/kit/list.js and list.h have the same, and the three must agree.
+  /// A value as the app writes it and as the kit's page does (modules/kit/list.js, `says`): the same table is in
+  /// modules/kit/test_page.mjs. A value halfway between two goes to the even one.
+  func testAValueIsWrittenAsThePageWritesIt() {
+    let table: [(String, Double, String)] = [("ms", 4.25, "4.2 ms"), ("ms", 1500, "1.5 s"), ("hz", 7.5, "7.5 Hz"), ("db", 3, "+3 dB"), ("pan", -0.5, "L 50"), ("gain", 0, "off"), ("semis", -7, "-7"),
+      ("db", 0.25, "+0.2 dB"), ("db", -0.75, "-0.8 dB"), ("percent", 12.5, "12 %"), ("", 0.125, "0.12"), ("ms", 0.5, "0.5 ms"), ("ms", 2.5, "2.5 ms"), ("norm", 0.125, "12"), ("norm", 0.005, "0"),
+      ("hz", 1125, "1.12 kHz"), ("s", 1.125, "1.12 s"), ("gain", 0.5, "-6 dB"), ("deg", 90, "90°"), ("count", 3, "3"), ("pan", 0, "mid")]
+    for (unit, v, want) in table { XCTAssertEqual(GlowInstrument.Row.written(v, unit: unit), want, "\(v) \(unit)") }
+    // (the units of a number on a drawn face, agm.h AGM_AS_..., are the names a row of module.json has for them)
+    XCTAssertEqual(GlowDrawn.units, ["", "s", "ms", "hz", "db", "semis", "percent", "deg", "count", "norm", "pan", "gain"])
+  }
+
+  func testTheSumsOfADrawnFace() {
+    let c = GlowDrawn.parts(0xff8f5c80)
+    XCTAssertEqual(c.r, 1); XCTAssertEqual(c.g, 143.0 / 255); XCTAssertEqual(c.b, 92.0 / 255); XCTAssertEqual(c.a, 128.0 / 255)
+    // three corners, open: two pieces, and the ends count twice
+    let open = GlowDrawn.smooth([(0, 0), (60, 60), (120, 0)], closed: false)
+    XCTAssertEqual(open.count, 2)
+    XCTAssertEqual(open[0].c1.x, 10); XCTAssertEqual(open[0].c1.y, 10)
+    XCTAssertEqual(open[0].c2.x, 40); XCTAssertEqual(open[0].c2.y, 60)
+    XCTAssertEqual(open[0].to.x, 60)
+    XCTAssertEqual(open[1].c1.x, 80); XCTAssertEqual(open[1].c1.y, 60)
+    XCTAssertEqual(open[1].c2.x, 110); XCTAssertEqual(open[1].c2.y, 10)
+    // closed: a piece more, back to the first, and the corners go round
+    let closed = GlowDrawn.smooth([(0, 0), (60, 60), (120, 0)], closed: true)
+    XCTAssertEqual(closed.count, 3)
+    XCTAssertEqual(closed[0].c1.x, -10); XCTAssertEqual(closed[0].c1.y, 10)
+    XCTAssertEqual(closed[2].to.x, 0); XCTAssertEqual(closed[2].to.y, 0)
+    XCTAssertTrue(GlowDrawn.smooth([(1, 1)], closed: false).isEmpty)
+    // a quarter turn clockwise: what lay to the right now lies below (as modules/kit/test_list.c has it for a handle)
+    let q = GlowDrawn.sheet(x: 500, y: 300, turn: 90, lean: 0, w: 1, h: 1)
+    XCTAssertEqual(q.a * 10 + q.c * -40 + q.tx, 540, accuracy: 1e-9)
+    XCTAssertEqual(q.b * 10 + q.d * -40 + q.ty, 310, accuracy: 1e-9)
+    let grown = GlowDrawn.sheet(x: 0, y: 0, turn: 0, lean: 0, w: 2, h: 3)
+    XCTAssertEqual(grown.a, 2); XCTAssertEqual(grown.d, 3); XCTAssertEqual(grown.b, 0); XCTAssertEqual(grown.c, 0, accuracy: 1e-12)
+    // leant by 45 degrees: what lies higher goes to the right
+    let leant = GlowDrawn.sheet(x: 0, y: 0, turn: 0, lean: 45, w: 1, h: 1)
+    XCTAssertEqual(leant.a * 0 + leant.c * -10, 10, accuracy: 1e-9)
+    XCTAssertEqual(GlowDrawn.fit(wide: 200, box: 100), 0.5)
+    XCTAssertEqual(GlowDrawn.fit(wide: 80, box: 100), 1)
+    XCTAssertEqual(GlowDrawn.fit(wide: 80, box: 0), 1)
+    // the second of four frames side by side fills the box: the whole sheet is four boxes wide and begins one box to the left
+    let w = GlowDrawn.whole(part: (0.25, 0, 0.5, 1), box: (100, 50, 80, 60))
+    XCTAssertEqual(w.x, 20); XCTAssertEqual(w.y, 50); XCTAssertEqual(w.w, 320); XCTAssertEqual(w.h, 60)
+    XCTAssertEqual(GlowDrawn.What(rawValue: 8), .value)
+    XCTAssertNil(GlowDrawn.What(rawValue: 9), "a handle is not painted")
+    XCTAssertTrue(GlowDrawn.Flags(rawValue: 2 | 64).contains(.right))
+    XCTAssertEqual(GlowDrawn.What(rawValue: 11), .oval); XCTAssertEqual(GlowDrawn.What(rawValue: 12), .number)
+    XCTAssertTrue(GlowDrawn.Flags(rawValue: 512 | 1024).isSuperset(of: [.pairs, .edge]))
+  }
+
+  /// An oval and its parts as cubics: each piece a quarter turn at the most, every end on the oval, and the curve between never
+  /// further from it than three parts in ten thousand (what four cubics can do for a circle).
+  func testAnOvalIsMadeOfCubicsThatLieOnIt() {
+    func off(_ p: GlowDrawn.Point, _ rx: Double, _ ry: Double, _ cx: Double, _ cy: Double) -> Double { abs(hypot((p.x - cx) / rx, (p.y - cy) / ry) - 1) }
+    func along(_ a: GlowDrawn.Point, _ q: (c1: GlowDrawn.Point, c2: GlowDrawn.Point, to: GlowDrawn.Point), _ t: Double) -> GlowDrawn.Point {
+      let u = 1 - t
+      return (u * u * u * a.x + 3 * u * u * t * q.c1.x + 3 * u * t * t * q.c2.x + t * t * t * q.to.x, u * u * u * a.y + 3 * u * u * t * q.c1.y + 3 * u * t * t * q.c2.y + t * t * t * q.to.y)
+    }
+    for (from, to, pieces) in [(0.0, 360.0, 4), (270, 360, 1), (30, 40, 1), (0, 91, 2), (350, 700, 4), (45, 225, 2)] {
+      let a = GlowDrawn.arc(cx: 100, cy: 50, rx: 40, ry: 10, from: from, to: to)
+      XCTAssertEqual(a.pieces.count, pieces, "\(from) to \(to)")
+      XCTAssertEqual(a.start.x, 100 + 40 * cos(from * .pi / 180), accuracy: 1e-9)
+      XCTAssertEqual(a.start.y, 50 + 10 * sin(from * .pi / 180), accuracy: 1e-9)
+      var at = a.start
+      for q in a.pieces {
+        for t in stride(from: 0.0, through: 1.0, by: 0.125) { XCTAssertLessThan(off(along(at, q, t), 40, 10, 100, 50), 3e-4, "\(from) to \(to) at \(t)") }
+        at = q.to
+      }
+      XCTAssertEqual(at.x, 100 + 40 * cos(to * .pi / 180), accuracy: 1e-9)
+      XCTAssertEqual(at.y, 50 + 10 * sin(to * .pi / 180), accuracy: 1e-9)
+    }
+    // clockwise on a screen, where y goes down: a quarter from the right ends at the bottom
+    let q = GlowDrawn.arc(cx: 0, cy: 0, rx: 1, ry: 1, from: 0, to: 90)
+    XCTAssertEqual(q.pieces[0].to.y, 1, accuracy: 1e-12)
+    XCTAssertEqual(q.pieces[0].c1.x, 1, accuracy: 1e-12); XCTAssertEqual(q.pieces[0].c1.y, 0.5522847498, accuracy: 1e-9)
+    // an edge round letters: eight places round theirs, a fourteenth of their size away
+    let e = GlowDrawn.edge(size: 28)
+    XCTAssertEqual(e.count, 8)
+    for p in e { XCTAssertEqual(hypot(p.x, p.y), 2, accuracy: 1e-12) }
+    XCTAssertEqual(e[0].x, 2, accuracy: 1e-12); XCTAssertEqual(e[2].y, 2, accuracy: 1e-12)
+  }
+
   func testAFacesOwnParts() throws {
     let module = #"{"id":"a.syn.b","kind":"sound","family":"keys","name":"B","about":"","rows":[{"key":"b","index":0,"name":"B","def":1,"min":0,"max":2,"unit":"enum","choices":["x","y","z"]}],"ports":[{"key":"n","name":"N","kind":"notes","dir":"in"},{"key":"o","name":"O","kind":"sound","dir":"out"}],"look":{"letters":"wide","face":{"height":300,"items":[{"as":"pad","note":36,"name":"Kick","x":0,"y":0,"w":90,"h":90},{"as":"picture","file":"art/l.svg","row":"b","at":2,"move":"show","to":2,"x":0,"y":0,"w":9,"h":9,"blend":"add"},{"as":"curve","view":[3,8],"draw":"ring","line":2,"glow":true,"x":0,"y":0,"w":9,"h":9},{"as":"value","row":"none","x":0,"y":0,"w":9,"h":9},{"as":"text","text":"T","letters":"mono","x":0,"y":0,"w":9,"h":9},{"as":"knob","row":"b","flip":true,"x":0,"y":200,"w":90,"h":90},{"as":"picture","file":"art/l.svg","row":"b","move":"fade","to":-1,"x":0,"y":0,"w":9,"h":9}]}}}"#
     let m = try XCTUnwrap(GlowInstrument(module: Data(module.utf8), sounds: Data(#"{"sounds":[{"name":"S"}]}"#.utf8))), f = try XCTUnwrap(m.face)

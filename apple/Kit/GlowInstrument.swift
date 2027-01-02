@@ -36,14 +36,15 @@ public struct GlowInstrument {
       return held(isLog && min > 0 ? min * pow(max / min, p) : min + (max - min) * p)
     }
     /// A value as a player reads it.
-    public func says(_ v: Double) -> String {
+    public func says(_ v: Double) -> String { Row.written(held(v), unit: unit, choices: choices) }
+    /// A value of that unit as a player reads it, whatever row it is of, or of none (a number on a face its module draws).
+    public static func written(_ v: Double, unit: String, choices: [String]? = nil) -> String {
       func short(_ v: Double, _ places: Int) -> String {
         let s = String(format: "%.\(places)f", v)
         return s.contains(".") ? String(s.reversed().drop { $0 == "0" }.drop { $0 == "." }.reversed()) : s
       }
       func signed(_ v: Double, _ places: Int) -> String { (short(v, places) == "-0" ? "0" : (v > 0 && short(v, places) != "0" ? "+" : "") + short(v, places)) }
       func time(_ s: Double) -> String { s < 1 ? short(s * 1000, s < 0.01 ? 1 : 0) + " ms" : short(s, 2) + " s" }
-      let v = held(v)
       switch unit {
       case "norm": return short(v * 100, 0)
       case "pan": return abs(v) < 0.005 ? "mid" : (v < 0 ? "L " : "R ") + short(abs(v) * 100, 0)
@@ -85,8 +86,14 @@ public struct GlowInstrument {
     /// The picture behind it all, as `module.json` names it: "art/face.svg".
     public let art: String?
     public let items: [Item]
+    /// The module draws it itself (modules/agm.h, GlowDrawn): then nothing is listed in `items`.
+    public let draws: Draws?
     /// How wide the narrowest control is, of 1000. (0: it has none)
     public var least: Double { items.filter { $0.isControl }.map { Swift.min($0.w, $0.h) }.min() ?? 0 }
+  }
+  /// What a face that the module draws may name in its list: pictures as `module.json` names them ("art/reel.svg"), and words.
+  public struct Draws: Equatable {
+    public let pictures: [String], words: [String]
   }
   public struct Item {
     public enum What: String { case knob, toggle = "switch", choice, envelope, steps, field, pad, text, value, picture, curve }
@@ -149,7 +156,8 @@ public struct GlowInstrument {
       let at: Double?, draw: String?, line: Double?, glow: Bool?, blend: String?, align: String?, letters: String?, note: Int?, name: String?, flip: Bool?
       enum CodingKeys: String, CodingKey { case what = "as", x, y, w, h, row, rows, across = "x_row", up = "y_row", style, text, size, color, file, by, move, to, view, at, draw, line, glow, blend, align, letters, note, name, flip }
     }
-    let height: Double, art: String?, items: [One]
+    struct Own: Decodable { let pictures: [String]?, words: [String]? }
+    let height: Double, art: String?, items: [One]?, draw: Own?
   }
   private struct File: Decodable {
     let id: String, kind: String, family: String, name: String, about: String
@@ -213,7 +221,7 @@ public struct GlowInstrument {
     self.letters = letters
     let style = m.look?.knob ?? "arc"
     face = m.look?.face.flatMap { (f: Drawn) -> Face? in
-      f.height > 0 ? Face(height: f.height, art: f.art, items: f.items.compactMap { (i: Drawn.One) -> Item? in
+      f.height > 0 ? Face(height: f.height, art: f.art, items: (f.draw == nil ? f.items ?? [] : []).compactMap { (i: Drawn.One) -> Item? in
         let keys = (i.row.map { [$0] } ?? []) + (i.rows ?? []) + [i.across, i.up].compactMap { $0 }, rows = keys.compactMap { k in m.rows.firstIndex { $0.key == k } }
         guard let what = Item.What(rawValue: i.what), i.w > 0, i.h > 0 else { return nil }
         let v = i.view ?? [], count = v.count == 2 ? v[1] : 0
@@ -221,7 +229,7 @@ public struct GlowInstrument {
                       colour: i.color.flatMap { UInt32($0.dropFirst(), radix: 16) }, file: i.file ?? "", by: i.by, at: i.at, move: i.move ?? "", to: i.to ?? 0, from: count > 0 ? v[0] : 0, count: count,
                       draw: i.draw ?? "line", line: i.line ?? 4, glow: i.glow ?? false, adds: i.blend == "add", align: i.align ?? "left", letters: i.letters ?? letters, note: min(127, max(0, i.note ?? 60)), flip: i.flip ?? false)
         return rows.count < (what == .field ? 2 : what == .pad || what == .text || what == .picture || what == .curve ? 0 : 1) ? nil : it
-      }) : nil
+      }, draws: f.draw.map { Draws(pictures: $0.pictures ?? [], words: $0.words ?? []) }) : nil
     }
   }
 

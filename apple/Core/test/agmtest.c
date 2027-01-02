@@ -387,6 +387,40 @@ int main(void)
 }
 #else
 #include "gen.h"
+#ifdef HAS_FACE
+/* A face the module draws itself, as the app has it: in a slot and heard, its list asked for sixty times a second, a finger on its
+   first handle, what the face turns sent through the hand. The list must be good and must fit, and the knobs stay knobs. */
+static void its_face(const glow_agm_kind *k, const glow_agm_row *row)
+{
+  glow *g = player(); char why[200]; glow_agm *h = 0;
+  glow_agm_sound s = { SOUND_NAME[0], SOUND_KNOBS[0], { 0, 1, 2 }, { 0, 0, 0 }, 0, { 0, 0 } };
+  glow_sound *a = N_SOUND_IN ? glow_agm_prepare_effect(k, &s, 0, 48000, &h, 0, why, sizeof why) : glow_agm_prepare(k, &s, 0, 48000, &h, 0, why, sizeof why);
+  glow_face *f = glow_face_open(&F, row, N_ROWS, N_PICTURES, N_WORDS, FACE_HEIGHT);
+  OK(g && a && h && f && glow_put(g, 0, a), "%s: its own face opens", MODULE_ID);
+  if (!g || !a || !h || !f) { glow_face_close(f); return; }
+  if (N_SOUND_IN) { glow_set(g, GS_FX_AIM, 3, 0); glow_set(g, GS_SOUND, 3, (float)glow_names_of(g)->g_builtin_count()); listen(g, 4736); say3(g, 0x91, 57, 100); }
+  else { choose(g, 0); say3(g, 0x91, 57, 100); }
+  glow_agm_watch(h, 0, 1);
+  static float rows[N_ROWS + 1], view[AGM_VIEW]; float x = 0, y = 0, v; int bad = 0, over = 0, most = 0, heard = 0, turned = 0, out = 0, took = 0, rr[2];
+  for (int i = 0; i < N_ROWS; i++) rows[i] = glow_agm_knob_at(h, i);
+  for (int n = 0; n < 240; n++) {
+    listen(g, 800);
+    glow_agm_view(h, view);
+    for (int i = 0; i < AGM_VIEW; i++) heard |= view[i] > 0;
+    if (n == 60) { float box[4]; int st; if (glow_face_handle(f, 0, box, rr, &st)) { x = box[0] + box[2] / 2; y = box[1] + box[3] / 2; took = glow_face_down(f, 7, x, y, n / 60.0, rows); } }
+    if (n > 60 && n < 120) glow_face_moved(f, 7, x + 3 * (float)(n - 60), y - 2 * (float)(n - 60));
+    if (n == 120) glow_face_up(f, 7, n / 60.0, 0, rr);
+    glow_song song; glow_agm_song(h, &song); if (!(song.tempo > 0) || song.beat != song.beat) out = 1;      /* (the song, as the face is told of it) */
+    int count = glow_face_frame(f, rows, view, &song, n / 60.0, n ? 1 / 60.f : 0, n >= 180), d, u;
+    for (int t = 0, r; (r = glow_face_turned(f, t, &v)) >= 0; t++) { glow_agm_knob(h, r, v); rows[r] = glow_agm_knob_at(h, r); turned++; out |= !(v >= ROWS[r].min && v <= ROWS[r].max); }
+    glow_face_faults(f, &d, &u); bad += d; over += u; if (count > most) most = count;
+  }
+  OK(most > 0 && !bad && !over, "%s: its face lists %d entries at the most, all good (%d not) and all fitting (%d over)", MODULE_ID, most, bad, over);
+  OK(took && !out, "%s: a finger takes its first handle, and what the face turns stays inside the rows (%d turns)", MODULE_ID, turned);
+  OK(heard && !glow_agm_failed(h), "%s: its face is told of the sound", MODULE_ID);
+  glow_face_close(f); glow_close(g); glow_agm_drop(h);
+}
+#endif
 int main(void)
 {
   static glow_agm_row row[N_ROWS + 1];
@@ -394,6 +428,9 @@ int main(void)
   const glow_agm_kind k = { &M, row, N_ROWS, N_SOUND_IN, N_SOUND_OUT, N_CONTROL_OUT };
   char why[200]; double low = 1e9, high = -1e9;
   quiet_ok = 1;
+#ifdef HAS_FACE
+  its_face(&k, row);
+#endif
   if (N_SOUND_IN && N_SOUND_OUT) {                         /* an effect: on a player that plays, let be, then with notes of its own */
     for (int i = 0; i < N_SOUNDS; i++) for (int aim = 0; aim < 2; aim++) {
       glow_config cfg = { 48000, 0, 0 }; glow *g = glow_open(&cfg); if (!g) return 1;

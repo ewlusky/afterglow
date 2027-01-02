@@ -266,11 +266,74 @@ Optional, and wanted: every module may have an art style of its own.
   their names, which stand in the lowest 30 of each knob's place.
 - A `curve` of a wave needs about 10 ms of sound to look like one; one block is less than 1 ms. Keep the last samples in your own memory, and start
   where the wave rises through the middle, so that a steady note stands still.
-- **`view`** in `agm_io` is 128 numbers from 0 to 1 that your `render` may write for `picture` and `curve`: a wave, a level, a playhead. The app shows
-  the newest about 30 times a second. It is 0 when the face is not on screen.
+- **`view`** in `agm_io` is 256 numbers from 0 to 1 (`AGM_VIEW`; 128 until January 2027) that your `render` may write for `picture` and `curve`, and
+  for a face you draw yourself: a wave, a level, a playhead. The app shows the newest about 30 times a second. It is 0 when the face is not on screen.
+  The screen looks far less often than `render` runs, so a level that only shows the last block misses what came between: keep the highest in your
+  own memory and let it fall. What is heard must never depend on whether `view` is there: `kit/same.py` says when it does.
+  Every host hands it over all zero, so what you do not write is 0. `kit/seen.py` prints what an effect writes.
 - **What the app keeps the same everywhere:** the thin frame round the face with the module's name, the sound's name with back and next, the way to the
   browser and the slots; how a knob turns under a finger, and the value it shows; the cables; the devices' own lights. Leave those out of your drawing.
 - When there is little room, the app shows the standard pages in your colours. So never put a knob only on the face.
+
+### A face the module draws: `look.face.draw`
+
+For a face that moves in ways a list of things cannot say: shapes that bend, many pieces at once, things a finger drags that are no knobs. Your own
+code says what is seen, about sixty times a second. `atelier.eff.example` is a small finished one: an echo drawn as a tape, with no knob on it.
+
+```json
+"face": { "height": 430, "draw": { "pictures": ["art/reel.svg"], "words": ["Time", "Again"] } }
+```
+
+```c
+typedef struct { float head; } Seen;                       /* what you keep between frames */
+static void draw(void *keep, const agm_look *now, agm_list *to) { ... }
+AGM_FACE(atelier_eff_example) = { sizeof(agm_face), sizeof(Seen), draw };
+```
+
+- A face has `draw` or the things of the table above, not both. `art` may still lie behind it.
+- **`draw` runs on the screen's side,** never inside `render` and never with `me`. Of the sound it knows only what `render` wrote to `view`: write
+  plain numbers there (a level, a place, how long ago), and let `draw` make the picture of them. It gets `keep`, memory of its own that is all zero
+  when the face comes on screen (at most 256 KB), and `now`: each row's value, `view`, the seconds since the face came on and since the last frame,
+  the fingers, and the song: whether it plays (`playing`), its beats a minute (`tempo`) and its place in beats (`beat`), which stands while the
+  song does. The rules of the code count for it too: no memory asked for, no files, nothing global that changes.
+- **Whole from the first frame.** The first frame comes before anything has been heard: `view` is all zero, and a copy that has not run yet
+  looks the same. The app shows the face so, silent and still, on the module's card. So draw everything that is there when it is silent, every handle
+  included, and let the sound only move it. The check fails a face whose first frame shows nothing.
+- **The list.** `draw` fills `to` from the back to the front with the helpers of `agm.h`: `agm_picture` (one of `pictures`, or a part of it, so a
+  sheet of frames is one file), `agm_shape` and `agm_line` over corners you give with `agm_corner`, `agm_oval` and `agm_arc` (an oval, a ring, a
+  part of either), `agm_words` (one of `words`), `agm_value` (a row as the app writes it, or a number of your own in that row's unit),
+  `agm_number` (a number of your own in a unit you name: `AGM_AS_S`, `AGM_AS_DB` ..., for what really is where no row says it), `agm_move` ...
+  `agm_back` (everything between is moved, turned, leant, grown or made fainter as one sheet), `agm_window` ... `agm_back` (everything between is
+  seen only inside the corners). At most 2,048 entries and 16,384 corners a frame, sheets and windows 16 deep. Places are in the face's units:
+  1000 wide, `height` high, y down; angles in degrees, clockwise, 0 at the right; a colour is `0xRRGGBBAA`, so every colour has its own
+  opacity, each end of a run too.
+- **Many of a kind.** A shape and the line round it may name the same corners, which then count once. A line with `AGM_PAIRS` takes every two
+  corners as a stroke of its own: a thousand rain drops, grid lines or grains are one entry. What a number in a unit cannot be (no number at
+  all, as the dB of silence is) is an error: hold it in.
+- **How it is painted,** the same in the app and on the kit's page. `AGM_SMOOTH` is the curve through every corner: the piece from a to b is a
+  cubic whose inner points are a + (b - before) / 6 and b - (after - a) / 6, and at the ends of an open line the end counts twice. A sheet is put
+  at its place, turned there, leant, then grown. `AGM_ADD` adds light to what lies behind. `AGM_RUN` runs a shape from one colour to another
+  between two places, and a filled oval from `color` in its middle to `color2` at its rim. A part of an oval goes from an angle so many degrees
+  on (the other way when that is less than 0), and is nothing at 0, so a ring that shows how much can fall to nothing; filled, a part is a
+  wedge from the middle. Words stand in the middle of their box's height, at its left, middle or right, and are made smaller when they are too
+  long; a box of no width is a point they are set at, and they are never made smaller then. `AGM_EDGE` puts an edge in `color2` round the
+  letters, for words that lie on a picture. A number is written as the app writes a value of its unit, a value halfway between two as the even one.
+- **What a finger can take** is an `agm_handle` with a number of your own (0 to 63), a box and the row or two rows it moves. Nothing is drawn for
+  it: draw the thing yourself, and put the handle where it is. The app makes the box 60 by 60 at least. While a finger holds it, `agm_held` gives
+  you where the finger is, where it came down and what the rows stood at then. Say what that does with `agm_set`: the app turns the row as it
+  turns any knob, and the next frame has the new value. An `agm_set` with no finger on a handle of that row is an error. Four fingers at
+  once, one to a handle. A tap on a handle with `AGM_STEPS` steps its row on, for a switch or a choice; two quick taps on any other send its rows
+  back to where the sound has them.
+- **Less motion.** When `now->calm` is set, the player has asked for that: nothing moves by itself then. What is heard, what a finger does and
+  where the song is still move.
+- **Never only a flash.** What moves should say something true: where the echo is, how much is taken away, what the knob did. A picture that
+  merely gets brighter with the sound says little; move it, bend it, or let it travel.
+- Letters are 16 or more, as on every face. VoiceOver finds each handle and names it after its rows, so no row needs a name drawn for that.
+- The standard pages still show every knob, so a row may be left off the face.
+- **To see it:** `python modules/kit/face.py modules/<id> face.html` builds your module for the browser and writes a page that runs it: the sound goes
+  through unheard, the face moves, a finger or the mouse takes the handles, and a slider for each row stands under it. Its song always plays, at
+  120. Add `?calm` to the page's address for less motion, `?still` for a picture that stands and `?first` for the first frame, before anything
+  has been heard. It needs clang with `wasm-ld`, or `python -m pip install ziglang`, and a module written in C.
 
 ### A phrase: `phrase`
 
@@ -352,6 +415,13 @@ on the right, half a second long, every 0.75 s. After `AGM_STOP` nothing comes i
   tempo that moves should add no edge.
 
 For instruments and effects alike, every knob is turned to its ends in a new copy, and again in one that already runs: both should be heard.
+
+**A face the module draws** is run as the app runs it: its first frame before anything is heard (it has to show something, and it warns when a
+handle is missing then), three seconds with sound and a song at 120, then with less motion asked for, nothing heard and the song stopped (it has
+to stand still), then a finger on each handle, dragged across and up and back (it warns when that turns nothing) and a tap where a tap steps, then
+1,500 frames with everything at random. Every entry has to be good: a picture, words and rows that are there, corners that are in the list,
+numbers that are numbers, letters of 16 or more. It says how many entries and corners the face needs at the most and how long a frame takes, and
+warns over 2 ms.
 
 With many sounds, the longest tests run on the first 24 only,
 and saving on the first three. The rules count for all of them.

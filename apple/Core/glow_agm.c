@@ -43,6 +43,7 @@ struct glow_agm {
   _Atomic float want[GLOW_AGM_ROWS]; _Atomic uint32_t turned[WORDS];
   _Atomic float light[AGM_SQUARES], view[AGM_VIEW];
   _Atomic int see_light, see_view, failed;
+  _Atomic int song_run; _Atomic float song_tempo, song_beat;   /* the song as the last block had it, for a face that is watched */
 };
 static const float SILENCE[AGM_BLOCK];
 
@@ -226,7 +227,11 @@ static void play(glow_agm *a, const float *il, const float *ir, float *l, float 
   a->m->render(a->me, &io);
   if (a->lanes && a->outs) glow_lane_say(a->lanes, a->seat, control, a->outs);
   if (sl) for (int i = 0; i < AGM_SQUARES; i++) atomic_store_explicit(&a->light[i], light[i], memory_order_relaxed);
-  if (sv) for (int i = 0; i < AGM_VIEW; i++) atomic_store_explicit(&a->view[i], view[i], memory_order_relaxed);
+  if (sv) {
+    for (int i = 0; i < AGM_VIEW; i++) atomic_store_explicit(&a->view[i], view[i], memory_order_relaxed);
+    atomic_store_explicit(&a->song_run, a->run, memory_order_relaxed); atomic_store_explicit(&a->song_tempo, a->tempo, memory_order_relaxed);
+    atomic_store_explicit(&a->song_beat, a->beat, memory_order_relaxed);
+  }
 }
 /* a block of it, from il and ir (0: silence): 1, or 0 when it is out of order (l and r are then to be made by others) */
 static int block(glow_agm *a, const float *il, const float *ir, float *l, float *r, int n)
@@ -394,3 +399,72 @@ void glow_agm_watch(glow_agm *a, int light, int view)
   atomic_store_explicit(&a->see_view, view != 0, memory_order_relaxed);
 }
 int glow_agm_failed(const glow_agm *a) { return atomic_load_explicit(&a->failed, memory_order_relaxed); }
+void glow_agm_song(const glow_agm *a, glow_song *to)
+{
+  to->playing = atomic_load_explicit(&a->song_run, memory_order_relaxed); to->tempo = atomic_load_explicit(&a->song_tempo, memory_order_relaxed);
+  to->beat = atomic_load_explicit(&a->song_beat, memory_order_relaxed);
+  if (!(to->tempo > 0)) to->tempo = 120;
+}
+
+/* ---- a face the module draws itself ------------------------------------------------------------------------------------------ */
+#include "../../modules/kit/list.h"
+struct glow_face {
+  const agm_face *face; int nrows, pictures, words; float height;
+  float *lo, *hi; unsigned char *steps;
+  void *kept, *keep; agm_draw *draw; float *xy;      /* kept: as it came from calloc; keep: 16-byte aligned, inside it */
+  agm_list list; agm_stage stage;
+};
+glow_face *glow_face_open(const agm_face *face, const glow_agm_row *rows, int nrows, int pictures, int words, float height)
+{
+  if (!face || face->bytes != (int)sizeof *face || !face->draw || face->keep < 0 || face->keep > AGM_KEEP || nrows < 0 || nrows > GLOW_AGM_ROWS || (nrows && !rows)) return 0;
+  glow_face *f = calloc(1, sizeof *f);
+  if (!f) return 0;
+  f->face = face; f->nrows = nrows; f->pictures = pictures < 0 ? 0 : pictures; f->words = words < 0 ? 0 : words; f->height = height;
+  f->lo = calloc((size_t)nrows + 1, sizeof *f->lo); f->hi = calloc((size_t)nrows + 1, sizeof *f->hi); f->steps = calloc((size_t)nrows + 1, 1);
+  f->draw = calloc(AGM_DRAWS, sizeof *f->draw); f->xy = calloc(2 * AGM_CORNERS, sizeof *f->xy);
+  f->kept = calloc(1, (size_t)face->keep + 32);
+  if (!f->lo || !f->hi || !f->steps || !f->draw || !f->xy || !f->kept) { glow_face_close(f); return 0; }
+  f->keep = (void *)(((uintptr_t)f->kept + 15) & ~(uintptr_t)15);
+  for (int i = 0; i < nrows; i++) { f->lo[i] = rows[i].min; f->hi[i] = rows[i].max; f->steps[i] = rows[i].steps != 0; }
+  agm_stage_start(&f->stage);
+  return f;
+}
+void glow_face_close(glow_face *f)
+{
+  if (!f) return;
+  free(f->lo); free(f->hi); free(f->steps); free(f->draw); free(f->xy); free(f->kept); free(f);
+}
+int glow_face_frame(glow_face *f, const float *row, const float *view, const glow_song *song, double time, float step, int calm)
+{
+  agm_look now = { sizeof now, calm != 0, (float)time, step >= 0 && step < 1 ? step : 0, f->height, f->nrows, row, view, 0, 0,
+                   song ? song->playing != 0 : 0, song && song->tempo > 0 ? song->tempo : 120, song && song->beat == song->beat ? song->beat : 0 };
+  f->list = (agm_list){ sizeof f->list, AGM_DRAWS, 0, f->draw, AGM_CORNERS, 0, f->xy };
+  agm_frame(&f->stage, f->face, f->keep, &now, &f->list, f->pictures, f->words, f->lo, f->hi);
+  return f->list.count;
+}
+const agm_draw *glow_face_list(const glow_face *f) { return f->draw; }
+const float *glow_face_corners(const glow_face *f, int *count) { if (count) *count = f->list.corners; return f->xy; }
+int glow_face_turned(const glow_face *f, int n, float *v)
+{
+  if (n < 0 || n >= f->stage.seen.sets) return -1;
+  const agm_turn *t = &f->stage.seen.set[n];
+  *v = f->steps[t->row] ? floorf(t->v + 0.5f) : t->v;
+  return t->row;
+}
+int glow_face_handle(const glow_face *f, int n, float *box, int *rows, int *steps)
+{
+  if (n < 0 || n >= f->stage.seen.hands) return 0;
+  const agm_hand *h = &f->stage.seen.hand[n];
+  box[0] = h->x; box[1] = h->y; box[2] = h->w; box[3] = h->h; rows[0] = h->row[0]; rows[1] = h->row[1]; *steps = h->steps;
+  return 1;
+}
+int glow_face_down(glow_face *f, int who, float x, float y, double time, const float *row) { return agm_down(&f->stage, who, x, y, time, row); }
+void glow_face_moved(glow_face *f, int who, float x, float y) { agm_moved(&f->stage, who, x, y); }
+int glow_face_up(glow_face *f, int who, double time, int lost, int *rows)
+{
+  const agm_did did = agm_up(&f->stage, who, time, lost);
+  rows[0] = did.row[0]; rows[1] = did.did == AGM_DID_HOME && did.rows > 1 ? did.row[1] : -1;
+  return did.did;
+}
+float glow_face_stepped(const glow_face *f, int row, float v) { return row < 0 || row >= f->nrows ? v : agm_stepped(v, f->lo[row], f->hi[row]); }
+void glow_face_faults(const glow_face *f, int *dropped, int *full) { *dropped = f->stage.seen.dropped; *full = f->stage.seen.full; }

@@ -25,10 +25,16 @@ def files():
         ext = 'c' if os.path.isfile(os.path.join(SRC, i, 'src', 'module.c')) else 'cpp'
         name = re.sub('[.-]', '_', i); names.append(name)
         out[f'{name}.{ext}'] = NOTE + when(i, f'#include "../../../modules/{i}/src/module.{ext}"\n')
-    out['glow_modules.c'] = (NOTE + '#include "glow_agm.h"\n' + ''.join(when(i, f'extern const agm_module agm_{n};\n') for i, n in zip(ids, names))
+    # (a module that draws its own face shows a second name: module.json, look.face.draw)
+    def draws(i):
+        with open(os.path.join(SRC, i, 'module.json'), encoding='utf-8') as f: look = json.load(f).get('look') or {}
+        return isinstance(look.get('face'), dict) and 'draw' in look['face']
+    out['glow_modules.c'] = (NOTE + '#include "glow_agm.h"\n' + ''.join(when(i, f'extern const agm_module agm_{n};\n' + (f'extern const agm_face agm_face_{n};\n' if draws(i) else '')) for i, n in zip(ids, names))
         + 'static const agm_module *const ALL[] = {\n' + ''.join(when(i, f'  &agm_{n},\n') for i, n in zip(ids, names)) + '  0 };   /* (0: the end) */\n'
+        + 'static const agm_face *const FACES[] = {   /* the face each draws itself, in the same order (0: it draws none) */\n' + ''.join(when(i, f'  &agm_face_{n},\n' if draws(i) else '  0,\n') for i, n in zip(ids, names)) + '  0 };\n'
         + 'int glow_agm_count(void) { return (int)(sizeof ALL / sizeof *ALL) - 1; }\n'
-        + 'const agm_module *glow_agm_at(int i) { return i >= 0 && i < glow_agm_count() ? ALL[i] : 0; }\n')
+        + 'const agm_module *glow_agm_at(int i) { return i >= 0 && i < glow_agm_count() ? ALL[i] : 0; }\n'
+        + 'const agm_face *glow_agm_face_at(int i) { return i >= 0 && i < glow_agm_count() ? FACES[i] : 0; }\n')
     return out
 
 # A module's drawings (.svg) as Xcode's store of pictures has them: iOS draws no .svg from a plain file.

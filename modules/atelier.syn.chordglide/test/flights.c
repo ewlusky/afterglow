@@ -14,7 +14,7 @@ static void fresh(void) {
 }
 static void run(float sec) {
   for (int n = (int)(sec * 1500 + 0.5f); n > 0; n--) {
-    float *out[2] = { L, R }, c[2], view[AGM_VIEW]; agm_io io = { sizeof io, 32, 0, out, c, 0, 0, 0, view }; render(m, &io);
+    float *out[2] = { L, R }, c[2], view[AGM_VIEW] = { 0 }; agm_io io = { sizeof io, 32, 0, out, c, 0, 0, 0, view }; render(m, &io);
     for (int i = 0; i < AGM_VIEW; i++) if (!(view[i] >= 0 && view[i] <= 1)) { printf("FAIL view[%d] is %g\n", i, view[i]); bad++; return; }
     for (int i = 0; i < VOICES; i++) { Voice *v = &m->v[i]; if (!v->on) { last_age[i] = 0; continue; }
       const float p = v->pos + v->bend_w, s = (p - last_pos[i]) * 1500;

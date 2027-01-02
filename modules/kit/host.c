@@ -54,6 +54,7 @@ typedef struct {
   int in_render, frames, held[4096], nheld;     /* notes it emitted and has not ended: socket * 65536 + id */
   float peak, top, last[AGM_BLOCK][2];
   int bad;                                       /* said already */
+  int watch; float view[AGM_VIEW];               /* watch: view is asked for in every block, and kept here */
 } Copy;
 
 static void say(Copy *c, int what, int id, int index, float v) {
@@ -98,7 +99,7 @@ static void render(Copy *c, int n) {
   for (int i = 0; i < AGM_VIEW; i++) view[i] = 0;
   if (N_SOUND_IN) test_in(c, in[0], in[1], n);
   if (c->playing) say(c, AGM_BEAT, 0, 0, (float)c->beat);
-  agm_io io = { sizeof io, n, ip, op, ctl, c, on_emit, (c->frame / 4096) & 1 ? light : 0, (c->frame / 8192) & 1 ? view : 0 };
+  agm_io io = { sizeof io, n, ip, op, ctl, c, on_emit, (c->frame / 4096) & 1 ? light : 0, c->watch || (c->frame / 8192) & 1 ? view : 0 };
   c->in_render = no_get = 1; c->frames = n; M.render(c->me, &io); c->in_render = no_get = 0;
   c->peak = 0;
   for (int s = 0; s < N_SOUND_OUT * 2; s++) for (int k = 0; k < n; k++) {
@@ -111,6 +112,7 @@ static void render(Copy *c, int n) {
   for (int i = 0; i < AGM_SQUARES; i++) if (!(light[i] >= 0 && light[i] <= 1)) { if (!(c->bad & 8)) FAIL("light %d is %g, outside 0 to 1", i, light[i]); c->bad |= 8; }
   for (int i = 0; i < AGM_VIEW; i++) if (!(view[i] >= 0 && view[i] <= 1)) { if (!(c->bad & 16)) FAIL("view %d is %g, outside 0 to 1", i, view[i]); c->bad |= 16; }
   for (int k = 0; k < n; k++) { c->last[k][0] = N_SOUND_OUT ? out[0][k] : 0; c->last[k][1] = N_SOUND_OUT ? out[1][k] : 0; }
+  if (c->watch) for (int i = 0; i < AGM_VIEW; i++) c->view[i] = view[i] >= 0 && view[i] <= 1 ? view[i] : 0;
   c->frame += n; if (c->playing) c->beat += n * 2.0 / c->rate;       /* 120 beats a minute */
 }
 
@@ -534,6 +536,126 @@ static void numbers(void) {
   }
 }
 
+/* ---- a face the module draws itself (agm.h) ------------------------------------------------------------------------------------
+ * `draw` is called as the app calls it, through list.h, which the app uses too: with the sound running, with less motion asked
+ * for, with a finger on each handle, and then with everything at random. Its list must always be good and must always fit. */
+#ifdef HAS_FACE
+#include "list.h"
+static agm_draw *f_draws; static float *f_xy, f_lo[N_ROWS + 1], f_hi[N_ROWS + 1], f_rows[N_ROWS + 1]; static unsigned char *f_keep; static agm_stage f_stage;
+static agm_list f_list; static int f_said, f_most, f_corners, f_frames, f_play = 1, f_seen; static double f_took, f_time, f_beat;   /* f_seen: entries of the last frame that are painted */
+static unsigned long long f_taken;                              /* handles that were there, as bits */
+
+static void face_turn(Copy *c, int row, float v) { if (ROWS[row].steps) v = floorf(v + 0.5f); f_rows[row] = v; say(c, AGM_KNOB, 0, row, v); }
+static void face_frame(Copy *c, float step, int calm) {
+  agm_look now = { sizeof now, calm, (float)f_time, step, FACE_HEIGHT, N_ROWS, f_rows, c->view, 0, 0, f_play, 120, (float)f_beat };      /* (a song at 120, while it plays) */
+  f_list = (agm_list){ sizeof f_list, AGM_DRAWS, 0, f_draws, AGM_CORNERS, 0, f_xy };
+  clock_t t0 = clock(); int deep = 0;
+  agm_frame(&f_stage, &F, f_keep, &now, &f_list, N_PICTURES, N_WORDS, f_lo, f_hi);
+  f_took += (double)(clock() - t0) / CLOCKS_PER_SEC; f_frames++; f_time += step; if (f_play) f_beat += 2 * step;
+  f_seen = 0;
+  for (int i = 0; i < GUARD; i++) if (((unsigned char *)(f_draws + AGM_DRAWS))[i] != 0xA5 || ((unsigned char *)(f_xy + 2 * AGM_CORNERS))[i] != 0xA5 || f_keep[F.keep + i] != 0xA5) {
+    if (!(f_said & 1)) FAIL("its face writes past the end of the list, or of what it keeps (agm_put and agm_corner never do)"); f_said |= 1; break; }
+  if (f_stage.seen.dropped && !(f_said & 2)) { FAIL("its face lists %d entries that are not good: %s", f_stage.seen.dropped, AGM_WHY[f_stage.seen.why]); f_said |= 2; }
+  if (f_stage.seen.full && !(f_said & 4)) { FAIL("its face lists more than fits, by %d: at most %d entries and %d corners in one frame", f_stage.seen.full, AGM_DRAWS, AGM_CORNERS); f_said |= 4; }
+  if (f_list.count > f_most) f_most = f_list.count;
+  if (f_list.corners > f_corners) f_corners = f_list.corners;
+  for (int n = 0; n < f_list.count; n++) {
+    const agm_draw *d = &f_draws[n];
+    deep += d->what == AGM_MOVE ? 1 : d->what == AGM_BACK && deep ? -1 : 0;     /* (a window counts too little here: only that a MOVE is open matters) */
+    f_seen += d->what == AGM_PICTURE || d->what == AGM_SHAPE || d->what == AGM_LINE || d->what == AGM_OVAL || d->what == AGM_WORDS || d->what == AGM_VALUE || d->what == AGM_NUMBER;
+    if ((d->what == AGM_WORDS || d->what == AGM_VALUE || d->what == AGM_NUMBER) && !deep && d->a < 16 && !(f_said & 8)) { FAIL("its face writes letters of size %g: 16 is the least that can be read on a stage", d->a); f_said |= 8; }
+  }
+  for (int k = 0; k < f_stage.seen.hands; k++) f_taken |= 1ull << f_stage.seen.hand[k].id;
+  for (int k = 0; k < f_stage.seen.sets; k++) face_turn(c, f_stage.seen.set[k].row, f_stage.seen.set[k].v);
+}
+static void face_sound(Copy *c, int frames) {                   /* the sound goes on under it: three blocks to a frame */
+  for (int k = 0; k < frames; k++) {
+    if (N_NOTES_IN && c->frame % 48000 < 768) { say(c, AGM_NOTE_OFF, 1, 0, 0.5f); say(c, AGM_NOTE_OFF, 2, 0, 0.5f); on(c, 1, chord_key(0), 0.8f); on(c, 2, chord_key(2), 0.6f); }
+    for (int b = 0; b < 3; b++) render(c, 256);
+  }
+}
+static const agm_hand *face_hand(int id) { for (int k = 0; k < f_stage.seen.hands; k++) if (f_stage.seen.hand[k].id == id) return &f_stage.seen.hand[k]; return 0; }
+
+static void its_face(void) {
+  where = "its face";
+  if (F.bytes != (int)sizeof(agm_face) || !F.draw || F.keep < 0 || F.keep > AGM_KEEP) { FAIL("agm_face says %d bytes and keeps %d: it should be %d bytes, keep 0 to %d, and have a draw", F.bytes, F.keep, (int)sizeof(agm_face), AGM_KEEP); return; }
+  Copy c; if (!make(&c, 0, 48000, 0, 0)) return;
+  c.watch = 1;
+  f_draws = malloc(AGM_DRAWS * sizeof *f_draws + GUARD); f_xy = malloc(2 * AGM_CORNERS * sizeof *f_xy + GUARD); f_keep = aligned_alloc(16, (size_t)((F.keep + GUARD + 15) & ~15));
+  if (!f_draws || !f_xy || !f_keep) { FAIL("no memory for its face"); return; }
+  memset(f_draws + AGM_DRAWS, 0xA5, GUARD); memset(f_xy + 2 * AGM_CORNERS, 0xA5, GUARD); memset(f_keep, 0, (size_t)F.keep); memset(f_keep + F.keep, 0xA5, GUARD);
+  for (int i = 0; i < N_ROWS; i++) { f_lo[i] = ROWS[i].min; f_hi[i] = ROWS[i].max; f_rows[i] = knobs_of(0)[i]; }
+  agm_stage_start(&f_stage);
+
+  /* as it comes on screen, and three seconds of it */
+  face_frame(&c, 0, 0);
+  const unsigned long long at_first = f_taken;
+  /* (the app shows exactly this on a card of the Hub, and for the moment before the first sound) */
+  if (!f_seen) FAIL("its face shows nothing in its first frame, before anything has been heard: a face has to look whole from the start");
+  for (int n = 0; n < 180; n++) { face_sound(&c, 1); face_frame(&c, 1 / 60.f, 0); }
+  const int entries = f_most, corners = f_corners; const double took = f_took / f_frames; const unsigned long long there = f_taken;
+  if (!there) FAIL("its face offers nothing a finger can take: list an agm_handle for each thing that can be turned");
+  for (int id = 0; id < AGM_HANDLES; id++) if ((there & ~at_first) >> id & 1) { WARN("handle %d of its face is not there in the first frame, before anything has been heard: what can be turned should be there from the start", id); break; }
+
+  /* less motion asked for: once nothing is heard and no finger is on it, it stands still */
+  memset(c.view, 0, sizeof c.view); f_play = 0;                /* (and the song stands) */
+  for (int n = 0; n < 240; n++) face_frame(&c, 1 / 60.f, 1);
+  agm_draw *was = malloc(AGM_DRAWS * sizeof *was); float *was_xy = malloc(2 * AGM_CORNERS * sizeof *was_xy); int count = f_list.count, at = -1;
+  if (was && was_xy) {
+    memcpy(was, f_draws, AGM_DRAWS * sizeof *was); memcpy(was_xy, f_xy, 2 * AGM_CORNERS * sizeof *was_xy);
+    for (int n = 0; n < 30; n++) face_frame(&c, 1 / 60.f, 1);
+    if (f_list.count != count) at = 0;
+    for (int n = 0; n < count && n < AGM_DRAWS && at < 0; n++) {
+      const agm_draw *a = &was[n], *b = &f_draws[n];
+      if (a->what != b->what || a->id != b->id || a->color != b->color || fabsf(a->x - b->x) > 0.05f || fabsf(a->y - b->y) > 0.05f || fabsf(a->w - b->w) > 0.05f || fabsf(a->h - b->h) > 0.05f || fabsf(a->a - b->a) > 0.05f) at = n;
+      for (int k = 0; k < 4 && at < 0; k++) if (fabsf(a->p[k] - b->p[k]) > 0.05f) at = n;
+      if ((a->what == AGM_SHAPE || a->what == AGM_LINE || a->what == AGM_WINDOW) && at < 0) for (int k = 0; k < 2 * a->j; k++) if (a->i != b->i || a->j != b->j || fabsf(was_xy[2 * a->i + k] - f_xy[2 * b->i + k]) > 0.05f) { at = n; break; }
+    }
+    if (at >= 0) FAIL("with less motion asked for (agm_look.calm), its face still moves while nothing is heard and no finger is on it: entry %d is not where it was half a second before", at);
+  }
+  free(was); free(was_xy); f_play = 1;
+
+  /* a finger on each handle: across, up, and back; a tap where a tap steps */
+  for (int id = 0; id < AGM_HANDLES; id++) if (there >> id & 1) {
+    face_sound(&c, 1); face_frame(&c, 1 / 60.f, 0);
+    const agm_hand *h = face_hand(id); if (!h) continue;                       /* (it is not always there: fine) */
+    const float x = h->x + h->w / 2, y = h->y + h->h / 2; const int steps = h->steps; int turned = 0;
+    if (!agm_down(&f_stage, 1, x, y, f_time, f_rows)) continue;               /* (another handle lies over its middle) */
+    for (int n = 1; n <= (steps ? 2 : 45); n++) {
+      const float dx = steps ? 0 : n <= 15 ? 14.f * n : n <= 30 ? 210 : 210 - 28.f * (n - 30), dy = steps ? 0 : n <= 15 ? 0 : n <= 30 ? -12.f * (n - 15) : -180 + 24.f * (n - 30);
+      agm_moved(&f_stage, 1, x + dx, y + dy); face_sound(&c, 1); face_frame(&c, 1 / 60.f, 0); turned |= f_stage.seen.sets > 0;
+    }
+    const agm_did did = agm_up(&f_stage, 1, f_time, 0);
+    if (did.did == AGM_DID_STEP) face_turn(&c, did.row[0], agm_stepped(f_rows[did.row[0]], f_lo[did.row[0]], f_hi[did.row[0]]));
+    else if (steps) WARN("handle %d of its face: a tap should step its row, and did not", id);
+    else if (!turned) WARN("handle %d of its face turns nothing when a finger drags it across and up: say what the finger does with agm_set", id);
+    face_frame(&c, 1 / 60.f, 0);
+  }
+
+  /* everything at random: knobs at their ends, fingers anywhere, time that jumps, a view of anything */
+  for (int n = 0; n < 1500; n++) {
+    if (n % 5 == 0) { int r = (int)(rnd() * N_ROWS); float t = rnd() < 0.5f ? (float)(rnd() < 0.5f) : rnd(); face_turn(&c, r, ROWS[r].min + (ROWS[r].max - ROWS[r].min) * t); }
+    face_sound(&c, 1);
+    if (n % 40 >= 30) for (int i = 0; i < AGM_VIEW; i++) c.view[i] = n % 80 >= 70 ? rnd() : (float)(n % 160 >= 110);
+    f_stage.fingers = n % 3 ? (int)(rnd() * (AGM_FINGERS + 1)) : 0;
+    for (int k = 0; k < f_stage.fingers; k++) {                               /* (no two on one handle: the app never has that) */
+      agm_finger *g = &f_stage.finger[k]; int id = (int)(rnd() * 70) - 3, twice = 0;
+      for (int j = 0; j < k; j++) twice |= f_stage.finger[j].handle == id;
+      if (twice) { f_stage.fingers = k; break; }
+      const agm_hand *h = face_hand(id); const int r0 = h ? h->row[0] : 0, r1 = h && h->row[1] >= 0 ? h->row[1] : 0;
+      g->handle = id; g->x = rnd() * 2000 - 500; g->y = rnd() * 2000 - 500; g->x0 = rnd() * 1000; g->y0 = rnd() * FACE_HEIGHT;
+      g->was[0] = ROWS[r0].min + (ROWS[r0].max - ROWS[r0].min) * rnd(); g->was[1] = ROWS[r1].min + (ROWS[r1].max - ROWS[r1].min) * rnd(); f_stage.who[k] = k;
+    }
+    if (n % 400 == 399) f_time = rnd() < 0.5f ? 0 : 90000;
+    face_frame(&c, n % 7 == 0 ? 0 : n % 11 == 0 ? 0.1f : 1 / 60.f, n % 100 >= 80);
+  }
+  f_stage.fingers = 0;
+  printf("      its face: at most %d entries and %d corners of %d and %d, %d handles, %.3f ms a frame on THIS computer\n", entries, corners, AGM_DRAWS, AGM_CORNERS, (int)__builtin_popcountll(there), took * 1000);
+  if (took > 0.002) WARN("its face takes %.1f ms a frame on this computer. The app draws sixty a second, and has 16 ms for all of it", took * 1000);
+  free(f_draws); free(f_xy); free(f_keep); done(&c);
+}
+#endif
+
 int main(int argc, char **argv) {
   const char *wavdir = argc > 1 && argv[1][0] != '-' ? argv[1] : 0; packdir = argc > 2 && argv[2][0] != '-' ? argv[2] : 0;
   setvbuf(stdout, 0, _IONBF, 0);
@@ -555,6 +677,9 @@ int main(int argc, char **argv) {
     float l = s < 64 ? load(s) : 0; if (l > worst) { worst = l; at = s; }
   }
   where = "all sounds"; knobs_do_something(); a_held_note(); switched_steps_click();
+#ifdef HAS_FACE
+  its_face();
+#endif
   printf("      load: %.2f %% of one core of THIS computer with eight notes, in \"%s\" (loadQ8 %d here; not the iPad's number)\n", worst, SOUND_NAME[at], (int)ceilf(worst * 2.56f));
   printf("%s: %d sounds, %d problems, %d warnings\n", fails ? "FAILED" : "PASSED", N_SOUNDS, fails, warns);
   return fails ? 1 : 0;
