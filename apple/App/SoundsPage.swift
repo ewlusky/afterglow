@@ -64,6 +64,7 @@ struct SoundsPage: View {
     .background(Ink.ground.color.ignoresSafeArea())
     .dynamicTypeSize(...DynamicTypeSize.xLarge)
     .preferredColorScheme(.dark)
+    .environment(\.packHost, app)
     .fileImporter(isPresented: $adding, allowedContentTypes: [UTType.zip], allowsMultipleSelection: true) { result in
       if case .success(let urls) = result { app.add(urls) }
     }

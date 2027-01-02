@@ -735,8 +735,8 @@ final class StageDesk: ObservableObject {
     if now != names { names = now }
   }
 
-  /// A person's own sound by its id.
-  func mine(_ id: String) -> GlowPackSound? { model.flatMap { GlowLibrary.sound(id, of: $0.packs, $0.modules) } }
+  /// A person's own sound by its id, its pack turned on or not.
+  func mine(_ id: String) -> GlowPackSound? { model?.mine(id) }
   func key(_ t: Int) -> SoundKey {
     if let id = model?.packSound(track: t) { return .mine(id) }
     return .builtIn(strip(t)?.sound ?? 0)

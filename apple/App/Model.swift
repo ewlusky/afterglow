@@ -2,8 +2,6 @@
 // instruments. The screens show it and call it; it is the iPad page (ipad/afterglow/afterglow.js) in Swift.
 // SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
 
-import AVFoundation
-import ImageIO
 import SwiftUI
 import UIKit
 import GlowKit
@@ -147,14 +145,10 @@ final class Afterglow: ObservableObject {
 
   private let host = GlowHost()
   private let library = GlowLibrary()
-  /// Which packs are on: the device keeps it, not a song.
-  private static let onKey = "packs.on"
-  private let covers = NSCache<NSString, UIImage>()
-  /// iOS's leave to go on adding for a moment when the app is left.
-  private var addingPass = UIBackgroundTaskIdentifier.invalid
+  /// The packs' covers, a sound of one heard by itself, which are on (Look/PackKeeper.swift).
+  private lazy var keeper = PackKeeper(library)
   /// What is being brought back for the tracks: the newest asks for it all, if one did.
   private var bringing = (count: 0, all: false)
-  private var taster: AVAudioPlayer?, tasting = 0
   private let store = SongStore()
   private var places: GlowPlaces?
   private var slots: GlowSlots?
@@ -931,7 +925,7 @@ final class Afterglow: ObservableObject {
   // MARK: the library (the app's Documents folder of zips)
 
   func lookAtLibrary() {
-    if library.wanted == nil { library.wanted = Set(UserDefaults.standard.stringArray(forKey: Afterglow.onKey) ?? []) }
+    if library.wanted == nil, !keeper.readOn() { library.wanted = [] }
     library.refresh { [weak self] in self?.readLibrary() }
   }
 
@@ -939,7 +933,7 @@ final class Afterglow: ObservableObject {
   func turn(pack id: String, on: Bool) {
     guard let card = cards.first(where: { $0.id == id }), !card.plain else { return }
     if on { library.wanted?.insert(id) } else { library.wanted?.remove(id) }
-    keepWanted()
+    keeper.keepOn()
     rack.moving.insert(id)
     stack()
     library.refresh { [weak self] in
@@ -949,7 +943,6 @@ final class Afterglow: ObservableObject {
       if !on { self.letGo { GlowPackFile.pack(of: $0) == id } }
     }
   }
-  private func keepWanted() { UserDefaults.standard.set((library.wanted ?? []).sorted(), forKey: Afterglow.onKey) }
   /// Sounds that no track plays leave the engine's slots.
   private func letGo(_ which: (String) -> Bool) {
     guard let slots = slots else { return }
@@ -980,92 +973,25 @@ final class Afterglow: ObservableObject {
       libraryNote = "\(card.name): \(error.localizedDescription)"
     }
     library.wanted?.remove(id)
-    keepWanted()
+    keeper.keepOn()
     letGo { GlowPackFile.pack(of: $0) == id }
     readLibrary()
   }
 
-  /// A pack's picture, as many pixels wide as asked: made small off the main thread, and kept for the next time.
-  func cover(_ id: String, side: Int, done: @escaping (UIImage?) -> Void) {
-    guard let card = cards.first(where: { $0.id == id }), let picture = card.picture else { return done(nil) }
-    let key = "\(id) \(picture) \(side)" as NSString
-    if let kept = covers.object(forKey: key) { return done(kept) }
-    library.cover(id) { [weak self] data in
-      DispatchQueue.global(qos: .userInitiated).async {
-        let image = data.flatMap { CGImageSourceCreateWithData($0 as CFData, nil) }.flatMap {
-          CGImageSourceCreateThumbnailAtIndex($0, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: side] as [CFString: Any] as CFDictionary)
-        }.map { UIImage(cgImage: $0) }
-        DispatchQueue.main.async {
-          if let image = image { self?.covers.setObject(image, forKey: key) }
-          done(image)
-        }
-      }
-    }
-  }
-
-  /// One sound of a pack, heard as it is, whether the pack is on or not: made on an engine of its own, so that nothing of the song
-  /// changes, and let go again. `done` with what is wrong, nil once it sounds.
-  func hear(pack id: String, sound: String, done: ((String?) -> Void)? = nil) {
-    taster?.stop()
-    taster = nil
-    tasting += 1
-    let my = tasting
-    library.lend(id) { [weak self] why in
-      guard let self = self, self.tasting == my else { return }
-      guard why == nil, let s = self.mine(sound) else {
-        done?(why ?? "It is not in the pack.")
-        return
-      }
-      DispatchQueue.global(qos: .userInitiated).async {
-        let made = Result { () throws -> Data in
-          let ready = try GlowLibrary.prepare(s)
-          return try GlowEngine.spare.withLock {
-            guard let engine = GlowEngine(sampleRate: 48_000), engine.put(ready, slot: 0) else { throw GlowLibrary.Failure("There is no room to play it now.") }
-            return GlowEngine.wav(engine.taste(of: engine.builtinCount), sampleRate: 48_000)
-          }
-        }
-        DispatchQueue.main.async {
-          guard self.tasting == my else { return }
-          switch made {
-          case .failure(let error): done?(error.localizedDescription)
-          case .success(let wav):
-            self.taster = try? AVAudioPlayer(data: wav)
-            self.taster?.play()
-            done?(nil)
-          }
-        }
-      }
-    }
-  }
-  func hush() {
-    tasting += 1
-    taster?.stop()
-    taster = nil
-  }
+  func cover(_ id: String, side: Int, done: @escaping (UIImage?) -> Void) { keeper.cover(id, side: side, done: done) }
+  func hear(pack id: String, sound: String, done: ((String?) -> Void)? = nil) { keeper.hear(pack: id, sound: sound, done: done) }
+  func hush() { keeper.hush() }
 
   /// Zips from the Files app's picker, or one opened with AFTERGLOW: copied into the folder and read.
   func add(_ urls: [URL]) {
     guard !urls.isEmpty, !adding else { return }
     adding = true
-    // (they may have to come down from a cloud first: the screen stays on, and who leaves the app for a moment does not stop it)
-    UIApplication.shared.isIdleTimerDisabled = true
-    addingPass = UIApplication.shared.beginBackgroundTask { [weak self] in self?.endAddingPass() }
-    library.add(urls, each: { [weak self] n, file in
-      self?.libraryNote = PackRack.says(adding: file, n, of: urls.count)
-    }) { [weak self] problems in
-      UIApplication.shared.isIdleTimerDisabled = false
+    keeper.add(urls, says: { [weak self] in self?.libraryNote = $0 }) { [weak self] problems in
       guard let self = self else { return }
-      self.endAddingPass()
       self.adding = false
       self.libraryNote = problems.joined(separator: "\n")
-      self.keepWanted()
       self.readLibrary()
     }
-  }
-
-  private func endAddingPass() {
-    if addingPass != .invalid { UIApplication.shared.endBackgroundTask(addingPass) }
-    addingPass = .invalid
   }
 
   /// A zip leaves the folder, with every pack in it. A track that played one of its sounds goes back to its own.
@@ -1088,16 +1014,8 @@ final class Afterglow: ObservableObject {
 
   private func readLibrary() {
     // (first: who is told of new packs finds what goes with them)
-    rack.here = library.cards.map { PackRack.Here(pack: $0.pack, file: $0.file, bytes: $0.bytes, isOpen: $0.isOpen, why: $0.why, picture: $0.picture, colours: $0.colours) }
-    rack.on = library.wanted ?? []
-    let own = library.packs.filter { $0.id.hasPrefix(GlowPackFile.shelf) }
-    rack.plain = Dictionary(grouping: library.packs.filter { !$0.id.hasPrefix(GlowPackFile.shelf) }) { $0.file }.sorted { $0.key < $1.key }.map { file, packs in
-      PackRack.Plain(file: file, bytes: library.bytes(of: file), sounds: packs.flatMap { $0.sounds }.map {
-        PackLine(id: $0.id, name: $0.name, engine: $0.isTropic ? "Equator2" : "", shelf: Shelf(category: $0.category), tags: [], shape: nil)
-      })
-    }
-    lines = Dictionary(rack.here.filter { $0.isOpen }.flatMap { $0.pack.sounds.map(PackRack.line) }.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-    shelved = Dictionary(grouping: own.flatMap { $0.sounds }) { lines[$0.id]?.shelf ?? Shelf(category: $0.category) }
+    lines = keeper.read(into: &rack)
+    shelved = keeper.shelved(lines)
     packs = library.packs
     unread = library.unread
     modules = library.modules
@@ -1128,15 +1046,7 @@ final class Afterglow: ObservableObject {
   private func bringMine(all: Bool) {
     bringing = (bringing.count + 1, bringing.all || all)
     let my = bringing.count, every = bringing.all
-    let here = Set(library.cards.filter { !$0.isOpen }.map { $0.pack.id })
-    let off = Set(song.tracks.compactMap { ($0.mine ?? $0.missing).flatMap { mine($0) == nil ? GlowPackFile.pack(of: $0) : nil } }).intersection(here)
-    let read = DispatchGroup()
-    for p in off {
-      read.enter()
-      library.lend(p) { _ in read.leave() }
-    }
-    guard !off.isEmpty else { return bringThem(all: every) }
-    read.notify(queue: .main) { [weak self] in
+    keeper.lend(for: song.tracks.compactMap { $0.mine ?? $0.missing }) { [weak self] in
       guard let self = self, self.bringing.count == my else { return }
       self.bringThem(all: every)
     }
@@ -1217,6 +1127,8 @@ final class Afterglow: ObservableObject {
     toast = nil
   }
 }
+
+extension Afterglow: PackHost {}
 
 /// The display link holds its target strongly: this holds the model weakly, so that the model can go.
 private final class Ticker: NSObject {

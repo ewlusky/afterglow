@@ -1,5 +1,5 @@
-// AFTERGLOW for the iPhone – a person's packs on the sounds page: each with its picture, on or off, and one of them opened, where its
-// sounds can be heard before it is turned on. What they are: Packs.swift.
+// Both apps – a person's packs on the sounds page: each with its picture, on or off, and one of them opened, where its sounds can be
+// heard before it is turned on. What they are: Packs.swift; what is behind them: `packHost`, the app's model (PackKeeper.swift).
 // SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
 
 import SwiftUI
@@ -48,7 +48,7 @@ extension PackCard {
 
 /// A pack's own picture; without one a ring in the pack's colours, with a stroke for each of its sounds (12 at least, 24 at most).
 struct PackPicture: View {
-  @EnvironmentObject private var app: Afterglow
+  @Environment(\.packHost) private var app
   let card: PackCard
   let side: CGFloat
   @Environment(\.displayScale) private var scale
@@ -69,7 +69,7 @@ struct PackPicture: View {
     .accessibilityHidden(true)
   }
 
-  private func look() { app.cover(card.id, side: Int(side * scale)) { cover = $0 } }
+  private func look() { app?.cover(card.id, side: Int(side * scale)) { cover = $0 } }
 
   private var ring: some View {
     let n = min(max(card.sounds.count, 12), 24)
@@ -88,15 +88,16 @@ struct PackPicture: View {
 
 /// One pack: what it is, its switch, its sounds by their shelves, what it needs, and the way out.
 struct PackInside<Tile: View>: View {
-  @EnvironmentObject private var app: Afterglow
+  @Environment(\.packHost) private var app
   let card: PackCard
   /// How a sound that can be chosen is drawn.
   let tile: (GlowPackSound) -> Tile
   let remove: () -> Void
   @State private var wrong = ""
 
+  private var packs: [GlowPack] { app?.packs ?? [] }
   private var there: [String: GlowPackSound] {
-    Dictionary(app.packs.filter { $0.file == card.file }.flatMap { $0.sounds }.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+    Dictionary(packs.filter { $0.file == card.file }.flatMap { $0.sounds }.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
   }
   private var on: Bool { card.plain || card.state == .on || card.state == .loading }
 
@@ -109,7 +110,7 @@ struct PackInside<Tile: View>: View {
           Text(card.name).font(.look(21, .title)).foregroundColor(Ink.cream.color).accessibilityAddTraits(.isHeader)
           if !card.line.isEmpty { Text(card.line).font(.look(15, .medium)).foregroundColor(Ink.quiet.color).fixedSize(horizontal: false, vertical: true) }
           if !card.plain {
-            Button { app.turn(pack: card.id, on: !on) } label: { Text(card.state == .loading ? "On its way" : on ? "Turn off" : "Turn on") }
+            Button { app?.turn(pack: card.id, on: !on) } label: { Text(card.state == .loading ? "On its way" : on ? "Turn off" : "Turn on") }
               .buttonStyle(Chip(on: !on, wide: false, round: 22, padding: 16)).fixedSize().disabled(card.state == .loading)
               .accessibilityHint(on ? "Its sounds leave the shelves. The pack stays on this device" : "Its sounds come to the shelves")
           }
@@ -132,7 +133,7 @@ struct PackInside<Tile: View>: View {
         }
       }
       .padding(.horizontal, 12)
-      ForEach(app.packs.filter { $0.file == card.file }.flatMap { p in p.skipped.map { (id: "\(p.id) \($0.id)", text: "\($0.name): \($0.why)") } }, id: \.id) { x in
+      ForEach(packs.filter { $0.file == card.file }.flatMap { p in p.skipped.map { (id: "\(p.id) \($0.id)", text: "\($0.name): \($0.why)") } }, id: \.id) { x in
         Text(x.text).font(.look(13.5, .medium)).foregroundColor(Ink.dim.color).padding(.horizontal, 20)
       }
       Button(role: .destructive, action: remove) { Text("Remove \(card.file)").font(.look(15)).foregroundColor(Ink.redWord.color) }
@@ -148,7 +149,7 @@ struct PackInside<Tile: View>: View {
   private func heard(_ s: PackLine) -> some View {
     Button {
       wrong = ""
-      app.hear(pack: card.id, sound: s.id) { why in wrong = why.map { "\(s.name): \($0)" } ?? "" }
+      app?.hear(pack: card.id, sound: s.id) { why in wrong = why.map { "\(s.name): \($0)" } ?? "" }
     } label: {
       VStack(spacing: 6) {
         Image(systemName: "speaker.wave.2.fill").font(.system(size: 20, weight: .semibold)).foregroundColor(RGB(card.colours.first ?? 0xF2E8D5).color).frame(height: 36)
