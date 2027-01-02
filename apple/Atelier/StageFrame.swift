@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
 
 import SwiftUI
+import UniformTypeIdentifiers
 import GlowKit
 
 struct StageFrame: View {
@@ -29,6 +30,9 @@ struct StageFrame: View {
     .environmentObject(songs)
     .dynamicTypeSize(...DynamicTypeSize.xLarge)
     .sheet(item: $takes.made) { TakenSheet(made: $0) }
+    // (the files a pack of a person's own is picked from. Here, not in the list of sounds: whatever asks for them, on any
+    // page, sets desk.addingPack or calls desk.addPack())
+    .fileImporter(isPresented: $desk.addingPack, allowedContentTypes: [UTType.zip], allowsMultipleSelection: true) { result in if case .success(let urls) = result { model.add(urls) } }
     .overlay { if !desk.ready { Starting(words: model.status) } }
     .onAppear { desk.follow(model) }
     .onChange(of: desk.ready, initial: true) { _, ready in if ready { songs.follow(desk) } }
