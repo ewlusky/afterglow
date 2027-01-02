@@ -826,9 +826,9 @@ public final class GlowLibrary {
       var file = url
       try? file.setResourceValues(mark)
     }
-    // (of two files with one pack the newer version, and only that)
+    // (of two files with one pack the newer version, and only that; of the same version the one that was here before)
     var newest: [String: GlowZip] = [:]
-    for z in all { if let c = z.card, c.version > newest[c.id]?.card?.version ?? -1 { newest[c.id] = z } }
+    for z in all.filter({ known[$0.file] != nil }) + all.filter({ known[$0.file] == nil }) { if let c = z.card, c.version > newest[c.id]?.card?.version ?? -1 { newest[c.id] = z } }
     let covers = newest.values.filter { $0.card?.isCovers ?? false }
     let here = newest.values.compactMap { $0.card }.filter { !$0.isCovers }, read = GlowPackFile.read(wanted ?? Set(here.map { $0.id }), of: here)
     for zip in all {

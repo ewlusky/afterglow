@@ -347,6 +347,18 @@ final class LibraryTests: XCTestCase {
       newer.fulfill()
     }
     wait(for: [newer], timeout: 30)
+    // the same pack once more under another name: the one that is here stays, though the other's name comes first
+    let twin = library.folder.deletingLastPathComponent().appendingPathComponent(UUID().uuidString), again = expectation(description: "said")
+    try FileManager.default.createDirectory(at: twin, withIntermediateDirectories: true)
+    addTeardownBlock { try? FileManager.default.removeItem(at: twin) }
+    try FileManager.default.copyItem(at: from.appendingPathComponent("Own Pack.zip"), to: twin.appendingPathComponent("A Copy.zip"))
+    library.add([twin.appendingPathComponent("A Copy.zip")]) { said in
+      XCTAssertEqual(said.count, 1)
+      again.fulfill()
+    }
+    wait(for: [again], timeout: 30)
+    XCTAssertEqual(library.cards.first { $0.pack.id == "mine" }?.file, "Own Pack.zip")
+    XCTAssertTrue(library.unread.isEmpty, "the copy did not stay")
     try library.remove(file: "Own Covers.zip")
     library.reload()
     XCTAssertEqual(library.cards.first { $0.pack.id == "mine" }?.picture, before, "without it the pack's own again")

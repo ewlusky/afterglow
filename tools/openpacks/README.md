@@ -103,6 +103,36 @@ and another zip has, the id, a space, that zip's name without its ending. Equato
 zip has all they play. Whoever reads the zips has to look an id up in every zip that is open: the native apps do for the
 presets that TROPIC plays (`glow_tropic.h`), the pages do not.
 
+## Packs of one's own
+
+`ownpacks.py` makes small packs out of a library's zips: 12 to 30 picked sounds each, with a picture, a line that says what it is, and two
+colours. Two lists say what goes where. `roster.csv` has a picked sound a line: `zip`, `name`, `pack`, `category` (Bass, Leads, Pads, Keys,
+Plucks, Strings, Brass, Winds, Voices, Mallets, World, Textures or Drums), `engine`, and if one likes `tags` (with `;` between them),
+`memory_mb`, `load` and `shown`, another name for it. `packs.csv` has a pack a line: `id`, `name`, `line`, `version`, `colour1`, `colour2`,
+`cover`.
+
+```sh
+python3 tools/openpacks/ownpacks.py roster.csv packs.csv "the library's zips" --covers covers --check    # what is wrong, and how large it gets
+python3 tools/openpacks/ownpacks.py roster.csv packs.csv "the library's zips" out --covers covers
+```
+
+Each pack's zip has a `glowpack.json` as its first entry and `cover.jpg` as its second, neither of them packed, so that an app can show many
+packs without reading what is in them. The rest is as in any zip of ours. A sample set that one pack plays lies in that pack, under its
+manifest's folder; one that two or more play lies once, in a zip of kind `samples` whose id the packs name in `needs`. A sound that lacks a set
+or a wavetable is left out and named.
+
+`shape` is how one note of the sound goes, for its picture: seven rows from low to high, 40 numbers from 0 to 99 in each, over 2.4 seconds
+(struck at 0, let go at 1.5; a kit: kick, clap, hat and snare, 0.6 s apart). `--shapes shapes.json` puts them in: `{"the sound's id": rows}`.
+
+| in glowpack.json | |
+|---|---|
+| `glowpack` | 1: the format |
+| `id` | small letters, digits and -; songs remember a sound by it, so it never changes |
+| `name`, `line`, `version`, `colours` | what a page shows; a higher version takes the place of a lower one |
+| `kind` | `sounds`, or `samples`: recordings that other packs share, never shown by itself |
+| `needs` | the ids of the `samples` packs it cannot do without |
+| `sounds` | in their order: `id` ("the pack's id/the sound's name"), `name`, `category`, `engine`, `tags`, `memory_mb`, `load`, and if one likes `shape` |
+
 ## Covers that come later
 
 `python3 tools/openpacks/covers.py <folder of pictures>` makes `Covers.zip`: one small zip with the covers of any number of packs of
@@ -111,6 +141,23 @@ packs of hundreds of megabytes need not be copied again for their pictures. A co
 such files the newest counts. Its `glowpack.json`: `{"glowpack": 1, "id": "covers", "kind": "covers", "version": n, "covers": {"<pack
 id>": {"cover": "<file in the zip>", "colours": ["#RRGGBB", "#RRGGBB"]}}}`. The two colours may be missing: the pack keeps its own. They
 come from a `covers.json` beside the pictures, which has the same shape as that `covers`. An app that does not know the kind takes it for a pack without sounds.
+
+## What a library's sounds are like
+
+`soundcheck.py` plays every sound of a folder of zips with the apps' own engine and writes down what it heard: whether it plays at all, the
+memory it takes, how bright and how wide it is, and what a harder strike does. With a roster it plays only the picked ones, fills in
+`memory_mb` and `load`, and makes their pictures for `ownpacks.py --shapes`. `load` is the part of one processor core that
+one held note takes here and `load_6` what six do, so the difference is what five more notes add; a phone's core has other numbers, but the
+same order. In `sounds.csv`, `instead` says why a preset was not played as it was made and a plain sample or voice stood in for it: run
+the check once more on the finished packs, where that column has to be empty. `twins.csv` names the pairs that are hard to tell apart, the
+engine's own sounds among them: of two like that, one is enough.
+
+```sh
+python3 tools/openpacks/soundcheck.py "the library's zips" checked --roster roster.csv
+python3 tools/openpacks/ownpacks.py checked/roster.csv packs.csv "the library's zips" out --covers covers --shapes checked/shapes.json
+```
+
+It needs clang and clang++, on Linux, a Mac or in WSL, and builds its program the first time.
 
 ## Who reads it
 
