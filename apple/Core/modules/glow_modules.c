@@ -32,6 +32,7 @@ extern const agm_module agm_atelier_syn_knell;
 extern const agm_module agm_atelier_syn_larynx;
 extern const agm_module agm_atelier_syn_prism;
 extern const agm_module agm_atelier_syn_tine;
+extern const agm_module agm_atelier_syn_weft;
 static const agm_module *const ALL[] = {
   &agm_atelier_drum_chops,
   &agm_atelier_eff_aftertone,
@@ -64,6 +65,7 @@ static const agm_module *const ALL[] = {
   &agm_atelier_syn_larynx,
   &agm_atelier_syn_prism,
   &agm_atelier_syn_tine,
+  &agm_atelier_syn_weft,
   0 };   /* (0: the end) */
 static const agm_face *const FACES[] = {   /* the face each draws itself, in the same order (0: it draws none) */
   0,
