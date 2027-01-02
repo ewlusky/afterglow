@@ -70,6 +70,7 @@ open class UIView: UIResponder {
   public override convenience init() { self.init(frame: .zero) }
   open var frame = CGRect.zero; open var bounds = CGRect.zero
   open var backgroundColor: UIColor?; open var isMultipleTouchEnabled = false; open var isUserInteractionEnabled = true
+  open var isExclusiveTouch = false; open func willMove(toWindow window: UIWindow?) {}
   open var layoutMargins = UIEdgeInsets(); open var safeAreaInsets: UIEdgeInsets { UIEdgeInsets() }
   open var isHidden = false; open var alpha: CGFloat = 1; open var clipsToBounds = false; open var isOpaque = false
   open var window: UIWindow? { nil }

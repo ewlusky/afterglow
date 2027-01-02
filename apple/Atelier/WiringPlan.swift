@@ -139,7 +139,12 @@ struct WiringPlan: Equatable {
   mutating func fit(_ surface: Tabletop.Size) {
     let was = Tabletop.Size(w: top.feel.surface.w, h: top.feel.surface.h)
     guard surface.w.isFinite, surface.h.isFinite, surface.w > 0, surface.h > 0, surface != was else { return }
-    let whole = wiring.order.compactMap { top.frame(of: $0) }.map { onPage($0) }.allSatisfy { $0.x >= 0 && $0.y >= 0 && $0.maxX <= was.w && $0.maxY <= was.h }
+    // (in steps, each with its type: as one expression an older Swift takes a second to work it out)
+    let frames: [Rect] = wiring.order.compactMap { top.frame(of: $0) }.map { onPage($0) }
+    let whole = frames.allSatisfy { (r: Rect) -> Bool in
+      let across: Bool = r.x >= 0 && r.maxX <= was.w, down: Bool = r.y >= 0 && r.maxY <= was.h
+      return across && down
+    }
     top.pan(by: Point(x: (surface.w - was.w) / 2, y: (surface.h - was.h) / 2))
     top.feel.surface = Rect(x: 0, y: 0, w: surface.w, h: surface.h)
     guard whole else { return }

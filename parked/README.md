@@ -12,7 +12,7 @@ folder; when it is settled that nobody will need it, delete it.
 | `synth-mac-window.patch` | ATELIER Synth's first window on a Mac opens in the middle of the screen, not at the left edge (three lines) | someone with a Mac to try it: `sh apple/Synth/mac.sh` | `git am parked/synth-mac-window.patch` |
 | `fm1-release/` | what a signed release of the FM-1 firmware needs: The Firmware Hub's card, `release.sh`, the workflow and the picture | the owner playing AFTERGLOW 0.10 on the FM-1 and saying "release it" | see below |
 | `synth-helpers/` | scripts for work on ATELIER Synth without a Mac: stand-ins for Apple's modules, a script that breaks the code on purpose to see whether the tests notice, pictures of the screen | nothing; they are tools | put your own paths in place of `/tmp/wt` (a checkout of this repo) and `/tmp/swift` (Swift for Linux). Make the folders first: `build/w` (run `core_go.sh`, then `core_breaks.py`, from inside it), `build/stub` (copy `stub/` there), `build/face/svg`; `swift_breaks.py` needs one run of `apple/Synth/KitTests/linux.sh` before it |
-| `wiring-table/` | the rules of Atelier's wiring table as code with nothing of a screen in it (`rules.js`: what a fiber between two things means, what a song keeps of it), and 27 tests, nine of them named after the owner's own sentences. The app has the same rules in Swift (`apple/Atelier/Wiring.swift`), and no screen uses them yet | the owner playing the table that Duet draws ([#344](https://github.com/ewlusky/afterglow/issues/344)) and saying that the links feel right | see below |
+| `wiring-table/` | the rules of Atelier's wiring table as code with nothing of a screen in it (`rules.js`: what a fiber between two things means, what a song keeps of it), and 27 tests, nine of them named after the owner's own sentences. The app has the same rules in Swift (`apple/Atelier/Wiring.swift`), and its page Wires is built on them, drawn in plain lines for now. `stub/check.sh` type-checks that page without a Mac | the owner playing the table that Duet draws ([#344](https://github.com/ewlusky/afterglow/issues/344)) and saying that the links feel right | see below |
 
 ## The Lightpad's rectangles
 
@@ -122,6 +122,12 @@ Only the screen itself is not tested here: `apple/Atelier/WiringPage.swift` hand
 function for each kind of thing (`WiringDraw`), so that a better drawing takes that function's place. The stage is asked in steps
 (`Wiring.Song.Asked.steps`, done by `StageDesk.stand`): a sound that is linked is heard at once, one whose fiber is pulled out is
 gone, and a second sound that becomes the first comes up with what it was turned to.
+
+Before a Mac is asked, `sh parked/wiring-table/stub/check.sh` type-checks `WiringPage.swift` on Linux (after one run of
+`apple/KitTests/linux.sh`), against stand-ins for Apple's modules: the synth's (`parked/synth-helpers/stub`) and the signatures
+of what the page draws with (`stub/SwiftUI-more.swift`), and of the app's own files that need a Mac (`stub/AppStub.swift`). It
+shows that the page's own code holds together and names an expression that takes the compiler long, which the older Xcode of
+`screens.yml` gives up on. It cannot show that Apple's calls are spelled as Apple has them: the Mac still decides.
 
 To take it up: the look (Duet's), a fiber that steers with a knob and a depth of its own, so that it can be made on the table,
 a player with no sound in the engine, and where the things lie and what waits kept in the song (`Tabletop.Layout`; a thing's id
