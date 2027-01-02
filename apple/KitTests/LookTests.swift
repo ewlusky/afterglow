@@ -1104,17 +1104,18 @@ final class LookTests: XCTestCase {
       a.shapes.count == b.shapes.count && zip(a.shapes, b.shapes).allSatisfy { $0.centre == $1.centre && $0.extent == $1.extent && $0.colour == $1.colour }
     }
     for kind in 0..<Effects.count {
-      let s = EffectScene.Now(kind: kind, x: 0.4, y: 0.45, z: 0.4, on: 1, time: 1.3, ink: Ink.effect(kind))
+      let s = EffectScene.Now(kind: kind, x: 0.4, y: 0.45, z: 0.4, on: 1, time: 1.3, gone: 1.3 * EffectScene.pace(kind, 0.45), ink: Ink.effect(kind))
       for knob in [\EffectScene.Now.x, \.y, \.z] {
         var other = s
         other[keyPath: knob] = 0.8
+        other.gone = 1.3 * EffectScene.pace(kind, other.y)
         XCTAssertFalse(same(drawn(s), drawn(other)), "effect \(kind)")
       }
       var spoken = s
       spoken.called = 0.2
       XCTAssertFalse(same(drawn(s), drawn(spoken)), "effect \(kind) hears a note")
       for x in [0.0, 0.3, 1] { for y in [0.0, 1] { for z in [0.0, 1] { for t in [0.0, 2.2, 97] {
-        let all = drawn(EffectScene.Now(kind: kind, x: x, y: y, z: z, on: 1, time: t, called: 0.25, ink: s.ink)).shapes
+        let all = drawn(EffectScene.Now(kind: kind, x: x, y: y, z: z, on: 1, time: t, gone: t * EffectScene.pace(kind, y), called: 0.25, ink: s.ink)).shapes
         XCTAssertLessThan(all.count, EffectScene.room, "effect \(kind)")
         XCTAssertGreaterThan(all.count, 40, "effect \(kind)")
         for q in all where q.kind != LightShape.glow {
@@ -1123,6 +1124,54 @@ final class LookTests: XCTestCase {
         }
       } } } }
     }
+  }
+
+  /// Another speed goes on from where the wobble is: the bird stays where it sits. And nothing in the drawing leaps from one
+  /// frame to the next, while the fence goes up and down.
+  func testTheWobbleBirdIsSteady() {
+    func bird(_ s: EffectScene.Now) -> SIMD2<Float> {
+      var list = LightList(room: 5000)
+      EffectScene.draw(s, width: 340, height: 300, margin: 26, in: &list)
+      return list.shapes.last { $0.kind == LightShape.ring }?.centre ?? .zero
+    }
+    var s = EffectScene.Now(kind: 3, x: 0.5, y: 0.2, z: 0.5, on: 1, time: 60, gone: 40.3, ink: Ink.effect(3))
+    let sits = bird(s)
+    s.y = 0.9
+    XCTAssertEqual(bird(s), sits)
+    var last = sits
+    for _ in 0..<600 {
+      s.gone += EffectScene.pace(3, 0.9) / 60
+      let now = bird(s), way = now - last
+      XCTAssertLessThan((way * way).sum().squareRoot(), 26)
+      last = now
+    }
+  }
+
+  /// The cat walks about the room, always on its floor, and never leaps; it starts in the middle.
+  func testTheCatRoams() {
+    for deep in [0.22, 0.45, 0.68] {
+      var last = NeonCat.place(0, deep: deep, halfWidth: 144, halfHeight: 124), least = 1.0, most = -1.0, walked = false
+      XCTAssertEqual(last.x, 0)
+      for i in 1..<(60 * 300) {
+        let c = NeonCat.place(Double(i) / 60, deep: deep, halfWidth: 144, halfHeight: 124)
+        XCTAssertLessThan(abs(c.x - last.x) * 144 + abs(c.y - last.y) * 124, 2)
+        XCTAssertTrue(c.y > deep && c.y < 0.9 && abs(c.x) * 144 + c.size < c.y * 144, "\(c)")
+        (least, most, walked, last) = (min(least, c.x), max(most, c.x), walked || c.walks, c)
+      }
+      XCTAssertTrue(walked)
+      XCTAssertGreaterThan(most - least, 0.5)
+    }
+  }
+
+  /// A line that goes behind something is seen up to its edge.
+  func testNeonHidesWhatIsBehind() {
+    let square = NeonLine.lines("0 0 10 0 10 10 0 10 0 0")[0], line = NeonLine.lines("-5 5 15 5")[0]
+    let seen = NeonLine.seen([line[0], SIMD2(5, 5), line[1]], behind: [square])
+    XCTAssertEqual(seen.count, 2)
+    XCTAssertEqual(seen[0].last?.x ?? 9, 0, accuracy: 0.2)
+    XCTAssertEqual(seen[1].first?.x ?? 0, 10, accuracy: 0.2)
+    XCTAssertEqual(NeonLine.colour(0), RGB(0xFF3D9A))
+    XCTAssertEqual(NeonLine.colour(1), RGB(0x2BE8FF))
   }
 
   /// Home is told by its edge as well as by its light, and a kit's parts by how light they are as well as by hue: a name

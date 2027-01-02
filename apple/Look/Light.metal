@@ -24,7 +24,7 @@ struct Shape {
 struct Frame {
   float2 size;        // the view, points
   float scale;        // pixels a point
-  float spare;
+  float grain;        // how much lighter or darker its specks are, 0: none
 };
 
 struct Out {
@@ -37,6 +37,7 @@ struct Out {
   float line [[flat]];
   float lift;
   float pixel;        // a pixel, in points
+  float grain [[flat]];
 };
 
 constant float2 corner[4] = { float2(-1.0, -1.0), float2(1.0, -1.0), float2(-1.0, 1.0), float2(1.0, 1.0) };
@@ -58,6 +59,7 @@ vertex Out light_vertex(uint vid [[vertex_id]], uint iid [[instance_id]],
   o.line = s.line;
   o.lift = s.lift;
   o.pixel = pixel;
+  o.grain = frame.grain;
   return o;
 }
 
@@ -97,6 +99,12 @@ fragment float4 light_fragment(Out in [[stage_in]]) {
   } else {
     const float d = abs(length(in.local) - (in.extent.x - in.line * 0.5)) - in.line * 0.5;
     a = clamp(0.5 - d / in.pixel, 0.0, 1.0);
+  }
+  if (in.grain > 0.0) {
+    // (specks of two pixels that stay where they are: all the shapes at a place are lighter or darker together)
+    const float2 speck = floor(in.position.xy * 0.5);
+    const float n = fract(sin(dot(speck, float2(12.9898, 78.233))) * 43758.5453);
+    rgb = clamp(rgb * (1.0 + in.grain * (2.0 * n - 1.0)), 0.0, 1.0);
   }
   const float alpha = in.colour.a * a;
   return float4(rgb * alpha, alpha);

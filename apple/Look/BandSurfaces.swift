@@ -174,6 +174,9 @@ final class FieldSurface: LightSurface {
   private var finger: UITouch?
   private var on = 0.0
   private var time = 0.0
+  private var gone = 0.0
+  /// The knobs as they are drawn: on their way to where they are.
+  private var drawn: (x: Double, y: Double)?
   private var called = 60.0
   private var ear = 0.0
 
@@ -232,18 +235,25 @@ final class FieldSurface: LightSurface {
     called = min(60, called + dt)
     if on > 0.5, !still {
       time += dt
+      gone += dt * EffectScene.pace(kind, knobs.y)
       if loud > 0.02, loud > ear * 1.35 + 0.01, called > 0.55 { called = 0 }
     }
     ear = max(loud, ear * pow(0.93, dt * 60))
+    // (a knob that is somewhere else at once: the drawing gets there within a few frames, and nothing in it leaps)
+    let near = 1 - pow(0.72, dt * 60), from = drawn ?? knobs
+    var to = (x: from.x + (knobs.x - from.x) * near, y: from.y + (knobs.y - from.y) * near)
+    if still || kind < 0 || abs(knobs.x - to.x) + abs(knobs.y - to.y) < 0.002 { to = knobs }
+    drawn = to
     var s = FieldLight.Scene()
     s.width = Double(bounds.width)
     s.height = Double(bounds.height)
-    s.now = EffectScene.Now(kind: kind, x: knobs.x, y: knobs.y, z: third, on: on, time: time, called: still ? 60 : called, ink: ink)
+    s.now = EffectScene.Now(kind: kind, x: to.x, y: to.y, z: third, on: on, time: time, gone: gone, called: still ? 60 : called, ink: ink)
     s.before = before
     s.after = after
+    grain = kind == 13 ? 0.11 : 0
     list.box(x: 0, y: 0, width: s.width, height: s.height, corner: 0, Ink.board.mix(Ink.raised, 0.35 * on))
     FieldLight.draw(s, in: &list)
     // (one that is left on goes on living; one that is off stands still)
-    return on == target && (on == 0 || still)
+    return on == target && to == knobs && (on == 0 || still)
   }
 }

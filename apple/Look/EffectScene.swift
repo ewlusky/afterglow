@@ -10,7 +10,7 @@ import Foundation
 
 enum EffectScene {
   /// The most shapes a scene is made of.
-  static let room = 700
+  static let room = 1500
 
   struct Now {
     /// The effect's number in the engine (Effects), and its three knobs, 0 ... 1.
@@ -22,9 +22,22 @@ enum EffectScene {
     var on = 0.0
     /// Seconds that it has been on; it stands still while it is off.
     var time = 0.0
+    /// How far what has a speed of its own has come (`pace`, added up as the seconds went by), so that another speed goes on from
+    /// where it is and nothing jumps.
+    var gone = 0.0
     /// Seconds since something was last played into it (many: nothing was).
     var called = 60.0
     var ink = Ink.bone
+  }
+
+  /// How much further `gone` gets in a second with the second knob there: the filter's wobble, the wind, the record.
+  static func pace(_ kind: Int, _ y: Double) -> Double {
+    switch kind {
+    case 3: return 0.25 + 0.9 * y
+    case 11: return 0.035 + 0.13 * y
+    case 12: return 0.3 + 0.6 * y
+    default: return 0
+    }
   }
 
   /// Into a field of this size, `margin` away from its edges.
@@ -108,7 +121,7 @@ enum EffectScene {
   private static func fence(_ s: Now, _ p: inout Pen) {
     let n = 15, foot = 0.8, high = s.kind == 2 || (s.kind == 0 && s.x > 0.5)
     var cut = s.kind == 0 ? (high ? 2 * s.x - 1 : 2 * s.x) : s.x
-    if s.kind == 3 { cut = min(1, max(0, cut + 0.32 * s.z * sin(2 * Double.pi * (0.25 + 0.9 * s.y) * s.time))) }
+    if s.kind == 3 { cut = min(1, max(0, cut + 0.32 * s.z * sin(2 * Double.pi * s.gone))) }
     let peak = s.kind == 3 ? 0.35 : s.y, bite = s.kind == 3 ? 0 : s.z, w = p.hw * 2 / Double(n) * 0.32
     // (how far through a slat is: past the cut they sink into the ground)
     func stands(_ u: Double) -> Double { min(1, max(0, 1 - (high ? cut - u : u - cut) / 0.16)) }
@@ -120,9 +133,12 @@ enum EffectScene {
       let lean = bite * w * 1.1 * (i % 2 == 0 ? 1 : -1), tip = m.y - w * (0.9 + 1.4 * bite)
       p.path([(b.x - w, b.y), (m.x - w, m.y), (m.x + lean, tip), (m.x + w, m.y), (b.x + w, b.y)], c, alpha: 0.35 + 0.65 * k)
     }
-    // (the bird sits on the last slat that stands)
-    let held = min(n - 1, max(0, Int((high ? (cut * Double(n) + 0.5).rounded(.down) : (cut * Double(n) - 0.5).rounded(.down)))))
-    let sits = (Double(held) + 0.5) / Double(n), hop = mouth(s.called), at = p.at(2 * sits - 1, top(sits))
+    // (the bird sits on the last slat that stands, and goes to the next one in a small hop)
+    let held = min(Double(n - 1), max(0, cut * Double(n) + (high ? 0 : -1))), last = held.rounded(.down), hop = mouth(s.called)
+    let over = min(1, max(0, (held - last - 0.2) / 0.6)), e = over * over * (3 - 2 * over)
+    func perch(_ i: Double) -> Spot { let u = (min(Double(n - 1), i) + 0.5) / Double(n); return p.at(2 * u - 1, top(u)) }
+    let here = perch(last), next = perch(last + 1)
+    let at: Spot = (here.x + (next.x - here.x) * e, here.y + (next.y - here.y) * e - p.k * 0.05 * sin(Double.pi * e))
     bird((at.x, at.y - w * (0.9 + 1.4 * bite) - p.k * 0.05 * hop), p.k * 0.12, faces: high ? 1 : -1, open: hop, shut: blinks(s.time), &p)
   }
 
@@ -321,7 +337,7 @@ enum EffectScene {
         seed((h.x + (r + long * 0.1) * cos(a), h.y + (r + long * 0.1) * sin(a)), a, long * 0.75, c, 1, light * 0.5, &p)
       } else {
         // (it drifts off, slowly in and slowly out; more chaos, further apart)
-        let go = 0.035 + 0.13 * s.y, u = (own(i, 5) + go * s.time).truncatingRemainder(dividingBy: 1), off = own(i, 6) - 0.5
+        let u = (own(i, 5) + s.gone).truncatingRemainder(dividingBy: 1), off = own(i, 6) - 0.5
         let m = p.at(-0.3 + 1.2 * u, -0.12 + off * (0.5 + 0.95 * s.z) * pow(u, 0.7) - 0.1 * u + 0.04 * sin(2 * s.time * (0.4 + own(i, 7)) + Double(i)))
         seed(m, -0.35 + (0.6 + 1.6 * s.z) * off + 0.2 * sin(s.time * 0.9 + Double(i)), long * 0.62, c, min(1, 5 * u, 4 * (1 - u)), light, &p)
       }
@@ -344,13 +360,13 @@ enum EffectScene {
   // MARK: Strange Dream: a record that is the moon, asleep, and stops again and again
 
   /// How far it has turned: fast at first, then it runs down and stands, once a round.
-  static func dreamt(_ time: Double, speed y: Double) -> Double {
-    let u = time * (0.3 + 0.6 * y), n = u.rounded(.down), f = min(1, (u - n) / 0.8)
+  static func dreamt(_ u: Double) -> Double {
+    let n = u.rounded(.down), f = min(1, (u - n) / 0.8)
     return n + 1 - pow(1 - f, 2.2)
   }
 
   private static func moon(_ s: Now, _ p: inout Pen) {
-    let r = p.k * 0.66, m = p.at(-0.12, 0.12), a = 0.35 * sin(2 * Double.pi * dreamt(s.time, speed: s.y))
+    let r = p.k * 0.66, m = p.at(-0.12, 0.12), a = 0.35 * sin(2 * Double.pi * dreamt(s.gone))
     for i in 0..<10 {
       let q = p.at(1.9 * own(i, 11) - 0.95, 1.7 * own(i, 12) - 0.95)
       p.list.glow(q.x, q.y, p.k * 0.1, p.ink.high, alpha: 0.7 * s.x * (0.4 + 0.6 * s.on))
@@ -359,7 +375,7 @@ enum EffectScene {
     p.list.glow(m.x, m.y, r * 1.5, p.ink.main, alpha: 0.28 * s.x * (0.4 + 0.6 * s.on))
     p.list.dot(m.x, m.y, r, Ink.board.mix(p.ink.deep, 0.7))
     p.list.ring(m.x, m.y, r, line: p.thick, p.main)
-    let turn = dreamt(s.time, speed: s.y)
+    let turn = dreamt(s.gone)
     for (i, k) in [0.88, 0.77, 0.66].enumerated() {
       p.list.ring(m.x, m.y, r * k, line: p.thick * 0.6, p.quiet)
       // (a light on each groove shows that it turns)
@@ -398,45 +414,31 @@ enum EffectScene {
     for i in 0..<folds {
       let k = wall((Double(i) + 0.6) / Double(folds + 1)).0
       for d in [-1.0, 1.0] {
-        p.path((0...7).map { j in
-          let v = Double(j) / 7
+        p.path((0...14).map { j in
+          let v = Double(j) / 14
           return p.at(d * k * (0.985 - 0.03 * sin(2 * Double.pi * 1.5 * v + s.time * 0.8 + Double(i))), k * (-0.97 + long * v))
         }, p.ink.high.mix(p.quiet, 0.45), p.thick * (0.5 + 0.5 * k))
       }
     }
-    let r = p.k * 0.2, f = p.at(0, 0.62)
-    // (what comes back: a ring for each time it does)
+    let c = NeonCat.place(s.time, deep: deep, halfWidth: p.hw, halfHeight: p.hh), f = p.at(c.x, c.y)
+    // (what comes back: a ring for each time it does, as far as the room goes)
+    func within(_ m: Spot) -> Bool { abs(m.x - p.cx) <= p.hw && abs(m.y - p.cy) <= p.hh }
     let rings = 1 + Int((4 * s.z).rounded())
     for i in 0..<rings {
       let age = s.called - 0.16 * Double(i), u = age < 0 ? 0 : min(1, age / (0.7 + 1.6 * s.x)), quiet = age < 0 || u >= 1
-      let q = quiet ? 0.32 + 0.17 * Double(i) : 0.2 + 0.85 * u
-      p.arc((f.x, f.y - r * 0.2), p.hw * q, p.hh * q * 0.3, 0, 1, 40, p.cream, p.thick * 0.8, alpha: quiet ? 0.13 : 0.13 + 0.6 * (1 - u))
+      let q = quiet ? 0.32 + 0.17 * Double(i) : 0.2 + 0.85 * u, lit = 1 - u
+      let ring = (0...40).map { j -> Spot in
+        let a = 2 * Double.pi * Double(j) / 40
+        return (f.x + p.hw * q * cos(a), f.y - c.size * 0.2 + p.hh * q * 0.3 * sin(a))
+      }
+      for j in 1...40 where within(ring[j - 1]) && within(ring[j]) {
+        if quiet { p.line(ring[j - 1], ring[j], p.cream, p.thick * 0.8, alpha: 0.13) } else {
+          let g = NeonLine.colour(0.5 + (ring[j].x - f.x) / (2 * p.hw * q))
+          p.list.glow(ring[j].x, ring[j].y, 9, g, alpha: 0.22 * lit * s.on)
+          p.line(ring[j - 1], ring[j], p.tone(g), p.thick * (0.8 + 0.3 * lit), alpha: 0.13 + 0.87 * lit)
+        }
+      }
     }
-    kitty(f, r, open: mouth(s.called), wag: sin(s.time * 1.7), shut: blinks(s.time), &p)
-  }
-
-  /// It sits, and looks at whoever plays.
-  private static func kitty(_ f: Spot, _ r: Double, open: Double, wag: Double, shut: Bool, _ p: inout Pen) {
-    let c = p.cream, h: Spot = (f.x, f.y - r * 2.15)
-    p.path((0...10).map { i in
-      let u = Double(i) / 10
-      return (f.x + r * (0.75 + 1.05 * sin(u * 2.2)), f.y - r * (0.12 + 1.35 * u * u) + r * 0.25 * wag * u * u)
-    }, c, p.thick * 1.5)
-    // (it hides what is behind it)
-    p.list.box(x: f.x - r * 0.85, y: f.y - r * 1.75, width: r * 1.7, height: r * 1.75, corner: r * 0.7, Ink.board)
-    p.path([(f.x - r * 0.5, f.y - r * 1.5), (f.x - r * 0.88, f.y - r * 0.6), (f.x - r * 0.82, f.y), (f.x + r * 0.82, f.y), (f.x + r * 0.88, f.y - r * 0.6), (f.x + r * 0.5, f.y - r * 1.5)], c)
-    for d in [-0.24, 0.24] { p.line((f.x + d * r, f.y), (f.x + d * r, f.y - r * 0.6), c) }
-    p.list.dot(h.x, h.y, r * 0.86, Ink.board)
-    p.arc((h.x, h.y), r * 0.88, r * 0.76, -0.12, 0.62, 24, c)
-    p.path([(h.x - r * 0.64, h.y - r * 0.52), (h.x - r * 0.72, h.y - r * 1.25), (h.x - r * 0.22, h.y - r * 0.74), (h.x + r * 0.22, h.y - r * 0.74), (h.x + r * 0.72, h.y - r * 1.25), (h.x + r * 0.64, h.y - r * 0.52)], c)
-    for d in [-1.0, 1.0] {
-      p.eye((h.x + d * r * 0.34, h.y - r * 0.12), r * 0.1, shut: shut || open > 0.3, c)
-      for y in [0.12, 0.3] { p.line((h.x + d * r * 0.5, h.y + r * y), (h.x + d * r * 1.15, h.y + r * (y * 1.6 - 0.1)), c, p.thick * 0.6, alpha: 0.75) }
-    }
-    p.list.dot(h.x, h.y + r * 0.12, r * 0.07, p.main)
-    if open > 0.05 { p.arc((h.x, h.y + r * 0.36), r * 0.17, r * (0.05 + 0.2 * open), 0, 1, 9, p.main) } else {
-      p.arc((h.x - r * 0.11, h.y + r * 0.2), r * 0.11, r * 0.1, 0, 0.5, 3, c, p.thick * 0.8)
-      p.arc((h.x + r * 0.11, h.y + r * 0.2), r * 0.11, r * 0.1, 0, 0.5, 3, c, p.thick * 0.8)
-    }
+    NeonCat.draw(c, foot: NeonLine.Point(f.x, f.y), open: NeonCat.call(s.called), shut: blinks(s.time), wag: sin(s.time * 1.7), thick: p.thick, on: s.on, in: &p.list)
   }
 }
