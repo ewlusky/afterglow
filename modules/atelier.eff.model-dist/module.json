@@ -3,7 +3,7 @@
   "kind": "effect",
   "family": "dirt",
   "name": "Drive Lab",
-  "version": 3,
+  "version": 4,
   "about": "A stereo model distortion with 25 shaping models, low/high cut ladders and mix.",
   "tags": ["distortion", "model", "drive", "dirt", "saturation"],
   "caps": { "abi": 1, "loadQ8": 32, "loadFrom": "guess" },
@@ -42,46 +42,11 @@
     "lightpad": { "as": "field", "x": "drive", "y": "mix" }
   },
   "look": {
-    "colors": {"back": "#08090d", "panel": "#181b24", "ink": "#f4f4fa", "accent": "#3fe0ff", "glow": "#ff5a8c"},
-    "knob": "dot", "letters": "wide",
-    "face": {
-      "height": 640, "art": "art/front.jpg",
-      "items": [
-        {"as": "picture", "file": "art/spill-l.png", "x": 20.0, "y": 23.0, "w": 484.0, "h": 451.0, "move": "show", "to": 1, "blend": "add", "by": 64},
-        {"as": "picture", "file": "art/spill-r.png", "x": 494.0, "y": 18.0, "w": 496.0, "h": 459.0, "move": "show", "to": 1, "blend": "add", "by": 64},
-        {"as": "curve", "view": [65, 63], "x": 75, "y": 86, "w": 374, "h": 332, "draw": "line", "line": 16, "color": "#043c48", "glow": true, "blend": "add"},
-        {"as": "curve", "view": [65, 63], "x": 75, "y": 86, "w": 374, "h": 332, "draw": "line", "line": 9, "color": "#18c6e6", "glow": true, "blend": "add"},
-        {"as": "curve", "view": [65, 63], "x": 75, "y": 86, "w": 374, "h": 332, "draw": "line", "line": 3.42, "color": "#d8fbff", "glow": false, "blend": "add"},
-        {"as": "curve", "view": [0, 64], "x": 540, "y": 86, "w": 392, "h": 332, "draw": "line", "line": 15, "color": "#4a0a1e", "glow": true, "blend": "add"},
-        {"as": "curve", "view": [0, 64], "x": 540, "y": 86, "w": 392, "h": 332, "draw": "line", "line": 8, "color": "#ff2f6a", "glow": true, "blend": "add"},
-        {"as": "curve", "view": [0, 64], "x": 540, "y": 86, "w": 392, "h": 332, "draw": "line", "line": 3.04, "color": "#ffe0ea", "glow": false, "blend": "add"},
-        {"as": "picture", "file": "art/slot.png", "x": 21, "y": 66, "w": 14, "h": 372},
-        {"as": "picture", "file": "art/bead.png", "x": 4.5, "y": 410.5, "w": 47, "h": 47, "row": "drive", "move": "up", "to": 364},
-        {"as": "picture", "file": "art/ring-inputGain.png", "x": 350.0, "y": 502.0, "w": 108, "h": 108, "move": "show", "to": 1, "blend": "add", "row": "inputGain"},
-        {"as": "picture", "file": "art/hand.png", "x": 350.0, "y": 502.0, "w": 108, "h": 108, "row": "inputGain", "move": "turn", "to": 270},
-        {"as": "value", "row": "inputGain", "x": 374.0, "y": 543, "w": 60.0, "h": 26, "size": 16, "align": "center", "color": "#f4f4fa"},
-        {"as": "picture", "file": "art/ring-lowCut.png", "x": 456.0, "y": 502.0, "w": 108, "h": 108, "move": "show", "to": 1, "blend": "add", "row": "lowCut"},
-        {"as": "picture", "file": "art/hand.png", "x": 456.0, "y": 502.0, "w": 108, "h": 108, "row": "lowCut", "move": "turn", "to": 270},
-        {"as": "value", "row": "lowCut", "x": 480.0, "y": 543, "w": 60.0, "h": 26, "size": 16, "align": "center", "color": "#f4f4fa"},
-        {"as": "picture", "file": "art/ring-highCut.png", "x": 562.0, "y": 502.0, "w": 108, "h": 108, "move": "show", "to": 1, "blend": "add", "row": "highCut"},
-        {"as": "picture", "file": "art/hand.png", "x": 562.0, "y": 502.0, "w": 108, "h": 108, "row": "highCut", "move": "turn", "to": 270},
-        {"as": "value", "row": "highCut", "x": 586.0, "y": 543, "w": 60.0, "h": 26, "size": 16, "align": "center", "color": "#f4f4fa"},
-        {"as": "picture", "file": "art/ring-mix.png", "x": 668.0, "y": 502.0, "w": 108, "h": 108, "move": "show", "to": 1, "blend": "add", "row": "mix"},
-        {"as": "picture", "file": "art/hand.png", "x": 668.0, "y": 502.0, "w": 108, "h": 108, "row": "mix", "move": "turn", "to": 270},
-        {"as": "value", "row": "mix", "x": 692.0, "y": 543, "w": 60.0, "h": 26, "size": 16, "align": "center", "color": "#f4f4fa"},
-        {"as": "picture", "file": "art/ring-level.png", "x": 774.0, "y": 502.0, "w": 108, "h": 108, "move": "show", "to": 1, "blend": "add", "row": "level"},
-        {"as": "picture", "file": "art/hand.png", "x": 774.0, "y": 502.0, "w": 108, "h": 108, "row": "level", "move": "turn", "to": 270},
-        {"as": "value", "row": "level", "x": 798.0, "y": 543, "w": 60.0, "h": 26, "size": 16, "align": "center", "color": "#f4f4fa"},
-        {"as": "value", "row": "kind", "x": 60, "y": 534, "w": 264, "h": 40, "size": 22, "align": "center", "color": "#f4f4fa"},
-        {"as": "value", "row": "drive", "x": 312, "y": 456, "w": 84, "h": 28, "size": 19, "align": "right", "color": "#f4f4fa"},
-        {"as": "knob", "row": "inputGain", "x": 351.0, "y": 502.0, "w": 106, "h": 126.0, "style": "none"},
-        {"as": "knob", "row": "lowCut", "x": 457.0, "y": 502.0, "w": 106, "h": 126.0, "style": "none"},
-        {"as": "knob", "row": "highCut", "x": 563.0, "y": 502.0, "w": 106, "h": 126.0, "style": "none"},
-        {"as": "knob", "row": "mix", "x": 669.0, "y": 502.0, "w": 106, "h": 126.0, "style": "none"},
-        {"as": "knob", "row": "level", "x": 775.0, "y": 502.0, "w": 106, "h": 126.0, "style": "none"},
-        {"as": "knob", "row": "drive", "x": 54, "y": 66, "w": 418, "h": 430, "style": "none"},
-        {"as": "choice", "row": "kind", "x": 46, "y": 512, "w": 292, "h": 106, "style": "none"}
-      ]
-    }
+    "colors": {"back": "#160e2e", "panel": "#251a47", "ink": "#fff2e0", "accent": "#45e0ff", "glow": "#ff5fa8"},
+    "knob": "dot",
+    "letters": "wide",
+    "face": { "height": 640, "draw": {
+      "pictures": ["art/wall.jpg"],
+      "words": ["in", "out", "Drive", "What comes out", "quiet", "Kind", "Lows", "Highs", "50", "200", "1k", "5k", "20k", "Push", "Mix", "Level"] } }
   }
 }
