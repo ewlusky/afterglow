@@ -42,19 +42,21 @@ Sync, Mode and every knob can be turned while a note is held: no click over -45 
 
 ## Face
 
-A lens with rings of colour in it, as thin air between two glasses has. From the middle outwards the pitch goes from 0 to 2 kHz, and a ring is dark where
-the flanger lets nothing through: the rings crowd together as its delay grows and run outwards as it shrinks. A finger on it sets Position (across) and
-Depth (up). What `src/face.h` writes into `io->view`, after the wave (0 to 63) and the loudness (64):
+The cabin of a small spaceship, flat colour and one dark line. Through the porthole: rings for the tones from deep (the middle) to 2 kHz (the rim). A
+ring is dark where the flanger lets that tone through least, so they crowd together and run as it sweeps. The ship stands where the sweep starts
+(Position) and the bar under it reaches as far as it goes (Depth): one finger moves both. Round it: a radar that goes round once in every sweep
+(Rate), two magnets (Feedback), two satellites (Width), a tank (Mix), and on the desk a lever past a gate (Through zero), two moons (Phase), a
+metronome (Sync), a cat afloat (Invert), crystals (Dry below), a loudspeaker (Level). The module draws all of it itself (`src/drawn.h`, with the
+pencil in `src/ink.h`), and whatever a finger can drag carries a small amber bead.
+
+What `src/face.h` writes into `io->view` for it, after the wave (0 to 63) and the loudness (64):
 
 | view | what |
 |---|---|
 | 65 to 108 | 44 rings from the middle outwards: how much of a tone of that pitch comes out, both sides together. A third of it in silence, all of it while the sound is loud |
+| 109 | how loud it is that comes in, from -50 to -10 dB |
 
-Measured on the page with real tones through the effect: the picture follows what they get (correlation over 0.95 at three settings). Width's mixing of the
-two sides is left out of the picture.
-
-The pictures were made for this module (drawn by a program; dials and frames modelled and rendered in Blender). Nothing in `src/face.h` is read by the sound:
-the output of every sound is the same, sample for sample, as in version 2.
+Nothing of the face is read by the sound: `kit/same.py` says that it is the same as before, to the last bit.
 
 ## Changes
 
