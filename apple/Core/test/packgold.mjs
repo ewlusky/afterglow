@@ -747,6 +747,7 @@ if (real) {
   zips['Own Pack.zip'] = zipOf([own({ id: 'mine', name: 'My Own', kind: 'sounds', cover: 'cover.jpg', needs: ['shared'], sounds: [entry('Far', 'Far Away', 'Keys'), entry('Wave', 'Wave', 'Bass'), entry('Gone', 'Gone', 'Pads')] }),
     ['cover.jpg', 'a picture'], ['mine/mine.manifest', '<SoundPack name="mine">\n<Preset name="Wave" engine="Equator2" path="Presets/001.equatorpreset"/>\n<Preset name="Far" engine="Equator2" path="Presets/002.equatorpreset"/>\n</SoundPack>'],
     ['mine/Presets/001.equatorpreset', madeUp('wave/sine.equatorpreset')], ['mine/Presets/002.equatorpreset', madeUp('sampler/key 66.equatorpreset')], ['glowneeds.txt', `${far} shared\n`]]);
+  zips['Own Covers.zip'] = zipOf([own({ id: 'covers', name: 'Covers', kind: 'covers', version: 7, covers: { mine: 'mine.jpg', later: 'later.jpg' } }), ['mine.jpg', 'a newer picture']]);
   zips['Own Samples.zip'] = zipOf([own({ id: 'shared', name: 'Shared', kind: 'samples' }), ['glowsets.txt', `${far} Sounds/A/A.sfz\n`], ['Sounds/A/A.wav', wavOf(tone(44100, 1, 44100, 100, 0, 5), 'i16')],
     ['Sounds/A/A.sfz', '<region> sample=A.wav lokey=0 hikey=127 pitch_keycenter=69 loop_mode=loop_continuous loop_start=0 loop_end=44099\n']]);
   const whole = zips['Test Pack.zip'];

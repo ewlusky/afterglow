@@ -17,6 +17,9 @@ struct PackShelf: View {
           VStack(spacing: 3) {
             PackPicture(card: c, side: 92).opacity(c.state == .off ? 0.55 : 1)
             Text(c.name).font(.look(15)).foregroundColor(Ink.cream.color).lineLimit(2).multilineTextAlignment(.center).minimumScaleFactor(0.8)
+            if !c.line.isEmpty {
+              Text(c.line).font(.look(13.5, .medium)).foregroundColor(Ink.cream.color.opacity(0.8)).lineLimit(2).multilineTextAlignment(.center).minimumScaleFactor(0.85)
+            }
             Text(c.says).font(.look(13.5, .medium)).foregroundColor(Ink.quiet.color).lineLimit(1).minimumScaleFactor(0.8)
           }
           .padding(.vertical, 6)
@@ -61,9 +64,12 @@ struct PackPicture: View {
     }
     .frame(width: side, height: side)
     .clipShape(RoundedRectangle(cornerRadius: side * 0.14, style: .continuous))
-    .onAppear { app.cover(card.id, side: Int(side * scale)) { cover = $0 } }
+    .onAppear(perform: look)
+    .onChange(of: card.picture) { _, _ in look() }
     .accessibilityHidden(true)
   }
+
+  private func look() { app.cover(card.id, side: Int(side * scale)) { cover = $0 } }
 
   private var ring: some View {
     let n = min(max(card.sounds.count, 1), 24)

@@ -89,6 +89,16 @@ def library(t, root, out, run):
     ok(tabs.get(TABLES['Locked']) == 'The Library/Equator2/Wavetables/Two In One_2.flac' and md5 == hashlib.md5(wav(cycles(3), 44100)[44:]).digest(), 'and so is the wavetable, found through its one long list')
     ok([x.split('"')[0] for x in man.split(' name="')[2:]] == ['Glass', 'Only For Keys', 'Glass 2'], 'its presets: the 5D ones, and those for plain keys that have no 5D twin here or in a pack; no templates')
 
+def covers_late(t, run):
+    """pictures for packs that are on the phone already, in a zip of their own"""
+    d = os.path.join(t, 'pictures'); os.makedirs(d)
+    def draw(name, side): subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=teal:s=%dx%d' % (side, side), '-frames:v', '1', os.path.join(d, name)], check=True)
+    draw('low-end.jpg', 1024); draw('air.jpg', 512); tool = os.path.join(HERE, 'covers.py'); to = os.path.join(d, 'Covers.zip'); r = run(tool, d)
+    ok(r.returncode != 0 and 'air.jpg: 512 x 512' in r.stdout and not os.path.exists(to), 'covers: a picture of another size is said, and nothing is written')
+    draw('air.jpg', 1024); r = run(tool, d); z = zipfile.ZipFile(to); say = json.loads(z.read('glowpack.json'))
+    ok(r.returncode == 0 and z.namelist()[0] == 'glowpack.json' and (say['kind'], say['covers']) == ('covers', {'air': 'air.jpg', 'low-end': 'low-end.jpg'}), 'covers: what it is stands first, and which pack each is for')
+    ok(z.read('air.jpg') == open(os.path.join(d, 'air.jpg'), 'rb').read() and say['version'] > 0, 'covers: the pictures as they were, and a newer one later has a higher version')
+
 def own_library(t, run):
     """a library of one's own (library.py): three packs that share a sound, single recordings, wavetables, kits, modules"""
     lib, lists, out = (os.path.join(t, x) for x in ('library', 'lists', 'libzips')); src = os.path.join(t, 'originals'); T = {k: [] for k in ('set_ids', 'wavetable_ids', 'preset_map', 'sample_map')}
@@ -225,7 +235,7 @@ def main():
         r = run(os.path.join(HERE, 'openpacks.py'), root, out, '--loops', loops, '--only', 'Equator2 packs')
         with zipfile.ZipFile(os.path.join(out, zips[0])) as f: new = f.read('Alpha/Equator2/Wavetables/Loud Table.flac')
         ok(was == os.stat(tab).st_mtime_ns and new[26:42] == hashlib.md5(wav(cycles(4, .5), R)[44:]).digest(), 'made again: a wavetable that changed is made anew, the other not')
-        library(t, root, out, run); own_library(t, run)
+        library(t, root, out, run); own_library(t, run); covers_late(t, run)
         ok(r.returncode == 0 and before == {f: os.stat(os.path.join(out, '_work', ID['Hall'], f)).st_mtime_ns for f in before}, 'made again: a set that has not changed is not made twice')
 
 main()

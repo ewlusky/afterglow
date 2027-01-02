@@ -103,6 +103,14 @@ and another zip has, the id, a space, that zip's name without its ending. Equato
 zip has all they play. Whoever reads the zips has to look an id up in every zip that is open: the native apps do for the
 presets that TROPIC plays (`glow_tropic.h`), the pages do not.
 
+## Covers that come later
+
+`python3 tools/openpacks/covers.py <folder of pictures>` makes `Covers.zip`: one small zip with the covers of any number of packs of
+one's own, each picture called by its pack's id (`low-end.jpg`, 1024 x 1024, 400 KB at most). It is added in the app like a pack, so
+packs of hundreds of megabytes need not be copied again for their pictures. A cover in it goes before the pack's own, and of several
+such files the newest counts. Its `glowpack.json`: `{"glowpack": 1, "id": "covers", "kind": "covers", "version": n, "covers": {"<pack
+id>": "<file in the zip>"}}`. An app that does not know the kind takes it for a pack without sounds.
+
 ## Who reads it
 
 `ipad/core/packs.js` in the web apps and `apple/Core/glow_packs.c` in the native ones, the same to the last bit. An

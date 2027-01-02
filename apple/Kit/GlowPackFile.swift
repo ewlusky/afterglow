@@ -26,6 +26,10 @@ public struct GlowPackFile: Equatable {
   public let version: Int
   /// Only recordings that other packs play: it is not shown, and read with them.
   public let isSamples: Bool
+  /// Only pictures of other packs, which came later than they did: a small file of its own, so that no pack has to be copied again for
+  /// one. The id of each pack it has one for, and the picture's name in its zip. Empty in any other.
+  public let covers: [String: String]
+  public var isCovers: Bool { !covers.isEmpty }
   /// Two, 0xRRGGBB.
   public let colours: [UInt32]
   /// Its picture's name in the zip.
@@ -46,6 +50,7 @@ public struct GlowPackFile: Equatable {
     let id, name, line, kind, cover: String?
     let version: Int?
     let colours, needs: [String]?
+    let covers: [String: String]?
     let sounds: [Sound]?
   }
 
@@ -60,12 +65,14 @@ public struct GlowPackFile: Equatable {
     line = GlowPackFile.short(f.line, 90) ?? ""
     version = max(f.version ?? 1, 0)
     isSamples = f.kind == "samples"
+    covers = f.kind == "covers" ? (f.covers ?? [:]).filter { GlowPackFile.isId($0.key) && !$0.value.isEmpty } : [:]
+    guard f.kind != "covers" || !covers.isEmpty else { throw Wrong(text: "It is a file of covers with none in it. Make it again.") }
     let two = (f.colours ?? []).compactMap(GlowPackFile.colour)
     colours = two.count >= 2 ? Array(two.prefix(2)) : [two.first ?? 0xF2E8D5, two.first ?? 0x8A7F70]
     cover = f.cover.flatMap { $0.isEmpty ? nil : $0 }
     needs = (f.needs ?? []).filter { GlowPackFile.isId($0) && $0 != id }
     var seen = Set<String>()
-    sounds = isSamples ? [] : (f.sounds ?? []).compactMap { s -> Sound? in
+    sounds = isSamples || f.kind == "covers" ? [] : (f.sounds ?? []).compactMap { s -> Sound? in
       guard let i = s.id, i.hasPrefix(id + "/"), i.count > id.count + 1, seen.insert(i.lowercased()).inserted else { return nil }
       return Sound(id: i, name: GlowPackFile.short(s.name, 60) ?? String(i.dropFirst(id.count + 1)), category: s.category ?? "", engine: GlowPackFile.short(s.engine, 24) ?? "", tags: Array((s.tags ?? []).prefix(12)),
                    shape: GlowPackFile.shape(s.shape))

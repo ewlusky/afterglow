@@ -39,8 +39,19 @@ final class PackFileTests: XCTestCase {
     XCTAssertTrue(try file(#"{"glowpack": 1, "id": "s", "kind": "samples", "sounds": [{"id": "s/x"}]}"#).sounds.isEmpty, "recordings are nothing to choose from")
   }
 
+  /// Pictures that came after the packs did: a small file with only those.
+  func testAFileOfCovers() throws {
+    let c = try file(#"{"glowpack": 1, "id": "covers", "kind": "covers", "version": 4, "covers": {"low-end": "low-end.jpg", "../up": "x.jpg", "air": ""}, "sounds": [{"id": "covers/x"}]}"#)
+    XCTAssertTrue(c.isCovers)
+    XCTAssertEqual(c.covers, ["low-end": "low-end.jpg"], "only for what can be a pack, and a picture that has a name")
+    XCTAssertTrue(c.sounds.isEmpty)
+    XCTAssertFalse(c.isSamples)
+    let pack = try file(#"{"glowpack": 1, "id": "a", "covers": {"b": "b.jpg"}}"#)
+    XCTAssertFalse(pack.isCovers, "a pack has a picture of itself alone")
+  }
+
   func testWhatIsNone() {
-    for (json, said) in [("not json", "does not read"), (#"{"id": "a"}"#, "does not read"), (#"{"glowpack": 2, "id": "a"}"#, "newer version"), (#"{"glowpack": 1}"#, "no id"), (#"{"glowpack": 1, "id": "A b"}"#, "no id"), (#"{"glowpack": 1, "id": "../up"}"#, "no id")] {
+    for (json, said) in [("not json", "does not read"), (#"{"id": "a"}"#, "does not read"), (#"{"glowpack": 2, "id": "a"}"#, "newer version"), (#"{"glowpack": 1}"#, "no id"), (#"{"glowpack": 1, "id": "A b"}"#, "no id"), (#"{"glowpack": 1, "id": "../up"}"#, "no id"), (#"{"glowpack": 1, "id": "c", "kind": "covers"}"#, "none in it")] {
       XCTAssertThrowsError(try file(json), json) { XCTAssertTrue($0.localizedDescription.contains(said), "\(json): \($0.localizedDescription)") }
     }
   }

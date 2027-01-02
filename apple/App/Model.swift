@@ -150,6 +150,8 @@ final class Afterglow: ObservableObject {
   /// Which packs are on: the device keeps it, not a song.
   private static let onKey = "packs.on"
   private let covers = NSCache<NSString, UIImage>()
+  /// iOS's leave to go on adding for a moment when the app is left.
+  private var addingPass = UIBackgroundTaskIdentifier.invalid
   /// What is being brought back for the tracks: the newest asks for it all, if one did.
   private var bringing = (count: 0, all: false)
   private var taster: AVAudioPlayer?, tasting = 0
@@ -868,8 +870,8 @@ final class Afterglow: ObservableObject {
 
   /// A pack's picture, as many pixels wide as asked: made small off the main thread, and kept for the next time.
   func cover(_ id: String, side: Int, done: @escaping (UIImage?) -> Void) {
-    guard let card = cards.first(where: { $0.id == id }), card.hasCover else { return done(nil) }
-    let key = "\(id) \(card.version) \(card.bytes) \(side)" as NSString
+    guard let card = cards.first(where: { $0.id == id }), let picture = card.picture else { return done(nil) }
+    let key = "\(id) \(picture) \(side)" as NSString
     if let kept = covers.object(forKey: key) { return done(kept) }
     library.cover(id) { [weak self] data in
       DispatchQueue.global(qos: .userInitiated).async {
@@ -926,16 +928,27 @@ final class Afterglow: ObservableObject {
 
   /// Zips from the Files app's picker, or one opened with AFTERGLOW: copied into the folder and read.
   func add(_ urls: [URL]) {
-    guard !urls.isEmpty else { return }
+    guard !urls.isEmpty, !adding else { return }
     adding = true
-    libraryNote = urls.count == 1 ? "Adding \(urls[0].lastPathComponent)" : "Adding \(urls.count) zips"
-    library.add(urls) { [weak self] problems in
+    // (they may have to come down from a cloud first: the screen stays on, and who leaves the app for a moment does not stop it)
+    UIApplication.shared.isIdleTimerDisabled = true
+    addingPass = UIApplication.shared.beginBackgroundTask { [weak self] in self?.endAddingPass() }
+    library.add(urls, each: { [weak self] n, file in
+      self?.libraryNote = PackRack.says(adding: file, n, of: urls.count)
+    }) { [weak self] problems in
+      UIApplication.shared.isIdleTimerDisabled = false
       guard let self = self else { return }
+      self.endAddingPass()
       self.adding = false
       self.libraryNote = problems.joined(separator: "\n")
       self.keepWanted()
       self.readLibrary()
     }
+  }
+
+  private func endAddingPass() {
+    if addingPass != .invalid { UIApplication.shared.endBackgroundTask(addingPass) }
+    addingPass = .invalid
   }
 
   /// A zip leaves the folder, with every pack in it. A track that played one of its sounds goes back to its own.
@@ -958,7 +971,7 @@ final class Afterglow: ObservableObject {
 
   private func readLibrary() {
     // (first: who is told of new packs finds what goes with them)
-    rack.here = library.cards.map { PackRack.Here(pack: $0.pack, file: $0.file, bytes: $0.bytes, isOpen: $0.isOpen, why: $0.why) }
+    rack.here = library.cards.map { PackRack.Here(pack: $0.pack, file: $0.file, bytes: $0.bytes, isOpen: $0.isOpen, why: $0.why, picture: $0.picture) }
     rack.on = library.wanted ?? []
     let own = library.packs.filter { $0.id.hasPrefix(GlowPackFile.shelf) }
     rack.plain = Dictionary(grouping: library.packs.filter { !$0.id.hasPrefix(GlowPackFile.shelf) }) { $0.file }.sorted { $0.key < $1.key }.map { file, packs in
