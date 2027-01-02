@@ -52,7 +52,8 @@ On purpose not kept with a song: the "Smoother room" switch, which is a trial, a
 
 **How both apps draw** (`apple/Look`): `Shapes.swift` has the few shapes and `Light.metal` paints them; pads are `PadLight.swift`, the 14 effects'
 drawings `EffectScene.swift`, a sound's landscape `TerrainLight.swift`, chords made by hand `ChordHand.swift`. The owner chose these from mockups on
-26 December: depth or a little glow instead of flat shapes, a colour says what a part is, the effects between cute and weird. Ask before one is taken away.
+26 December: depth or a little glow instead of flat shapes, a colour says what a part is, the effects between cute and weird. One may be changed or taken
+away where that makes sense: the owner took the asking back on 2 January 2027, since git can restore it.
 
 **Nobody has listened yet** to the glide and to how built-in sounds answer to pressure: they were measured. Nor to the punch-ins inside
 Atelier, and no real Lightpad or Pencil has played them.
@@ -70,6 +71,9 @@ that shows little of what the hands do. What came of that day:
   (`desk.addingPack` in `StageFrame.swift`), and `desk.addPack()` is the one call for a settings button that is still to come.
 - Still open from that day: the Apple Pencil as the fourth player, the arp's order and octaves, a settings button at the upper right, icons in place of sentences,
   the loops, and what did not fit the screen.
+- Three rules the owner gave that day. Duet decides how Atelier looks, what it does and which features it has, and the code is written from that. Atelier is made
+  for an iPad on its side first: upright need only not break. What is in this repo may be changed or removed where that makes sense without asking, because git
+  restores it; what git cannot restore (a person's songs, packs and recordings) is still asked about first.
 
 ## The preset engines
 
@@ -216,8 +220,8 @@ the app to leave the screen.
   stand-in for the page before it can judge a whole frame. The draft's maker has written down what the camera changes and every number of the feel (issue 344, 2 January 2027). The
   rules, what a song keeps and the desk stay as they are.
 
-Still to do: a fiber that steers a knob cannot be made on the table (the cables on a module's back do that, and the table shows a song's). Ask the owner before the back of a
-module is taken away for it.
+Still to do: a fiber that steers a knob cannot be made on the table (the cables on a module's back do that, and the table shows a song's). The back of a
+module may be taken away for it without asking the owner (2 January 2027); whether it is, is Duet's to say.
 
 Two branches are not merged and have no pull request: `claude/modular-screens` (panels that can be arranged, and saved arrangements) and `claude/chords-by-hand` (kinds and inversions of chords, and a piano that
 names what you build). Both are behind `main`. Look at them before drawing Atelier's modules or chords again. The first one changes the same four pages as the punch-ins (`EffectsPage.swift`,
