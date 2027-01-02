@@ -150,10 +150,13 @@ final class Afterglow: ObservableObject {
   /// Which packs are on: the device keeps it, not a song.
   private static let onKey = "packs.on"
   private let covers = NSCache<NSString, UIImage>()
+  /// iOS's leave to go on adding for a moment when the app is left.
+  private var addingPass = UIBackgroundTaskIdentifier.invalid
   /// What is being brought back for the tracks: the newest asks for it all, if one did.
   private var bringing = (count: 0, all: false)
   private var taster: AVAudioPlayer?, tasting = 0
   private let store = SongStore()
+  private var places: GlowPlaces?
   private var slots: GlowSlots?
   private var midi: GlowMIDI?
   private(set) var engine: GlowEngine?
@@ -227,6 +230,11 @@ final class Afterglow: ObservableObject {
     slots.turned = { [weak self] in self?.song.turned[GlowPackSound.base(of: $0)] ?? [:] }
     slots.onChange = { [weak self] in self?.say("Memory was short: sounds no track plays were let go") }
     self.slots = slots
+    let places = GlowPlaces(engine: engine)
+    places.turned = { [weak self] in self?.song.turned[$0] ?? [:] }
+    places.onFailure = { [weak self] name, error in self?.say("\(name): \(error.localizedDescription)") }
+    self.places = places
+    wearStrips()
 
     let midi = GlowMIDI(engine: engine)
     midi?.tracks = Afterglow.tracks
@@ -316,6 +324,7 @@ final class Afterglow: ObservableObject {
     engine.set(GS_PAD_NOTES, 0, song.hide ? 1 : 0)
     engine.set(GS_CLICK, 0, Float(song.click))
     engine.set(GS_ROOM_DENSE, 0, smoothRoom ? 1 : 0)
+    wearStrips()
     shaped = Array(repeating: [], count: Afterglow.tracks)        // (all of them: it may be an engine that was told nothing)
     wearKnobs()
     engine.select(track: song.selected)
@@ -695,6 +704,7 @@ final class Afterglow: ObservableObject {
   /// A sound on a track, now that the engine has it.
   private func use(_ t: Int, number: Int, keepMacros: Bool) {
     guard let engine = engine else { return }
+    followSound(t)
     if t == song.selected { onRelease?() }
     if !keepMacros { change { $0.tracks[t].macros = [0.5, 0.5, 0.5] } }
     engine.set(GS_SOUND, t, Float(number))
@@ -723,12 +733,21 @@ final class Afterglow: ObservableObject {
     guard let engine = engine else { return 0 }
     return Int(engine.get(GS_SHAPE_HAS, Int(engine.get(GS_SOUND, t)) | (k << 8)))
   }
+  /// What the song gives a sound that nothing was turned on. With strips it has a room and an echo of its own, and sends nothing to
+  /// those that all four share, until somebody turns that up. A harder strike does more to the engine's own sounds and to a pack's
+  /// recordings; a synth, and a preset of one, has its own way with it.
+  private func made(_ t: Int) -> [String: Double] {
+    var all: [String: Double] = song.strips == nil ? [:] : ["shape.echo": -1, "shape.room": -1]
+    let id = song.tracks[t].mine
+    if song.strike != 0, id.map({ !GlowPackSound.isInstrument($0) && !(mine($0)?.isTropic ?? true) }) ?? true { all["shape.strike"] = song.strike }
+    return all
+  }
   /// What the engine was last told of them: only what is another is said again.
   private var shaped = [[Float]](repeating: [], count: Afterglow.tracks)
-  /// What is turned on a track's sound of the knobs that every sound has, in the engine's order.
+  /// The knobs that every sound has as they stand on a track's, in the engine's order: what was turned, else what the song gives it.
   func shape(_ t: Int) -> [Float] {
-    let turned = kept(t).flatMap { song.turned[$0] } ?? [:]
-    return (0..<ShapeKnobs.count).map { k in Float(ShapeKnobs.key(k).flatMap { turned[$0] } ?? 0) }
+    let turned = kept(t).flatMap { song.turned[$0] } ?? [:], made = self.made(t)
+    return (0..<ShapeKnobs.count).map { k in Float(ShapeKnobs.key(k).flatMap { turned[$0] ?? made[$0] } ?? 0) }
   }
   private func wearShape(_ t: Int) {
     guard let engine = engine else { return }
@@ -748,14 +767,14 @@ final class Afterglow: ObservableObject {
   func knobs(_ t: Int) -> [SoundKnobs.Page] {
     guard let sound = kept(t) else { return [] }
     let turned = song.turned[sound] ?? [:], own = synthSound(t)?.instrument
-    return (own.map { SoundKnobs.pages($0.of, sound: $0.sound, turned: turned) } ?? []) + ShapeKnobs.pages(turned: turned) { ways(t, $0) }
+    return (own.map { SoundKnobs.pages($0.of, sound: $0.sound, turned: turned) } ?? []) + ShapeKnobs.pages(turned: turned, made: made(t)) { ways(t, $0) }
   }
   /// One of them, now. (It is the sound's: two tracks that play one sound have it turned on both.)
   func turn(_ t: Int, _ key: String, to p: Double) {
     guard let sound = kept(t) else { return }
     var new = song.turned[sound] ?? [:]
     if let k = ShapeKnobs.number(key) {
-      new = ShapeKnobs.turn(key, to: p, ways: ways(t, k), turned: new)
+      new = ShapeKnobs.turn(key, to: p, ways: ways(t, k), turned: new, made: made(t))
     } else if let i = synthSound(t)?.instrument {
       new = SoundKnobs.turn(key, to: p, i.of, sound: i.sound, turned: new)
     }
@@ -771,6 +790,87 @@ final class Afterglow: ObservableObject {
   private func wearKnobs() {
     for t in 0..<Afterglow.tracks { wearShape(t) }
     for case let h? in slots?.held ?? [] { h.hand?.wear(song.turned[GlowPackSound.base(of: h.id)] ?? [:]) }
+  }
+
+  // MARK: what a player's sound goes through (Strip.swift)
+
+  /// The effects there are, for a strip: each with its sounds.
+  let effects = GlowLibrary.instruments.filter { $0.sounds.first?.isEffect ?? false }
+  private static let effectSounds = Dictionary(GlowLibrary.instruments.flatMap { $0.sounds }.filter { $0.isEffect }.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+
+  /// What kind of strip suits a player's sound.
+  private func kind(_ t: Int) -> PlayerStrip.Kind {
+    let track = song.tracks[t]
+    guard let id = (track.mine ?? track.missing).map({ GlowPackSound.base(of: $0) }) else {
+      guard builtIns.indices.contains(track.sound) else { return .middle }
+      return PlayerStrip.Kind(Shelf.own(builtIns[track.sound].name, category: builtIns[track.sound].category))
+    }
+    let s = mine(id)
+    if let i = s?.instrument { return PlayerStrip.Kind(Shelf.synth(i.of.id, category: s?.category ?? 0)) }
+    // (a sound whose pack is gone: nobody knows, and it stays as it is)
+    guard let shelf = rack.line(of: id)?.shelf ?? s.map({ Shelf(category: $0.category) }) else { return song.strips?[t].kind ?? .middle }
+    return PlayerStrip.Kind(shelf)
+  }
+  /// The strip that goes with the sound, where no hand changed it.
+  private func followSound(_ t: Int) {
+    guard let strip = song.strips?[t], !strip.own, strip.kind != kind(t) else { return }
+    let k = kind(t)
+    change { $0.setStrip(t, k) }
+    wearStrips()
+  }
+  private func wearStrips() {
+    guard let places = places else { return }
+    places.wear((0..<Afterglow.tracks).flatMap { t in
+      (0..<GlowPlaces.chain).map { n -> GlowPlaces.Want? in
+        guard let strip = song.strips?[t], strip.effects.indices.contains(n), let e = strip.effects[n], let s = Afterglow.effectSounds[e.sound] else { return nil }
+        return GlowPlaces.Want(key: PlayerStrip.key(t, n, e.sound), sound: s, on: !e.off)
+      }
+    })
+    places.wearKnobs()
+  }
+
+  /// Every player with a strip of its own, or all in the one room they shared before there were any.
+  func setStrips(_ on: Bool) {
+    guard on != (song.strips != nil) else { return }
+    let kinds = (0..<Afterglow.tracks).map { kind($0) }
+    change { $0.setStrips(on ? kinds : nil) }
+    wearStrips()
+    wearKnobs()
+  }
+  /// As it is made for the sound the player has.
+  func straightenStrip(_ t: Int) {
+    let k = kind(t)
+    change { $0.setStrip(t, k) }
+    wearStrips()
+  }
+  func pass(_ t: Int, effect n: Int, _ off: Bool) {
+    change { $0.strips?[t].pass(n, off) }
+    wearStrips()
+  }
+  /// Another effect in one place of a player's strip, as its maker set it; nil: none there.
+  func put(_ t: Int, effect n: Int, _ sound: String?) {
+    change {
+      if let was = $0.strips?[t].effects[n] { $0.turned[PlayerStrip.key(t, n, was.sound)] = nil }
+      $0.strips?[t].put(sound, at: n)
+    }
+    wearStrips()
+  }
+  /// The knobs of each effect in a player's strip, one page an effect; nil where there is none.
+  func stripKnobs(_ t: Int) -> [(name: String, on: Bool, knobs: [SoundKnob])?] {
+    guard let strip = song.strips?[t] else { return [] }
+    return strip.effects.enumerated().map { n, e -> (name: String, on: Bool, knobs: [SoundKnob])? in
+      guard let e = e, let s = Afterglow.effectSounds[e.sound], let i = s.instrument else { return nil }
+      return (i.of.name, !e.off, SoundKnobs.pages(i.of, sound: i.sound, turned: song.turned[PlayerStrip.key(t, n, e.sound)] ?? [:]).flatMap { $0.knobs })
+    }
+  }
+  func turn(_ t: Int, effect n: Int, _ key: String, to p: Double) {
+    guard let e = song.strips?[t].effects[n], let i = Afterglow.effectSounds[e.sound]?.instrument else { return }
+    let name = PlayerStrip.key(t, n, e.sound), new = SoundKnobs.turn(key, to: p, i.of, sound: i.sound, turned: song.turned[name] ?? [:])
+    change {
+      $0.turned[name] = new.isEmpty ? nil : new
+      $0.strips?[t].own = true
+    }
+    places?.wearKnobs()
   }
 
   /// Every sound of the library, by pack and name.
@@ -887,8 +987,8 @@ final class Afterglow: ObservableObject {
 
   /// A pack's picture, as many pixels wide as asked: made small off the main thread, and kept for the next time.
   func cover(_ id: String, side: Int, done: @escaping (UIImage?) -> Void) {
-    guard let card = cards.first(where: { $0.id == id }), card.hasCover else { return done(nil) }
-    let key = "\(id) \(card.version) \(card.bytes) \(side)" as NSString
+    guard let card = cards.first(where: { $0.id == id }), let picture = card.picture else { return done(nil) }
+    let key = "\(id) \(picture) \(side)" as NSString
     if let kept = covers.object(forKey: key) { return done(kept) }
     library.cover(id) { [weak self] data in
       DispatchQueue.global(qos: .userInitiated).async {
@@ -945,16 +1045,27 @@ final class Afterglow: ObservableObject {
 
   /// Zips from the Files app's picker, or one opened with AFTERGLOW: copied into the folder and read.
   func add(_ urls: [URL]) {
-    guard !urls.isEmpty else { return }
+    guard !urls.isEmpty, !adding else { return }
     adding = true
-    libraryNote = urls.count == 1 ? "Adding \(urls[0].lastPathComponent)" : "Adding \(urls.count) zips"
-    library.add(urls) { [weak self] problems in
+    // (they may have to come down from a cloud first: the screen stays on, and who leaves the app for a moment does not stop it)
+    UIApplication.shared.isIdleTimerDisabled = true
+    addingPass = UIApplication.shared.beginBackgroundTask { [weak self] in self?.endAddingPass() }
+    library.add(urls, each: { [weak self] n, file in
+      self?.libraryNote = PackRack.says(adding: file, n, of: urls.count)
+    }) { [weak self] problems in
+      UIApplication.shared.isIdleTimerDisabled = false
       guard let self = self else { return }
+      self.endAddingPass()
       self.adding = false
       self.libraryNote = problems.joined(separator: "\n")
       self.keepWanted()
       self.readLibrary()
     }
+  }
+
+  private func endAddingPass() {
+    if addingPass != .invalid { UIApplication.shared.endBackgroundTask(addingPass) }
+    addingPass = .invalid
   }
 
   /// A zip leaves the folder, with every pack in it. A track that played one of its sounds goes back to its own.
@@ -977,7 +1088,7 @@ final class Afterglow: ObservableObject {
 
   private func readLibrary() {
     // (first: who is told of new packs finds what goes with them)
-    rack.here = library.cards.map { PackRack.Here(pack: $0.pack, file: $0.file, bytes: $0.bytes, isOpen: $0.isOpen, why: $0.why) }
+    rack.here = library.cards.map { PackRack.Here(pack: $0.pack, file: $0.file, bytes: $0.bytes, isOpen: $0.isOpen, why: $0.why, picture: $0.picture, colours: $0.colours) }
     rack.on = library.wanted ?? []
     let own = library.packs.filter { $0.id.hasPrefix(GlowPackFile.shelf) }
     rack.plain = Dictionary(grouping: library.packs.filter { !$0.id.hasPrefix(GlowPackFile.shelf) }) { $0.file }.sorted { $0.key < $1.key }.map { file, packs in

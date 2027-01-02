@@ -96,7 +96,7 @@ TESTS="StageTests TouchTests KeepTests LettersTests HubTests HubDrumsTests HubCo
 # shellcheck disable=SC2086
 run kit none $TESTS
 # shellcheck disable=SC2086
-plain Afterglow $LOOK App/Guide.swift App/Parts.swift App/Snap.swift App/Beat.swift App/Extras.swift App/LoopLength.swift App/Lesson.swift App/AmountLight.swift App/Song.swift App/SoundKnobs.swift App/SoundIndex.swift App/Packs.swift App/SongBody.swift
+plain Afterglow $LOOK App/Guide.swift App/Parts.swift App/Snap.swift App/Beat.swift App/Extras.swift App/LoopLength.swift App/Lesson.swift App/AmountLight.swift App/Song.swift App/SoundKnobs.swift App/SoundIndex.swift App/Packs.swift App/Strip.swift App/SongBody.swift
 run look Afterglow LookTests
 # shellcheck disable=SC2086
 plain Atelier $LOOK Arrange/Arrangement.swift Arrange/Arranging.swift Atelier/StageGuide.swift Atelier/Dials.swift Atelier/Chains.swift Atelier/Cables.swift Atelier/Wiring.swift Atelier/WiringSong.swift Atelier/WiringMoves.swift Atelier/WiringPlan.swift Atelier/WiringShelf.swift Atelier/WiringList.swift Atelier/WiringLife.swift Atelier/BackPlan.swift Atelier/Layouts.swift Atelier/Bench.swift Atelier/Hub.swift Atelier/Rack.swift Atelier/SynthPages.swift Atelier/SongBody.swift

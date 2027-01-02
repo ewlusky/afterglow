@@ -79,7 +79,8 @@ struct PackCard: Identifiable, Equatable {
   let state: PackState
   /// Who of the four plays a sound of it now.
   let players: [Int]
-  let hasCover: Bool
+  /// Where its picture comes from (GlowLibrary.Card.picture); nil: it has none.
+  let picture: String?
   /// A zip without a pack file: always on.
   let plain: Bool
 }
@@ -87,7 +88,7 @@ struct PackCard: Identifiable, Equatable {
 /// The packs there are, put together from what the library found, what is turned on and what the song plays.
 struct PackRack {
   struct Here {
-    let pack: GlowPackFile, file: String, bytes: Int, isOpen: Bool, why: String?
+    let pack: GlowPackFile, file: String, bytes: Int, isOpen: Bool, why: String?, picture: String?, colours: [UInt32]
   }
   struct Plain {
     let file: String, bytes: Int, sounds: [PackLine]
@@ -104,16 +105,22 @@ struct PackRack {
     let own = here.filter { !$0.pack.isSamples }.map { h -> PackCard in
       let p = h.pack, who = players.indices.filter { players[$0].flatMap { GlowPackFile.pack(of: $0) } == p.id }
       let state: PackState = moving.contains(p.id) ? .loading : h.why.map { PackState.cannot($0) } ?? (on.contains(p.id) ? (h.isOpen ? .on : .loading) : who.isEmpty ? .off : .lent)
-      return PackCard(id: p.id, name: p.name, line: p.line, colours: p.colours, version: p.version, sounds: p.sounds.map(PackRack.line), file: h.file, bytes: h.bytes,
+      return PackCard(id: p.id, name: p.name, line: p.line, colours: h.colours, version: p.version, sounds: p.sounds.map(PackRack.line), file: h.file, bytes: h.bytes,
                       needs: p.needs.map { n in PackNeed(id: n, name: byId[n]?.pack.name ?? n, bytes: byId[n]?.bytes ?? 0, here: byId[n] != nil) },
-                      state: state, players: who, hasCover: p.cover != nil, plain: false)
+                      state: state, players: who, picture: h.picture, plain: false)
     }
     let zips = plain.map { z in
       PackCard(id: z.file, name: z.file.lowercased().hasSuffix(".zip") ? String(z.file.dropLast(4)) : z.file, line: "", colours: PackRack.grey, version: 1, sounds: z.sounds, file: z.file, bytes: z.bytes,
-               needs: [], state: .on, players: players.indices.filter { players[$0]?.hasPrefix(z.file + "/") ?? false }, hasCover: false, plain: true)
+               needs: [], state: .on, players: players.indices.filter { players[$0]?.hasPrefix(z.file + "/") ?? false }, picture: nil, plain: true)
     }
     return (own + zips).sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
   }
+  /// What is said while zips are being added: which, and the how manieth. (`before` are in already.)
+  static func says(adding file: String, _ before: Int, of all: Int) -> String {
+    let name = file.lowercased().hasSuffix(".zip") ? String(file.dropLast(4)) : file
+    return all < 2 ? "Adding \(name)" : "Adding \(before + 1) of \(all): \(name)"
+  }
+
   private static let grey: [UInt32] = [0xF2E8D5, 0x8A7F70]
 
   static func line(_ s: GlowPackFile.Sound) -> PackLine {

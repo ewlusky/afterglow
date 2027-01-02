@@ -17,6 +17,9 @@ struct PackShelf: View {
           VStack(spacing: 3) {
             PackPicture(card: c, side: 92).opacity(c.state == .off ? 0.55 : 1)
             Text(c.name).font(.look(15)).foregroundColor(Ink.cream.color).lineLimit(2).multilineTextAlignment(.center).minimumScaleFactor(0.8)
+            if !c.line.isEmpty {
+              Text(c.line).font(.look(13.5, .medium)).foregroundColor(Ink.cream.color.opacity(0.8)).lineLimit(2).multilineTextAlignment(.center).minimumScaleFactor(0.85)
+            }
             Text(c.says).font(.look(13.5, .medium)).foregroundColor(Ink.quiet.color).lineLimit(1).minimumScaleFactor(0.8)
           }
           .padding(.vertical, 6)
@@ -43,7 +46,7 @@ extension PackCard {
   }
 }
 
-/// A pack's own picture; without one a ring with a stroke for each of its sounds (of a large one, for some) in the pack's colours.
+/// A pack's own picture; without one a ring in the pack's colours, with a stroke for each of its sounds (12 at least, 24 at most).
 struct PackPicture: View {
   @EnvironmentObject private var app: Afterglow
   let card: PackCard
@@ -61,12 +64,15 @@ struct PackPicture: View {
     }
     .frame(width: side, height: side)
     .clipShape(RoundedRectangle(cornerRadius: side * 0.14, style: .continuous))
-    .onAppear { app.cover(card.id, side: Int(side * scale)) { cover = $0 } }
+    .onAppear(perform: look)
+    .onChange(of: card.picture) { _, _ in look() }
     .accessibilityHidden(true)
   }
 
+  private func look() { app.cover(card.id, side: Int(side * scale)) { cover = $0 } }
+
   private var ring: some View {
-    let n = min(max(card.sounds.count, 1), 24)
+    let n = min(max(card.sounds.count, 12), 24)
     return Canvas { g, size in
       let c = CGPoint(x: size.width / 2, y: size.height / 2), r = min(size.width, size.height) / 2
       for i in 0..<n {

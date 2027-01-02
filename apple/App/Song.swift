@@ -67,6 +67,14 @@ struct Song: Codable, Equatable {
   var tracks: [TrackSettings]
   /// What was turned on a sound, by the sound's name on the shelf or its id and the knob's own name (SoundKnobs, ShapeKnobs).
   var turned: [String: [String: Double]] = [:]
+  /// What each player's sound goes through (Strip.swift). Nil in a song from before there were strips: its players share the
+  /// engine's own room, as they did.
+  var strips: [PlayerStrip]? = [PlayerStrip.Kind.middle, .wide, .low, .drums].map { PlayerStrip($0) }
+  /// How much more a harder strike does to the engine's own sounds than they were made with, where nothing was turned on them
+  /// (ShapeKnobs). A song from before has none.
+  var strike = Song.newStrike
+  /// It takes them most of the way to what a strike does to the synths' sounds: 7 dB from a soft to a hard one without it, 12 with.
+  static let newStrike = 0.75
   /// 0: kept by a version whose instruments all started at one level.
   var mix = 1
 
@@ -76,6 +84,7 @@ struct Song: Codable, Equatable {
       t.level = Song.start[$0]
       return t
     }
+    for t in 0..<Song.tracks { strips?[t].kind.wear(t, &turned) }
   }
 
   init(from decoder: Decoder) throws {
@@ -91,7 +100,26 @@ struct Song: Codable, Equatable {
     tracks = try c.decodeIfPresent([TrackSettings].self, forKey: .tracks) ?? []
     turned = try c.decodeIfPresent([String: [String: Double]].self, forKey: .turned) ?? [:]
     mix = try c.decodeIfPresent(Int.self, forKey: .mix) ?? 0
+    strips = try c.decodeIfPresent([PlayerStrip].self, forKey: .strips)
+    strike = try c.decodeIfPresent(Double.self, forKey: .strike) ?? 0
   }
+
+  // MARK: the strips
+
+  /// Every player with one made for its sound; nil: none again, and the room they share.
+  mutating func setStrips(_ kinds: [PlayerStrip.Kind]?) {
+    for t in 0..<Song.tracks { clearStrip(t) }
+    strips = kinds.map { $0.prefix(Song.tracks).map { PlayerStrip($0) } }
+    for (t, k) in (kinds ?? []).prefix(Song.tracks).enumerated() { k.wear(t, &turned) }
+  }
+  /// A player's as it is made for a kind of sound.
+  mutating func setStrip(_ t: Int, _ kind: PlayerStrip.Kind) {
+    guard strips?.indices.contains(t) ?? false else { return }
+    clearStrip(t)
+    strips?[t] = PlayerStrip(kind)
+    kind.wear(t, &turned)
+  }
+  private mutating func clearStrip(_ t: Int) { for k in turned.keys where k.hasPrefix(PlayerStrip.root(t)) { turned[k] = nil } }
 
   mutating func tidy(sounds: Int, scales: Int, defaults: [Int]) {
     if selected < 0 || selected >= Song.tracks { selected = 0 }
@@ -102,6 +130,8 @@ struct Song: Codable, Equatable {
     if click < 0 || click > 3 { click = 0 }
     if !LoopLength.all.contains(length) { length = 0 }
     if tracks.count != Song.tracks { tracks = Song(defaults: defaults).tracks }
+    if let s = strips, s.count != Song.tracks { setStrips(nil) }
+    strike = min(1, max(-1, strike.isFinite ? strike : 0))
     for t in 0..<Song.tracks { tracks[t].tidy(sounds: sounds, fallback: t < defaults.count ? defaults[t] : 0) }
     // (no fader was ever moved, and the sounds are those it came with: it gets the better start)
     if mix < 1, tracks.allSatisfy({ $0.level == 0.8 && $0.mine == nil }), tracks.map({ $0.sound }) == Array(defaults.prefix(Song.tracks)) {

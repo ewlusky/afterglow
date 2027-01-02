@@ -325,6 +325,44 @@ final class LibraryTests: XCTestCase {
     wait(for: [added], timeout: 30)
     XCTAssertEqual(library.wanted, ["mine"])
     XCTAssertNotNil(library.packs.first { $0.name == "My Own" })
+
+    // a file of covers that comes later gives the pack another picture, and is no pack itself
+    let before = try XCTUnwrap(library.cards.first { $0.pack.id == "mine" }?.picture)
+    XCTAssertNil(library.cards.first { $0.pack.id == "shared" }?.picture)
+    let covered = expectation(description: "the covers are in"), newer = expectation(description: "the newer picture")
+    var steps: [String] = []
+    library.add(["Own Covers.zip", "Own Pack.zip"].map { from.appendingPathComponent($0) }, each: { n, file in steps.append("\(n) \(file)") }) { said in
+      XCTAssertEqual(said, [])
+      covered.fulfill()
+    }
+    wait(for: [covered], timeout: 30)
+    XCTAssertEqual(steps, ["0 Own Covers.zip", "1 Own Pack.zip"])
+    XCTAssertEqual(library.cards.map { $0.pack.id }, ["mine", "shared"])
+    XCTAssertEqual(library.wanted, ["mine"])
+    XCTAssertNotEqual(library.cards.first { $0.pack.id == "mine" }?.picture, before)
+    XCTAssertEqual(library.cards.first { $0.pack.id == "mine" }?.colours, [0x0A0B0C, 0xF0E0D0])
+    XCTAssertEqual(library.cards.first { $0.pack.id == "shared" }?.colours, [0x112233, 0xAABBCC])
+    library.cover("mine") { data in
+      XCTAssertEqual(data.map { String(decoding: $0, as: UTF8.self) }, "a newer picture")
+      newer.fulfill()
+    }
+    wait(for: [newer], timeout: 30)
+    // the same pack once more under another name: the one that is here stays, though the other's name comes first
+    let twin = library.folder.deletingLastPathComponent().appendingPathComponent(UUID().uuidString), again = expectation(description: "said")
+    try FileManager.default.createDirectory(at: twin, withIntermediateDirectories: true)
+    addTeardownBlock { try? FileManager.default.removeItem(at: twin) }
+    try FileManager.default.copyItem(at: from.appendingPathComponent("Own Pack.zip"), to: twin.appendingPathComponent("A Copy.zip"))
+    library.add([twin.appendingPathComponent("A Copy.zip")]) { said in
+      XCTAssertEqual(said.count, 1)
+      again.fulfill()
+    }
+    wait(for: [again], timeout: 30)
+    XCTAssertEqual(library.cards.first { $0.pack.id == "mine" }?.file, "Own Pack.zip")
+    XCTAssertTrue(library.unread.isEmpty, "the copy did not stay")
+    try library.remove(file: "Own Covers.zip")
+    library.reload()
+    XCTAssertEqual(library.cards.first { $0.pack.id == "mine" }?.picture, before, "without it the pack's own again")
+
     library.wanted = nil
     library.reload()
     XCTAssertEqual(library.cards.map { $0.isOpen }, [true, true], "an app that has no page for it reads every one")

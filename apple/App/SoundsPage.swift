@@ -43,6 +43,7 @@ struct SoundsPage: View {
         .onAppear {
           if before == nil { before = app.song.tracks[t] }
           #if DEBUG
+          if Shots.asked == "packs" { kind = .mine }
           if Shots.asked == "found" {
             search = "bass"
             DispatchQueue.main.asyncAfter(deadline: .now() + 1) { found.first?.choose() }
