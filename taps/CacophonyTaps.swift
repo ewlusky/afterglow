@@ -720,6 +720,11 @@ final class CacophonyTaps: Taps {
     try tap("First Light")
     try tap("Turn on")
     try see("Turn off", within: 20)
+    // (it lies at the end of the page, under the strip that plays the sound)
+    let size = app.frame.size
+    spot(CGPoint(x: size.width * 0.6, y: size.height * 0.62)).press(forDuration: 0.05, thenDragTo: spot(CGPoint(x: size.width * 0.6, y: size.height * 0.28)))
+    wait(1)
+    picture("pack-end")
     try tap("Remove First Light.zip")
     try see("Remove this pack?")
     try tap("Remove")
