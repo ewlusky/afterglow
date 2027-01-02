@@ -22,6 +22,7 @@ extern const agm_module agm_atelier_eff_punch;
 extern const agm_module agm_atelier_eff_room_reverb;
 extern const agm_module agm_atelier_eff_simple_delay;
 extern const agm_module agm_atelier_eff_simple_dist;
+extern const agm_face agm_face_atelier_eff_simple_dist;
 extern const agm_module agm_atelier_eff_utility_gain;
 extern const agm_module agm_atelier_syn_bellows;
 extern const agm_module agm_atelier_syn_chordglide;
@@ -88,7 +89,7 @@ static const agm_face *const FACES[] = {   /* the face each draws itself, in the
   0,
   0,
   0,
-  0,
+  &agm_face_atelier_eff_simple_dist,
   0,
   0,
   0,

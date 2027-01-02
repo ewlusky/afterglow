@@ -2,6 +2,9 @@
 
 ## 2 January 2027
 
+- **The effects get faces they draw themselves.** Simple Dist is the first: nine volcanoes that throw lava as high as it is loud in their
+  part of the sound, and a dragon for Drive and Tone. Its `src/ink.h` is a small pencil over `agm.h` (sheets that cost no entry, flat
+  pieces that leave no gap, runs of colours, a row's travel, the amber mark on what a finger can move). Every drawn effect has the same copy.
 - **`view` has 256 numbers** (`AGM_VIEW`; it had 128). A face that is drawn can show far more than a listed one could, and the first such
   faces needed the room. Nothing else changes: a module that writes 128 still works, and `picture` and `curve` may now name any of the 256.
 - **`kit/same.py` says whether a module still sounds the same to the last bit** after a change that should change nothing a player hears:
