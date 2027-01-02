@@ -290,7 +290,7 @@ struct SoundsPanel: View {
       if let p = one {
         PackInside(card: p, tile: { s in tile(s, ink) }, remove: { removing = p })
       } else {
-        PackShelf(cards: all) { pack = $0 }.padding(.horizontal, module ? 0 : 16)
+        PackShelf(cards: all, side: module ? 92 : 168) { pack = $0 }.padding(.horizontal, module ? 0 : 16)
         // (what the sounds ask of this iPad, for as long as that is being found out; a block that came too late is counted
         // from the app's start, so that a crack heard while playing can be looked up afterwards)
         TimelineView(.periodic(from: .now, by: 2)) { _ in

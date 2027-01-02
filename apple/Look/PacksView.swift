@@ -8,14 +8,16 @@ import GlowKit
 /// All of them, side by side.
 struct PackShelf: View {
   let cards: [PackCard]
+  /// How wide a cover is: they are what a pack is known by, so as large as the page has room for.
+  var side: CGFloat = 92
   let open: (String) -> Void
 
   var body: some View {
-    LazyVGrid(columns: [GridItem(.adaptive(minimum: 104, maximum: 150), spacing: 8, alignment: .top)], alignment: .leading, spacing: 4) {
+    LazyVGrid(columns: [GridItem(.adaptive(minimum: side + 12, maximum: max(150, side * 1.6)), spacing: 8, alignment: .top)], alignment: .leading, spacing: side > 100 ? 12 : 4) {
       ForEach(cards) { c in
         Button { open(c.id) } label: {
           VStack(spacing: 3) {
-            PackPicture(card: c, side: 92).opacity(c.state == .off ? 0.55 : 1)
+            PackPicture(card: c, side: side).opacity(c.state == .off ? 0.55 : 1)
             Text(c.name).font(.look(15)).foregroundColor(Ink.cream.color).lineLimit(2).multilineTextAlignment(.center).minimumScaleFactor(0.8)
             if !c.line.isEmpty {
               Text(c.line).font(.look(13.5, .medium)).foregroundColor(Ink.cream.color.opacity(0.8)).lineLimit(2).multilineTextAlignment(.center).minimumScaleFactor(0.85)
