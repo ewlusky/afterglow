@@ -153,6 +153,12 @@ public final class GlowHand {
       n = Int(AGM_VIEW)
     }
   }
+  /// The song as its last block heard it, while its face is watched: whether it runs, beats a minute, its place in beats.
+  public var song: GlowDrawnFace.Song {
+    var s = glow_song()
+    glow_agm_song(raw, &s)
+    return (s.playing != 0, Double(s.tempo), Double(s.beat))
+  }
   /// The cables that go into it, in place of those that did. (One that stays as it was is not touched.)
   public func wire(_ all: [GlowWire]) {
     for i in 0..<Int(GLOW_AGM_CABLES) {

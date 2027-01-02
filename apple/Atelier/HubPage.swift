@@ -304,6 +304,7 @@ private struct HubArt: View {
         let k = max(Double(geo.size.width) / 1000, Double(geo.size.height) / f.height), still = HubArt.still(i, f)
         ZStack(alignment: .topLeading) {
           SynthArt(module: i.id, file: art).frame(width: 1000 * k, height: f.height * k)
+          if f.draws != nil { DrawnStill(of: i).frame(width: 1000 * k, height: f.height * k) }
           ForEach(still.indices, id: \.self) { n in
             let p = still[n].item
             SynthArt(module: i.id, file: p.file).frame(width: p.w * k, height: p.h * k).offset(x: p.x * k, y: p.y * k).opacity(still[n].seen).blendMode(p.adds ? .plusLighter : .normal)
@@ -312,6 +313,13 @@ private struct HubArt: View {
         .compositingGroup()
         .frame(width: 1000 * k, height: f.height * k, alignment: .topLeading)
         .position(x: geo.size.width / 2, y: geo.size.height / 2)
+      }
+      .clipped()
+    } else if let i = of, let f = i.face, f.draws != nil {
+      // (a face its module draws, with no drawing under it: as it stands before anything sounds)
+      GeometryReader { geo in
+        let k = max(Double(geo.size.width) / 1000, Double(geo.size.height) / f.height)
+        DrawnStill(of: i).frame(width: 1000 * k, height: f.height * k).position(x: geo.size.width / 2, y: geo.size.height / 2)
       }
       .clipped()
     } else {

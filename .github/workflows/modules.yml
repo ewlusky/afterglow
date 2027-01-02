@@ -41,7 +41,12 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      # (a face that a module draws itself is built for the browser: that takes clang's linker for WebAssembly)
+      - name: The linker for the pages
+        run: test -x "$(clang --target=wasm32 -print-prog-name=wasm-ld)" || { sudo apt-get update -q && sudo apt-get install -y --no-install-recommends lld; }
       - name: Broken modules are refused
+        env:
+          AGM_NEED_PAGE: 1          # (the page of a drawn face is run too, and may not be skipped here)
         run: python3 modules/kit/test_kit.py
       - name: The faces can be drawn
         run: for m in modules/*/module.json; do python3 modules/kit/face.py "$(dirname "$m")" "$RUNNER_TEMP/face.html"; done

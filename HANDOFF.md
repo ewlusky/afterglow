@@ -158,6 +158,10 @@ In this order. A **PC** marks what waits for work that is on the owner's Windows
 8. **Large sampled sounds from the disk for the player's own engine** ([docs/cards/sample-streaming.md](docs/cards/sample-streaming.md)). TROPIC has it, for sets of 16 MB and more.
 9. **The two apps as plug-ins** ([docs/cards/ios-auv3.md](docs/cards/ios-auv3.md) says what is owed), and the rest of what a player would miss.
 
+**A module can draw its own face** ([modules/CONTRACT.md](modules/CONTRACT.md), "A face the module draws"; the app's side in [docs/bench.md](docs/bench.md)). The effects' new faces are to be made
+that way: the drawings and how they look are Duet's, the code that moves them is ours. The example (`atelier.eff.example`, in debug builds) is tested in the core, in the kit and in Swift;
+nobody has yet timed the screen that paints it on a real iPad, or tried its handles with a finger. Do that before many faces depend on it.
+
 Two branches are not merged and have no pull request: `claude/modular-screens` (panels that can be arranged, and saved arrangements) and `claude/chords-by-hand` (kinds and inversions of chords, and a piano that
 names what you build). Both are behind `main`. Look at them before drawing Atelier's modules or chords again. The first one changes the same four pages as the punch-ins (`EffectsPage.swift`,
 `SoundsPanel.swift`, `SoundPage.swift`, `StageDesk.swift`).

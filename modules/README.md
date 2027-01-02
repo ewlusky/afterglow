@@ -14,6 +14,7 @@ app does the rest: it plays the module from any device, saves it in songs, loops
 | [CONTRACT.md](CONTRACT.md) | every rule and every field. Read it before you write code |
 | [agm.h](agm.h) | the interface: the only header of ours that you include |
 | [atelier.syn.example](atelier.syn.example) | a small finished module that passes every check. Copy its shape |
+| [atelier.eff.example](atelier.eff.example) | a small effect that draws its own face: a tape, with nothing on it that is a knob. Read its `src/face.h` before you draw one |
 | [kit/new.py](kit/new.py) | makes your folder, ready to be changed |
 | [parts.h](kit/start/atelier.eff.start/src/parts.h) | small parts for an effect: knobs that walk, delay lines, switches that don't click, a mix, a picture. An effect's folder starts with a copy, which is yours; an instrument may copy it too |
 | [kit/check.py](kit/check.py) | tests a module the way we do, and writes its sounds as wav files |
@@ -62,6 +63,8 @@ SPEC.md what was never tried: we run the check and send you what it says.
    can't listen, look at the numbers: loudness, spectrum over time, and how both change with press and strike.
 6. **Draw it.** `python modules/kit/face.py modules/<id> face.html` makes a page to look at.
    Its first picture is live: knobs turn, choices change, and what follows the sound moves.
+   A face can be a drawing with things placed on it, or your own code can draw it sixty times a second (CONTRACT.md, "A face the module
+   draws"): take that for a face that bends, travels or is taken by the hand. The page then runs your module itself.
 7. **Send it** when the check says `OK`. See below.
 
 ## Things that go wrong the first time

@@ -1,5 +1,21 @@
 # Changes in the module kit
 
+## 1 January 2027
+
+- **A module can draw its own face.** With `look.face.draw` in module.json and a second name in the code (`AGM_FACE`), the module's own `draw` says
+  sixty times a second what is seen: pictures, shapes, lines, words, sheets that move, windows, and handles that a finger takes. For faces that
+  bend, travel and are taken by the hand, which a list of things could not say. CONTRACT.md, "A face the module draws", has the rules, `agm.h` the
+  list, and `atelier.eff.example` is a small finished one. No finished module changes: a face of listed things works as before.
+- `kit/face.py` shows such a face alive in the browser: the module runs there, the sound goes through unheard, and the handles can be dragged.
+- The check runs a drawn face with sound, with less motion asked for, with a finger on each handle, and with everything at random.
+- In such a face: ovals, rings and parts of them (`agm_oval`, `agm_arc`), a run of colour from the middle of an oval to its rim, many short
+  strokes as one line (`AGM_PAIRS`), a number of the face's own in any unit the app writes (`agm_number`), words set at a point, an edge round
+  letters (`AGM_EDGE`), and the song: whether it plays, its tempo and its place in beats. Up to 16,384 corners a frame and 256 KB kept.
+- A drawn face has to be whole in its first frame, before anything has been heard: the check fails one that shows nothing then, and the page
+  shows that frame with `?first`.
+- The kit's page wrote a value that lies halfway between two (4.25 ms to one place) as the larger one, the app as the even one. The page now
+  writes what the app writes, and one table of values is held against both.
+
 ## 31 December 2026, evening
 
 - A pad can steer: a finger on it moves the knobs a player picks, in place of playing notes. No module needs a change for it. CONTRACT.md, under

@@ -7,6 +7,7 @@ C, J, S = 'src/module.c', 'module.json', 'sounds.json'
 OUT = 'io->control[0] = m->loud;'
 EFF, END = 'atelier.eff.punch:src/module.c', '  show(p, io);\n}\n\nAGM_EXPORT'          # an effect is broken at the end of its render
 EACH = '  for (int k = 0; k < io->frames; k++) for (int s = 0; s < 2; s++) io->out[s][k] '
+DJ, DC, DF = 'atelier.eff.example:module.json', 'atelier.eff.example:src/module.c', 'atelier.eff.example:src/face.h'     # a module that draws its own face
 BAD = [  # file, old, new, what the check must say
     (J, '"name": "Loudness"', '"name": "Loudness: how loud"', 'name has 1 to 16'),
     (C, OUT, OUT + ' io->out[0][3] = 0.0f / (io->frames - io->frames);', 'broken number'),
@@ -54,9 +55,26 @@ BAD = [  # file, old, new, what the check must say
     (EFF, END, EACH + '*= p->row[R_GRIT] < 0.5f ? 1.0f : 0.4f;\n' + END, 'may crackle'),
     (EFF, END, EACH + '+= p->row[R_GRIT] > 0.99f ? 0.02f * (k & 1) : 0.0f;\n' + END, 'after the sound stopped it still sounds'),
     (EFF, END, EACH + '*= p->row[R_STAY] < 0.5f ? 1.0f : 0.4f;\n' + END, 'switching these while it sounds clicks: stay'),
+    # a face the module draws itself (agm.h): the example echo
+    (DJ, '"draw": {', '"items": [], "draw": {', 'not both'),
+    (DJ, '"pictures": ["art/reel.svg"]', '"pictures": ["art/none.svg"]', 'no picture'),
+    (DJ, '"draw": { "pictures": ["art/reel.svg"], "words": ["Time", "Again", "Tone", "Mix", "Tape"] }', '"items": [ { "as": "knob", "row": "time", "x": 60, "y": 60, "w": 150, "h": 150 } ]', 'needs look.face.draw'),
+    (DC, 'AGM_FACE(atelier_eff_example) = { sizeof(agm_face), sizeof(Seen), draw };', 'const void *unused_face(void) { return (const void *)draw; }', 'visible outside'),
+    (DC, 'AGM_FACE(atelier_eff_example) = { sizeof(agm_face), sizeof(Seen), draw };', 'static const void *const unused_face = (const void *)draw;', 'does not export agm_face_atelier_eff_example'),
+    (DF, 'agm_picture(to, P_REEL,', 'agm_picture(to, 3,', 'a picture that look.face.draw.pictures does not have'),
+    (DF, '  fc_box(to, X0, TY', '  for (int i = 0; i < 3000; i++) fc_box(to, X0, TY', 'more than fits'),
+    (DF, 'if (!now->calm) { s->turn = fmodf(s->turn + (tape ? 120 : 0) * now->step, 360);', '{ s->turn = fmodf(s->turn + 120 * now->step, 360);', 'still moves while nothing is heard'),
+    (DF, 'agm_set(to, K_MIX, mix = fc_in(f->was[0] + (f->x - f->x0) / 300, 0, 1));', 'mix = fc_in(f->was[0] + (f->x - f->x0) / 300, 0, 1);', 'turns nothing when a finger drags it'),
+    (DF, 'agm_words(to, W_TAPE, X0 + 104, 50, 100, 22, 18, C_INK, 0);', 'agm_words(to, W_TAPE, X0 + 104, 50, 100, 22, 9, C_INK, 0);', 'letters of size 9'),
+    (DF, 'Seen *s = keep;', 'Seen *s = keep; ((char *)keep)[sizeof(Seen) + 40] = 1;', 'writes past the end of the list, or of what it keeps'),
+    (DF, 'fc_box(to, X1 + 12,', 'fc_box(to, X1 + 12 + 0 / (s->in - s->in),', 'a number that is no number'),
+    (DF, 'agm_set(to, K_TIME, time =', 'if (now->time > 0.5f) agm_set(to, K_AGAIN, 0.5f); agm_set(to, K_TIME, time =', 'AGM_SET for a row of which no finger holds a handle'),
+    (DF, 'Seen *s = keep; const float *view = now->view; const agm_finger *f;', 'Seen *s = keep; const float *view = now->view; const agm_finger *f; if (!(now->time > 0)) return;', 'shows nothing in its first frame'),
+    (DF, 'AGM_AS_DB, X1 + 20,', 'AGM_AS_GAIN + 1, X1 + 20,', 'a number in a unit the app does not know'),
+    (DF, 'agm_handle(to, H_TONE, X0, 352, 300, 70, K_TONE, -1);', 'if (now->time > 0) agm_handle(to, H_TONE, X0, 352, 300, 70, K_TONE, -1);', 'of its face is not there in the first frame'),
 ]
 
-WARNS = ('not when it is turned later', 'cents sharp', 'press changes nothing', 'dB louder than a soft one', 'may not draw', 'it leans to one side on a plain sine', 'louder than it goes on', 'may crackle', 'after the sound stopped it still sounds', 'switching these while it sounds clicks: stay')   # these pass, with a warning
+WARNS = ('turns nothing when a finger drags it', 'of its face is not there in the first frame', 'not when it is turned later', 'cents sharp', 'press changes nothing', 'dB louder than a soft one', 'may not draw', 'it leans to one side on a plain sine', 'louder than it goes on', 'may crackle', 'after the sound stopped it still sounds', 'switching these while it sounds clicks: stay')   # these pass, with a warning
 
 
 def one(case):
@@ -69,6 +87,31 @@ def one(case):
         r = subprocess.run([sys.executable, os.path.join(HERE, 'check.py'), d] + sys.argv[1:], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding='utf-8', errors='replace')
     if r.returncode == 0 and want not in WARNS: return f'NOT CAUGHT: {new[:70]}'
     return None if want in r.stdout else f'caught for another reason ({want!r} not said): {new[:60]}\n{r.stdout[-900:]}'
+
+
+def lists():
+    """list.h, which the app, the page and the check all use for a face that a module draws: its own test."""
+    cc = (os.environ.get('CC') or next((c for c in ('clang', 'gcc', 'cc') if shutil.which(c)), '')).split()
+    if not cc: return None                       # (check.py has said so already)
+    with tempfile.TemporaryDirectory() as t:
+        exe = os.path.join(t, 'lists.exe')
+        for cmd in (cc + (['-target', 'x86_64-linux-musl'] if 'zig' in ' '.join(cc) else []) + ['-std=c11', '-O1', '-Wall', '-Wextra', '-Werror', '-I', os.path.dirname(HERE), '-I', HERE, os.path.join(HERE, 'test_list.c'), '-o', exe] + ([] if os.name == 'nt' else ['-lm']), [exe]):
+            r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding='utf-8', errors='replace')
+            if r.returncode: return f'list.h: {r.stdout[-900:]}'
+    return None
+
+
+def pages():
+    """The page of a face that a module draws itself: face.py builds the example for the browser, and test_page.mjs runs that without
+    one: the module plays, its face is drawn, a made-up finger takes each handle, and the painter paints every entry once."""
+    need, node = os.environ.get('AGM_NEED_PAGE') == '1', shutil.which('node')
+    with tempfile.TemporaryDirectory() as t:
+        page = os.path.join(t, 'face.html'); r = kit('face.py', os.path.join(HERE, '..', 'atelier.eff.example'), page)
+        if r.returncode:                         # (where nothing here makes WebAssembly, face.py has said what it needs; CI has to have it)
+            return f'the page of a drawn face: {r.stdout[-900:]}' if need or not any(w in r.stdout for w in ('wasm-ld', 'ziglang')) else None
+        if not node: return 'the page of a drawn face: no node here to run it' if need else None
+        r = subprocess.run([node, os.path.join(HERE, 'test_page.mjs'), page], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding='utf-8', errors='replace')
+        return f'the page of a drawn face: {r.stdout[-900:]}' if r.returncode else None
 
 
 def kit(*a): return subprocess.run([sys.executable, os.path.join(HERE, a[0])] + list(a[1:]), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding='utf-8', errors='replace')
@@ -115,7 +158,7 @@ def fresh(i):
 
 
 MORE = [lambda i=i: fresh(i) for i in ('atelier.syn.try-one', 'atelier.drum.try', 'atelier.eff.try')] + [
-    parts, lambda: numbers('atelier.syn.example', ('| bright | 6 |', '| slide 1 |', '| Rubber Bass |')),
+    parts, lists, pages, lambda: numbers('atelier.syn.example', ('| bright | 6 |', '| slide 1 |', '| Rubber Bass |')),
     lambda: numbers('kit/start/atelier.eff.start', ('| tone | 16000 |', '| Old Tape |', '| mix | 0 | -13.9 | 1267 | 0.0 | 0.0 | -0.0 |')),
     lambda: None if kit('new.py', 'atelier.syn.Try', 'x').returncode else 'new.py took an id with a capital',
     lambda: None if kit('new.py', 'atelier.eff.punch', 'x').returncode else 'new.py took the id of a module that is there',
