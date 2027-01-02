@@ -16,6 +16,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CORE = 'apple/Core'
 NATIVE = ['-std=c11', '-I', CORE, '-I', CORE + '/include', '-I', 'app', '-I', 'ipad/core']
 FM1 = ['-std=c99', '-I', 'app']
+HEADERS = ['modules/agm.h', 'modules/kit/list.h']
 FOLDERS = [(CORE, 'glow', NATIVE), (CORE + '/copies', 'glow0', NATIVE), ('app', 'ag_', FM1)] + [
     (f'{CORE}/{d}', '', NATIVE) for d in ('touch', 'solo', 'trio', 'rack', 'band')]
 
@@ -50,9 +51,15 @@ commit = sys.argv[1] if len(sys.argv) > 1 else git('merge-base', 'origin/main', 
 with tempfile.TemporaryDirectory() as tmp, ThreadPoolExecutor(os.cpu_count()) as pool:
     old, new = tmp + '/old', tmp + '/new'
     os.mkdir(old)
-    subprocess.run(['tar', '-x', '-C', old], input=git('archive', commit, 'app', CORE, 'ipad'), check=True)
+    # (the modules' host in the core reads two headers of modules/: those of each tree that it has)
+    had = git('ls-tree', '-r', '--name-only', commit, *HEADERS).decode().split()
+    subprocess.run(['tar', '-x', '-C', old], input=git('archive', commit, 'app', CORE, 'ipad', *had), check=True)
     for d in ('app', CORE, 'ipad'):
         shutil.copytree(f'{ROOT}/{d}', f'{new}/{d}', ignore=shutil.ignore_patterns('dist', 'build', 'node_modules'))
+    for h in HEADERS:
+        if os.path.isfile(f'{ROOT}/{h}'):
+            os.makedirs(os.path.dirname(f'{new}/{h}'), exist_ok=True)
+            shutil.copy(f'{ROOT}/{h}', f'{new}/{h}')
     was, now = c_files(old), c_files(new)
     before = dict(zip(was, pool.map(lambda f: pieces(old, f, was[f]), was)))
     after = dict(zip(now, pool.map(lambda f: pieces(new, f, now[f]), now)))

@@ -11,9 +11,9 @@ enum Shots {
 
   /// `song` and `touch` open those pages. `band` lays three loops and plays over them; `loops` shows them on their
   /// page, `rows` with more of them under those, one always on its way; `chords`, `inkey`, `arp` and `effects` are those pages over
-  /// the same three loops, with a finger down; `take` is in the middle of laying the third. `synths` is their list of sounds,
-  /// `knobs` all the knobs of one. `packs` are two small packs of one's own, made here and added as one adds them, with a file of
-  /// covers that has a picture for one of them.
+  /// the same three loops, with a finger down; `wobble`, `delay` and `room` show that effect, left on; `take` is in the middle of laying the third.
+  /// `synths` is their list of sounds, `knobs` all the knobs of one. `packs` are two small packs of one's own, made here and
+  /// added as one adds them, with a file of covers that has a picture for one of them.
   static func pose(_ app: Afterglow, _ desk: Desk, song: @escaping () -> Void, touch: @escaping () -> Void) {
     guard let what = asked else { return }
     switch what {
@@ -30,7 +30,7 @@ enum Shots {
     case "packs":
       app.add(packs())
       once({ !app.adding && !app.cards.isEmpty }) { app.sheet = .sounds }
-    case "band", "loops", "rows", "take", "chords", "inkey", "piano", "arp", "effects":
+    case "band", "loops", "rows", "take", "chords", "inkey", "piano", "arp", "effects", "wobble", "delay", "room":
       band(app, desk, what)
     default: break
     }
@@ -215,6 +215,11 @@ enum Shots {
         desk.page = .effects
         desk.leave(card: 3, on: true)
         after(0.8) { desk.touch(card: desk.card, (x: 0.22, y: 0.74)) }
+      case "wobble", "delay", "room":
+        app.select(1)
+        desk.page = .effects
+        desk.card = ["wobble": 1, "delay": 2][what] ?? 3
+        desk.leave(card: desk.card, on: true)
       default:
         app.select(1)
         desk.show()

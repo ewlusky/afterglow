@@ -49,3 +49,15 @@ Echo 500, Short Slap, Stereo Spread, Dub Echo, Long Sync Tail, Ping-Pong Eighths
 `python modules/kit/check.py modules/atelier.eff.simple-delay` passes without a problem at 44.1, 48 and 96 kHz. On the bench each sound is within
 about 1 dB of the loudness that goes in (on a mix), sounds differ from one another, every switch was turned under a held tone,
 and every quarter of every main knob is heard. `loadQ8` is still a guess until it is measured on the iPad; nobody has listened yet.
+
+## What it tells its face (2 January 2027)
+
+For a face that is drawn (CONTRACT.md, "A face the module draws"), `render` writes true numbers to `view` from 128 on while somebody looks;
+`src/seen.h` lists every place and its scale. How late an echo really comes on each side (with Sync and Link as they stand), how much of it
+comes round again, how loud the first echo is beside what was played, the level going in, and the line itself: 48 pieces of a twentieth of
+a second on each side, from what was just played to 2.4 seconds ago. A face that draws the pieces where they are shows every echo that is
+still on its way, ping-pong included, at its true loudness. The face the module has today uses none of them.
+
+The sound did not change: `python modules/kit/same.py modules/atelier.eff.simple-delay --from 899c810` says it is the same to the last bit
+in all nine ways of playing it. The numbers are held against a sound whose answer is known by `modules/kit/test_seen.py`: a short tone lies in the line
+where its age puts it, its echo goes in 300 ms after it at the Feedback's strength, and with Ping-pong on the other side.

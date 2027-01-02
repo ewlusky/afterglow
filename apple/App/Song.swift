@@ -60,6 +60,8 @@ struct Song: Codable, Equatable {
   var tempo = 100
   var volume: Double = 0.8
   var click = 0
+  /// The bars a new loop gets (LoopLength; 0: as many as it is played).
+  var length = 0
   /// Only the scale's notes on the grid (NOISE's Hide Notes).
   var hide = false
   var tracks: [TrackSettings]
@@ -93,6 +95,7 @@ struct Song: Codable, Equatable {
     tempo = try c.decodeIfPresent(Int.self, forKey: .tempo) ?? 100
     volume = try c.decodeIfPresent(Double.self, forKey: .volume) ?? 0.8
     click = try c.decodeIfPresent(Int.self, forKey: .click) ?? 0
+    length = try c.decodeIfPresent(Int.self, forKey: .length) ?? 0
     hide = try c.decodeIfPresent(Bool.self, forKey: .hide) ?? false
     tracks = try c.decodeIfPresent([TrackSettings].self, forKey: .tracks) ?? []
     turned = try c.decodeIfPresent([String: [String: Double]].self, forKey: .turned) ?? [:]
@@ -125,6 +128,7 @@ struct Song: Codable, Equatable {
     tempo = min(240, max(40, tempo))
     volume = min(1, max(0, volume.isFinite ? volume : 0.8))
     if click < 0 || click > 3 { click = 0 }
+    if !LoopLength.all.contains(length) { length = 0 }
     if tracks.count != Song.tracks { tracks = Song(defaults: defaults).tracks }
     if let s = strips, s.count != Song.tracks { setStrips(nil) }
     strike = min(1, max(-1, strike.isFinite ? strike : 0))

@@ -21,7 +21,8 @@ which page to read before which work), `parked/` the pieces that wait for a test
   `apple/Core/synth/test/run.sh` also take `asan`, `tsan` and `arm64`; CI runs those (the first one's `plain` on an arm64 machine
   instead), and what only a Mac can.
 - **A change that should change nothing a player hears:** `python3 tools/same_code.py` says whether the code is still the same. For the pad's program
-  it is `python3 pad/same.py OLD.bin NEW.bin`; a Lightpad has 7,200 bytes for program and heap.
+  it is `python3 pad/same.py OLD.bin NEW.bin`; a Lightpad has 7,200 bytes for program and heap. For a module whose code did change (a number for
+  its face, say), `python3 modules/kit/same.py modules/<id> --from main` plays the old and the new and holds the sound bit for bit.
 - **A change to the engine** leaves `engine.wasm` and the FM-1 package as they were unless it means to alter them; say so in the pull request when
   they move. Native builds need `-ffp-contract=off`: fused multiply-adds change the sound.
 - **Swift** is built and tested by CI (`apple.yml`, on a Mac). What imports nothing of Apple's is tested on Linux as well (`apple/KitTests/linux.sh`), so

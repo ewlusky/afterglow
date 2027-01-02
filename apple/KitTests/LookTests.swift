@@ -26,6 +26,38 @@ final class LookTests: XCTestCase {
     }
   }
 
+  // MARK: how long a loop gets
+
+  /// The lengths that go round together with the loops there are (app/ag_loops.h lp_fits has the same rule).
+  func testALoopsLength() throws {
+    for n in LoopLength.all { XCTAssertTrue(LoopLength.fits(n, first: 0), "\(n) bars for the first one") }
+    for m in 1...8 { for n in LoopLength.all { XCTAssertTrue(LoopLength.fits(n, first: m), "\(n) bars beside \(m)") } }
+    XCTAssertFalse(LoopLength.fits(3, first: 4), "3 bars never come round with 4")
+    XCTAssertTrue(LoopLength.open(0, first: 5, laid: 7))
+    XCTAssertFalse(LoopLength.open(2, first: 0, laid: 3), "its second bar has gone by")
+    XCTAssertTrue(LoopLength.open(4, first: 0, laid: 4))
+
+    var s = Snap()
+    XCTAssertEqual(LoopLength.meter(s.loops[0], s, lays: false, asked: 4), LoopLength.Meter(bars: 4))
+    s.running = true
+    s.beat = 3
+    s.bar = 2
+    s.target = 4
+    s.loops[0].state = .rec
+    XCTAssertEqual(LoopLength.meter(s.loops[0], s, lays: true, asked: 4), LoopLength.Meter(bars: 4, at: 1, part: 0.75, records: true))
+    s.target = 0
+    XCTAssertEqual(LoopLength.meter(s.loops[0], s, lays: true, asked: 0).bars, 2, "as many as were played so far")
+    s.loops[0] = Snap.Loop(state: .play, bars: 8, layers: 1, pos: 0.5)
+    XCTAssertEqual(LoopLength.meter(s.loops[0], s, lays: false, asked: 4), LoopLength.Meter(bars: 8, at: 4, part: 0))
+
+    var song = Song(defaults: [0, 1, 2, 3])
+    song.length = 8
+    XCTAssertEqual(try JSONDecoder().decode(Song.self, from: JSONEncoder().encode(song)).length, 8)
+    song.length = 5
+    song.tidy(sounds: 9, scales: 9, defaults: [0, 1, 2, 3])
+    XCTAssertEqual(song.length, 0)
+  }
+
   // MARK: a loop by ear
 
   /// Four bars laid, one note on the first beat of each: the ring shows it there, and nowhere else.
@@ -1292,17 +1324,18 @@ final class LookTests: XCTestCase {
       a.shapes.count == b.shapes.count && zip(a.shapes, b.shapes).allSatisfy { $0.centre == $1.centre && $0.extent == $1.extent && $0.colour == $1.colour }
     }
     for kind in 0..<Effects.count {
-      let s = EffectScene.Now(kind: kind, x: 0.4, y: 0.45, z: 0.4, on: 1, time: 1.3, ink: Ink.effect(kind))
+      let s = EffectScene.Now(kind: kind, x: 0.4, y: 0.45, z: 0.4, on: 1, time: 1.3, gone: 1.3 * EffectScene.pace(kind, 0.45), ink: Ink.effect(kind))
       for knob in [\EffectScene.Now.x, \.y, \.z] {
         var other = s
         other[keyPath: knob] = 0.8
+        other.gone = 1.3 * EffectScene.pace(kind, other.y)
         XCTAssertFalse(same(drawn(s), drawn(other)), "effect \(kind)")
       }
       var spoken = s
       spoken.called = 0.2
       XCTAssertFalse(same(drawn(s), drawn(spoken)), "effect \(kind) hears a note")
       for x in [0.0, 0.3, 1] { for y in [0.0, 1] { for z in [0.0, 1] { for t in [0.0, 2.2, 97] {
-        let all = drawn(EffectScene.Now(kind: kind, x: x, y: y, z: z, on: 1, time: t, called: 0.25, ink: s.ink)).shapes
+        let all = drawn(EffectScene.Now(kind: kind, x: x, y: y, z: z, on: 1, time: t, gone: t * EffectScene.pace(kind, y), called: 0.25, ink: s.ink)).shapes
         XCTAssertLessThan(all.count, EffectScene.room, "effect \(kind)")
         XCTAssertGreaterThan(all.count, 40, "effect \(kind)")
         for q in all where q.kind != LightShape.glow {
@@ -1311,6 +1344,79 @@ final class LookTests: XCTestCase {
         }
       } } } }
     }
+  }
+
+  /// Another speed goes on from where the wobble is: the bird stays where it sits. And nothing in the drawing leaps from one
+  /// frame to the next, while the fence goes up and down.
+  func testTheWobbleBirdIsSteady() {
+    func bird(_ s: EffectScene.Now) -> SIMD2<Float> {
+      var list = LightList(room: 5000)
+      EffectScene.draw(s, width: 340, height: 300, margin: 26, in: &list)
+      return list.shapes.last { $0.kind == LightShape.ring }?.centre ?? .zero
+    }
+    var s = EffectScene.Now(kind: 3, x: 0.5, y: 0.2, z: 0.5, on: 1, time: 60, gone: 40.3, ink: Ink.effect(3))
+    let sits = bird(s)
+    s.y = 0.9
+    XCTAssertEqual(bird(s), sits)
+    var last = sits
+    for _ in 0..<600 {
+      s.gone += EffectScene.pace(3, 0.9) / 60
+      let now = bird(s), way = now - last
+      XCTAssertLessThan((way * way).sum().squareRoot(), 26)
+      last = now
+    }
+  }
+
+  /// The cat walks about the room, always on its floor, and never leaps; it starts in the middle.
+  func testTheCatRoams() {
+    for deep in [0.22, 0.45, 0.68] {
+      var last = NeonCat.place(0, deep: deep, halfWidth: 144, halfHeight: 124), least = 1.0, most = -1.0, walked = false
+      XCTAssertEqual(last.x, 0)
+      for i in 1..<(60 * 300) {
+        let c = NeonCat.place(Double(i) / 60, deep: deep, halfWidth: 144, halfHeight: 124)
+        XCTAssertLessThan(abs(c.x - last.x) * 144 + abs(c.y - last.y) * 124, 2)
+        XCTAssertTrue(c.y > deep && c.y < 0.9 && abs(c.x) * 144 + c.size < c.y * 144, "\(c)")
+        (least, most, walked, last) = (min(least, c.x), max(most, c.x), walked || c.walks, c)
+      }
+      XCTAssertTrue(walked)
+      XCTAssertGreaterThan(most - least, 0.5)
+    }
+    // (and in a wide room, where the way is long: it never changes its height at once)
+    var last = NeonCat.place(0, deep: 0.3, halfWidth: 320, halfHeight: 150), low = 1.0
+    for i in 1..<(120 * 900) {
+      let c = NeonCat.place(Double(i) / 120, deep: 0.3, halfWidth: 320, halfHeight: 150)
+      XCTAssertLessThan(abs(c.tall - last.tall), 0.03, "after \(Double(i) / 120) seconds")
+      (last, low) = (c, min(low, c.tall))
+    }
+    XCTAssertLessThan(low, 0.82)
+  }
+
+  /// More feedback brings more frogs, more time sets them further apart, and each sings after the one before it.
+  func testTheFrogsAnswer() {
+    func bright(_ open: Double) -> Int { NeonFrog.sitting(open: open, shut: false, breath: 0, far: false).strokes.count }
+    XCTAssertNotEqual(bright(0), bright(1))
+    func shapes(_ z: Double, _ called: Double) -> Int {
+      var list = LightList(room: 9000)
+      EffectScene.draw(EffectScene.Now(kind: 10, x: 0.5, y: 0.2, z: z, on: 1, time: 1, called: called, ink: Ink.effect(10)), width: 340, height: 340, margin: 26, in: &list)
+      return list.shapes.count
+    }
+    XCTAssertGreaterThan(shapes(0.5, 60), shapes(0, 60) + 200)
+    XCTAssertGreaterThan(shapes(1, 60), shapes(0.5, 60) + 200)
+    XCTAssertNotEqual(shapes(0.5, 0.1), shapes(0.5, 60))
+    for side in [NeonFrog.sitting(open: 0, shut: false, breath: 0, far: true), .init(), NeonFrog.pad] {
+      for b in side.bodies { XCTAssertEqual(b.allSatisfy { abs($0.x) < 200 && $0.y < 60 && $0.y > -210 }, true) }
+    }
+  }
+
+  /// A line that goes behind something is seen up to its edge.
+  func testNeonHidesWhatIsBehind() {
+    let square = NeonLine.lines("0 0 10 0 10 10 0 10 0 0")[0], line = NeonLine.lines("-5 5 15 5")[0]
+    let seen = NeonLine.seen([line[0], SIMD2(5, 5), line[1]], behind: [square])
+    XCTAssertEqual(seen.count, 2)
+    XCTAssertEqual(seen[0].last?.x ?? 9, 0, accuracy: 0.2)
+    XCTAssertEqual(seen[1].first?.x ?? 0, 10, accuracy: 0.2)
+    XCTAssertEqual(NeonLine.colour(0), RGB(0xFF3D9A))
+    XCTAssertEqual(NeonLine.colour(1), RGB(0x2BE8FF))
   }
 
   /// Home is told by its edge as well as by its light, and a kit's parts by how light they are as well as by hue: a name
@@ -1506,6 +1612,61 @@ final class LookTests: XCTestCase {
   }
 
   /// "Show me" leans in, slides, glides a note and lets go; a kit's bar lifts between its hits.
+  /// A phrase to learn is on the pads of its scale, is the same one each time, and waits for what it asks for.
+  func testLearn() throws {
+    // (the pads of C minor: rows a fourth apart)
+    let notes = (0..<25).map { 48 + $0 % 5 + 5 * ($0 / 5) }, minor = Set([0, 2, 3, 5, 7, 8, 10])
+    func lesson(_ name: String, _ category: Int) -> Lesson? {
+      Lesson.of(name, category: category, side: 5, notes: notes, kit: false, home: { $0 % 12 == 0 }, scale: { minor.contains($0 % 12) })
+    }
+    var all: [Lesson] = []
+    for c in 0..<6 {
+      for name in ["Afterglow", "Warm Pad", "Sub Press", "Glass EP", "Night"] {
+        let l = try XCTUnwrap(lesson(name, c))
+        XCTAssertEqual(l, lesson(name, c))
+        all.append(l)
+        for s in l.steps {
+          XCTAssertTrue(minor.contains(notes[s.ends] % 12), "\(name): a note outside the scale")
+          XCTAssertEqual(s.pad / 5, s.ends / 5, "it glides sideways")
+          XCTAssertEqual(s.touch == .glide, s.pad != s.ends)
+        }
+        XCTAssertTrue(l.steps.contains { $0.touch != .tap })
+        // (heard: every step in its turn, always on the pads, and then it is over)
+        var seen: [Int] = []
+        for k in 0..<Int(l.beats * 50) {
+          let f = try XCTUnwrap(l.finger(Double(k) / 50))
+          if seen.last != f.step { seen.append(f.step) }
+          XCTAssertTrue(f.at.x > 0 && f.at.x < 1 && f.at.y > 0 && f.at.y < 1)
+        }
+        XCTAssertEqual(seen, Array(l.steps.indices))
+        XCTAssertNil(l.finger(l.beats + 0.01))
+      }
+    }
+    XCTAssertGreaterThan(Set(all.map { $0.steps.map { $0.ends } }).count, 9, "sounds have phrases of their own")
+    let l = Lesson(side: 5, steps: [.init(pad: 0, ends: 0, beats: 1), .init(pad: 7, ends: 7, beats: 1, touch: .press), .init(pad: 10, ends: 12, beats: 1, touch: .glide), .init(pad: 12, ends: 12, beats: 2, touch: .slide)])
+    XCTAssertTrue(l.played(0, .init()))
+    XCTAssertFalse(l.played(1, .init(press: 0.3, held: 0.5)))
+    XCTAssertTrue(l.played(1, .init(press: 0.8, held: 0.5)))
+    XCTAssertFalse(l.played(2, .init(right: 1, held: 0.5)))
+    XCTAssertTrue(l.played(2, .init(right: 1.9, held: 0.5)))
+    XCTAssertFalse(l.played(3, .init(press: 1, held: 0.5)))
+    XCTAssertTrue(l.played(3, .init(up: 0.6, held: 0.5)))
+    XCTAssertTrue(l.played(3, .init(held: 3)), "it does not insist")
+    XCTAssertFalse(l.played(4, .init(held: 3)))
+    let kit = try XCTUnwrap(Lesson.of("Glow 808", category: 6, side: 4, notes: Array(36..<52), kit: true, home: { _ in false }, scale: { _ in false }))
+    XCTAssertEqual(kit.beats, 4, accuracy: 0.001)
+    XCTAssertNil(Lesson.of("None", category: 0, side: 5, notes: Array(repeating: -1, count: 25), kit: false, home: { _ in true }, scale: { _ in true }))
+    // (its light fits its room, wherever it is, and stays near the pads)
+    for l in all + [kit] {
+      for step in 0...l.steps.count {
+        var list = LightList(room: 5000)
+        LessonLight.draw(Learning(lesson: l, listens: false, step: step), size: 400, at: (13, 13), time: 1, calm: false, in: &list)
+        XCTAssertLessThan(list.shapes.count, LessonLight.room)
+        for s in list.shapes where s.kind != LightShape.glow { XCTAssertTrue(s.centre.x > -8 && s.centre.x < 434 && s.centre.y > -8 && s.centre.y < 434) }
+      }
+    }
+  }
+
   func testShowMe() {
     XCTAssertEqual(ShowMe.note(0)?.finger, ShowMe.Finger(press: 0.05))
     XCTAssertGreaterThan(ShowMe.note(1.8)?.finger?.press ?? 0, 0.9)
@@ -1519,4 +1680,26 @@ final class LookTests: XCTestCase {
     XCTAssertEqual(ShowMe.kit(0.36)?.pad, 6)
     XCTAssertNil(ShowMe.kit(3.2))
   }
+  /// How much a touch does: each of the five is drawn another way, inside its place, in two colours as far as it is on.
+  func testHowMuchATouchDoes() {
+    func drawn(_ g: PadLight.Gesture, _ v: Double, made: Double = 0.5) -> LightList {
+      var list = LightList(room: AmountLight.room)
+      AmountLight.draw(g, at: v, made: made, ink: .sun, on: false, width: 336, height: 42, in: &list)
+      return list
+    }
+    let rest = Ink.ground.mix(Ink.sun.main, 0.3).simd
+    for g in PadLight.Gesture.allCases {
+      let none = drawn(g, 0), all = drawn(g, 1)
+      XCTAssertLessThan(all.shapes.count, AmountLight.room, "\(g)")
+      XCTAssertEqual(none.shapes.count, all.shapes.count, "\(g)")
+      XCTAssertGreaterThan(none.shapes.filter { $0.colour == rest }.count, 10, "\(g)")
+      XCTAssertEqual(all.shapes.filter { $0.colour == rest }.count, 0, "\(g)")
+      for s in all.shapes {
+        XCTAssertTrue(s.centre.x - s.extent.x > -6 && s.centre.x + s.extent.x < 342 && s.centre.y - s.extent.y > 0 && s.centre.y + s.extent.y < 42, "\(g): \(s)")
+      }
+      XCTAssertEqual(drawn(g, 0.5).shapes.count, all.shapes.count - 1, "\(g): where it was made has no mark of its own")
+    }
+    for i in Ink.of { XCTAssertGreaterThan(AmountLight.colour(0, i).contrast(Ink.ground), 2.5) }
+  }
+
 }

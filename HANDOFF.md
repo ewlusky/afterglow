@@ -117,6 +117,7 @@ repo without being read for that first. A comment here that names `noisier-hando
 sh tools/check.sh             # the tests that run on Linux, with no account and no pack: eight to eleven minutes
 sh tools/check.sh engine      # one of them (its first lines have the names)
 python3 tools/same_code.py    # for a change that should change nothing a player hears: is the code still the same?
+python3 modules/kit/same.py modules/<id> --from main    # the same question for one module whose code did change: is the sound the same to the last bit?
 ```
 
 On Ubuntu they need `apt install clang lld ffmpeg python3-numpy` and Node; the sanitizers (`run.sh asan` and so on) also need
@@ -157,6 +158,15 @@ In this order. A **PC** marks what waits for work that is on the owner's Windows
 7. **Pages on the Lightpad** (loops, mixer, chords), after the three hardware trials.
 8. **Large sampled sounds from the disk for the player's own engine** ([docs/cards/sample-streaming.md](docs/cards/sample-streaming.md)). TROPIC has it, for sets of 16 MB and more.
 9. **The two apps as plug-ins** ([docs/cards/ios-auv3.md](docs/cards/ios-auv3.md) says what is owed), and the rest of what a player would miss.
+
+**A module can draw its own face** ([modules/CONTRACT.md](modules/CONTRACT.md), "A face the module draws"; the app's side in [docs/bench.md](docs/bench.md)). The effects' new faces are to be made
+that way: the drawings and how they look are Duet's, the code that moves them is ours. The example (`atelier.eff.example`, in debug builds) is tested in the core, in the kit and in Swift,
+and on the owner's MacBook with real touches (2 January 2027, in the simulator: 60 frames a second, about 1.5 ms to paint a frame, 5 MB). Nobody has yet timed it on a real iPad, and the
+example is small: time a face of several hundred shapes before many are built that large.
+Four effects already tell such a face true numbers, each in its `src/seen.h`: Simple Delay (the line itself, so every echo on its way can be drawn), Noise Gate, Big Reverb (20 bands a side)
+and Grain Delay (fifteen grains). For that `view` grew to 256 numbers. `python3 modules/kit/same.py modules/<id> --from main` plays a module as it is and as it was and says whether the sound
+is the same to the last bit; use it for every change of this kind. `python3 modules/kit/seen.py modules/<id> 128 8` prints what an effect writes, and `modules/kit/test_seen.py` holds the four
+effects' numbers against sounds whose answer is known (CI runs it, and since then the modules' own tests as well).
 
 Two branches are not merged and have no pull request: `claude/modular-screens` (panels that can be arranged, and saved arrangements) and `claude/chords-by-hand` (kinds and inversions of chords, and a piano that
 names what you build). Both are behind `main`. Look at them before drawing Atelier's modules or chords again. The first one changes the same four pages as the punch-ins (`EffectsPage.swift`,

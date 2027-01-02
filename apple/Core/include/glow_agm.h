@@ -71,9 +71,43 @@ void glow_agm_uncable(glow_agm *a, int i);
 void glow_agm_light(const glow_agm *a, float *GLOW_NONNULL light);
 void glow_agm_view(const glow_agm *a, float *GLOW_NONNULL view);
 void glow_agm_watch(glow_agm *a, int light, int view);   /* which of the two anyone looks at (at first neither) */
+/* the song as the copy's last block had it, while its view is watched: whether it runs, beats a minute, and its place in beats */
+typedef struct { int playing; float tempo, beat; } glow_song;
+void glow_agm_song(const glow_agm *a, glow_song *to);
 /* the modules built into this program (Core/modules, written by apple/tools/modules.py) */
 int glow_agm_count(void);
 const agm_module *GLOW_NULLABLE glow_agm_at(int i);
+
+/* ---- a face the module draws itself (modules/agm.h, "A face the module draws itself") -------------------------------------
+ * All of this is the screens' thread's: the module's `draw` never meets its render. A list that comes out of here is safe to
+ * draw: modules/kit/list.h has made it so, the same code that the kit's check and its page use. */
+typedef struct glow_face glow_face;
+const agm_face *GLOW_NULLABLE glow_agm_face_at(int i);   /* of module i of glow_agm_at. 0: it draws no face of its own */
+/* rows: as the module's kind has them. pictures, words: how many look.face.draw lists. height: look.face.height. 0: it cannot be */
+glow_face *GLOW_NULLABLE glow_face_open(const agm_face *face, const glow_agm_row *GLOW_NULLABLE rows, int nrows, int pictures, int words, float height);
+void glow_face_close(glow_face *GLOW_NULLABLE f);
+/* One frame. row: nrows values, each row as it stands now. view: AGM_VIEW numbers (glow_agm_view). song: glow_agm_song's (0: no
+   song runs). time: seconds since the face came on screen; step: since the last frame (0 at the first). calm: less motion is
+   asked for. Returns how many entries glow_face_list has now; one whose `what` is 0 is not drawn. */
+int glow_face_frame(glow_face *f, const float *row, const float *view, const glow_song *GLOW_NULLABLE song, double time, float step, int calm);
+const agm_draw *glow_face_list(const glow_face *f);
+const float *glow_face_corners(const glow_face *f, int *GLOW_NULLABLE count);    /* corner n: [2 * n], [2 * n + 1] */
+/* What the face turned in that frame, which it can only while a finger holds the handle: the row, and *v its new value.
+   n counts from 0; -1: no more. The app turns the row as it turns any knob. */
+int glow_face_turned(const glow_face *f, int n, float *v);
+/* The handles of that frame, for VoiceOver and for pictures of the screen: n from 0. 0: no more. box: x, y, w, h on the face;
+   rows: the rows it moves (the second -1 when it moves one); *steps: a tap steps the first */
+int glow_face_handle(const glow_face *f, int n, float *box, int *rows, int *steps);   /* box: 4 numbers, rows: 2 */
+/* Fingers, each with a number of the app's own. down returns 1 when the finger took a handle (0: the touch is not the face's). */
+int glow_face_down(glow_face *f, int who, float x, float y, double time, const float *row);
+void glow_face_moved(glow_face *f, int who, float x, float y);
+/* It went up, or was taken away (lost). 0: nothing more. 1: a tap on a handle that steps: rows[0] goes one step on.
+   2: two taps: rows[0], and rows[1] unless it is -1, go back to where they start. */
+int glow_face_up(glow_face *f, int who, double time, int lost, int *rows);   /* rows: 2 */
+/* a row of whole numbers one step on, as a tap does it */
+float glow_face_stepped(const glow_face *f, int row, float v);
+/* what was wrong with the last frame's list, for the tests: entries that were not good, and entries or corners that did not fit */
+void glow_face_faults(const glow_face *f, int *dropped, int *full);
 int glow_agm_failed(const glow_agm *a);                  /* it made something that is no sound, and is silent from then on */
 
 #if defined(__clang__)

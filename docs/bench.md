@@ -46,6 +46,16 @@ A module's **own face** (`SynthFace.swift`) stands first, before those pages, wh
 open it over the whole screen anywhere. Its drawings come from `ModuleArt.xcassets`, which `apple/tools/modules.py` writes, because iOS draws no `.svg`
 from a plain file; other pictures come from the module's own folder. The module writes what moves on it only while it is seen.
 
+A face that **the module draws itself** (`look.face.draw`; `modules/CONTRACT.md`, "A face the module draws") is one `Canvas` in the same
+place (`DrawnFace` in `SynthFace.swift`). Sixty times a second the module's own `draw` lists what is seen; the core makes that list safe
+and follows the fingers (`Core/glow_agm.c`, `glow_face_...`, over `modules/kit/list.h`, which the kit's check and its browser page use
+too), `Kit/GlowDrawnFace.swift` hands it on as plain values, and the screen paints it by the sums of `Kit/GlowDrawn.swift`, the same
+ones `modules/kit/list.js` paints by. What the face turns under a finger goes the way every knob goes. Up to four fingers are taken
+through a plain `UIView`; where nothing can be taken the touch is not the face's. The song's beat reaches the face from the copy that
+plays (`GlowHand.song`, as its last block had it). With Reduce Motion the module is told (`calm`), and moves only what is heard, what a
+finger does and where the song is. VoiceOver finds each handle as an element named after its rows. The Hub's shelf card
+shows such a face as it stands before anything sounds (`DrawnStill`).
+
 Over the whole screen the button with the sliders shows every knob on the same pages (`SynthKnobPages`), and the one with the plug the back
 with the cables. An effect in a chain opens only there, so what its face leaves out is found behind that button. A module without a
 face opens on its knobs.

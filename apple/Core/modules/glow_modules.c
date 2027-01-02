@@ -7,6 +7,10 @@ extern const agm_module agm_atelier_eff_bitcrusher;
 extern const agm_module agm_atelier_eff_chorus;
 extern const agm_module agm_atelier_eff_compressor;
 extern const agm_module agm_atelier_eff_eq;
+#ifdef DEBUG
+extern const agm_module agm_atelier_eff_example;
+extern const agm_face agm_face_atelier_eff_example;
+#endif
 extern const agm_module agm_atelier_eff_filter;
 extern const agm_module agm_atelier_eff_flanger;
 extern const agm_module agm_atelier_eff_grain_delay;
@@ -37,6 +41,9 @@ static const agm_module *const ALL[] = {
   &agm_atelier_eff_chorus,
   &agm_atelier_eff_compressor,
   &agm_atelier_eff_eq,
+#ifdef DEBUG
+  &agm_atelier_eff_example,
+#endif
   &agm_atelier_eff_filter,
   &agm_atelier_eff_flanger,
   &agm_atelier_eff_grain_delay,
@@ -60,5 +67,40 @@ static const agm_module *const ALL[] = {
   &agm_atelier_syn_tine,
   &agm_atelier_syn_weft,
   0 };   /* (0: the end) */
+static const agm_face *const FACES[] = {   /* the face each draws itself, in the same order (0: it draws none) */
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+#ifdef DEBUG
+  &agm_face_atelier_eff_example,
+#endif
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+#ifdef DEBUG
+  0,
+#endif
+  0,
+  0,
+  0,
+  0,
+  0,
+  0 };
 int glow_agm_count(void) { return (int)(sizeof ALL / sizeof *ALL) - 1; }
 const agm_module *glow_agm_at(int i) { return i >= 0 && i < glow_agm_count() ? ALL[i] : 0; }
+const agm_face *glow_agm_face_at(int i) { return i >= 0 && i < glow_agm_count() ? FACES[i] : 0; }

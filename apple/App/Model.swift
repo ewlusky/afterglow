@@ -575,7 +575,14 @@ final class Afterglow: ObservableObject {
     guard let engine = engine else { return }
     let t = t ?? song.selected
     if t != song.selected { select(t) }
-    engine.post(.screen, PE.rec, t, 0)
+    engine.post(.screen, PE.rec, t, song.length)
+  }
+
+  /// How many bars the next loop gets (0: as many as it is played). One that is being recorded, or counted in, gets them too.
+  func setLength(_ bars: Int) {
+    guard LoopLength.all.contains(bars) else { return }
+    if bars != song.length { change { $0.length = bars } }
+    if transport.recording >= 0 { engine?.post(.screen, PE.rec, transport.recording, 128 + bars) }
   }
 
   /// The last change to the loops is taken back, whichever instrument's it was: one laid, kept, taken off or cleared (all
@@ -639,6 +646,8 @@ final class Afterglow: ObservableObject {
       let cat = n < builtIns.count ? builtIns[n].category : (mineNow[t]?.category ?? 0)
       let word = look.isKit ? "KIT" : (cat >= 0 && cat < categories.count ? categories[cat] : "")
       if let s = mineNow[t] {
+        // (the engine has names in capitals: as the list of sounds writes it)
+        look.name = s.name
         look.mine = true
         look.detail = s.pack + " · " + word
         if s.colours.count >= 2 { look.colours = [RGB(s.colours[0]), RGB(s.colours[1])] }
@@ -669,6 +678,12 @@ final class Afterglow: ObservableObject {
     }
     stack()
     use(t, number: id, keepMacros: false)
+  }
+
+  /// What kind of sound a track plays (GlowEngine.soundCategory).
+  func category(_ t: Int) -> Int {
+    let n = song.tracks[t].sound
+    return song.tracks[t].mine != nil ? mineNow[t]?.category ?? 0 : builtIns.indices.contains(n) ? builtIns[n].category : 0
   }
 
   /// ◀ ▶: the next sound for the track on view (one's own: the next of them; a synth's: the synths').
@@ -729,11 +744,14 @@ final class Afterglow: ObservableObject {
   }
   /// What the engine was last told of them: only what is another is said again.
   private var shaped = [[Float]](repeating: [], count: Afterglow.tracks)
+  /// The knobs that every sound has as they stand on a track's, in the engine's order: what was turned, else what the song gives it.
+  func shape(_ t: Int) -> [Float] {
+    let turned = kept(t).flatMap { song.turned[$0] } ?? [:], made = self.made(t)
+    return (0..<ShapeKnobs.count).map { k in Float(ShapeKnobs.key(k).flatMap { turned[$0] ?? made[$0] } ?? 0) }
+  }
   private func wearShape(_ t: Int) {
     guard let engine = engine else { return }
-    let turned = kept(t).flatMap { song.turned[$0] } ?? [:]
-    let made = self.made(t)
-    let new = (0..<ShapeKnobs.count).map { k in Float(ShapeKnobs.key(k).flatMap { turned[$0] ?? made[$0] } ?? 0) }
+    let new = shape(t)
     for k in new.indices where shaped[t].count != new.count || shaped[t][k] != new[k] { engine.set(GS_SHAPE, t | (k << 2), new[k]) }
     shaped[t] = new
   }

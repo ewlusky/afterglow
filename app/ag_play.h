@@ -167,7 +167,10 @@ enum { PE_KEY = 1,                    /* a = key 0..26 (0 = F3), b = velocity 1.
                                          sound is, heard without a pad); 0: it stops */
        PE_FX,                         /* a = an FX slot 0..6 (ag_fx.h), b = 1 touched, 0 let go */
        PE_REC,                        /* (0.4) REC: a = the selected track. A recording or a count-in under way: it closes (or
-                                         is called off); else track a's loop is laid, or a layer over it */
+                                         is called off); else track a's loop is laid, or a layer over it. (native,
+                                         AG_LOOP_SLOTS) b = the bars a first take closes on by itself (0: when REC comes
+                                         again); b = 128 + bars: the take under way, or counted in, closes on those
+                                         instead (128: on none), and nothing else happens */
        PE_UNDO,                       /* a = track: the layer being laid is called off, or the last one taken off */
        PE_CLEAR,                      /* a = track: its loop goes */
        PE_CLEAR_ALL,                  /* every loop goes */
