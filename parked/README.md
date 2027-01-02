@@ -84,8 +84,18 @@ it is passed by go with it), a cable whose fiber was pulled out goes, and all th
 was not touched, a player nobody sits at, a cable from a wave. Who plays what is not written: the stage holds the notes and the
 loops, so the table says what to ask of it. The engine has no player without a sound yet; the song keeps what that player had.
 
-To take it up: the table's movement (things that are dragged, fibers that stretch and reel back, effects that snap into a row) with
-nothing of a screen in it, a screen for Duet to dress, and the stage asked for what the table changes of the sounds.
+How the table moves is there too, with nothing of a screen in it (`apple/Atelier/WiringMoves.swift`, a `Tabletop`;
+`apple/KitTests/WiringMovesTests.swift`): things are bodies that are dragged, thrown, slide and bump, a row of effects is one body,
+a fiber is a chain of points that swings between the nearest corners of its two things. A finger on a corner pulls a fiber out, and
+the fiber says what the rules would make of the thing it is over; let go there it is linked and light runs down it from where it
+was set down, then it pulses once; let go over nothing, or refused, it whips back into its corner. An effect alone snaps on to a
+row at the side it is set down (left is first), one held still for a third of a second lifts out of its row, a drag on the empty
+table moves it and two fingers zoom. Every number of how it feels is in one place (`Tabletop.Feel`), and all of them are guesses
+until somebody has had a finger on it.
+
+To take it up: a screen that draws a `Tabletop` and hands it the touches, for Duet to dress, the stage asked for what the table
+changes of the sounds, and where the things lie kept in the song (`Tabletop.Layout`; a thing's id can be another when the
+song is opened again, so the song needs its own names for them).
 
 ## The clean sawtooth
 
