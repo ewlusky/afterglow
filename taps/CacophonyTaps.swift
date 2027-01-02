@@ -604,12 +604,18 @@ final class CacophonyTaps: Taps {
       XCTAssertTrue(until(5) { look().contains { $0.type == .button && $0.chosen && abs($0.frame.minY - r.frame.minY) < 2 } }, "\(r.label) is not chosen")
       wait(1)
     }
-    let knobs = look().filter { $0.value.hasSuffix(" percent") }.map { $0.label }
+    // (the sound's own three, and how much the touch does that was chosen last)
+    let faders = look().filter { $0.value.hasSuffix(" percent") }, much = faders.filter { $0.label.hasPrefix("How much ") }
+    let knobs = faders.filter { !$0.label.hasPrefix("How much ") }.map { $0.label }
     XCTAssertEqual(knobs.count, 3, "\(knobs)")
+    XCTAssertEqual(much.count, 1, "\(faders.map { $0.label })")
     for (i, k) in knobs.enumerated() { try slide(k, to: [0.2, 0.7, 0.9][i]) }
+    let amount = try XCTUnwrap(much.first)
+    try slide(amount.label, to: amount.value == "90 percent" ? 0.2 : 0.9)
     picture("turned")
     spot(try reach("Back to how it was made").middle).tap()
-    XCTAssertTrue(until(5) { look().filter { $0.value == "50 percent" }.count == 3 })
+    XCTAssertTrue(until(5) { look().filter { l in knobs.contains(l.label) && l.value == "50 percent" }.count == 3 })
+    XCTAssertTrue(says(amount.label, amount.value), "\(amount.label) was \(amount.value) and is \(fader(amount.label)?.value ?? "gone")")
     try tap("Back to the pads")
     try see("Keep that")
     try front(kit)
