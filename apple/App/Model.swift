@@ -639,6 +639,12 @@ final class Afterglow: ObservableObject {
     use(t, number: id, keepMacros: false)
   }
 
+  /// What kind of sound a track plays (GlowEngine.soundCategory).
+  func category(_ t: Int) -> Int {
+    let n = song.tracks[t].sound
+    return song.tracks[t].mine != nil ? mineNow[t]?.category ?? 0 : builtIns.indices.contains(n) ? builtIns[n].category : 0
+  }
+
   /// ◀ ▶: the next sound for the track on view (one's own: the next of them).
   func step(_ d: Int) {
     let t = song.selected

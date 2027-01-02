@@ -1384,6 +1384,61 @@ final class LookTests: XCTestCase {
   }
 
   /// "Show me" leans in, slides, glides a note and lets go; a kit's bar lifts between its hits.
+  /// A phrase to learn is on the pads of its scale, is the same one each time, and waits for what it asks for.
+  func testLearn() throws {
+    // (the pads of C minor: rows a fourth apart)
+    let notes = (0..<25).map { 48 + $0 % 5 + 5 * ($0 / 5) }, minor = Set([0, 2, 3, 5, 7, 8, 10])
+    func lesson(_ name: String, _ category: Int) -> Lesson? {
+      Lesson.of(name, category: category, side: 5, notes: notes, kit: false, home: { $0 % 12 == 0 }, scale: { minor.contains($0 % 12) })
+    }
+    var all: [Lesson] = []
+    for c in 0..<6 {
+      for name in ["Afterglow", "Warm Pad", "Sub Press", "Glass EP", "Night"] {
+        let l = try XCTUnwrap(lesson(name, c))
+        XCTAssertEqual(l, lesson(name, c))
+        all.append(l)
+        for s in l.steps {
+          XCTAssertTrue(minor.contains(notes[s.ends] % 12), "\(name): a note outside the scale")
+          XCTAssertEqual(s.pad / 5, s.ends / 5, "it glides sideways")
+          XCTAssertEqual(s.touch == .glide, s.pad != s.ends)
+        }
+        XCTAssertTrue(l.steps.contains { $0.touch != .tap })
+        // (heard: every step in its turn, always on the pads, and then it is over)
+        var seen: [Int] = []
+        for k in 0..<Int(l.beats * 50) {
+          let f = try XCTUnwrap(l.finger(Double(k) / 50))
+          if seen.last != f.step { seen.append(f.step) }
+          XCTAssertTrue(f.at.x > 0 && f.at.x < 1 && f.at.y > 0 && f.at.y < 1)
+        }
+        XCTAssertEqual(seen, Array(l.steps.indices))
+        XCTAssertNil(l.finger(l.beats + 0.01))
+      }
+    }
+    XCTAssertGreaterThan(Set(all.map { $0.steps.map { $0.ends } }).count, 9, "sounds have phrases of their own")
+    let l = Lesson(side: 5, steps: [.init(pad: 0, ends: 0, beats: 1), .init(pad: 7, ends: 7, beats: 1, touch: .press), .init(pad: 10, ends: 12, beats: 1, touch: .glide), .init(pad: 12, ends: 12, beats: 2, touch: .slide)])
+    XCTAssertTrue(l.played(0, .init()))
+    XCTAssertFalse(l.played(1, .init(press: 0.3, held: 0.5)))
+    XCTAssertTrue(l.played(1, .init(press: 0.8, held: 0.5)))
+    XCTAssertFalse(l.played(2, .init(right: 1, held: 0.5)))
+    XCTAssertTrue(l.played(2, .init(right: 1.9, held: 0.5)))
+    XCTAssertFalse(l.played(3, .init(press: 1, held: 0.5)))
+    XCTAssertTrue(l.played(3, .init(up: 0.6, held: 0.5)))
+    XCTAssertTrue(l.played(3, .init(held: 3)), "it does not insist")
+    XCTAssertFalse(l.played(4, .init(held: 3)))
+    let kit = try XCTUnwrap(Lesson.of("Glow 808", category: 6, side: 4, notes: Array(36..<52), kit: true, home: { _ in false }, scale: { _ in false }))
+    XCTAssertEqual(kit.beats, 4, accuracy: 0.001)
+    XCTAssertNil(Lesson.of("None", category: 0, side: 5, notes: Array(repeating: -1, count: 25), kit: false, home: { _ in true }, scale: { _ in true }))
+    // (its light fits its room, wherever it is, and stays near the pads)
+    for l in all + [kit] {
+      for step in 0...l.steps.count {
+        var list = LightList(room: 5000)
+        LessonLight.draw(Learning(lesson: l, listens: false, step: step), size: 400, at: (13, 13), time: 1, calm: false, in: &list)
+        XCTAssertLessThan(list.shapes.count, LessonLight.room)
+        for s in list.shapes where s.kind != LightShape.glow { XCTAssertTrue(s.centre.x > -8 && s.centre.x < 434 && s.centre.y > -8 && s.centre.y < 434) }
+      }
+    }
+  }
+
   func testShowMe() {
     XCTAssertEqual(ShowMe.note(0)?.finger, ShowMe.Finger(press: 0.05))
     XCTAssertGreaterThan(ShowMe.note(1.8)?.finger?.press ?? 0, 0.9)

@@ -482,11 +482,13 @@ struct PadsHead: View {
       .buttonStyle(Dims())
       .accessibilityLabel(name + ". All sounds")
       Spacer(minLength: 4)
-      Button { desk.show() } label: { Text(desk.shows ? "Stop" : "Show me") }
+      // (its touches first, then its own phrase)
+      let learn = desk.teaches(app)
+      Button { if learn { desk.learn() } else { desk.show() } } label: { Text(desk.shows ? "Stop" : learn ? "Learn" : "Show me") }
         .buttonStyle(Chip(on: desk.shows, fill: ink.button, lit: ink.high, height: 44, wide: false, round: 22, padding: 15))
         .fixedSize()
         .disabled(app.transport.recording >= 0 && !desk.shows)
-        .accessibilityHint("Plays each touch of this sound for you")
+        .accessibilityHint(learn ? "A light shows you its own phrase, note by note" : "Plays each touch of this sound for you")
       Button { app.step(-1) } label: { Image(systemName: "chevron.left").font(.system(size: 19, weight: .semibold)).frame(width: 44, height: 44) }
         .buttonStyle(Dims())
         .accessibilityLabel("The sound before")
@@ -557,6 +559,12 @@ struct LineView: View {
         case .redo: app.redo()
         }
       }
+    } else if let l = desk.learning, !plain {
+      LightCanvas(make: { size, list in
+        LessonLight.small(l, notes: app.grid.notes, width: Double(size.width), height: Double(size.height), ink: ink, in: &list)
+      }, room: 40)
+        .frame(width: 150, height: 26)
+        .accessibilityHidden(true)
     } else if !desk.read.isEmpty && !plain {
       Text(desk.read).font(.look(22, .title).monospacedDigit()).foregroundColor(ink.high.color).lineLimit(1).fixedSize()
     }
