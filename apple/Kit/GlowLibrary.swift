@@ -358,8 +358,11 @@ final class GlowZip {
     if let scan = scan { glow_scan_free(scan) }
   }
 
-  /// Its picture, as it lies in the zip.
-  func cover() -> Data? { card?.cover.flatMap { held.bytes($0, most: 8 << 20) } }
+  /// A pack's picture, as it lies in the zip: its own, or one of those a file of covers has.
+  func cover(_ id: String) -> Data? {
+    guard let card = card, let name = card.isCovers ? card.covers[id]?.file : card.id == id ? card.cover : nil else { return nil }
+    return held.bytes(name, most: 8 << 20)
+  }
 
   /// A file that is open for reading, for as long as this is there.
   private final class OpenFile {
@@ -550,6 +553,10 @@ public final class GlowLibrary {
     public let isOpen: Bool
     /// Why it is not, though it was asked for.
     public let why: String?
+    /// Where its picture comes from: another word when it is another picture. Nil: it has none.
+    public let picture: String?
+    /// The two colours it is shown in: the pack's own, or those that came with a later picture.
+    public let colours: [UInt32]
   }
   /// Every one of them, packs of recordings too, by name. Main thread.
   public private(set) var cards: [Card] = []
@@ -601,11 +608,16 @@ public final class GlowLibrary {
   /// How large one of the folder's zips is.
   public func bytes(of file: String) -> Int { zips[file]?.size ?? 0 }
 
-  /// A pack's picture as it lies in its zip. Any time, from the main thread; it is read on another.
+  /// The file of covers that has a pack's picture: of several the newest. It goes before the pack's own.
+  private static func pictured(_ id: String, in zips: [GlowZip]) -> GlowZip? {
+    zips.filter { $0.card?.covers[id] != nil }.max { a, b in (a.card?.version ?? 0, b.file) < (b.card?.version ?? 0, a.file) }
+  }
+
+  /// A pack's picture as it lies in its zip, or in a file of covers. Any time, from the main thread; it is read on another.
   public func cover(_ id: String, done: @escaping (Data?) -> Void) {
-    let zip = zips.values.first { $0.card?.id == id }
+    let zip = GlowLibrary.pictured(id, in: Array(zips.values)) ?? zips.values.first { $0.card?.id == id }
     DispatchQueue.global(qos: .userInitiated).async {
-      let data = zip?.cover()
+      let data = zip?.cover(id)
       DispatchQueue.main.async { done(data) }
     }
   }
@@ -663,12 +675,16 @@ public final class GlowLibrary {
   /// Zips from anywhere (the Files app's picker, another app) copied into the folder; one of the same name is
   /// replaced. `done` is called on the main thread with what went wrong, one line a file: nothing when all are in.
   /// A file that turns out to be no zip of sounds does not stay.
-  public func add(_ urls: [URL], done: @escaping ([String]) -> Void) {
+  public func add(_ urls: [URL], done: @escaping ([String]) -> Void) { add(urls, each: { _, _ in }, done: done) }
+  /// The same, and `each` is called on the main thread before every one: how many were before it, and its name. A large one that lies in
+  /// a cloud takes as long as it takes to come down, and iOS does not say how far it is.
+  public func add(_ urls: [URL], each: @escaping (Int, String) -> Void, done: @escaping ([String]) -> Void) {
     let folder = self.folder
     work.async {
       var names: [String] = []
       var failed: [String] = []
-      for url in urls {
+      for (n, url) in urls.enumerated() {
+        DispatchQueue.main.async { each(n, url.lastPathComponent) }
         do {
           names.append(try GlowLibrary.copy(url, into: folder).lastPathComponent)
         } catch {
@@ -745,6 +761,10 @@ public final class GlowLibrary {
     let files = FileManager.default
     let to = folder.appendingPathComponent(url.lastPathComponent)
     if url.standardizedFileURL.path == to.standardizedFileURL.path { return to }      // (it lies in the folder already)
+    // (the same file is here, from an earlier time that did not get to the end: it does not come down again)
+    let about: Set<URLResourceKey> = [.fileSizeKey, .contentModificationDateKey]
+    if let a = try? url.resourceValues(forKeys: about), let b = try? to.resourceValues(forKeys: about), let size = a.fileSize, size > 0, size == b.fileSize,
+       let was = a.contentModificationDate, let at = b.contentModificationDate, abs(was.timeIntervalSince(at)) < 1 { return to }
     // (copied beside its place first: half a copy is never read. And read as iOS asks a file of somebody else's to
     // be read: one that lies in iCloud and is not on the device yet is fetched first, and nobody writes it meanwhile)
     let part = folder.appendingPathComponent("." + GlowZip.mine + UUID().uuidString + ".part")
@@ -753,6 +773,9 @@ public final class GlowLibrary {
     NSFileCoordinator(filePresenter: nil).coordinate(readingItemAt: url, options: [], error: &refused) { readable in
       do {
         try files.copyItem(at: readable, to: part)
+        // (a provider of files has been seen to hand over the beginning of a large one as if it were all of it)
+        let size = (try? files.attributesOfItem(atPath: part.path)[.size] as? NSNumber)?.intValue ?? 0
+        if let whole = (try? url.resourceValues(forKeys: about))?.fileSize, size < whole { throw Failure("only part of it arrived. Add it once more") }
         if files.fileExists(atPath: to.path) { try files.removeItem(at: to) }
         try files.moveItem(at: part, to: to)
       } catch {
@@ -809,15 +832,20 @@ public final class GlowLibrary {
       var file = url
       try? file.setResourceValues(mark)
     }
-    // (of two files with one pack the newer version, and only that)
+    // (of two files with one pack the newer version, and only that; of the same version the one that was here before)
     var newest: [String: GlowZip] = [:]
-    for z in all { if let c = z.card, c.version > newest[c.id]?.card?.version ?? -1 { newest[c.id] = z } }
-    let here = newest.values.compactMap { $0.card }, read = GlowPackFile.read(wanted ?? Set(here.map { $0.id }), of: here)
+    for z in all.filter({ known[$0.file] != nil }) + all.filter({ known[$0.file] == nil }) { if let c = z.card, c.version > newest[c.id]?.card?.version ?? -1 { newest[c.id] = z } }
+    let covers = newest.values.filter { $0.card?.isCovers ?? false }
+    let here = newest.values.compactMap { $0.card }.filter { !$0.isCovers }, read = GlowPackFile.read(wanted ?? Set(here.map { $0.id }), of: here)
     for zip in all {
       var zip = zip
       if let c = zip.card {
         guard newest[c.id] === zip else {
           shelf.unread.append(Unread(id: zip.file, why: "Another file has the same pack, \(c.name), and that one is used."))
+          continue
+        }
+        if c.isCovers {
+          shelf.zips[zip.file] = zip
           continue
         }
         var why: String?
@@ -827,7 +855,8 @@ public final class GlowLibrary {
           why = GlowPackWords.unread(error.localizedDescription, head: Array("PK".utf8), size: zip.size)
           shelf.unread.append(Unread(id: zip.file, why: why ?? ""))
         }
-        shelf.cards.append(Card(pack: c, file: zip.file, bytes: zip.size, isOpen: zip.scan != nil, why: why))
+        let later = pictured(c.id, in: covers)
+        shelf.cards.append(Card(pack: c, file: zip.file, bytes: zip.size, isOpen: zip.scan != nil, why: why, picture: later.map { "\($0.file) \($0.card?.version ?? 0) \($0.size)" } ?? c.cover.map { "\($0) \(c.version) \(zip.size)" }, colours: later?.card?.covers[c.id]?.colours ?? c.colours))
       }
       shelf.zips[zip.file] = zip
       let packs = zip.packs(), modules = zip.modules()
