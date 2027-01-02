@@ -501,16 +501,22 @@ struct PadsHead: View {
 
 /// What to do now; and what the hand holds.
 struct LineView: View {
-  @EnvironmentObject private var app: Afterglow
   @EnvironmentObject private var desk: Desk
   var plain = false
+  var body: some View { SpokenLine(words: desk.words, plain: plain) }
+}
+
+private struct SpokenLine: View {
+  @EnvironmentObject private var app: Afterglow
+  @ObservedObject var words: LineWords
+  let plain: Bool
 
   var body: some View {
-    let l = desk.line, ink = Ink.track(app.song.selected)
+    let l = words.line, ink = Ink.track(app.song.selected)
     let big: RGB = l.tone == .records ? Ink.redWord : l.tone == .strong ? .white : Ink.cream
     let quiet = plain ? Ink.quiet : ink.say
     VStack(alignment: .leading, spacing: 2) {
-      if let s = l.big, desk.offer != nil {
+      if let s = l.big, words.offer != nil {
         // (both rows beside the button)
         HStack(spacing: 10) {
           VStack(alignment: .leading, spacing: 2) {
@@ -549,7 +555,7 @@ struct LineView: View {
 
   /// What the hand holds; right after a change to the loops, the one thing a player may want next.
   @ViewBuilder private func readout(_ ink: Ink) -> some View {
-    if let o = desk.offer {
+    if let o = words.offer {
       OfferButton(offer: o, fill: plain ? Ink.raised : ink.button) {
         switch o {
         case .stay: app.stay()
@@ -557,8 +563,8 @@ struct LineView: View {
         case .redo: app.redo()
         }
       }
-    } else if !desk.read.isEmpty && !plain {
-      Text(desk.read).font(.look(22, .title).monospacedDigit()).foregroundColor(ink.high.color).lineLimit(1).fixedSize()
+    } else if !words.read.isEmpty && !plain {
+      Text(words.read).font(.look(22, .title).monospacedDigit()).foregroundColor(ink.high.color).lineLimit(1).fixedSize()
     }
   }
 }

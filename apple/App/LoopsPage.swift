@@ -107,36 +107,36 @@ private struct LoopPlace: View {
 
   @ViewBuilder private func hand(_ now: Now) -> some View {
     let loop = now.loop
-    if place == .at, loop.bars > 0, !now.records {
-      StillMenu(title: "\(LoopTalk.bars(loop.bars)), \(layers(loop))", choices: [
-        StillMenu.Choice(name: "Add a layer", symbol: "plus") { app.rec(track: t) },
-        StillMenu.Choice(name: "Take the last layer off", symbol: "minus.circle") { app.takeOff(t) },
-        StillMenu.Choice(name: "Clear this loop", symbol: "trash", destroys: true) { app.clear(t) },
-      ], label: "\(now.name), loop \(row + 1)", value: says(now), hint: hint(loop))
-    } else {
-      touch(now)
-        .accessibilityLabel("\(now.name), loop \(row + 1)")
-        .accessibilityValue(says(now))
-        .accessibilityHint(hint(loop))
-    }
-  }
-
-  @ViewBuilder private func touch(_ now: Now) -> some View {
-    switch place {
-    case .at:
-      // (a button, not a pad: a finger that pushes the rows up records nothing)
-      Button { app.rec(track: t) } label: { Color.clear }
-        .buttonStyle(Pressed())
-        .overlay {
-          if now.count > 0 {
-            Text("\(now.count)").font(.look(32, .title)).foregroundColor(Ink.track(t).high.color).allowsHitTesting(false)
-          }
+    Group {
+      switch place {
+      case .at:
+        if loop.bars > 0 && !now.records {
+          Menu {
+            Section("\(LoopTalk.bars(loop.bars)), \(layers(loop))") {
+              Button { app.rec(track: t) } label: { Label("Add a layer", systemImage: "plus") }
+              Button { app.takeOff(t) } label: { Label("Take the last layer off", systemImage: "minus.circle") }
+              Button(role: .destructive) { app.clear(t) } label: { Label("Clear this loop", systemImage: "trash") }
+            }
+          } label: { Color.clear.contentShape(Rectangle()) }
+        } else {
+          // (a button, not a pad: a finger that pushes the rows up records nothing)
+          Button { app.rec(track: t) } label: { Color.clear }
+            .buttonStyle(Pressed())
+            .overlay {
+              if now.count > 0 {
+                Text("\(now.count)").font(.look(32, .title)).foregroundColor(Ink.track(t).high.color).allowsHitTesting(false)
+              }
+            }
         }
-    case .waits, .comes(lays: false):
-      WaitingLoop(tap: { desk.bring(t, row) }, clear: { app.clear(t, slot: row) })
-    default:
-      Button { desk.bring(t, row) } label: { Color.clear }.buttonStyle(Pressed())
+      case .waits, .comes(lays: false):
+        WaitingLoop(tap: { desk.bring(t, row) }, clear: { app.clear(t, slot: row) })
+      default:
+        Button { desk.bring(t, row) } label: { Color.clear }.buttonStyle(Pressed())
+      }
     }
+    .accessibilityLabel("\(now.name), loop \(row + 1)")
+    .accessibilityValue(says(now))
+    .accessibilityHint(hint(loop))
   }
 
   private func layers(_ loop: Snap.Loop) -> String { loop.layers == 1 ? "1 layer" : "\(loop.layers) layers" }
