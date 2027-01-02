@@ -129,20 +129,22 @@ enum NeonCat {
   /// After so many seconds, in a room whose far wall is that small (0 ... 1), on a field of half that width and height. It starts in
   /// the middle, and is always somewhere on the floor.
   static func place(_ time: Double, deep: Double, halfWidth hw: Double, halfHeight hh: Double) -> Place {
-    let round = 9.5, rest = 5.0, k = min(hw, hh), back = max(0.5, deep + 0.05), front = 0.84
+    let round = 9.5, rest = 5.0, sits = 0.16, k = min(hw, hh), back = max(0.5, deep + 0.05), front = 0.84
     func spot(_ i: Int) -> (Double, Double, Double) {
       let v = i <= 0 ? min(1, max(0, (0.62 - back) / (front - back))) : EffectScene.own(i, 22), z = back + (front - back) * v, r = 0.2 * k * z / 0.62
       return ((i <= 0 ? 0 : EffectScene.own(i, 21) * 2 - 1) * max(0, z * 0.97 - 1.75 * r / hw), z, r)
     }
     let i = Int((time / round).rounded(.down)), u = time - Double(i) * round, a = spot(i), b = spot(i + 1)
-    let away = (pow((b.0 - a.0) * hw, 2) + pow((b.1 - a.1) * hw * 0.6, 2)).squareRoot(), long = min(round - rest, max(0.8, away / (0.27 * k)))
+    let away = (pow((b.0 - a.0) * hw, 2) + pow((b.1 - a.1) * hw * 0.6, 2)).squareRoot()
+    // (it has sat down again before the next round begins)
+    let long = min(round - rest - 1.5 * sits, max(0.8, away / (0.27 * k)))
     let go = min(1, max(0, (u - rest) / long)), e = go * go * (3 - 2 * go)
     var p = Place(x: a.0 + (b.0 - a.0) * e, y: a.1 + (b.1 - a.1) * e, size: a.2 + (b.2 - a.2) * e)
     // (a place close by: it stays where it is, and only shuffles over)
     p.walks = go > 0 && go < 1 && away > 0.3 * k
     p.step = Double.pi * away * e / (0.208 * k)
     p.right = b.0 >= a.0
-    if away > 0.3 * k { p.tall = 0.8 + 0.2 * min(1, abs(u - rest) / 0.16, abs(u - rest - long) / 0.16) }
+    if away > 0.3 * k { p.tall = 0.8 + 0.2 * min(1, abs(u - rest) / sits, abs(u - rest - long) / sits) }
     return p
   }
 
