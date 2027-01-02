@@ -352,6 +352,10 @@ static void render(void *me, const agm_io *io) {
       const Voice *v = &m->v[b]; const float to = v->on && v->finger >= 0 ? 0.08f + 0.92f * height(v->pos + v->bend_w) : 0;
       m->bird[b] += (to - m->bird[b]) * (to > 0 ? w : 0.25f * w); view[116 + b] = m->bird[b];
     }
+    for (int b = 0; b < BIRDS; b++) {     /* for the face the module draws (drawn.h), each of them in five numbers from 160 on: where it is, where it came from and where it goes on the line of pitch, how loud, how much it is on its way */
+      const Voice *v = &m->v[b]; const int on = v->on && !v->leaving; float *o = view + 160 + 5 * b;
+      o[0] = on ? height(v->pos + v->bend_w) : 0; o[1] = on ? height(v->origin) : 0; o[2] = on ? height(v->to) : 0; o[3] = on ? clampf(v->env, 0, 1) * (v->finger >= 0 ? 1 : 0.5f) : 0; o[4] = on ? clampf(v->glow, 0, 1) : 0;
+    }
   }
   if (io->light) {                      /* on a pad: a row for the flock, lifted by the way it makes */
     float line[5]; flock(m, line, 5);
@@ -360,3 +364,6 @@ static void render(void *me, const agm_io *io) {
 }
 
 AGM_EXPORT(atelier_syn_chordglide) = { sizeof(agm_module), AGM_ABI, "atelier.syn.chordglide", size, open, 0, say, render, 0, 0, 0 };
+
+#include "drawn.h"
+AGM_FACE(atelier_syn_chordglide) = { sizeof(agm_face), sizeof(mu_seen), mu_draw };
