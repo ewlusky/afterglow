@@ -1,0 +1,28 @@
+name: table
+# The wiring table's draft (parked/wiring-table/draft: a page's own drawing code, as its maker hands it over) and the
+# judge that the app's port is held against (apple/tools/table). The draft's own three checks, and whether the draft
+# still draws the expectations that the Swift is tested with. Node alone and no Mac, so that new files of the draft are
+# told at once what they change. (apple.yml runs the same judge beside the Swift's tests, whenever the app changes.)
+on:
+  push:
+    branches: ['main', 'claude/**', 'ewl/**']
+    paths: ['parked/wiring-table/draft/**', 'apple/tools/table/**', '.github/workflows/table.yml']
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  table:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: No name is taken twice in the draft's files
+        run: node parked/wiring-table/draft/names.test.cjs
+      - name: The shapes as numbers are what the draft draws
+        run: node parked/wiring-table/draft/shapes.test.cjs
+      - name: A fiber comes to rest, holds, and is reeled in
+        run: node parked/wiring-table/draft/rope.test.cjs
+      - name: The draft still draws what the app's port is held against (on purpose? node apple/tools/table/gold.mjs --write, and the Swift follows)
+        run: node apple/tools/table/gold.mjs
