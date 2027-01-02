@@ -41,7 +41,7 @@ final class PackFileTests: XCTestCase {
 
   /// Pictures that came after the packs did: a small file with only those.
   func testAFileOfCovers() throws {
-    let c = try file(#"{"glowpack": 1, "id": "covers", "kind": "covers", "version": 4, "covers": {"low-end": {"cover": "low-end.jpg", "colours": ["#102030", "#FF8800"]}, "../up": {"cover": "x.jpg"}, "air": {}, "odd": {"cover": "odd.jpg", "colours": ["red"]}}, "sounds": [{"id": "covers/x"}]}"#)
+    let c = try file(##"{"glowpack": 1, "id": "covers", "kind": "covers", "version": 4, "covers": {"low-end": {"cover": "low-end.jpg", "colours": ["#102030", "#FF8800"]}, "../up": {"cover": "x.jpg"}, "air": {}, "odd": {"cover": "odd.jpg", "colours": ["red"]}}, "sounds": [{"id": "covers/x"}]}"##)
     XCTAssertTrue(c.isCovers)
     XCTAssertEqual(c.covers, ["low-end": .init(file: "low-end.jpg", colours: [0x102030, 0xFF8800]), "odd": .init(file: "odd.jpg", colours: nil)], "only for what can be a pack, and a picture that has a name")
     XCTAssertTrue(c.sounds.isEmpty)
