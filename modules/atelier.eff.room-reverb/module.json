@@ -3,7 +3,7 @@
   "kind": "effect",
   "family": "space",
   "name": "Room Reverb",
-  "version": 3,
+  "version": 4,
   "about": "A stereo room reverb with pre-delay, size, damping, motion, ducking, low cut and freeze.",
   "tags": ["reverb", "space", "room", "stereo", "ambience", "motion", "freeze", "duck"],
   "caps": { "abi": 1, "loadQ8": 18, "loadFrom": "guess" },
@@ -59,26 +59,11 @@
     "lightpad": { "as": "field", "x": "delay", "y": "size" }
   },
   "look": {
-    "colors": {
-      "back": "#120b10",
-      "panel": "#241820",
-      "ink": "#f7eef2",
-      "accent": "#e49778",
-      "glow": "#ffd9c4"
-    },
+    "colors": {"back": "#1b1236", "panel": "#33235a", "ink": "#fff1d8", "accent": "#e58a5c", "glow": "#9be0d8"},
     "knob": "arc",
-    "letters": "plain",
-    "face": {
-      "height": 440,
-      "art": "art/face.svg",
-      "items": [
-        { "as": "curve", "view": [0, 64], "x": 40, "y": 35, "w": 540, "h": 175, "color": "#ffd9c4" },
-        { "as": "picture", "file": "art/emblem.svg", "x": 720, "y": 25, "w": 210, "h": 210, "by": 64, "move": "fade", "to": 1.0 },
-        { "as": "knob", "row": "delay", "x": 90, "y": 290, "w": 120, "h": 120 },
-        { "as": "knob", "row": "size", "x": 330, "y": 290, "w": 120, "h": 120 },
-        { "as": "knob", "row": "damping", "x": 570, "y": 290, "w": 120, "h": 120 },
-        { "as": "knob", "row": "mix", "x": 810, "y": 290, "w": 120, "h": 120 }
-      ]
-    }
+    "letters": "round",
+    "face": { "height": 640, "draw": {
+      "pictures": ["art/stage.png"],
+      "words": ["Size", "Damping", "Freeze", "Frozen", "Motion", "Pre-delay", "Low cut", "Step back", "Mix", "Level"] } }
   }
 }

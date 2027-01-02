@@ -39,6 +39,9 @@ typedef struct {
     int len, head;
 } rv_allpass;
 
+#define RV_FACE_KEPT 64
+typedef struct { float way[RV_FACE_KEPT], peak, lit[6], in; double time; int at; } rv_face;      /* what the picture keeps: face.h */
+
 typedef struct {
     double rate;
     int started;
@@ -61,6 +64,8 @@ typedef struct {
     double c_duck_amt, c_freeze, c_send_prev, c_duck_prev;
     float scope_x[RV_SCOPE_KEPT];
     int scope_at;
+    int looked;                     /* somebody looks at the face: face.h */
+    rv_face face;
 } rv_state;
 
 static const float rv_defaults[RV_ROWS] = { 15.0f, 0.1f, 0.7f, 0.25f, 20.0f, 0.2f, 0.0f, 0.0f, 0.0f };
@@ -333,6 +338,8 @@ static double rv_ap_run(rv_allpass *a, double in)
     return rv_finite_sample(out - in);
 }
 
+#include "face.h"
+
 static void rv_process_sample(rv_state *st, float raw_l, float raw_r,
                               const double *ofs, double frac,
                               double send_fm, double send_to,
@@ -380,6 +387,7 @@ static void rv_process_sample(rv_state *st, float raw_l, float raw_r,
         }
         {
             double duck = duck_fm + (duck_to - duck_fm) * frac;
+            if (st->looked) rv_hear(&st->face, st->c_level * st->c_wet * duck * wet_l, st->c_level * st->c_wet * duck * wet_r);
             double gl = st->c_level * (st->c_dry * dry_l + st->c_wet * duck * wet_l);
             double gr = st->c_level * (st->c_dry * dry_r + st->c_wet * duck * wet_r);
             *out_l = rv_limit(rv_finite_sample(gl));
@@ -421,6 +429,7 @@ static void rv_render(void *me, const agm_io *io)
 
     if (!st || !io) return;
     frames = io->frames;
+    st->looked = io->view != 0;
     in_l = io->in[0];
     in_r = io->in[1];
     out_l = io->out[0];
@@ -480,10 +489,13 @@ static void rv_render(void *me, const agm_io *io)
     }
 
     if (io->light) for (int i = 0; i < AGM_SQUARES; ++i) io->light[i] = 0.0f;
-    if (io->view) rv_scope(st, out_l, out_r, frames, io->view);
+    if (io->view) { rv_scope(st, out_l, out_r, frames, io->view); rv_look(st, io); }
 }
 
 AGM_EXPORT(atelier_eff_room_reverb) = {
     sizeof(agm_module), AGM_ABI, "atelier.eff.room-reverb",
     rv_size, rv_open, 0, rv_say, rv_render, 0, 0, 0
 };
+
+#include "drawn.h"
+AGM_FACE(atelier_eff_room_reverb) = { sizeof(agm_face), sizeof(pr_seen), pr_draw };
