@@ -132,6 +132,18 @@ int main(int argc, char **argv)
   for (int k = 0; k < 300; k++) { const int c = 1 + k % 15, q = 40 + (k * 7) % 40; say(0x90 | c, q, 30 + k % 90); say(0xD0 | c, (k * 13) & 127, 0); go(0.034f); say(0x80 | c, q, 64); if (k == 150) { glow_set(g, GS_SOUND, 0, 15); glow_land_sound(l, 15, 0); } }
   go(6);
   OK(go(0.2f) < 0.01f, "something hangs after 300 notes");
+  /* the same note struck again before anybody looked: the copies hold it as the player does. A strong note is let go and struck
+     in one block, on a sound of one voice and on one of many */
+  static const int AGAIN[] = { 15, 21, 27 };
+  for (size_t i = 0; i < sizeof AGAIN / sizeof AGAIN[0]; i++) {
+    glow_set(g, GS_SOUND, 0, (float)AGAIN[i]); glow_land_sound(l, AGAIN[i], 0); glow_land_knobs(l, mid, own); still();
+    say(0xB1, 74, 64); say(0x91, 60, 100); const float first = go(1.2f);
+    say(0x81, 60, 64); say(0x91, 60, 100); const float again = go(1.2f);
+    OK(first < 0.2f || again > 0.7f * first, "%s: struck again it stands %.2f high, before %.2f", n->g_sound_name(AGAIN[i]), again, first);
+    say(0x91, 60, 100); const float over = go(1.2f);              /* (struck again with no lift between) */
+    OK(first < 0.2f || over > 0.7f * first, "%s: struck over itself it stands %.2f high, before %.2f", n->g_sound_name(AGAIN[i]), over, first);
+    say(0x81, 60, 64); still();
+  }
   /* a person's own sound: the land has one of its own, and it goes when no copy plays it any more, also under ringing notes */
   glow_put(g, 0, own_sound(160)); glow_set(g, GS_SOUND, 0, (float)sounds);
   OK(glow_land_sound(l, -1, own_sound(160)) == 1, "a person's own sound is not played");

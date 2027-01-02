@@ -124,15 +124,19 @@ void glow_land_follow(glow_land *l, const float *voices, int n, int track)
     voice_t v; seen *s = &l->v[i];
     if (!voice_of(voices + GLOW_SNAP_VOICE * i, track, &v)) { if (s->held) { ends(l, s->note, s->ch, 0.5f); s->held = 0; } s->age = -1; continue; }
     if (s->age != v.age || s->note != v.note) {
-      const seen old = *s;
-      s->age = v.age; s->note = v.note; s->held = 0;
+      seen old = *s;
+      s->age = v.age; s->note = v.note;
       if (v.held || l->began) {                             /* (what rang out already when the page was opened is let be) */
-        const int ch = channel(l);
+        /* (not the channel of the note before, which is let go below: the same note struck again would go with it) */
+        int ch = channel(l);
+        if (!ch && old.held) { ends(l, old.note, old.ch, 0.5f); old.held = 0; ch = old.ch; }
+        s->held = 0;
         if (ch) {
           s->ch = ch; begins(l, &v, ch);
           if (v.held) s->held = 1; else ends(l, v.note, ch, v.force);      /* (a tap that was over before anybody looked) */
         }
       }
+      else s->held = 0;
       if (old.held) ends(l, old.note, old.ch, 0.5f);        /* (behind the new one: a sound of one voice goes over to it) */
     } else if (s->held && v.held) moves(l, &v, s->ch);
     else if (s->held) { ends(l, s->note, s->ch, v.force); s->held = 0; }
