@@ -241,13 +241,22 @@ struct ChordName: Equatable {
 /// The piano a chord stands on.
 enum ChordKeys {
   static let low = ChordWheel.base, high = 88
+  /// The white keys of a piano that stays, C to the G two octaves up: every chord the wheel makes is on them, turned any
+  /// way (the highest is the F♯ of a B seventh turned three times).
+  static let stay = 19
 
   /// So many white keys that a finger hits each one, from the octave's first if they all fit; else with the chord in the
-  /// middle, `moved` white keys along.
-  static func board(_ chord: [Int], width: Double, moved: Int = 0) -> KeyBoard {
+  /// middle, `moved` white keys along. `stays`: the same keys from the same first one under every chord, however narrow
+  /// that makes them, so that a chord is learnt by where it lies; only a chord built by hand above them brings more.
+  static func board(_ chord: [Int], width: Double, moved: Int = 0, stays: Bool = false) -> KeyBoard {
     let all = (low...high).filter { KeyBoard.isWhite($0) }, fit = min(17, max(8, Int(width / 34)))
     func white(_ n: Int) -> Int { all.lastIndex { $0 <= n } ?? 0 }
     let a = white(chord.min() ?? low), b = white(chord.max() ?? low)
+    if stays {
+      // (a black key on the last white one's right shoulder is not there: it needs the white key behind it)
+      let n = min(all.count, max(stay, b + (KeyBoard.isWhite(chord.max() ?? low) ? 1 : 2)))
+      return KeyBoard(low: all[min(all.count - n, max(0, moved))], whites: n)
+    }
     // (a chord wider than the keys: smaller keys)
     let n = min(all.count, max(fit, b - a + 2)), from = n >= 17 ? 0 : a - (n - (b - a + 1)) / 2
     return KeyBoard(low: all[min(all.count - n, max(0, from + moved))], whites: n)
