@@ -93,9 +93,18 @@ row at the side it is set down (left is first), one held still for a third of a 
 table moves it and two fingers zoom. Every number of how it feels is in one place (`Tabletop.Feel`), and all of them are guesses
 until somebody has had a finger on it.
 
-To take it up: a screen that draws a `Tabletop` and hands it the touches, for Duet to dress, the stage asked for what the table
-changes of the sounds, and where the things lie kept in the song (`Tabletop.Layout`; a thing's id can be another when the
-song is opened again, so the song needs its own names for them).
+And the page, with nothing of a screen in it either (`apple/Atelier/WiringPlan.swift`; `apple/KitTests/WiringPlanTests.swift`): it
+holds the three together. A song is opened as a table with all of it on the page, the touches are handed on, and one line says
+what the fiber in the hand would mean, what a link meant or why not. A fiber that is tapped says what it does, and tapped again
+at once it is pulled out; a sound or an effect from the list is dropped where the finger is, an effect with a tag no other had
+while the page was open, so that it never comes with another one's knobs. What there is to draw comes in the page's own points,
+however the table is seen: the things with their player and whether they are heard, the fibers with their light, the places where
+a row opens. It says when the song has to be written, and writes it.
+
+To take it up: a screen that draws a `WiringPlan` with plain shapes and hands it the touches, for Duet to dress, the stage asked
+for what the table changes of the sounds, and where the things lie kept in the song (`Tabletop.Layout`; a thing's id can be
+another when the song is opened again, so the song needs its own names for them). Whoever writes the song from the page has to
+set the knobs of an effect that was put away back as well: the desk keeps them by the effect's key.
 
 ## The clean sawtooth
 
