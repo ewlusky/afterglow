@@ -130,7 +130,7 @@ def own_library(t, run):
     with zipfile.ZipFile(os.path.join(out, 'Built-in Waves.zip')) as z: ok(z.read('glowtables.txt').decode() == BY[1] + ' Wavetables/digital_7.flac\n', "a wave of the synth's own, called by its name, lies in a zip of its own")
     n = subprocess.run(['node', '--input-type=module', '-e', PAGES.replace('ROOT', pathlib.Path(HERE).parents[1].as_uri()), *zips], capture_output=True, text=True); P = [[(p['name'], [s['name'] for s in p['sounds']]) for p in z['packs']] for z in json.loads(n.stdout).values()] if not n.returncode else n.stderr[-400:]
     ok(not n.returncode and P[1][0] == ('Bells: More', ['One Of Before', 'By Name']) and sorted(P[1][1][1]) == ['Hall', 'Low', 'Old'] and sorted(s for p in P[2] for s in p[1]) == ['Hall', 'Kit', 'Thud'], "the apps' reader finds the presets, every sound by itself, and the kit: %s" % (P,))
-    own_packs(t, run, zips); checked(t, run, zips)
+    own_packs(t, run, zips); old_waves(t, run, zips); checked(t, run, zips)
 
 def own_packs(t, run, zips):
     """packs of one's own out of the library's zips: what shares a set, what is complete, what is said of the rest"""
@@ -162,6 +162,29 @@ def own_packs(t, run, zips):
     lib.close(); [f.close() for f in z.values()]
     n = subprocess.run(['node', '--input-type=module', '-e', PAGES.replace('ROOT', pathlib.Path(HERE).parents[1].as_uri()), *[os.path.join(out, x) for x in made]], capture_output=True, text=True); P = {os.path.basename(k): {p['name']: [s['name'] for s in p['sounds']] for p in v['packs']} for k, v in json.loads(n.stdout or '{}').items()}
     ok(n.returncode == 0 and 'two' in P['Second.zip'] and ['Kit'] in P['Second.zip'].values() and sorted(s for v in P['First & Last.zip'].values() for s in v) == ['Choir', 'Old Friend'], "and the apps' reader finds them " + str(P) + n.stderr[-300:])
+
+def old_waves(t, run, zips):
+    """an Equator (1) preset calls the synth's own waves by number: they go into its pack, or the preset stays out and one hears why"""
+    d = os.path.join(t, 'old'); lib = os.path.join(d, 'lib'); out = os.path.join(d, 'out'); head = '<SoundPack name="Old">\n%s</SoundPack>\n'
+    def old(*waves): return '<EQUATOR_PRESET version="1.9.1" uuid="%s" tags="Lead">' % ('c3' * 16) + ''.join('<PARAM id="OSC %dEnabled" value="%d"/><PARAM id="OSC %dLevel" value="0.5"/><PARAM id="OSC %dWaveform" value="%d"/><PARAM id="OSC %dFilter 1" value="1"/>' % (k, on, k, k, n, k) for k, (on, n) in enumerate(waves, 1)) + \
+        ''.join('<PARAM id="%s" value="%s"/>' % x for x in (('Filter 1Enabled', 1), ('Filter 1CutOff', 1), ('Input 1 to Output', 1), ('Amp EnvelopeSustain', 1), ('Amp EnvelopeLevel', 0.5))) + '<MODMATRIX><CONNECTION source="Amp Envelope:0" dest="Oscillator Level:0" weight="1" mapping="0"/></MODMATRIX></EQUATOR_PRESET>'
+    made = {'Seventh': old((1, 11), (1, 1), (0, 12)), 'Eighth': old((1, 12)), 'Plain': old((1, 4))}
+    os.makedirs(lib); shutil.copy(os.path.join(os.path.dirname(zips[0]), 'Built-in Waves.zip'), lib)
+    with zipfile.ZipFile(os.path.join(lib, 'Old.zip'), 'w') as z:
+        for n, x in made.items(): z.writestr('Old/Equator/Presets/%s.equatorpreset' % n, x)
+        z.writestr('Old/Old.manifest', head % ''.join('<Preset engine="Equator" name="%s" path="Equator/Presets/%s.equatorpreset"/>\n' % (n, n) for n in made))
+    put(os.path.join(d, 'packs.csv'), 'id,name,line,version,colour1,colour2,cover\none,One,,1,#112233,#445566,\n'); put(os.path.join(d, 'roster.csv'), 'zip,name,pack,category,engine\n' + ''.join('Old,%s,one,Leads,Equator\n' % n for n in made))
+    r = run(os.path.join(HERE, 'ownpacks.py'), os.path.join(d, 'roster.csv'), os.path.join(d, 'packs.csv'), lib, out)
+    ok(r.returncode == 0 and 'Eighth: left out' in r.stdout and 'digital_8' in r.stdout and 'Built-in Waves.zip' in r.stdout and 'Seventh: ' not in r.stdout, "an old preset's wave that nobody has is named: " + r.stdout.strip().replace('\n', ' | ')[-300:] + r.stderr[-400:])
+    with zipfile.ZipFile(os.path.join(out, 'One.zip')) as z:
+        have = dict(l.split(' ', 1) for l in z.read('glowtables.txt').decode().split('\n') if l) if 'glowtables.txt' in z.namelist() else {}
+        ok([s['name'] for s in json.loads(z.read('glowpack.json'))['sounds']] == ['Seventh', 'Plain'] and list(have) == [(b'digital7'.hex() + '0' * 32)[:32]] and all(p in z.namelist() for p in have.values()), 'and the one that is there goes with it: %s' % have)
+    if not (shutil.which('clang') and shutil.which('clang++')): return
+    for folder, want in ((out, {}), (lib, {'Eighth'})):
+        r = run(os.path.join(HERE, 'soundcheck.py'), folder, folder + ' checked', '--jobs', '1')
+        with open(os.path.join(folder + ' checked', 'sounds.csv'), encoding='utf-8') as f: got = list(csv.DictReader(f))
+        heard = {s['name'] for s in got if s['preset'] == '1' and not s['wrong'] and not s['instead']}; lost = {s['name'] for s in got if s['preset'] == '1' and (s['wrong'] or s['instead'])}
+        ok(heard >= {'Seventh', 'Plain'} and lost == set(want), 'played by the engine: %s as they were made, %s not' % (sorted(heard), sorted(lost)))
 
 def checked(t, run, zips):
     """every sound of a library played by the apps' engine: what does not play, two that are one, and the list filled in"""

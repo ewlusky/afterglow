@@ -139,7 +139,8 @@ or a wavetable is left out and named.
 memory it takes, how bright and how wide it is, and what a harder strike does. With a roster it plays only the picked ones, fills in
 `memory_mb` and `load`, and makes their pictures for `ownpacks.py --shapes`. `load` is the part of one processor core that
 one held note takes here and `load_6` what six do, so the difference is what five more notes add; a phone's core has other numbers, but the
-same order. `twins.csv` names the pairs that are hard to tell apart, the
+same order. In `sounds.csv`, `instead` says why a preset was not played as it was made and a plain sample or voice stood in for it: run
+the check once more on the finished packs, where that column has to be empty. `twins.csv` names the pairs that are hard to tell apart, the
 engine's own sounds among them: of two like that, one is enough.
 
 ```sh

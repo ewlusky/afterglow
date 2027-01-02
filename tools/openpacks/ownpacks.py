@@ -42,7 +42,7 @@ def picture(b):
 class Library:
     """what the zips hold: presets by their names, sets and wavetables by their ids, plain sounds and kits by their names"""
     def __init__(self, folder):
-        self.zips, self.presets, self.loose, self.kits, self.sets, self.tables = {}, {}, {}, {}, {}, {}
+        self.zips, self.presets, self.loose, self.kits, self.sets, self.tables, self.called = {}, {}, {}, {}, {}, {}, {}
         for f in sorted(os.listdir(folder)):
             if not f.lower().endswith('.zip'): continue
             z = self.zips[f] = zipfile.ZipFile(os.path.join(folder, f)); names = z.namelist(); key = f.lower()
@@ -80,7 +80,8 @@ class Library:
     def plays(self, at):
         """the ids of the sets and of the wavetables a preset plays"""
         if at[1].lower().endswith(SYNTHS): return [], []
-        text = self.read(at).decode('utf-8-sig', 'replace'); return list(dict.fromkeys(i.lower() for i, _ in op.asks(text)[1] if i)), list(dict.fromkeys(op.waves(text)))
+        text = self.read(at).decode('utf-8-sig', 'replace'); old = {op.spelled(w): w for w in op.old_waves(text)}; self.called.update(old)
+        return list(dict.fromkeys(i.lower() for i, _ in op.asks(text)[1] if i)), list(dict.fromkeys(op.waves(text) + list(old)))
     def files(self, at):
         """a set's files: its .sfz and every sample that one names, beside it"""
         z = self.zips[at[0]]; top = at[1].rsplit('/', 1)[0] + '/' if '/' in at[1] else ''; out = [at[1]]
@@ -116,7 +117,9 @@ def plan(lib, roster, packs, say):
         if op.flat(shown) in p['names']: say('%s: pack %s has a sound of that name' % (who, p['id'])); continue
         sets, waves = lib.plays(at[1]) if at[0] == 'preset' else ([], [])
         lost = [i for i in sets if i not in lib.sets] + [i for i in waves if i not in lib.tables]
-        if lost: say('%s: left out, nobody has %d of what it plays' % (who, len(lost))); continue
+        if lost:
+            own = [lib.called[i] for i in lost if i in lib.called]
+            say('%s: left out, nobody has %d of what it plays' % (who, len(lost)) + (' (%s: a wave of the synth\'s own. Put the library\'s Built-in Waves.zip beside its zips)' % ', '.join(own) if own else '')); continue
         p['names'].add(op.flat(shown)); p['sounds'].append((r, shown, kind, at, sets, waves))
         for i in sets: users[lib.sets[i]].add(p['id'])
         for i in waves: tables[lib.tables[i]].add(p['id'])

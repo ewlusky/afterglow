@@ -142,6 +142,7 @@ static void check(glow *g, int zip, const glow_psound *s)
   }
   if (!made && (s->preset < 0 || s->nz || s->voice)) {
     glow_made m; memset(&m, 0, sizeof m); made = glow_pack_prepare(zips[zip].z, s, 128.0 * 1048576, 0, 0, &m, &said); bytes = (double)m.bytes;
+    if (made && why[0]) { printf(",\"instead\":"); text(why); }   /* (a plain sample or a voice stands in for the preset: heard, but not as it was made) */
     if (made) why[0] = 0;
   }
   const double took = now() - t0;

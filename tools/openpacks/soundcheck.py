@@ -67,7 +67,7 @@ def main():
     found.sort(key=lambda s: (s['zip'], s['id'])); good = [s for s in found if 'wrong' not in s]
     for s in good:
         if s['peak'] < 0.003: s['wrong'] = 'nothing is heard of it'
-    good = [s for s in good if 'wrong' not in s]; cols = ['zip', 'id', 'name', 'pack', 'kit', 'preset', 'memory_mb', 'load', 'load_6', 'seconds', 'level', 'peak', 'strike', 'width', 'bright', 'wrong']
+    good = [s for s in good if 'wrong' not in s]; cols = ['zip', 'id', 'name', 'pack', 'kit', 'preset', 'memory_mb', 'load', 'load_6', 'seconds', 'level', 'peak', 'strike', 'width', 'bright', 'instead', 'wrong']
     with open(os.path.join(a.out, 'sounds.csv'), 'w', newline='', encoding='utf-8') as f:
         w = csv.DictWriter(f, cols, extrasaction='ignore'); w.writeheader(); w.writerows(found)
     all_ = own + good; pics = [s['fine'].encode() for s in all_]; twins = []
@@ -88,13 +88,14 @@ def main():
             z = r['zip'].lower(); z = z if z.endswith('.zip') else z + '.zip'; s = by.get((z, (r.get('id') or '').lower())) or by.get((z, (r.get('name') or '').lower()))
             if s is None: print('%s: %s is not in that zip' % (r['zip'], r.get('id') or r.get('name'))); continue
             if 'wrong' in s: print('%s: %s does not play: %s' % (r['zip'], s['name'], s['wrong'])); continue
+            if s.get('instead'): print('%s: %s plays, but not as it was made: %s' % (r['zip'], s['name'], s['instead']))
             r['memory_mb'] = '%.1f' % s['memory_mb']; r['load'] = '%.4f' % s['load']
             if r.get('pack'): shapes['%s/%s' % (r['pack'], r.get('shown') or s['name'])] = s['shape']
         keys = list(collections.OrderedDict((k, 1) for r in picked for k in r if k)); keys += [k for k in ('memory_mb', 'load') if k not in keys]
         with open(os.path.join(a.out, os.path.basename(a.roster)), 'w', newline='', encoding='utf-8') as f: w = csv.DictWriter(f, keys, extrasaction='ignore'); w.writeheader(); w.writerows(picked)
     else: shapes = {s['zip'] + '/' + s['id']: s['shape'] for s in good}
     with open(os.path.join(a.out, 'shapes.json'), 'w', encoding='utf-8') as f: json.dump(shapes, f, separators=(',', ':'))
-    print('%d sounds played, %d that do not play, %d pairs all but the same' % (len(good), len(found) - len(good), len(twins)))
+    print('%d sounds played, %d that do not play, %d that something else stands in for, %d pairs all but the same' % (len(good), len(found) - len(good), sum('instead' in s for s in good), len(twins)))
     for d, x, y in twins[:20]: print('  %.1f dB apart: %s and %s' % (d, x['name'], y['name']))
 
 if __name__ == '__main__': main()
