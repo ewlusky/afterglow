@@ -261,4 +261,32 @@ enum ChordKeys {
     let n = min(all.count, max(fit, b - a + 2)), from = n >= 17 ? 0 : a - (n - (b - a + 1)) / 2
     return KeyBoard(low: all[min(all.count - n, max(0, from + moved))], whites: n)
   }
+
+  /// A chord as keys that nothing moves show it.
+  struct Shown: Equatable {
+    /// The keys to light, low to high.
+    var notes: [Int]
+    /// How many octaves over where it sounds the chord is shown (under it: less than 0).
+    var octaves = 0
+    /// Those of `notes` that came onto a key of their name by themselves: the chord is wider than the keys.
+    var folded: [Int] = []
+  }
+
+  /// Where a chord lies on keys that stay as they are, whichever they are (rows of them too): where it sounds, when all
+  /// of it is there. Else whole octaves off, the nearest way (of two as near, down), so that it keeps its shape, and
+  /// `octaves` says how many, for a mark: the key of a note n is n + 12 * octaves. If no way brings all of it on, the
+  /// way that brings most, and each note still beyond comes onto the nearest key of its name by itself (`folded`). A
+  /// note whose name has no key is left out.
+  static func shown(_ chord: [Int], on board: KeyBoard) -> Shown {
+    let there = Set(board.keys(width: 1, height: 1).map { $0.note }), notes = Set(chord).sorted()
+    func on(_ k: Int) -> Int { notes.filter { there.contains($0 + 12 * k) }.count }
+    var k = 0
+    for way in (1...10).flatMap({ [-$0, $0] }) where on(k) < notes.count && on(way) > on(k) { k = way }
+    var whole = Set<Int>(), alone = Set<Int>()
+    for n in notes {
+      let at = n + 12 * k
+      if there.contains(at) { whole.insert(at) } else if let near = there.filter({ ($0 - at) % 12 == 0 }).sorted().min(by: { abs($0 - at) < abs($1 - at) }) { alone.insert(near) }
+    }
+    return Shown(notes: whole.union(alone).sorted(), octaves: k, folded: alone.subtracting(whole).sorted())
+  }
 }
