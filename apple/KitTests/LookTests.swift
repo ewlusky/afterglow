@@ -745,10 +745,10 @@ final class LookTests: XCTestCase {
   func testTheStrips() throws {
     let modules = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("modules")
     guard FileManager.default.fileExists(atPath: modules.path) else { throw XCTSkip("no modules beside the tests here") }
-    for kind in Strip.Kind.allCases {
-      let strip = Strip(kind)
-      XCTAssertEqual(strip.effects.count, Strip.long)
-      for (sound, knobs) in Strip.made(kind) {
+    for kind in PlayerStrip.Kind.allCases {
+      let strip = PlayerStrip(kind)
+      XCTAssertEqual(strip.effects.count, PlayerStrip.long)
+      for (sound, knobs) in PlayerStrip.made(kind) {
         let parts = sound.split(separator: "/").map(String.init), at = modules.appendingPathComponent(parts[1])
         let i = try XCTUnwrap(GlowInstrument(module: try Data(contentsOf: at.appendingPathComponent("module.json")), sounds: try Data(contentsOf: at.appendingPathComponent("sounds.json"))), sound)
         XCTAssertTrue(i.isEffect)
@@ -761,7 +761,7 @@ final class LookTests: XCTestCase {
     }
     var song = Song(defaults: [0, 1, 2, 3])
     XCTAssertEqual(song.strips?.map { $0.kind }, [.middle, .wide, .low, .drums])
-    let bass = Strip.key(2, 0, "/module/atelier.eff.eq/Flat")
+    let bass = PlayerStrip.key(2, 0, "/module/atelier.eff.eq/Flat")
     XCTAssertEqual(song.turned[bass]?["band2.gain"], -5)
     song.setStrip(2, .wide)
     XCTAssertEqual(song.turned[bass]?["band2.gain"], 2)

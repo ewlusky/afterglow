@@ -8,7 +8,7 @@
 import Foundation
 import GlowKit
 
-struct Strip: Codable, Equatable {
+struct PlayerStrip: Codable, Equatable {
   /// As many as the engine has places for a player (GlowPlaces.chain).
   static let long = 4
 
@@ -27,7 +27,7 @@ struct Strip: Codable, Equatable {
     }
     /// What it has turned on its effects, among all that is turned in a song.
     func wear(_ track: Int, _ turned: inout [String: [String: Double]]) {
-      for (k, v) in Strip.knobs(self, track: track) where !v.isEmpty { turned[k] = v }
+      for (k, v) in PlayerStrip.knobs(self, track: track) where !v.isEmpty { turned[k] = v }
     }
     var name: String {
       switch self {
@@ -54,15 +54,15 @@ struct Strip: Codable, Equatable {
 
   init(_ kind: Kind) {
     self.kind = kind
-    effects = Strip.made(kind).map { One(sound: $0.sound) }
-    effects += Array(repeating: nil, count: Strip.long - effects.count)
+    effects = PlayerStrip.made(kind).map { One(sound: $0.sound) }
+    effects += Array(repeating: nil, count: PlayerStrip.long - effects.count)
   }
   init(from decoder: Decoder) throws {
     let c = try decoder.container(keyedBy: CodingKeys.self)
     kind = try c.decode(Kind.self, forKey: .kind)
     own = try c.decodeIfPresent(Bool.self, forKey: .own) ?? false
     let all = try c.decodeIfPresent([One?].self, forKey: .effects) ?? []
-    effects = (0..<Strip.long).map { all.indices.contains($0) ? all[$0] : nil }
+    effects = (0..<PlayerStrip.long).map { all.indices.contains($0) ? all[$0] : nil }
   }
 
   mutating func pass(_ n: Int, _ off: Bool) {

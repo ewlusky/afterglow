@@ -67,7 +67,7 @@ struct Song: Codable, Equatable {
   var turned: [String: [String: Double]] = [:]
   /// What each player's sound goes through (Strip.swift). Nil in a song from before there were strips: its players share the
   /// engine's own room, as they did.
-  var strips: [Strip]? = [Strip.Kind.middle, .wide, .low, .drums].map { Strip($0) }
+  var strips: [PlayerStrip]? = [PlayerStrip.Kind.middle, .wide, .low, .drums].map { PlayerStrip($0) }
   /// How much more a harder strike does to the engine's own sounds than they were made with, where nothing was turned on them
   /// (ShapeKnobs). A song from before has none.
   var strike = Song.newStrike
@@ -97,26 +97,26 @@ struct Song: Codable, Equatable {
     tracks = try c.decodeIfPresent([TrackSettings].self, forKey: .tracks) ?? []
     turned = try c.decodeIfPresent([String: [String: Double]].self, forKey: .turned) ?? [:]
     mix = try c.decodeIfPresent(Int.self, forKey: .mix) ?? 0
-    strips = try c.decodeIfPresent([Strip].self, forKey: .strips)
+    strips = try c.decodeIfPresent([PlayerStrip].self, forKey: .strips)
     strike = try c.decodeIfPresent(Double.self, forKey: .strike) ?? 0
   }
 
   // MARK: the strips
 
   /// Every player with one made for its sound; nil: none again, and the room they share.
-  mutating func setStrips(_ kinds: [Strip.Kind]?) {
+  mutating func setStrips(_ kinds: [PlayerStrip.Kind]?) {
     for t in 0..<Song.tracks { clearStrip(t) }
-    strips = kinds.map { $0.prefix(Song.tracks).map { Strip($0) } }
+    strips = kinds.map { $0.prefix(Song.tracks).map { PlayerStrip($0) } }
     for (t, k) in (kinds ?? []).prefix(Song.tracks).enumerated() { k.wear(t, &turned) }
   }
   /// A player's as it is made for a kind of sound.
-  mutating func setStrip(_ t: Int, _ kind: Strip.Kind) {
+  mutating func setStrip(_ t: Int, _ kind: PlayerStrip.Kind) {
     guard strips?.indices.contains(t) ?? false else { return }
     clearStrip(t)
-    strips?[t] = Strip(kind)
+    strips?[t] = PlayerStrip(kind)
     kind.wear(t, &turned)
   }
-  private mutating func clearStrip(_ t: Int) { for k in turned.keys where k.hasPrefix(Strip.root(t)) { turned[k] = nil } }
+  private mutating func clearStrip(_ t: Int) { for k in turned.keys where k.hasPrefix(PlayerStrip.root(t)) { turned[k] = nil } }
 
   mutating func tidy(sounds: Int, scales: Int, defaults: [Int]) {
     if selected < 0 || selected >= Song.tracks { selected = 0 }

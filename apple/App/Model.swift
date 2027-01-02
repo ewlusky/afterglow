@@ -779,17 +779,17 @@ final class Afterglow: ObservableObject {
   private static let effectSounds = Dictionary(GlowLibrary.instruments.flatMap { $0.sounds }.filter { $0.isEffect }.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
 
   /// What kind of strip suits a player's sound.
-  private func kind(_ t: Int) -> Strip.Kind {
+  private func kind(_ t: Int) -> PlayerStrip.Kind {
     let track = song.tracks[t]
     guard let id = (track.mine ?? track.missing).map({ GlowPackSound.base(of: $0) }) else {
       guard builtIns.indices.contains(track.sound) else { return .middle }
-      return Strip.Kind(Shelf.own(builtIns[track.sound].name, category: builtIns[track.sound].category))
+      return PlayerStrip.Kind(Shelf.own(builtIns[track.sound].name, category: builtIns[track.sound].category))
     }
     let s = mine(id)
-    if let i = s?.instrument { return Strip.Kind(Shelf.synth(i.of.id, category: s?.category ?? 0)) }
+    if let i = s?.instrument { return PlayerStrip.Kind(Shelf.synth(i.of.id, category: s?.category ?? 0)) }
     // (a sound whose pack is gone: nobody knows, and it stays as it is)
     guard let shelf = rack.line(of: id)?.shelf ?? s.map({ Shelf(category: $0.category) }) else { return song.strips?[t].kind ?? .middle }
-    return Strip.Kind(shelf)
+    return PlayerStrip.Kind(shelf)
   }
   /// The strip that goes with the sound, where no hand changed it.
   private func followSound(_ t: Int) {
@@ -803,7 +803,7 @@ final class Afterglow: ObservableObject {
     places.wear((0..<Afterglow.tracks).flatMap { t in
       (0..<GlowPlaces.chain).map { n -> GlowPlaces.Want? in
         guard let strip = song.strips?[t], strip.effects.indices.contains(n), let e = strip.effects[n], let s = Afterglow.effectSounds[e.sound] else { return nil }
-        return GlowPlaces.Want(key: Strip.key(t, n, e.sound), sound: s, on: !e.off)
+        return GlowPlaces.Want(key: PlayerStrip.key(t, n, e.sound), sound: s, on: !e.off)
       }
     })
     places.wearKnobs()
@@ -830,7 +830,7 @@ final class Afterglow: ObservableObject {
   /// Another effect in one place of a player's strip, as its maker set it; nil: none there.
   func put(_ t: Int, effect n: Int, _ sound: String?) {
     change {
-      if let was = $0.strips?[t].effects[n] { $0.turned[Strip.key(t, n, was.sound)] = nil }
+      if let was = $0.strips?[t].effects[n] { $0.turned[PlayerStrip.key(t, n, was.sound)] = nil }
       $0.strips?[t].put(sound, at: n)
     }
     wearStrips()
@@ -840,12 +840,12 @@ final class Afterglow: ObservableObject {
     guard let strip = song.strips?[t] else { return [] }
     return strip.effects.enumerated().map { n, e -> (name: String, on: Bool, knobs: [SoundKnob])? in
       guard let e = e, let s = Afterglow.effectSounds[e.sound], let i = s.instrument else { return nil }
-      return (i.of.name, !e.off, SoundKnobs.pages(i.of, sound: i.sound, turned: song.turned[Strip.key(t, n, e.sound)] ?? [:]).flatMap { $0.knobs })
+      return (i.of.name, !e.off, SoundKnobs.pages(i.of, sound: i.sound, turned: song.turned[PlayerStrip.key(t, n, e.sound)] ?? [:]).flatMap { $0.knobs })
     }
   }
   func turn(_ t: Int, effect n: Int, _ key: String, to p: Double) {
     guard let e = song.strips?[t].effects[n], let i = Afterglow.effectSounds[e.sound]?.instrument else { return }
-    let name = Strip.key(t, n, e.sound), new = SoundKnobs.turn(key, to: p, i.of, sound: i.sound, turned: song.turned[name] ?? [:])
+    let name = PlayerStrip.key(t, n, e.sound), new = SoundKnobs.turn(key, to: p, i.of, sound: i.sound, turned: song.turned[name] ?? [:])
     change {
       $0.turned[name] = new.isEmpty ? nil : new
       $0.strips?[t].own = true
