@@ -104,6 +104,26 @@ static inline agm_draw *ink_run(ink *q, uint32_t c, float x0, float y0, uint32_t
 static inline agm_draw *ink_path(ink *q, float thick, uint32_t c, const float *p, int n) { ink_begin(q); for (int i = 0; i < n; i++) ink_to(q, p[2 * i], p[2 * i + 1]); return ink_line(q, thick, c); }
 #define LINE(q, thick, c, ...) ink_path(q, thick, c, (const float[]){ __VA_ARGS__ }, (int)(sizeof((const float[]){ __VA_ARGS__ }) / 8))
 static inline agm_draw *ink_box(ink *q, float x, float y, float w, float h, uint32_t c) { ink_begin(q); ink_to(q, x, y); ink_to(q, x + w, y); ink_to(q, x + w, y + h); ink_to(q, x, y + h); return ink_fill(q, c); }
+/* the path as a flat thing in two tones: its own colour c, and a shadow where the same shape moved by (dx, dy) leaves it bare. Then its line */
+static inline void ink_cel(ink *q, uint32_t c, uint32_t shade, float dx, float dy, float thick, uint32_t line) {
+  agm_list *to = q->to; const int first = q->first, n = to->corners - first; const float X = q->m.a * dx + q->m.c * dy, Y = q->m.b * dx + q->m.d * dy;
+  ink_fill(q, blend(c, shade | 255, (float)(shade & 255) / 255) | 255); agm_window(to, first)->j = n;
+  const int next = to->corners; for (int i = 0; i < n; i++) agm_corner(to, to->xy[2 * (first + i)] + X, to->xy[2 * (first + i) + 1] + Y);
+  agm_shape(to, next, faint(c, q->seen)); agm_back(to);
+  if (line) { agm_draw *l = agm_line(to, first, thick * sheet_size(q), faint(line, q->seen)); l->j = n; l->flags |= AGM_CLOSED; }
+}
+/* the path as a sheet of cut paper: up to three soft dark edges behind it (how wide each is), its colour, and light on the inside of its rim */
+static inline void ink_cut(ink *q, uint32_t c, uint32_t rim, float thick, float a, float b, float d) {
+  agm_list *to = q->to; const int first = q->first, n = to->corners - first; const float S[3] = { a, b, d }, k = sheet_size(q);
+  for (int i = 0; i < 3; i++) if (S[i] > 0) { agm_draw *l = agm_line(to, first, S[i] * k, faint(0x03041233u, q->seen)); l->j = n; l->flags |= AGM_CLOSED; }
+  agm_shape(to, first, faint(c, q->seen))->j = n;
+  if (rim) { agm_window(to, first)->j = n; agm_draw *l = agm_line(to, first, thick * k, faint(rim, q->seen)); l->j = n; l->flags |= AGM_CLOSED; agm_back(to); }
+}
+/* the path through these points */
+static inline void ink_points(ink *q, const float *p, int n) { ink_begin(q); for (int i = 0; i < n; i++) ink_to(q, p[2 * i], p[2 * i + 1]); }
+#define PATH(q, ...) ink_points(q, (const float[]){ __VA_ARGS__ }, (int)(sizeof((const float[]){ __VA_ARGS__ }) / 8))
+/* the path of a box with round corners */
+static inline void ink_round(ink *q, float x, float y, float w, float h, float r) { ink_begin(q); ink_arc(q, x + w - r, y + r, r, r, -TAU / 4, 0, 4); ink_arc(q, x + w - r, y + h - r, r, r, 0, TAU / 4, 4); ink_arc(q, x + r, y + h - r, r, r, TAU / 4, TAU / 2, 4); ink_arc(q, x + r, y + r, r, r, TAU / 2, TAU * 0.75f, 4); }
 /* an oval, turned by r. It is an oval of the list while the sheet is straight, else a smooth shape of twelve corners */
 static inline agm_draw *ink_oval(ink *q, float x, float y, float rx, float ry, float r, uint32_t c, float thick) {
   const ink_sheet *m = &q->m; agm_draw *d;
@@ -133,6 +153,9 @@ static inline agm_draw *facet(ink *q, uint32_t c, const float *p, int n) {
 static inline void ink_word(ink *q, int id, float x, float y, float size, uint32_t c, uint32_t edge, uint32_t flags) { agm_words(q->to, id, INK_AT(q, x, y), 0, 0, size, faint(c, q->seen), flags | (edge ? AGM_EDGE : 0))->color2 = faint(edge, q->seen); }
 static inline void ink_value(ink *q, int row, float x, float y, float size, uint32_t c, uint32_t edge, uint32_t flags) { agm_value(q->to, row, INK_AT(q, x, y), 0, 0, size, faint(c, q->seen), flags | (edge ? AGM_EDGE : 0))->color2 = faint(edge, q->seen); }
 static inline void ink_number(ink *q, float v, int as, float x, float y, float size, uint32_t c, uint32_t edge, uint32_t flags) { agm_number(q->to, v, as, INK_AT(q, x, y), 0, 0, size, faint(c, q->seen), flags | (edge ? AGM_EDGE : 0))->color2 = faint(edge, q->seen); }
+
+/* a row's name and its value side by side, round (x, y) */
+static inline void ink_pair(ink *q, int id, int row, float x, float y, float size, uint32_t c, uint32_t c2, uint32_t edge) { ink_word(q, id, x - size * 0.2f, y, size, c, edge, AGM_RIGHT); ink_value(q, row, x + size * 0.2f, y, size + 1, c2, edge, 0); }
 
 /* ---- the one sign that is the same on every face: a small amber bead on each thing a finger can drag, and on nothing else. It lies on the
  * thing, where one would take hold of it, goes along with it, and is larger while a finger holds it. sides: 0 for a disc, or the corners

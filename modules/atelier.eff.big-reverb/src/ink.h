@@ -112,6 +112,16 @@ static inline void ink_cel(ink *q, uint32_t c, uint32_t shade, float dx, float d
   agm_shape(to, next, faint(c, q->seen)); agm_back(to);
   if (line) { agm_draw *l = agm_line(to, first, thick * sheet_size(q), faint(line, q->seen)); l->j = n; l->flags |= AGM_CLOSED; }
 }
+/* the path as a sheet of cut paper: up to three soft dark edges behind it (how wide each is), its colour, and light on the inside of its rim */
+static inline void ink_cut(ink *q, uint32_t c, uint32_t rim, float thick, float a, float b, float d) {
+  agm_list *to = q->to; const int first = q->first, n = to->corners - first; const float S[3] = { a, b, d }, k = sheet_size(q);
+  for (int i = 0; i < 3; i++) if (S[i] > 0) { agm_draw *l = agm_line(to, first, S[i] * k, faint(0x03041233u, q->seen)); l->j = n; l->flags |= AGM_CLOSED; }
+  agm_shape(to, first, faint(c, q->seen))->j = n;
+  if (rim) { agm_window(to, first)->j = n; agm_draw *l = agm_line(to, first, thick * k, faint(rim, q->seen)); l->j = n; l->flags |= AGM_CLOSED; agm_back(to); }
+}
+/* the path through these points */
+static inline void ink_points(ink *q, const float *p, int n) { ink_begin(q); for (int i = 0; i < n; i++) ink_to(q, p[2 * i], p[2 * i + 1]); }
+#define PATH(q, ...) ink_points(q, (const float[]){ __VA_ARGS__ }, (int)(sizeof((const float[]){ __VA_ARGS__ }) / 8))
 /* the path of a box with round corners */
 static inline void ink_round(ink *q, float x, float y, float w, float h, float r) { ink_begin(q); ink_arc(q, x + w - r, y + r, r, r, -TAU / 4, 0, 4); ink_arc(q, x + w - r, y + h - r, r, r, 0, TAU / 4, 4); ink_arc(q, x + r, y + h - r, r, r, TAU / 4, TAU / 2, 4); ink_arc(q, x + r, y + r, r, r, TAU / 2, TAU * 0.75f, 4); }
 /* an oval, turned by r. It is an oval of the list while the sheet is straight, else a smooth shape of twelve corners */
