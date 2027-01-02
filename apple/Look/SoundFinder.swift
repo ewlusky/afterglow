@@ -14,16 +14,24 @@ enum SoundFinder {
 
   /// Which of the names fit what was typed, the best first: every word of it is somewhere in the name or in what is said of the
   /// sound (its pack, its kind). First the names that begin with it, then those that have it, then the rest.
-  static func find(_ typed: String, in all: [(name: String, about: String)]) -> [Int] {
+  static func find(_ typed: String, in all: [(name: String, about: String)]) -> [Int] { Ready(all).find(typed) }
+
+  /// The names and what is said of them, made ready to be looked through many times.
+  struct Ready {
+    private let all: [(name: String, about: String)]
+    init(_ all: [(name: String, about: String)]) { self.all = all.map { (plain($0.name), plain($0.about)) } }
+    func find(_ typed: String) -> [Int] { SoundFinder.look(typed, in: all) }
+  }
+
+  private static func look(_ typed: String, in all: [(name: String, about: String)]) -> [Int] {
     let words = plain(typed).split(whereSeparator: { $0.isWhitespace }).map(String.init)
     guard !words.isEmpty else { return [] }
     let whole = words.joined(separator: " ")
     var ranks: [[Int]] = [[], [], []]
     for (i, s) in all.enumerated() {
-      let name = plain(s.name)
+      let name = s.name
       if name.hasPrefix(whole) { ranks[0].append(i) } else if words.allSatisfy({ name.contains($0) }) { ranks[1].append(i) } else {
-        let about = plain(s.about)
-        if words.allSatisfy({ name.contains($0) || about.contains($0) }) { ranks[2].append(i) }
+        if words.allSatisfy({ name.contains($0) || s.about.contains($0) }) { ranks[2].append(i) }
       }
     }
     return Array(ranks.joined().prefix(most))

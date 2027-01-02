@@ -71,6 +71,16 @@ int main(int argc, char **argv)
   }
   glow_picture_play(g, 0, mid, &plain, b);
   OK(!memcmp(a, b, sizeof a), "an effect was left on");
+  /* what is turned on a sound changes its picture too, and nothing of it is left afterwards */
+  float shape[20] = { 0 };
+  OK(glow_picture_shaped(g, 0, mid, shape, 20, &plain, NULL, b) && !memcmp(a, b, sizeof a), "nothing turned is another picture");
+  shape[0] = -1;
+  glow_picture_shaped(g, 0, mid, shape, 20, &plain, NULL, b);
+  double dark = 0;
+  for (int i = 0; i < GLOW_PICTURE_LEN; i++) if (a[i] > -70 || b[i] > -70) dark += fabs(a[i] - b[i]) / GLOW_PICTURE_LEN;
+  OK(dark > 0.3, "its brightness turned down changes the picture by only %.2f dB", dark);
+  glow_picture_play(g, 0, mid, &plain, b);
+  OK(!memcmp(a, b, sizeof a), "what was turned was left on");
   glow_close(g);
   if (!fails) printf("ok   pictures: %d sounds, each the same twice, louder when struck harder; %d swell under a pressing finger, %d effects mark them\n", seen, swells, marked);
   return fails != 0;

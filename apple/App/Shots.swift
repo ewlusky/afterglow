@@ -12,6 +12,7 @@ enum Shots {
   /// `song` and `touch` open those pages. `band` lays three loops and plays over them; `loops` shows them on their
   /// page, `rows` with more of them under those, one always on its way; `chords`, `inkey`, `arp` and `effects` are those pages over
   /// the same three loops, with a finger down; `wobble`, `delay` and `room` show that effect, left on; `take` is in the middle of laying the third.
+  /// `synths` is their list of sounds, `knobs` all the knobs of one.
   static func pose(_ app: Afterglow, _ desk: Desk, song: @escaping () -> Void, touch: @escaping () -> Void) {
     guard let what = asked else { return }
     switch what {
@@ -20,6 +21,11 @@ enum Shots {
       pick(app, 0, "BRASS SWELL")
       after(0.6, touch)
       after(4.9) { desk.play(.press) }
+    case "synths", "knobs":
+      guard let s = app.synths.last(where: { $0.sounds.count > 4 })?.sounds.first else { return }
+      app.choose(mine: s, track: 0)
+      app.select(0)
+      if what == "knobs" { after(0.6, touch) } else { after(1.5) { app.sheet = .sounds } }
     case "band", "loops", "rows", "take", "chords", "inkey", "piano", "arp", "effects", "wobble", "delay", "room":
       band(app, desk, what)
     default: break
