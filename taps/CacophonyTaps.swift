@@ -17,6 +17,7 @@
 // and all that a song keeps: testASongIsTheSameAfterARestart, testASongIsTheSameAfterAnother.
 
 import XCTest
+import QuartzCore
 
 final class CacophonyTaps: Taps {
   override var variable: String { "AFTERGLOW_SHOT" }
@@ -177,20 +178,22 @@ final class CacophonyTaps: Taps {
   /// A menu holds its choices while a loop goes round and the page behind it moves. (Its rows were made anew a few times a
   /// second, and a tap that met that did nothing: about one in four.)
   func testALoopIsClearedWhileItGoes() throws {
-    try open()
+    executionTimeAllowance = 1700
+    try open(["-touchLog"])
     try lay(kit)
     let name = tabs[kit].label
     try tap("Loops")
     var lost = 0
-    let rounds = 12
+    let rounds = 100
     for i in 0..<rounds {
       if states[kit] == "Stopped" { try tap("Play") }
       XCTAssertTrue(state(kit, goes), "round \(i): it does not go round: \(states)")
       try tap(name + ", loop 1")
+      try? Data("== round \(i)\n".utf8).write(to: URL(fileURLWithPath: "/tmp/taps/round.txt"))
       try tap("Clear this loop")
       if !state(kit, within: 4, { $0 == "No loop" }) {
         lost += 1
-        note("round \(i): nothing was cleared, and the menu is \(sees("Clear this loop") ? "still open" : "closed")")
+        note("\(CACurrentMediaTime()) round \(i): nothing was cleared, and the menu is \(sees("Clear this loop") ? "still open" : "closed")")
         if sees("Clear this loop") { try tap("Clear this loop") }
         XCTAssertTrue(state(kit) { $0 == "No loop" }, "round \(i): nor by a second tap: \(states)")
       }

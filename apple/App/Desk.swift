@@ -104,6 +104,8 @@ final class Desk: ObservableObject {
   func follow(_ app: Afterglow) {
     guard self.app == nil else { return }
     self.app = app
+    app.objectWillChange.sink { TouchLog.say("app says") }.store(in: &watching)
+    objectWillChange.sink { TouchLog.say("desk says") }.store(in: &watching)
     player.emit = { [weak app] status, d1, d2 in app?.screen(status, d1, d2) }
     app.live.onGlow = { [weak self] in
       self?.listen()

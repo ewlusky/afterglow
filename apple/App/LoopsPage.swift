@@ -11,6 +11,7 @@ struct LoopsPage: View {
   @State private var clearing = false
 
   var body: some View {
+    let _ = TouchLog.say("page made")
     let snap = app.live.snap, rows = Parts.rows(snap), any = (0..<rows).contains { Parts.any(snap, in: $0) }
     GeometryReader { geo in
       let l = PartsLayout(width: Double(width - 32), height: Double(geo.size.height), rows: rows, clears: any)
@@ -102,11 +103,13 @@ private struct LoopPlace: View {
     let loop = app.transport.loops[t]
     let now = Now(t: t, row: row, place: place, name: Said.name(app.looks[t].name), loop: loop, bars: app.live.snap.slotBars[t][row],
                   records: app.transport.recording == t, count: loop.state == .armed ? app.transport.count : 0)
+    let _ = t == 3 && row == 0 ? TouchLog.say("place asked") : ()
     Steady(key: now) { hand(now) }
   }
 
   @ViewBuilder private func hand(_ now: Now) -> some View {
     let loop = now.loop
+    let _ = t == 3 && row == 0 ? TouchLog.say("place MADE \(loop.state) \(loop.bars) \(loop.layers) \(now.records) \(now.count)") : ()
     Group {
       switch place {
       case .at:

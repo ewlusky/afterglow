@@ -17,7 +17,7 @@ apple=$(cd "$(dirname "$0")/../apple" && pwd)
 bundle=com.evanlusky.afterglow
 [ "$scheme" = CacophonyTaps ] || bundle=com.evanlusky.atelier
 mkdir -p /tmp/taps
-: > /tmp/taps/notes.txt
+: > /tmp/taps/notes.txt; rm -f /tmp/taps/touches.txt
 
 cd "$apple" || exit 2
 cp ../taps/project.yml taps.yml
@@ -53,7 +53,7 @@ rm -rf "/tmp/taps/$scheme.xcresult"
 # (a test that hangs is ended after seven minutes, and the others still run)
 # shellcheck disable=SC2086
 xcodebuild test-without-building -project Afterglow.xcodeproj -scheme "$scheme" -derivedDataPath DerivedData -destination "id=$dev" \
-  -parallel-testing-enabled NO -test-timeouts-enabled YES -maximum-test-execution-time-allowance 420 \
+  -parallel-testing-enabled NO -test-timeouts-enabled YES -maximum-test-execution-time-allowance 1800 \
   -resultBundlePath "/tmp/taps/$scheme.xcresult" $only > /tmp/taps/test.log 2>&1 &
 job=$!
 # (which test it is at, as it goes: a job that is ended from outside still leaves a log)
@@ -68,6 +68,8 @@ echo "== $sim"
 grep -E "Test Case .*(passed|failed|skipped)|error:|Expected failure|Executed|\*\* " /tmp/taps/test.log | cut -c1-600 | awk '!had[$0]++'
 echo "== what they noted"
 cut -c1-1500 /tmp/taps/notes.txt
+echo "== touches"
+cut -c1-420 /tmp/taps/touches.txt | grep -v "touch 1 " | tail -30000
 
 # the sound files the app made
 home=$(xcrun simctl get_app_container "$dev" "$bundle" data 2>/dev/null)
