@@ -107,8 +107,14 @@ static void weave_partials(float *x, int which, uint32_t seed) {       /* a cycl
 static void strike_bell(float *x, int from, float hz, float amp, float ring, const float *part, const float *loud, int n) {
   for (int q = 0; q < n; q++) {
     const float f = hz * part[q]; if (f > 9500) break;
-    const float d = expf(-1 / (ring * 24000 / (1 + 0.55f * (float)q))), c = 2 * d * cosf(TAU * f / 24000), e = -d * d; float y1 = amp * loud[q] * sinf(TAU * f / 24000), y2 = 0;
-    for (int i = from; i < LONG; i++) { x[i] += y1; const float y = c * y1 + e * y2; y2 = y1; y1 = y; if ((i & 255) == 0 && fabsf(y1) + fabsf(y2) < 1e-4f) break; }
+    const float d = 1 / (ring * 24000 / (1 + 0.55f * (float)q)), w = TAU * f / 24000, c = 2 * expf(-8 * d) * cosf(8 * w), e = -expf(-16 * d); float y1[8], y2[8];
+    for (int k = 0; k < 8; k++) { y2[k] = amp * loud[q] * expf(-d * (float)k) * sinf(w * (float)(k + 1)); y1[k] = amp * loud[q] * expf(-d * (float)(k + 8)) * sinf(w * (float)(k + 9)); }
+    for (int k = 0; k < 8 && from + k < LONG; k++) x[from + k] += y2[k];
+    for (int i = from + 8; i + 8 <= LONG; i += 8) {       /* eight at a time, each from the ones eight and sixteen before it: a copy opens in a blink */
+      float *o = x + i, top = 0;
+      for (int k = 0; k < 8; k++) { const float y = c * y1[k] + e * y2[k]; o[k] += y1[k]; y2[k] = y1[k]; y1[k] = y; }
+      if (((i - from) & 255) == 8) { for (int k = 0; k < 8; k++) top += fabsf(y1[k]); if (top < 2e-3f) break; }
+    }
   }
 }
 static void make_thread(Me *m, int which) {

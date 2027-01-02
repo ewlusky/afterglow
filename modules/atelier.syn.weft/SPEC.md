@@ -57,9 +57,10 @@ Each is 3.7 seconds long, and made by the module itself when it opens. Any of th
 
 ## Measured, 1 January 2027, on a PC
 
-- Opening a copy takes about 26 ms and 5.2 MB.
+- Opening a copy takes about 13 ms and 5.2 MB.
 - Every thread is within 2 cents of its note. Two places an eighth of a thread apart differ by 4 to 12 dB in their colour (third octaves), and two places anywhere by 7 to 12 dB.
-- Swinging Across or Up, and switching threads, adds no clicks: above 9 kHz there is no more than 3 dB over the loudest still place.
+- Swinging Across or Up, and switching threads, adds no clicks: above 9 kHz there is no more than 3 dB over the loudest still place. (Over a chord held at one dull place a sweep
+  does bring more, 6 dB on a MacBook: it passes through brighter places.)
 
 ## For a face: `view`
 
@@ -73,5 +74,6 @@ Each is 3.7 seconds long, and made by the module itself when it opens. Any of th
 
 ## Not tried
 
+The app does not read a module's `lightpad` face yet, so the cloth on a Lightpad waits for that. Steering Across and Up by hand with a cable works.
 Nobody has heard it yet, and it has not been on an iPad: `loadQ8` is a guess, three times and more what the check measures on a PC.
 Recordings from a pack, and the player's own, would be a next step.
