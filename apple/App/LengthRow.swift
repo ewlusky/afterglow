@@ -6,14 +6,16 @@ import SwiftUI
 
 struct LengthRow: View {
   @EnvironmentObject private var app: Afterglow
-  static let high: CGFloat = 44
+  static let high: CGFloat = 53
+  /// The ground that is seen between the panel above and the choices. (A finger there means them too.)
+  fileprivate static let air: CGFloat = 9
 
   var body: some View {
     let tp = app.transport, t = app.song.selected, ink = Ink.track(t), first = app.live.snap.firstBars
     let laid = tp.recState == .rec ? tp.bar : 0
     let asked = LoopLength.open(app.song.length, first: first, laid: 0) ? app.song.length : 0
     HStack(spacing: 5) {
-      Text("Bars").font(.look(14)).foregroundColor(Ink.quiet.color).fixedSize().padding(.trailing, 3).padding(.bottom, LengthRow.meter).accessibilityHidden(true)
+      Text("Bars").font(.look(14)).foregroundColor(Ink.quiet.color).fixedSize().padding(.trailing, 3).padding(.top, LengthRow.air).padding(.bottom, LengthRow.meter).accessibilityHidden(true)
       ForEach(LoopLength.all, id: \.self) { n in
         let on = n == asked
         Button { app.setLength(n) } label: { Text(LoopLength.word(n)).monospacedDigit() }
@@ -43,8 +45,9 @@ private struct Length: ButtonStyle {
       .minimumScaleFactor(0.7)
       .foregroundColor((on ? Ink.onLight : Ink.cream).color)
       .frame(maxWidth: .infinity)
-      .frame(height: LengthRow.high - LengthRow.meter)
+      .frame(height: LengthRow.high - LengthRow.air - LengthRow.meter)
       .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill((on ? lit : Ink.raised).color))
+      .padding(.top, LengthRow.air)
       .padding(.bottom, LengthRow.meter)
       .opacity(!enabled ? 0.42 : configuration.isPressed ? 0.7 : 1)
       .contentShape(Rectangle())
