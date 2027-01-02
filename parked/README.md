@@ -74,8 +74,8 @@ The app has the same rules in Swift: `apple/Atelier/Wiring.swift`, beside `Cable
 Apple's, with these tests one for one and in their order (`apple/KitTests/WiringTests.swift`, run by `apple/KitTests/linux.sh`). The
 two say the same to every hand: random hands on a table (linking, pulling out, lifting out, setting down, putting away, a song out
 and in again) were replayed on both and every answer compared, 1.7 million lines over four seeds. What one of the two is taught,
-the other has to learn, and gets the same test. `rules.js` stays here for a draft in a web page; no screen of the app uses
-`Wiring` yet.
+the other has to learn, and gets the same test. `rules.js` stays here for a draft in a web page; in the app the rules are behind
+the page "Wires".
 
 A saved song goes onto the table and back (`apple/Atelier/WiringSong.swift`, `apple/KitTests/WiringSongTests.swift`): each
 player's one or two sounds, its row, the row for everything, and the cables as fibers that steer or move, several cables between
@@ -104,10 +104,28 @@ come from the app's own modules (`apple/Atelier/WiringShelf.swift`; `apple/KitTe
 `modules/`): what plays first, then the effects in the order a row usually has them; a sound is called as the sound is, an
 effect as its module is.
 
-To take it up: a screen that draws a `WiringPlan` with plain shapes and hands it the touches, for Duet to dress, the stage asked
-for what the table changes of the sounds, and where the things lie kept in the song (`Tabletop.Layout`; a thing's id can be
-another when the song is opened again, so the song needs its own names for them). Whoever writes the song from the page has to
-set the knobs of an effect that was put away back as well: the desk keeps them by the effect's key.
+The page shows only what the app does today. A fiber that would steer or move a knob is not taken, and the line says that the
+cables on a module's back do that (the cables a song has are shown, and can be pulled out); an instrument keeps at least one
+sound, because the engine has no player without one; a sound is one thing on the table, whoever plays it. A thing that is
+carried on to the list is put away, when it can be: an instrument and Out stay, an effect in a row of several is lifted out
+first, an instrument's only sound stays. The plan knows the song it was laid from (`follows`): what the hands did is written only
+into that song, when no finger is on the table. A song that something else changed meanwhile (another page, a letter of the
+loops, an instrument's own button) is laid on the table again instead, and the line says when a change of the hand was not kept
+or something that waited was put away: a song does not keep what waits yet.
+
+The hands on the whole page are in `apple/Atelier/WiringList.swift` (`apple/KitTests/WiringListTests.swift`): a finger that begins
+on the list moves it, or carries a module across on to the table; a tap puts one where there is room; every other finger is the
+table's. When the song is written and read, and what the desk is told, is in `apple/Atelier/WiringLife.swift`
+(`apple/KitTests/WiringLifeTests.swift`, against a made-up desk): a picture changes nothing of the desk, what has to be told is
+told right after it and once, the time the page is away is none of the table's, and a turned iPad keeps the table in view.
+Only the screen itself is not tested here: `apple/Atelier/WiringPage.swift` hands the touches on and draws with plain lines, one
+function for each kind of thing (`WiringDraw`), so that a better drawing takes that function's place. The stage is asked in steps
+(`Wiring.Song.Asked.steps`, done by `StageDesk.stand`): a sound that is linked is heard at once, one whose fiber is pulled out is
+gone, and a second sound that becomes the first comes up with what it was turned to.
+
+To take it up: the look (Duet's), a fiber that steers with a knob and a depth of its own, so that it can be made on the table,
+a player with no sound in the engine, and where the things lie and what waits kept in the song (`Tabletop.Layout`; a thing's id
+can be another when the song is opened again, so the song needs its own names for them).
 
 ## The clean sawtooth
 

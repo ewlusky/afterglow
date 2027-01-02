@@ -37,6 +37,8 @@ final class StageDesk: ObservableObject {
   /// What stood there before a ready-made chain was put on: all chains as they were, and what the effects of that one were turned to.
   @Published private(set) var chainBefore: (chain: Int, id: String, all: EffectChains, knobs: [String: [String: Double]], cables: Cables)?
   @Published private(set) var cables = Cables.kept(in: .standard) ?? Cables()
+  /// The wiring table as the hands left it, for as long as the app runs (WiringLife.swift; the page is WiringPage.swift).
+  let wires = WiringLife(modules: GlowLibrary.instruments.compactMap { $0.sounds.first?.instrument?.of })
   /// The open face is turned over, to where the cables go in.
   @Published var faceBack = false { didSet { if faceBack { faceKnobs = false } } }
   /// The open face makes room for the pages with every knob.
@@ -828,7 +830,8 @@ final class StageDesk: ObservableObject {
     model.play(sound)
   }
   private func fresh(_ t: Int, _ second: Bool) {
-    if t == front { shown = "" }
+    // (on the wiring page the line is the table's: WiringLife)
+    if t == front, page != .wires { shown = "" }
     // (it came to the place the player is not at now)
     if let engine = model?.engine, second != (model?.stage?.isUp(t) ?? false) {
       for i in 0..<3 { engine.set(second ? GS_TWO_MACRO : GS_MACRO, t | i << 2, 0.5) }
@@ -921,7 +924,7 @@ final class StageDesk: ObservableObject {
     }
     if page == .effects, punching, punchTrack == t { return }
     // (the extra one has no seat of its own: while a keyboard lies at the keys its sound's page has pads to play it)
-    if t == 3 && !glassKeys { if page != .sound && page != .chords { page = .sound } } else if page == .effects || page == .loops || page == .hub { page = .stage }
+    if t == 3 && !glassKeys { if page != .sound && page != .chords { page = .sound } } else if page == .effects || page == .loops || page == .hub || page == .wires { page = .stage }
   }
 
   /// Undo takes back the last change to the loops, whoever's it was, or calls off what is being laid.
@@ -1322,6 +1325,57 @@ final class StageDesk: ObservableObject {
 #if DEBUG
   func emptyChains() { chains = EffectChains() }
 #endif
+}
+
+// MARK: the wiring table (WiringLife.swift says when each of these is asked)
+
+extension StageDesk: WiringHome {
+  func ownName(_ sound: Int) -> String? { model?.engine.map { Said.name($0.soundName(sound)) } }
+
+  /// The rows of effects and the cables as the table has them. What was turned on an effect that is gone goes with
+  /// it, as when it is taken out of its place.
+  func stand(_ rows: EffectChains, _ strung: Cables) {
+    let stay = Set(rows.of.values.map { $0.key }), gone = Set(chains.of.values.map { $0.key }).subtracting(stay)
+    for key in gone { synthKnobs.reset(key) }
+    if !gone.isEmpty { synthKnobs.keep(in: .standard) }
+    change { $0 = rows }
+    cable { $0 = strung }
+  }
+
+  /// Who plays what, as the table has it: each step as the sounds' own pages would do it, and the player goes to the
+  /// place the sound came to, so that what was linked is heard at once.
+  func stand(_ steps: [Wiring.Song.Asked.Step]) {
+    guard let model = model, !steps.isEmpty else { return }
+    letGo()
+    stopShowing()
+    for step in steps {
+      switch step {
+      case .first(let t, let word, let fromSecond):
+        // (the one in its second place comes up with what it was turned to; one that is still on its way is asked for again)
+        if fromSecond, model.promoteSecond(track: t) { model.flip(track: t, toSecond: false) } else { give(word, to: t, second: false) }
+      case .second(let t, let word): give(word, to: t, second: true)
+      case .noSecond(let t): model.takeOutSecond(track: t)
+      }
+    }
+    read()
+  }
+  private func give(_ word: String, to t: Int, second: Bool) {
+    guard let model = model, let w = Wiring.sound(of: word) else { return }
+    if w.pack.isEmpty {
+      model.flip(track: t, toSecond: second)
+      model.setSound(w.sound, track: t, second: second)
+      fresh(t, second)
+    } else if let sound = mine(w.pack) {
+      if second, sound.isEffect {
+        model.note = "An effect goes in a player’s first place"
+        return
+      }
+      model.flip(track: t, toSecond: second)
+      model.play(sound, at: t | (second ? 4 : 0)) { [weak self] t, second in self?.fresh(t, second) }
+    } else {
+      model.note = "That sound is not on this iPad any more"
+    }
+  }
 }
 
 extension StageDesk: SongHome {

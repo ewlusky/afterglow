@@ -59,6 +59,7 @@ struct StageFrame: View {
       case .chords: PanelFrame(layout: l, players: true) { ChordsPage().modifier(Arrives()) }
       case .effects: EffectsPage(wide: l.wide, margin: l.margin).modifier(Arrives())
       case .loops: LoopsPage(margin: l.margin).modifier(Arrives())
+      case .wires: WiringPage().modifier(Arrives())
       }
     }
   }
@@ -105,9 +106,15 @@ struct HeaderBar: View {
       desk.panel = nil
       desk.page = p
     } label: {
-      // (the longest name is a sign where the tabs have little room)
+      // (the longest name is a sign where the tabs have little room, and the last one's, so that the line keeps its own)
       Group {
-        if p == .hub, layout.width < 1100 { Image(systemName: "square.grid.2x2.fill").font(.system(size: 17, weight: .semibold)) } else { Text(p.title).font(.look(17, on ? .strong : .medium)) }
+        if p == .hub, layout.width < 1100 {
+          Image(systemName: "square.grid.2x2.fill").font(.system(size: 17, weight: .semibold))
+        } else if p == .wires, layout.width < 1200 {
+          Image(systemName: "cable.connector").font(.system(size: 17, weight: .semibold))
+        } else {
+          Text(p.title).font(.look(17, on ? .strong : .medium))
+        }
       }
         .foregroundColor((on ? Ink.cream : Ink.dim).color)
         .lineLimit(1).fixedSize()
