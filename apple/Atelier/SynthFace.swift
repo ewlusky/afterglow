@@ -500,7 +500,7 @@ private struct DrawnTouch: UIViewRepresentable {
     var life: DrawnLife?
     var asked: (GlowDrawnFace.Asked) -> Void = { _ in }
     private var who: [ObjectIdentifier: Int] = [:]
-    private var next = 1
+    private var number = 1          // (the next finger's; `next` is UIResponder's own name)
 
     /// A place of this view in the face's units: it is 1000 wide.
     private func place(_ p: CGPoint) -> (x: Double, y: Double) {
@@ -516,9 +516,9 @@ private struct DrawnTouch: UIViewRepresentable {
       guard let f = life?.face else { return }
       for t in all {
         let q = place(t.location(in: self))
-        if f.down(next, x: q.x, y: q.y, time: t.timestamp) {
-          who[ObjectIdentifier(t)] = next
-          next += 1
+        if f.down(number, x: q.x, y: q.y, time: t.timestamp) {
+          who[ObjectIdentifier(t)] = number
+          number += 1
         }
       }
     }
