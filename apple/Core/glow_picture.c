@@ -26,7 +26,7 @@ static int bend_of(float semis)        /* pitch bend, 48 semitones a full one (M
   return q < 0 ? 0 : q > 16383 ? 16383 : q;
 }
 
-static int play(glow *g, int sound, const float knobs[3], const glow_hand *h, const glow_touch_fx *fx, float *lr, int frames)
+static int play(glow *g, int sound, const float knobs[3], const float *shape, int shapes, const glow_hand *h, const glow_touch_fx *fx, float *lr, int frames)
 {
   const glow_config cfg = { glow_sample_rate(g), 0, 0 };
   if (!glow_reopen(g, &cfg)) return 0;
@@ -41,6 +41,7 @@ static int play(glow *g, int sound, const float knobs[3], const glow_hand *h, co
   glow_set(g, GS_SOUND, 0, (float)sound);
   glow_set(g, GS_LEVEL, 0, 0.4f);
   for (int i = 0; i < 3; i++) glow_set(g, GS_MACRO, i << 2, knobs[i]);
+  for (int i = 0; shape && i < shapes; i++) glow_set(g, GS_SHAPE, i << 2, shape[i]);
   if (fx) {
     glow_set(g, GS_FX_KIND, 0, (float)fx->kind);
     glow_set(g, GS_FX_X, 0, fx->x); glow_set(g, GS_FX_Y, 0, fx->y); glow_set(g, GS_FX_Z, 0, fx->z);
@@ -148,11 +149,16 @@ int glow_picture_play(glow *g, int sound, const float *knobs, const glow_hand *h
 
 int glow_picture_fx(glow *g, int sound, const float *knobs, const glow_hand *hand, const glow_touch_fx *fx, float *db)
 {
+  return glow_picture_shaped(g, sound, knobs, NULL, 0, hand, fx, db);
+}
+
+int glow_picture_shaped(glow *g, int sound, const float *knobs, const float *shape, int shapes, const glow_hand *hand, const glow_touch_fx *fx, float *db)
+{
   const float rate = glow_sample_rate(g);
   const int frames = (int)(PLAYED * rate);
   float *lr = malloc((size_t)frames * 2 * sizeof *lr);
   cpx *x = malloc((LONG_N + LONG_N / 2) * sizeof *x);
-  int ok = lr && x && play(g, sound, knobs, hand, fx, lr, frames);
+  int ok = lr && x && play(g, sound, knobs, shape, shapes, hand, fx, lr, frames);
   if (ok) bands(lr, frames, rate, x, x + LONG_N, db);
   free(lr); free(x);
   return ok;

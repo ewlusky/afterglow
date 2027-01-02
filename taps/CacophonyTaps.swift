@@ -596,26 +596,29 @@ final class CacophonyTaps: Taps {
     try front(0)
     try tap("Touch")
     try see("Back to the pads")
-    let rows = look().filter { $0.type == .button && $0.frame.height > 60 && $0.frame.height < 76 && $0.frame.width > 300 }
+    let rows = look().filter { $0.type == .button && $0.frame.height > 60 && $0.frame.height < 78 && $0.frame.width > 300 }
     note("what the hands do: \(rows.map { $0.label })")
     XCTAssertEqual(rows.count, 5)
     for r in rows {
-      spot(r.middle).tap()
+      place(r, 0.5, 0.2).tap()                         // (under its name is how much of it)
       XCTAssertTrue(until(5) { look().contains { $0.type == .button && $0.chosen && abs($0.frame.minY - r.frame.minY) < 2 } }, "\(r.label) is not chosen")
       wait(1)
     }
-    // (the sound's own three, and how much the touch does that was chosen last)
+    // (the sound's own three, and how much each of the touches does)
     let faders = look().filter { $0.value.hasSuffix(" percent") }, much = faders.filter { $0.label.hasPrefix("How much ") }
     let knobs = faders.filter { !$0.label.hasPrefix("How much ") }.map { $0.label }
     XCTAssertEqual(knobs.count, 3, "\(knobs)")
-    XCTAssertEqual(much.count, 1, "\(faders.map { $0.label })")
+    XCTAssertEqual(much.count, 5, "\(faders.map { $0.label })")
     for (i, k) in knobs.enumerated() { try slide(k, to: [0.2, 0.7, 0.9][i]) }
-    let amount = try XCTUnwrap(much.first)
-    try slide(amount.label, to: amount.value == "90 percent" ? 0.2 : 0.9)
+    for a in much {
+      let more = a.value != "90 percent" && a.value != "100 percent"
+      try slide(a.label, to: more ? 0.9 : 0.2)
+      XCTAssertTrue(sees(more ? "does more now" : "does less now", within: 5), a.label)
+    }
     picture("turned")
     spot(try reach("Back to how it was made").middle).tap()
     XCTAssertTrue(until(5) { look().filter { l in knobs.contains(l.label) && l.value == "50 percent" }.count == 3 })
-    XCTAssertTrue(says(amount.label, amount.value), "\(amount.label) was \(amount.value) and is \(fader(amount.label)?.value ?? "gone")")
+    for a in much { XCTAssertTrue(says(a.label, a.value), "\(a.label) was \(a.value) and is \(fader(a.label)?.value ?? "gone")") }
     try tap("Back to the pads")
     try see("Keep that")
     try front(kit)

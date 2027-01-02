@@ -710,10 +710,14 @@ final class Afterglow: ObservableObject {
   }
   /// What the engine was last told of them: only what is another is said again.
   private var shaped = [[Float]](repeating: [], count: Afterglow.tracks)
+  /// What is turned on a track's sound of the knobs that every sound has, in the engine's order.
+  func shape(_ t: Int) -> [Float] {
+    let turned = kept(t).flatMap { song.turned[$0] } ?? [:]
+    return (0..<ShapeKnobs.count).map { k in Float(ShapeKnobs.key(k).flatMap { turned[$0] } ?? 0) }
+  }
   private func wearShape(_ t: Int) {
     guard let engine = engine else { return }
-    let turned = kept(t).flatMap { song.turned[$0] } ?? [:]
-    let new = (0..<ShapeKnobs.count).map { k in Float(ShapeKnobs.key(k).flatMap { turned[$0] } ?? 0) }
+    let new = shape(t)
     for k in new.indices where shaped[t].count != new.count || shaped[t][k] != new[k] { engine.set(GS_SHAPE, t | (k << 2), new[k]) }
     shaped[t] = new
   }

@@ -1460,4 +1460,26 @@ final class LookTests: XCTestCase {
     XCTAssertEqual(ShowMe.kit(0.36)?.pad, 6)
     XCTAssertNil(ShowMe.kit(3.2))
   }
+  /// How much a touch does: each of the five is drawn another way, inside its place, in two colours as far as it is on.
+  func testHowMuchATouchDoes() {
+    func drawn(_ g: PadLight.Gesture, _ v: Double, made: Double = 0.5) -> LightList {
+      var list = LightList(room: AmountLight.room)
+      AmountLight.draw(g, at: v, made: made, ink: .sun, on: false, width: 336, height: 42, in: &list)
+      return list
+    }
+    let rest = Ink.ground.mix(Ink.sun.main, 0.3).simd
+    for g in PadLight.Gesture.allCases {
+      let none = drawn(g, 0), all = drawn(g, 1)
+      XCTAssertLessThan(all.shapes.count, AmountLight.room, "\(g)")
+      XCTAssertEqual(none.shapes.count, all.shapes.count, "\(g)")
+      XCTAssertGreaterThan(none.shapes.filter { $0.colour == rest }.count, 10, "\(g)")
+      XCTAssertEqual(all.shapes.filter { $0.colour == rest }.count, 0, "\(g)")
+      for s in all.shapes {
+        XCTAssertTrue(s.centre.x - s.extent.x > -6 && s.centre.x + s.extent.x < 342 && s.centre.y - s.extent.y > 0 && s.centre.y + s.extent.y < 42, "\(g): \(s)")
+      }
+      XCTAssertEqual(drawn(g, 0.5).shapes.count, all.shapes.count - 1, "\(g): where it was made has no mark of its own")
+    }
+    for i in Ink.of { XCTAssertGreaterThan(AmountLight.colour(0, i).contrast(Ink.ground), 2.5) }
+  }
+
 }

@@ -1,5 +1,6 @@
 // AFTERGLOW for the iPhone – what your hands do to this sound: its picture, and in white what a touch adds to it, as
-// measured on the sound itself. A touch chosen here is played, so that it is heard as well as seen. Then its three knobs.
+// measured on the sound itself. A touch chosen here is played, so that it is heard as well as seen, and turned: how much of it
+// the sound takes. Then its three knobs.
 // SPDX-License-Identifier: MIT – Copyright (c) 2026 Evan (ewlusky).
 
 import SwiftUI
@@ -42,7 +43,7 @@ struct TouchPage: View {
           picture(ink)
           PictureWords.key(ink).padding(.bottom, 8)
           Text(words(look, tr)).font(.look(17)).foregroundColor(.white).multilineTextAlignment(.center).padding(.horizontal, 20).padding(.bottom, 8)
-          ForEach(SoundPictures.Hand.of(kit: look.isKit), id: \.self) { h in row(h, ink) }
+          ForEach(SoundPictures.Hand.of(kit: look.isKit), id: \.self) { h in row(h, amount(h, t), ink) }
           HStack(alignment: .top, spacing: 14) {
             ForEach(0..<3, id: \.self) { i in
               VStack(alignment: .leading, spacing: 2) {
@@ -56,15 +57,6 @@ struct TouchPage: View {
           }
           .padding(.horizontal, 20)
           .padding(.top, 14)
-          // (how much of the touch chosen above: the same knob stands on the page of every knob)
-          if let k = depth(t) {
-            VStack(alignment: .leading, spacing: 2) {
-              Text("How much \(hand.name.lowercased())").font(.look(15)).foregroundColor(Ink.cream.color)
-              DotFader(label: "How much \(hand.name.lowercased())", value: k.at, ink: ink, reset: k.made, steps: 24) { app.turn(t, k.key, to: $0) }.frame(height: 40)
-            }
-            .padding(.horizontal, 20)
-            .padding(.top, 14)
-          }
           if !app.knobs(t).isEmpty {
             Button {
               desk.stopTrying()
@@ -114,15 +106,23 @@ struct TouchPage: View {
       later = w
       DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: w)
     }
+    // (and when one of the touches was turned, here or among all the knobs)
+    .onChange(of: app.shape(t)) { _, _ in
+      later?.cancel()
+      let w = DispatchWorkItem { measure() }
+      later = w
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: w)
+    }
     .onDisappear { desk.stopTrying() }
     .fullScreenCover(isPresented: $knobs) { KnobsPage().environmentObject(app).environmentObject(desk) }
   }
 
-  /// The knob that says how much the chosen touch does.
-  private func depth(_ t: Int) -> SoundKnob? {
-    guard let key = TouchPage.amounts[hand].flatMap({ ShapeKnobs.key($0) }) else { return nil }
+  /// The knob that says how much a touch does; nil: nothing of it can be turned on this sound.
+  private func amount(_ h: SoundPictures.Hand, _ t: Int) -> SoundKnob? {
+    guard let key = TouchPage.amounts[h].flatMap({ ShapeKnobs.key($0) }) else { return nil }
     return app.knobs(t).lazy.flatMap { $0.knobs }.first { $0.key == key }
   }
+
   private static let amounts: [SoundPictures.Hand: Int] = [.strike: 15, .press: 16, .slide: 17, .glide: 18, .lift: 19]
   /// Those of the five touches that were turned (the knobs of the page of every knob stay as they are).
   private func moved(_ t: Int) -> [SoundKnob] {
@@ -132,8 +132,21 @@ struct TouchPage: View {
 
   /// What the picture shows, in words.
   private func words(_ look: TrackLook, _ tr: TrackSettings) -> String {
-    guard knob >= 0, knob < tr.macros.count else { return hand.white }
+    guard knob >= 0, knob < tr.macros.count else {
+      guard let k = amount(hand, app.song.selected), k.moved else { return hand.white }
+      return hand.name + (k.at > k.made ? " does more now. " + TouchPage.heard(hand) : k.at < 0.005 ? " does nothing now." : " does less now. " + TouchPage.heard(hand))
+    }
     return SoundPictures.Answer.says(knob: Said.name(knob < look.macros.count ? look.macros[knob] : "Knob \(knob + 1)"), at: tr.macros[knob], turned)
+  }
+
+  private static func heard(_ h: SoundPictures.Hand) -> String {
+    switch h {
+    case .strike: return "Hit hard to hear it."
+    case .press: return "Lean in to hear it."
+    case .glide: return "Lean sideways to hear it."
+    case .slide: return "Slide up to hear it."
+    case .lift: return "Let go slowly to hear it."
+    }
   }
 
   /// The picture is about the hand again.
@@ -167,7 +180,8 @@ struct TouchPage: View {
     .accessibilityLabel("The picture of this sound. " + hand.white)
   }
 
-  private func row(_ h: SoundPictures.Hand, _ ink: Ink) -> some View {
+  /// What a touch does, and how much of it: a tap plays it, the control under its name turns it, and it is played when let go.
+  private func row(_ h: SoundPictures.Hand, _ k: SoundKnob?, _ ink: Ink) -> some View {
     let on = hand == h && knob < 0
     return Button {
       hand = h
@@ -177,29 +191,90 @@ struct TouchPage: View {
       HStack(spacing: 14) {
         LightCanvas(make: { size, list in PadLight.draw(h.gesture, size: Double(min(size.width, size.height)), at: (0, 0), ink: ink, in: &list) }, room: 300)
           .frame(width: 54, height: 54)
-        VStack(alignment: .leading, spacing: 2) {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
           Text(h.name).font(.look(17)).foregroundColor(Ink.cream.color)
           Text(h.says(answers[h])).font(.look(15, .medium)).foregroundColor((on ? ink.say : Ink.dim).color).lineLimit(1).minimumScaleFactor(0.7)
+          Spacer(minLength: 0)
+          Image(systemName: "play.fill").font(.system(size: 15, weight: .semibold)).foregroundColor((on ? Ink.cream : Ink.dim).color).padding(.trailing, 8)
         }
-        Spacer(minLength: 0)
-        Image(systemName: "play.fill").font(.system(size: 15, weight: .semibold)).foregroundColor((on ? Ink.cream : Ink.dim).color).padding(.trailing, 8)
+        .padding(.bottom, k == nil ? 0 : 36)
       }
       .padding(.horizontal, 10)
-      .frame(height: 68)
+      .frame(height: k == nil ? 64 : 74)
       .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(on ? Ink.board.mix(ink.deep, 0.85).color : Color.clear))
     }
     .buttonStyle(Dims())
-    .padding(.horizontal, 10)
     .accessibilityHint("Plays it and shows what it adds")
     .accessibilityAddTraits(on ? .isSelected : [])
+    .overlay(alignment: .bottomTrailing) {
+      if let k = k {
+        TouchAmount(hand: h, knob: k, ink: ink, on: on) {
+          if hand != h || knob >= 0 {
+            hand = h
+            still()
+          }
+          app.turn(app.song.selected, k.key, to: $0)
+        } done: { desk.play(h) }
+        .frame(height: 42)
+        .padding(.leading, 72)
+        .padding(.trailing, 12)
+      }
+    }
+    .padding(.horizontal, 10)
   }
 
   private func measure() {
     let t = app.song.selected, tr = app.song.tracks[t], mine = tr.mine.flatMap { app.mine($0) }
     asked += 1
     let my = asked
-    desk.pictures.answers(StripSurface.key(app, t), mine: mine, knobs: tr.macros, hands: SoundPictures.Hand.of(kit: app.looks[t].isKit)) { got in
+    desk.pictures.answers(StripSurface.key(app, t), mine: mine, knobs: tr.macros, shape: app.shape(t), hands: SoundPictures.Hand.of(kit: app.looks[t].isKit)) { got in
       if my == asked { answers = got }
     }
+  }
+}
+
+/// How much a touch does (AmountLight). Two quick taps put it back to how it was made.
+private struct TouchAmount: View {
+  let hand: SoundPictures.Hand
+  let knob: SoundKnob
+  let ink: Ink
+  let on: Bool
+  let set: (Double) -> Void
+  let done: () -> Void
+  @State private var lastDown = Date.distantPast
+  @State private var down = false
+  /// The second tap: it stays where it was made until the finger lifts.
+  @State private var back = false
+  @GestureState private var touching = false
+
+  var body: some View {
+    GeometryReader { geo in
+      LightCanvas(make: { size, list in
+        AmountLight.draw(hand.gesture, at: knob.at, made: knob.made, ink: ink, on: on, width: Double(size.width), height: Double(size.height), in: &list)
+      }, room: AmountLight.room)
+        .contentShape(Rectangle())
+        .gesture(DragGesture(minimumDistance: 0).updating($touching) { _, state, _ in state = true }.onChanged { drag($0, Double(geo.size.width)) })
+        .onChange(of: touching) { _, now in
+          if !now {
+            down = false
+            done()
+          }
+        }
+    }
+    .accessibilityElement()
+    .accessibilityLabel("How much \(hand.name.lowercased())")
+    .accessibilityValue("\(Int((knob.at * 100).rounded())) percent")
+    .accessibilityAdjustableAction { set(min(1, max(0, knob.at + ($0 == .increment ? 0.05 : -0.05)))) }
+  }
+
+  private func drag(_ v: DragGesture.Value, _ width: Double) {
+    if !down {
+      let now = Date()
+      down = true
+      back = now.timeIntervalSince(lastDown) < 0.3
+      lastDown = back ? .distantPast : now
+      if back { set(knob.made) }
+    }
+    if !back { set(min(1, max(0, (Double(v.location.x) - AmountLight.margin) / max(1, width - 2 * AmountLight.margin)))) }
   }
 }
