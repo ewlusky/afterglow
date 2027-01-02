@@ -3,10 +3,10 @@
   "kind": "sound",
   "family": "pad",
   "name": "Murmuration",
-  "version": 1,
+  "version": 2,
   "about": "Play a chord, then the next: every voice slides to its new note by its own way, and opens up as it flies.",
   "tags": ["glide", "chords", "pad", "choir", "strings", "portamento"],
-  "caps": {"abi": 1, "loadQ8": 24, "loadFrom": "guess"},
+  "caps": {"abi": 1, "loadQ8": 10, "loadFrom": "guess"},
   "rows": [
     {"key": "time", "index": 0, "name": "Time", "def": 400, "min": 10, "max": 8000, "unit": "ms", "curve": "log", "main": true},
     {"key": "glow", "index": 1, "name": "Glow", "def": 0.5, "min": 0, "max": 1, "unit": "norm", "main": true},

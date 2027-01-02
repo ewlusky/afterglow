@@ -18,7 +18,8 @@ It plays from anything that plays chords: fingers on a pad or keys, the chord pa
 - The voices that are free go to the new notes: those let go less than **Memory** ago. It makes no difference whether the old chord ends
   before the new one starts or up to 40 ms after it.
 - More notes than free voices: the new ones fade in on the way. Fewer: the voices left over fade out.
-- **A finger added to a chord that is held** leaves the others where they are, and its note fades in. So does a chord played while the old one stays held for longer.
+- **A finger added to a chord that is held** leaves the others where they are, and its note fades in. Three notes or more that come together are a new chord: it takes the voices of the old
+  one with it even if your fingers are still on that, as far as they lie within 7.5 semitones of a new note. A bass note held far below stays.
 - **With Whole Chord on**, every new chord takes all voices with it, also those of fingers that are still down. If it has fewer notes, several voices
   meet on one. When it is let go, they go back to the fingers still down. This is the way to play over each other on keys.
 
@@ -55,7 +56,7 @@ about them.
 
 ## Measured, 1 January 2027, on a PC
 
-- `test/flights.c` plays 24 cases of chords in every order and 120,000 random notes: every voice arrives, none is lost or hangs, no pitch jumps.
+- `test/flights.c` plays 31 cases of chords in every order and 120,000 random notes: every voice arrives, none is lost or hangs, no pitch jumps.
 - In flight there is no more above 9 kHz than in the same chords held (within 2.5 dB, Glow at 0), and the loudness stays within 3 dB or so.
 - All sounds lie within 3 dB of each other.
 
@@ -70,4 +71,4 @@ about them.
 
 ## Not tried
 
-Nobody has heard it yet, and it has not been on an iPad: `loadQ8` is a guess, three times what the check measures on a PC.
+Nobody has heard it yet, and it has not been on an iPad: `loadQ8` is a guess: an M5 Pro needs 0.6 % of a core for eight notes, a PC 3.5 %.
