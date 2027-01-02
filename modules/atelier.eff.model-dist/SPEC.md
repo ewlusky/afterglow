@@ -23,18 +23,21 @@
 
 ## Face
 
-Two neon signs on a brick wall. The left one is bent into the curve that the drive works with now, what goes in from left to right and what comes out from
-below to above, and bends over when Kind, Drive or Push change; the right one is the wave that comes out. A drag on the left sign sets Drive. What
-`src/face.h` writes into `io->view`, after the wave (0 to 63) and the loudness (64):
+An alley behind a repair shop, in neon tubes. The sign on the left is bent into the curve that the distortion works with, in from the left and out
+upwards, and two lights run on it as far as the sound swings now; one bends it with a finger (Drive). The sign on the right is the wave that comes
+out. Below: the sign with the Kind (its two arrows step it), two cats on a row of tubes that sit where the lows and the highs are cut, a plunger
+(Push), a plain wave that turns into the bent one (Mix) and a horn (Level). The module draws all of it itself (`src/drawn.h`, with the pencil in
+`src/ink.h`). Names and numbers beside the controls
+go when `INK_WORDS` in `src/ink.h` is 0: the bar at the top of the app says them then.
+
+What `src/face.h` writes into `io->view` for it, after the wave (0 to 63) and the loudness (64), levels as (dB + 60) / 72:
 
 | view | what |
 |---|---|
 | 65 to 127 | the curve at 63 places, 0 (all the way down) to 1, for a sound from -1/2 to 1/2 before Push, as tall as the sign |
+| 128, 129 | the level going in (before Push) and the level coming out |
 
-Tube is drawn at rest, without what its slow parts add. Rate Step holds in time and not in height: its steps are drawn as wide as it holds.
-
-The pictures were made for this module (drawn by a program; dials and frames modelled and rendered in Blender). Nothing in `src/face.h` is read by the sound:
-the output of every sound is the same, sample for sample, as in version 2.
+Nothing of the face is read by the sound: `kit/same.py` says that it is the same as before, to the last bit.
 
 ## Changes before its first release, 31 Dec 2026
 

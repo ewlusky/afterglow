@@ -483,3 +483,6 @@ AGM_EXPORT(atelier_eff_simple_dist) = {
     sizeof(agm_module), AGM_ABI, "atelier.eff.simple-dist",
     sd_size, sd_open, 0, sd_say, sd_render, 0, 0, 0
 };
+
+#include "drawn.h"
+AGM_FACE(atelier_eff_simple_dist) = { sizeof(agm_face), sizeof(lv_seen), lv_draw };

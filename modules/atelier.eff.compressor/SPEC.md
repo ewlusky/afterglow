@@ -82,11 +82,24 @@ A local probe confirmed `mix = 0` is bit-for-bit dry, default output is finite, 
 tone is reduced by the same 8.50 dB whether both sides are alike, only the left has signal, or the
 two sides are opposite polarity.
 
-## Look
+## Face
 
-Warm charcoal/amber console: `look.colors` dark brown-black back, burnt orange accent, cream glow;
-`knob: cap`, `letters: mono`; own face art (`art/face.svg` compression curve and bars,
-`art/emblem.svg` curve emblem) and six knobs on the face; panel pages carry every row.
+A sweet factory, flat colour and one dark line. The jelly is the sound. On the left a ball floats as high as the sound comes in; when it gets over the
+shelf (Threshold: drag it), the press comes down as far as the compressor turns the sound down, and the ruler says how far. The weight on the press is
+the Ratio. The jelly's face knows how hard it is pressed. On the bench: a bomb with a fuse (Attack), a parachute (Release), a slide with a sharp or a
+round corner (Knee), a glove on a spring (Punch), an accordion that breathes with the beat (Pump), a flower (Make up) and a blender (Mix). The module
+draws all of it itself (`src/drawn.h`, with the pencil in `src/ink.h`). Names and numbers beside the controls
+go when `INK_WORDS` in `src/ink.h` is 0: the bar at the top of the app says them then.
+
+What `src/face.h` writes into `io->view` for it, after the wave (0 to 63) and the loudness (64), levels as (dB + 60) / 72:
+
+| view | what |
+|---|---|
+| 65 | how far the sound is turned down: 1 is 24 dB |
+| 76 to 84 | how brightly the jelly shines: the level coming out |
+| 128 | the level going in |
+
+Nothing of the face is read by the sound: `kit/same.py` says that it is the same as before, to the last bit.
 
 ## Open items
 

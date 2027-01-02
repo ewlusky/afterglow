@@ -39,16 +39,18 @@ gate, and a sag that lets a loud start swell back.
 
 ## Face
 
-Lava under a cooled crust. Nine fields stand side by side from the lowest tones to the highest, and in each the cracks glow open as far as what comes out is
-loud there, a little further the harder it is driven. So one sees the new overtones burn their way to the right, and Tone cool them again. A finger on it sets
-Tone (across) and Drive (up). What `src/face.h` writes into `io->view`, after the wave (0 to 63) and the loudness (64):
+Nine low volcanoes at dusk, from the lowest tones to the highest (`src/drawn.h`, drawn with `src/ink.h`). Each throws its lava as high as what comes out is loud
+there, a little further the harder it is driven, so one sees the new overtones light the mountains on the right, and Tone put them out again. A dragon stokes
+them: across is Tone, up is Drive, and its flame is as long as the drive is hard. Below stand the other rows as things that do what the row does: a boulder
+(Bass), a cactus that grows its spines (Fuzz), jaws (Bite), a bridge that gives way (Sag), a gate that comes down (Gate), a kite (Air), a crucible (Mix) and a
+horn (Level). What `src/face.h` writes into `io->view`, after the wave (0 to 63) and the loudness (64):
 
 | view | what |
 |---|---|
-| 65 to 127 | nine fields with seven glows each, from the first red thread to open lava: how far each has come up |
+| 65 to 127 | nine fields with seven steps each: how far each has come up |
 
-The pictures were made for this module (drawn by a program; dials and frames modelled and rendered in Blender). Nothing in `src/face.h` is read by the sound:
-the output of every sound is the same, sample for sample, as in version 3.
+`art/evening.jpg` is the sky and the plain, drawn by a program for this module. Nothing of the face is read by the sound: `kit/same.py` says that it is the same
+as before, to the last bit.
 
 ## Sounds
 

@@ -474,3 +474,6 @@ AGM_EXPORT(atelier_eff_model_delay) = {
     sizeof(agm_module), AGM_ABI, "atelier.eff.model-delay",
     md_size, md_open, 0, md_say, md_render, 0, 0, 0
 };
+
+#include "drawn.h"
+AGM_FACE(atelier_eff_model_delay) = { sizeof(agm_face), sizeof(nr_seen), nr_draw };

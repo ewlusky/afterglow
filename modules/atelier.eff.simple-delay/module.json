@@ -3,7 +3,7 @@
   "kind": "effect",
   "family": "echo",
   "name": "Simple Delay",
-  "version": 2,
+  "version": 3,
   "about": "Clean stereo echoes in free or musical time, with ping-pong, darker repeats, and room for your playing.",
   "tags": ["delay", "echo", "stereo", "sync", "feedback"],
   "caps": { "abi": 1, "loadQ8": 8, "loadFrom": "guess" },
@@ -65,30 +65,11 @@
     "lightpad": { "as": "field", "x": "lengthL", "y": "feedbackL" }
   },
   "look": {
-    "colors": {
-      "back": "#11110c",
-      "panel": "#1f1d14",
-      "ink": "#fbf8e6",
-      "accent": "#f2c14e",
-      "glow": "#ffe9a6"
-    },
+    "colors": {"back": "#0b0a26", "panel": "#141036", "ink": "#fff2dc", "accent": "#ff5fa8", "glow": "#3fe0ff"},
     "knob": "arc",
-    "letters": "plain",
-    "face": {
-      "height": 470,
-      "art": "art/face.svg",
-      "items": [
-        { "as": "curve", "view": [0, 64], "x": 40, "y": 30, "w": 560, "h": 170, "color": "#ffe9a6" },
-        { "as": "picture", "file": "art/emblem.svg", "x": 730, "y": 25, "w": 200, "h": 200, "by": 64, "move": "fade", "to": 1.0 },
-        { "as": "knob", "row": "lengthL", "x": 36, "y": 330, "w": 88, "h": 88 },
-        { "as": "knob", "row": "feedbackL", "x": 152, "y": 330, "w": 88, "h": 88 },
-        { "as": "knob", "row": "wetL", "x": 268, "y": 330, "w": 88, "h": 88 },
-        { "as": "knob", "row": "lengthR", "x": 384, "y": 330, "w": 88, "h": 88 },
-        { "as": "knob", "row": "feedbackR", "x": 500, "y": 330, "w": 88, "h": 88 },
-        { "as": "knob", "row": "wetR", "x": 616, "y": 330, "w": 88, "h": 88 },
-        { "as": "switch", "row": "sync", "x": 732, "y": 330, "w": 88, "h": 88 },
-        { "as": "switch", "row": "link", "x": 848, "y": 330, "w": 88, "h": 88 }
-      ]
-    }
+    "letters": "round",
+    "face": { "height": 640, "draw": {
+      "pictures": ["art/night.jpg", "art/cat-pink.png", "art/cat-blue.png"],
+      "words": ["Length L", "Length R", "Feedback", "Wet", "Link", "Ping-pong", "Low cut", "Tone", "Step back", "Sync", "Now", "0.5 s", "1 s", "1.5 s", "2 s"] } }
   }
 }

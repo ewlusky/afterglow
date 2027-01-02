@@ -754,3 +754,6 @@ AGM_EXPORT(atelier_eff_filter) = {
     sizeof(agm_module), AGM_ABI, "atelier.eff.filter",
     fl_size, fl_open, 0, fl_say, fl_render, 0, 0, 0
 };
+
+#include "drawn.h"
+AGM_FACE(atelier_eff_filter) = { sizeof(agm_face), sizeof(fx_seen), fx_draw };

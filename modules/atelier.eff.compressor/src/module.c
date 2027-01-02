@@ -37,6 +37,7 @@ typedef struct {
     int playing;
     float scope_x[CP_SCENE_KEPT];
     int scope_at;
+    float face_down, face_lit, face_in;          /* what the picture keeps: face.h */
 } cp_state;
 
 static const float cp_defaults[CP_ROWS] = { 0.9f, 680.0f, -12.0f, 3.33617f, 0.0f, 1.0f, 0.0f, 20.0f, 0.0f, 0.0f, 0.0f, 1.0f };
@@ -218,6 +219,8 @@ static double cp_pump_shape(const cp_state *st)
     return p < 1.0 ? 0.5 + 0.5 * cos(3.14159265358979 * p) : 0.0;
 }
 
+#include "face.h"
+
 static void cp_render(void *me, const agm_io *io)
 {
     cp_state *st = (cp_state *)me;
@@ -316,6 +319,7 @@ static void cp_render(void *me, const agm_io *io)
         cp_scope(st, out_l, out_r, frames, io->view);
         double down = (st->reduction - 20.0 * log10(1.0 - 0.94 * st->pump * st->pump_now)) / 24.0;
         io->view[65] = (float)(down < 0.0 ? 0.0 : down > 1.0 ? 1.0 : down);   /* the reduction, whole at 24 dB */
+        cp_look(st, io);
     }
 }
 
@@ -323,3 +327,6 @@ AGM_EXPORT(atelier_eff_compressor) = {
     sizeof(agm_module), AGM_ABI, "atelier.eff.compressor",
     cp_size, cp_open, 0, cp_say, cp_render, 0, 0, 0
 };
+
+#include "drawn.h"
+AGM_FACE(atelier_eff_compressor) = { sizeof(agm_face), sizeof(jl_seen), jl_draw };

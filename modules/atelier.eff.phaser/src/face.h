@@ -4,6 +4,7 @@
 
    view 0..63 and 64 are the wave and the level, as before.
         65..127  how brightly each of 63 strips shines: how much of a tone of that pitch comes out, a third of it in silence, all while it is loud
+        128      how loud it is that comes in, 0 to 1, from -50 to -10 dB
    Only for a picture: nothing here touches the sound, and it runs only while somebody looks. */
 #ifndef PH_FACE_H
 #define PH_FACE_H
@@ -54,6 +55,7 @@ static void ph_look(const ph_state *st, ph_face *f, const agm_io *io)
     v = (20.0f * log10f(peak + 1e-6f) + 50.0f) / 40.0f;
     v = v < 0.0f ? 0.0f : v > 1.0f ? 1.0f : v;
     f->loud = v > f->loud ? v : v + (f->loud - v) * fall;
+    io->view[128] = f->loud;
     for (int n = 0; n < PH_STRIPS; ++n) {
         const ph_c z1 = { f->cosine[n], -f->sine[n] };
         const double out = sqrt(ph_passes(st, 0, z1) * ph_passes(st, 1, z1));     /* (a notch on one side is seen too) */

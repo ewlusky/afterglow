@@ -559,3 +559,6 @@ AGM_EXPORT(atelier_eff_phaser) = {
     sizeof(agm_module), AGM_ABI, "atelier.eff.phaser",
     ph_size, ph_open, 0, ph_say, ph_render, 0, 0, 0
 };
+
+#include "drawn.h"
+AGM_FACE(atelier_eff_phaser) = { sizeof(agm_face), sizeof(mo_seen), mo_draw };

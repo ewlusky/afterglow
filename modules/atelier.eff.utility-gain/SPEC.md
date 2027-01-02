@@ -85,12 +85,24 @@ A local unity probe confirmed bit-exact input copy at defaults. Local load is ab
 core (not the iPad); `loadQ8 2` is a provisional guess. On main's older kit (ceiling 4) the
 rough-handling test would still complain about the allowed hot gain; PR 228 raises it to 16.
 
-## Look
+## Face
 
-Utility Gain has its own dark green console look (`look.colors`; `knob: bar`, `letters: mono`), its
-own face art (`art/face.svg` level bars and `art/emblem.svg` fader panel), a live output waveform
-curve (10 ms scope history from a rising zero crossing) and six controls. `io->view` carries the
-waveform (0..63) and a peak meter (64); `io->light` is zeroed. The panel still carries every row.
+Low poly dusk. A balloon carries a scale with two moons. How high it flies is the Gain, held against a ruler on the left; how the scale leans the Pan,
+how far apart the moons hang the Width. Each moon is as big as its side is loud, and a small house stands on it, so that one sees when it is flipped
+(tap it). Sparks of what is played fall from each pan into the ears it feeds (Output: tap between them), and the two numbers say how loud each ear
+gets it. The module draws all of it itself (`src/drawn.h`, with the pencil in `src/ink.h`). Names and numbers beside the controls
+go when `INK_WORDS` in `src/ink.h` is 0: the bar at the top of the app says them then.
+
+What `src/face.h` writes into `io->view` for it, after the wave (0 to 63) and the loudness (64), levels as (dB + 60) / 72:
+
+| view | what |
+|---|---|
+| 65 | the two sides against each other: 0.5 is level, 0 and 1 are 12 dB louder on the left or the right |
+| 70, 71 | the level going in, left and right |
+| 72, 73 | each side after Width, Gain and Pan, before Output |
+| 74, 75 | the level coming out, left and right |
+
+Nothing of the face is read by the sound: `kit/same.py` says that it is the same as before, to the last bit.
 
 ## Open items
 

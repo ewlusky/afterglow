@@ -6,6 +6,7 @@
         128..147    the reverb alone on the left, before Mix and Level, in 20 bands from low to high: how strong each is,
                     (dB + 72) / 72, so 0 is -72 dB or less and 1 is 0 dB
         148..167    the same on the right
+        168         the level going in, the louder side: (dB + 60) / 60. It rises at once and falls half the way in a tenth of a second
 
    Band n (from 0) lies round 40 * 400^(n / 19) Hz: 40, 55, 75, 103, 141, 194, 265, 364, 498, 683, 936, 1283, 1759, 2410, 3303,
    4528, 6206, 8506, 11657 and 15977 Hz, each nearly half an octave wide: a steady tone in the middle of a band reads as loud as
@@ -15,7 +16,7 @@
 #ifndef BR_SEEN_H
 #define BR_SEEN_H
 
-enum { BR_SEEN_LEFT = 128, BR_SEEN_RIGHT = 128 + BR_SEEN_BANDS };
+enum { BR_SEEN_LEFT = 128, BR_SEEN_RIGHT = 128 + BR_SEEN_BANDS, BR_SEEN_IN = 128 + 2 * BR_SEEN_BANDS };
 
 /* one frame of the reverb alone, kept for br_look. A number that is broken or far too large is kept as silence, so that the
    bands' filters never have to carry it */
@@ -62,6 +63,14 @@ static void br_look(br_state *st, const agm_io *io)
         f->power[ch][b] = p = p < 1e-20f ? 0.0f : p;
         v = (10.0f * log10f(p + 1e-12f) + 72.0f) / 72.0f;
         io->view[BR_SEEN_LEFT + ch * BR_SEEN_BANDS + b] = v < 0.0f ? 0.0f : v > 1.0f ? 1.0f : v;
+    }
+    {
+        float peak = 0.0f, v;
+        for (int ch = 0; ch < 2; ++ch) for (int i = 0; i < n; ++i) { const float a = fabsf(io->in[ch][i]); if (a > peak && a < 64.0f) peak = a; }
+        f->in *= expf(-6.931f * (float)n / (float)st->sr);
+        if (peak > f->in) f->in = peak;
+        v = (20.0f * log10f(f->in + 1e-6f) + 60.0f) / 60.0f;
+        io->view[BR_SEEN_IN] = v < 0.0f ? 0.0f : v > 1.0f ? 1.0f : v;
     }
 }
 #endif

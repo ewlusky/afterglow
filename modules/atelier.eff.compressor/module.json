@@ -3,7 +3,7 @@
   "kind": "effect",
   "family": "dynamics",
   "name": "Compressor",
-  "version": 3,
+  "version": 4,
   "about": "A stereo-linked compressor with make-up gain, soft clip and mix.",
   "tags": ["compressor", "dynamics", "glue", "softclip"],
   "caps": { "abi": 1, "loadQ8": 8, "loadFrom": "guess" },
@@ -61,28 +61,11 @@
     "lightpad": { "as": "field", "x": "threshold", "y": "ratio" }
   },
   "look": {
-    "colors": {
-      "back": "#17110d",
-      "panel": "#2a1d14",
-      "ink": "#f7eee6",
-      "accent": "#ff8a4c",
-      "glow": "#ffc79e"
-    },
+    "colors": {"back": "#3b2150", "panel": "#7a2f5c", "ink": "#fff6df", "accent": "#ff6f91", "glow": "#ffcb52"},
     "knob": "cap",
-    "letters": "mono",
-    "face": {
-      "height": 440,
-      "art": "art/face.svg",
-      "items": [
-        { "as": "curve", "view": [0, 64], "x": 40, "y": 35, "w": 540, "h": 175, "color": "#ffc79e" },
-        { "as": "picture", "file": "art/emblem.svg", "x": 720, "y": 25, "w": 210, "h": 210, "by": 64, "move": "fade", "to": 1.0 },
-        { "as": "knob", "row": "attack", "x": 60, "y": 290, "w": 110, "h": 110 },
-        { "as": "knob", "row": "release", "x": 210, "y": 290, "w": 110, "h": 110 },
-        { "as": "knob", "row": "threshold", "x": 360, "y": 290, "w": 110, "h": 110 },
-        { "as": "knob", "row": "ratio", "x": 510, "y": 290, "w": 110, "h": 110 },
-        { "as": "knob", "row": "makeup", "x": 660, "y": 290, "w": 110, "h": 110 },
-        { "as": "knob", "row": "mix", "x": 810, "y": 290, "w": 110, "h": 110 }
-      ]
-    }
+    "letters": "round",
+    "face": { "height": 640, "draw": {
+      "pictures": ["art/factory.jpg"],
+      "words": ["Threshold", "Ratio", "Turned down", "Attack", "Release", "Knee", "Punch", "Pump", "Make up", "Mix"] } }
   }
 }

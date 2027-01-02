@@ -3,7 +3,7 @@
   "kind": "effect",
   "family": "tone",
   "name": "EQ",
-  "version": 2,
+  "version": 3,
   "about": "A five-band stereo peaking equalizer with frequency, gain and Q for each band.",
   "tags": ["eq", "equalizer", "tone", "filter", "peaking"],
   "caps": { "abi": 1, "loadQ8": 16, "loadFrom": "guess" },
@@ -64,42 +64,11 @@
     "lightpad": { "as": "field", "x": "band1.gain", "y": "band5.gain" }
   },
   "look": {
-    "colors": {
-      "back": "#08120f",
-      "panel": "#12241d",
-      "ink": "#f3f7ee",
-      "accent": "#4fd1a5",
-      "glow": "#b6f5dc"
-    },
+    "colors": {"back": "#241b52", "panel": "#4b3a86", "ink": "#fff6df", "accent": "#ff8fa3", "glow": "#9be88f"},
     "knob": "dot",
-    "letters": "mono",
-    "face": {
-      "height": 620,
-      "art": "art/face.svg",
-      "items": [
-        { "as": "curve", "view": [0, 64], "x": 35, "y": 25, "w": 560, "h": 180, "color": "#b6f5dc", "line": 6 },
-        { "as": "picture", "file": "art/emblem.svg", "x": 760, "y": 20, "w": 190, "h": 190, "by": 64, "move": "fade", "to": 1.0 },
-        { "as": "text", "text": "Low", "x": 77, "y": 232, "w": 86, "h": 24, "size": 16, "align": "center", "color": "#b6f5dc" },
-        { "as": "text", "text": "Low-Mid", "x": 267, "y": 232, "w": 86, "h": 24, "size": 16, "align": "center", "color": "#b6f5dc" },
-        { "as": "text", "text": "Mid", "x": 457, "y": 232, "w": 86, "h": 24, "size": 16, "align": "center", "color": "#b6f5dc" },
-        { "as": "text", "text": "High-Mid", "x": 647, "y": 232, "w": 86, "h": 24, "size": 16, "align": "center", "color": "#b6f5dc" },
-        { "as": "text", "text": "High", "x": 837, "y": 232, "w": 86, "h": 24, "size": 16, "align": "center", "color": "#b6f5dc" },
-        { "as": "knob", "row": "band1.freq", "x": 77, "y": 270, "w": 86, "h": 86 },
-        { "as": "knob", "row": "band1.gain", "x": 77, "y": 380, "w": 86, "h": 86 },
-        { "as": "knob", "row": "band1.q", "x": 77, "y": 490, "w": 86, "h": 86 },
-        { "as": "knob", "row": "band2.freq", "x": 267, "y": 270, "w": 86, "h": 86 },
-        { "as": "knob", "row": "band2.gain", "x": 267, "y": 380, "w": 86, "h": 86 },
-        { "as": "knob", "row": "band2.q", "x": 267, "y": 490, "w": 86, "h": 86 },
-        { "as": "knob", "row": "band3.freq", "x": 457, "y": 270, "w": 86, "h": 86 },
-        { "as": "knob", "row": "band3.gain", "x": 457, "y": 380, "w": 86, "h": 86 },
-        { "as": "knob", "row": "band3.q", "x": 457, "y": 490, "w": 86, "h": 86 },
-        { "as": "knob", "row": "band4.freq", "x": 647, "y": 270, "w": 86, "h": 86 },
-        { "as": "knob", "row": "band4.gain", "x": 647, "y": 380, "w": 86, "h": 86 },
-        { "as": "knob", "row": "band4.q", "x": 647, "y": 490, "w": 86, "h": 86 },
-        { "as": "knob", "row": "band5.freq", "x": 837, "y": 270, "w": 86, "h": 86 },
-        { "as": "knob", "row": "band5.gain", "x": 837, "y": 380, "w": 86, "h": 86 },
-        { "as": "knob", "row": "band5.q", "x": 837, "y": 490, "w": 86, "h": 86 }
-      ]
-    }
+    "letters": "round",
+    "face": { "height": 640, "draw": {
+      "pictures": ["art/hall.jpg"],
+      "words": ["Reach", "oct", "+12", "0 dB", "-12", "50", "100", "200", "500", "1k", "2k", "5k", "10k"] } }
   }
 }

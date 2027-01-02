@@ -62,6 +62,20 @@ Each is 3.7 seconds long, and made by the module itself when it opens. Any of th
 - Swinging Across or Up, and switching threads, adds no clicks: above 9 kHz there is no more than 3 dB over the loudest still place. (Over a chord held at one dull place a sweep
   does bring more, 6 dB on a MacBook: it passes through brighter places.)
 
+## Face
+
+Embroidery on felt. The threads that hang down are the first sound from its beginning to its end, the ones that run across the second; each shines as
+bright as the sound is there, and glints where a piece was just cut from it. A button is sewn on where they cross: one drags it (Across, Up) and the
+sound travels, the threads are pulled along and tremble as loud as it sounds, and a small yellow bead shows where the newest note really is. The
+spools choose the two sounds (tap), a zip lets the sound out (Tone), one ball of yarn grows as the other is used up (Blend). Below is how the pieces
+are sewn together: swatches that overlap (Hold), stitches short or long (Grain), buttons strewn about (Scatter), two cords (Weave) and a butterfly
+(Drift). The module draws all of it itself (`src/drawn.h`, with the pencil in `src/ink.h`). Names and numbers beside the controls
+go when `INK_WORDS` in `src/ink.h` is 0: the bar at the top of the app says them then.
+
+It reads the numbers under "For a face: `view`".
+
+Nothing of the face is read by the sound: `kit/same.py` says that it is the same as before, to the last bit.
+
 ## For a face: `view`
 
 | Numbers | What |

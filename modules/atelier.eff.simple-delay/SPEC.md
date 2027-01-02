@@ -34,6 +34,20 @@ you play.
 - Rows walk to their new value in about 20 ms, worked out once in 32 frames. Output is held within 15.999; what is not a number counts as 0.
 - AGM_QUIET empties everything.
 
+## Face
+
+Echo cats. The neon cat on the right leaps to what is played now, and the ground it stands on is what was played, rolling back over two seconds and a
+half with a scale under it. As far back as the echo is late runs the same cat, leaping what was played then, and behind it the next, fainter each
+time. Left is the upper lane and right the lower. A collar tag over each lane is dragged back along the scale for the length; a ball of yarn is what
+comes round again, a bowl how loud the echoes are. Below: two collars (Link), a game of ping-pong, a fish bone that ends where the tones are cut (Low
+cut, Tone), a mouse that goes into its hole while you play (Step back) and a watch (Sync). The module draws all of it itself (`src/drawn.h`, with the
+pencil in `src/ink.h`). Names and numbers beside the controls
+go when `INK_WORDS` in `src/ink.h` is 0: the bar at the top of the app says them then.
+
+It reads the numbers that "What it tells its face" lists.
+
+Nothing of the face is read by the sound: `kit/same.py` says that it is the same as before, to the last bit.
+
 ## Changes
 
 - Link used to play both sides from the right knobs, so the first three knobs did nothing. A song that was
@@ -56,7 +70,7 @@ For a face that is drawn (CONTRACT.md, "A face the module draws"), `render` writ
 `src/seen.h` lists every place and its scale. How late an echo really comes on each side (with Sync and Link as they stand), how much of it
 comes round again, how loud the first echo is beside what was played, the level going in, and the line itself: 48 pieces of a twentieth of
 a second on each side, from what was just played to 2.4 seconds ago. A face that draws the pieces where they are shows every echo that is
-still on its way, ping-pong included, at its true loudness. The face the module has today uses none of them.
+still on its way, ping-pong included, at its true loudness.
 
 The sound did not change: `python modules/kit/same.py modules/atelier.eff.simple-delay --from 899c810` says it is the same to the last bit
 in all nine ways of playing it. The numbers are held against a sound whose answer is known by `modules/kit/test_seen.py`: a short tone lies in the line

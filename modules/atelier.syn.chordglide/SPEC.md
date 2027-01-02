@@ -60,6 +60,19 @@ about them.
 - In flight there is no more above 9 kHz than in the same chords held (within 2.5 dB, Glow at 0), and the loudness stays within 3 dB or so.
 - All sounds lie within 3 dB of each other.
 
+## Face
+
+An evening over telegraph wires. Every voice is a bird: where it sits along the wire is its note, low to the left. The next chord sends each one to
+its new place along a dotted arc, and the flock far off turns with them. The sun opens rings with Glow, the near hill has the shape of the sound's
+wave (Wave). Below: a lighthouse that opens its beam (Tone), a clock tower whose hand goes round once in every flight (Time, or Beats when the bell on
+its roof rings: tap the bell), a tree in the wind (Lean), a signpost (Ways), a row of swifts that set off one after the other (Trail), a wooden
+birdhouse (Body) and a scarecrow (Whole chord). The module draws all of it itself (`src/drawn.h`, with the pencil in `src/ink.h`). Names and numbers beside the controls
+go when `INK_WORDS` in `src/ink.h` is 0: the bar at the top of the app says them then.
+
+It reads the numbers under "For a face: `view`".
+
+Nothing of the face is read by the sound: `kit/same.py` says that it is the same as before, to the last bit.
+
 ## For a face: `view`
 
 | Numbers | What |
@@ -68,6 +81,7 @@ about them.
 | 48 to 79, 80 to 111 | the same line a little while ago, and longer ago: two veils that follow |
 | 112, 113, 114, 115 | loudness, motion, breath, 1 while a chord lands |
 | 116 to 127 | twelve birds, one for each of the first twelve voices: 0 is sitting, and a voice that is held lifts its bird as high as its note (0.08 to 1) |
+| 160 to 219 | the same twelve voices, five numbers each: where it is, where it came from and where it goes on the line of pitch, how loud, how much it is on its way |
 
 ## Not tried
 

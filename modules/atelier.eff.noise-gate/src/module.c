@@ -397,3 +397,6 @@ AGM_EXPORT(atelier_eff_noise_gate) = {
     sizeof(agm_module), AGM_ABI, "atelier.eff.noise-gate",
     ng_size, ng_open, 0, ng_say, ng_render, 0, 0, 0
 };
+
+#include "drawn.h"
+AGM_FACE(atelier_eff_noise_gate) = { sizeof(agm_face), sizeof(ow_seen), ow_draw };

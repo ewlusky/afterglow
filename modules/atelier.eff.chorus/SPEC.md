@@ -33,17 +33,21 @@ leaves one moving voice.
 
 ## Face
 
-Northern lights over a lake. Every voice is a curtain that sways as far as that voice's delay does; Voices at Six brings three more in other colours, and
-Vibrato leaves one. The sound as it came is the moon's light on the water. A finger in the sky sets Speed (across) and Depth (up). What `src/face.h` writes
-into `io->view`, after the wave (0 to 63) and the loudness (64):
+Line art at night. Every wolf on the ridge is a voice, three or six. The curtain of northern light over it sways as far as that voice is late or early
+just then, and shines as loud as it sounds; the wolf lifts its head as far. Bright hangs the curtains from a star on a string, Mix fills the moon, and
+a boat on the lake rocks as far (Depth) and as fast (Speed) as the voices sway. On the shore: paw prints (Voices), two tents (Width), geese that lose
+their places (Drift), a fish and its wave (Vibrato), the ground that stays dry (Dry below) and a camp fire (Level). The module draws all of it itself
+(`src/drawn.h`, with the pencil in `src/ink.h`). Names and numbers beside the controls
+go when `INK_WORDS` in `src/ink.h` is 0: the bar at the top of the app says them then.
+
+What `src/face.h` writes into `io->view` for it, after the wave (0 to 63) and the loudness (64):
 
 | view | what |
 |---|---|
 | 65 to 118 | six curtains, nine pictures each from as far left as a voice sways to as far right: how brightly each shines, so that two next to each other share a place between them |
 | 119 | the light on the water |
 
-The pictures were made for this module (drawn by a program; dials and frames modelled and rendered in Blender). Nothing in `src/face.h` is read by the sound:
-the output of every sound is the same, sample for sample, as in version 2.
+Nothing of the face is read by the sound: `kit/same.py` says that it is the same as before, to the last bit.
 
 ## Changes
 

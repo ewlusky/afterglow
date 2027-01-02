@@ -157,24 +157,24 @@ A cable can swing a knob over its whole travel many times a second. Mix and Leve
 
 ## Face
 
-63 splinters of glass in the air, nine wide and seven high. Every grain that sounds lights the splinter at its place, and a little the ones beside it:
-across is how long ago the piece was played (0.1 to 2 seconds, as Time), up is its pitch (as Pitch). So Spread, Chord and Detune are seen as they are heard.
-Freeze covers the edges with frost. A finger in the glass sets Time (across) and Pitch (up). `src/face.h` writes into `io->view`, after the wave (0 to 63)
-and the loudness (64):
+A sea of what was played: it enters on the left and rolls off to the right, two seconds of it. A newt in a teacup sits at Time and fishes grains out
+of it: a bubble for each, over the place its sound comes from, as high as it is pitched and as big as it is loud. Its net reaches as far as Spread,
+and it flies a kite (Pitch). In the deep: a school of fish (Rate), a puffer (Density), a whirlpool (Feedback), a shell with a pearl for each note
+(Chord), a lump of ice that stops the sea (Freeze) and two bottles (Dry, Wet). The module draws all of it itself (`src/drawn.h`, with the pencil in
+`src/ink.h`). Names and numbers beside the controls
+go when `INK_WORDS` in `src/ink.h` is 0: the bar at the top of the app says them then.
 
-| view | what |
-|---|---|
-| 65 to 127 | how brightly each splinter burns, row by row from the lowest pitch, each row from now to long ago |
+It reads the numbers that "What it tells a face that draws its grains" lists.
 
-The pictures were modelled and rendered for this module (Blender). Nothing in `src/face.h` is read by the sound: the output of every sound is the same, sample for sample, as in version 3.
+Nothing of the face is read by the sound: `kit/same.py` says that it is the same as before, to the last bit.
 
 ## What it tells a face that draws its grains (2 January 2027)
 
 `render` writes fifteen places to `view` from 128 on while somebody looks, one grain to a place, seven numbers each: which grain it is (it
 changes exactly when another grain takes the place), how long ago what it plays was played, its pitch, how loud it is in what comes out,
 its side, which way it plays, and how far through it is. `src/seen.h` lists them with their scales. A grain keeps its place while it
-sounds; with Rate and Density at their most about ten sound at once, so fifteen places hold them all. 65 to 127 stay the 63 splinters of
-the face it has today (`src/face.h`).
+sounds; with Rate and Density at their most about ten sound at once, so fifteen places hold them all. 65 to 127, the 63
+splinters of the face it had before, are no longer written.
 
 Each grain now carries a number of its own, counted from 1, which only the picture reads. The sound did not change:
 `python modules/kit/same.py modules/atelier.eff.grain-delay --from 899c810` says it is the same to the last bit in all nine ways of
