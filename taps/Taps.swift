@@ -159,8 +159,11 @@ class Taps: XCTestCase {
     }
     let size = app.frame.size
     func point() -> CGPoint { CGPoint(x: size.width * CGFloat(0.02 + 0.96 * next()), y: size.height * CGFloat(0.07 + 0.88 * next())) }
+    let began = Date()
     for i in 0..<n {
       let p = point(), kind = next()
+      // (a test that hangs is ended from outside: how far it came, and how fast, is known then too)
+      if i % 10 == 0 { note("tap \(i) after \(Int(-began.timeIntervalSinceNow)) seconds") }
       if kind < 0.75 { spot(p).tap() } else if kind < 0.87 { spot(p).press(forDuration: 0.7) } else { spot(p).press(forDuration: 0.05, thenDragTo: spot(point())) }
       // (a page of iOS's own, like the picker for files, belongs to nobody here)
       if app.state != .runningForeground {

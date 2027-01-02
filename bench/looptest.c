@@ -821,6 +821,105 @@ int main(void)
     CHECK(p60 > p63 + 0.2f, "the one pressed harder before the loop began is pressed harder in it (%.2f against %.2f)", p60, p63);
     agp_post(PE_CLEAR_ALL, 0, 0); blocks(1); agp_post(PE_CLEAR_ALL, 0, 0); blocks(400);
   }
+  /* -------------------------------------------- (native) a loop's length asked for before it is laid: PE_REC's b */
+  {
+    static const int LEN[] = { 1, 2, 4, 8, 16 };
+#define CLEAN() do { agp_post(PE_CLEAR_ALL, 0, 0); blocks(1); agp_post(PE_CLEAR_ALL, 0, 0); blocks(40); reset(AGL_CLICK_OFF); } while (0)
+#define CLOSE(t, most) do { int w_ = 0; while (agp_st.lp_st[t] == AGL_REC && w_++ < (int)((most) * 4 * beat_blocks())) block(); } while (0)
+    reset(AGL_CLICK_OFF);
+    int good = 1, late = 0;
+    for (int i = 0; i < 5; i++) {
+      agp_post(PE_REC, 0, LEN[i]); blocks(1);
+      const int b0 = blk; key(7, 100); wait_beats(0.5); key(7, 0);
+      if (agp_st.lp_target != LEN[i]) good = 0;
+      CLOSE(0, 20);
+      const double off = fabs((blk - b0) - LEN[i] * 4 * beat_blocks());
+      if (agp_st.lp_sbars[0][0] != LEN[i] || agp_st.lp_m > AGL_MAX_BARS) good = 0;
+      if (off > 2.0) late++;
+      CLEAN();
+    }
+    CHECK(good && !late, "a first loop of 1, 2, 4, 8 and 16 bars closes by itself on its line (%d late)", late);
+    /* its notes come once a time round, where they were played */
+    agp_post(PE_REC, 0, 16); blocks(1); key(7, 100); wait_beats(0.5); key(7, 0); wait_beats(19.5); key(10, 100); wait_beats(0.5); key(10, 0); CLOSE(0, 20);
+    nev = 0; wait_beats(64.0);
+    int nn[16], na[16], n = ons(0, blk, 0, nn, na, 16);
+    CHECK(n == 2 && nn[0] == 63 && nn[1] == 60 && fabs((na[1] - na[0]) - 44 * beat_blocks()) <= 2.0, "16 bars go round whole: each of its two notes once, 44 beats from the second to the first (%d)", n);
+    CLEAN();
+    /* a bar of drums under a loop of four, in time with it */
+    agp_post(PE_REC, 0, 4); blocks(1); key(7, 100); wait_beats(0.5); key(7, 0); CLOSE(0, 5);
+    while (agp_st.tp_beat != 1) block();
+    agp_post(PE_SELECT, 1, 0); agp_post(PE_REC, 1, 1); blocks(1); key(14, 100); wait_beats(0.5); key(14, 0); CLOSE(1, 2);
+    CHECK(agp_st.lp_sbars[0][0] == 4 && agp_st.lp_sbars[1][0] == 1 && agp_st.lp_m == 4, "1 bar beside a first loop of 4 (%d and %d)", agp_st.lp_sbars[0][0], agp_st.lp_sbars[1][0]);
+    while (agp_st.tp_beat != 3) block();
+    nev = 0; wait_beats(40.0 * 4);
+    int a0[64], a1[64], n0 = ons(0, blk, 0, 0, a0, 64), n1 = ons(0, blk, 1, 0, a1, 64), even = 1;
+    for (int i = 1; i < n1; i++) if (fabs((a1[i] - a1[i - 1]) - 4 * beat_blocks()) > 1.5) even = 0;
+    CHECK(n0 == 10 && n1 == 40 && even, "over 40 bars the long one comes 10 times and the short one 40, always a bar apart (%d, %d)", n0, n1);
+    /* kept and brought back */
+    static unsigned char im[200000], im2[200000];
+    agp_post(PE_TRANSPORT, 0, 0); blocks(2);
+    const int nb = agp_song_read(0, im, (int)sizeof im);
+    reset(AGL_CLICK_OFF);
+    CHECK(nb > 0 && agp_song_load(im, nb) == 1 && agp_song_read(0, im2, (int)sizeof im2) == nb && !memcmp(im, im2, (size_t)nb), "a song with such a loop is kept and comes back the same (%d bytes)", nb);
+    blocks(1);
+    CHECK(agp_st.lp_sbars[0][0] == 4 && agp_st.lp_sbars[1][0] == 1, "4 bars and 1 (%d and %d)", agp_st.lp_sbars[0][0], agp_st.lp_sbars[1][0]);
+    CLEAN();
+    /* sixteen bars over a beat of one, undone and done again */
+    agp_post(PE_REC, 0, 1); blocks(1); key(7, 100); wait_beats(0.5); key(7, 0); CLOSE(0, 2);
+    agp_post(PE_SELECT, 1, 0); agp_post(PE_REC, 1, 16); blocks(1); key(14, 100); wait_beats(0.5); key(14, 0); CLOSE(1, 20);
+    const int b16 = agp_st.lp_sbars[1][0];
+    nev = 0; wait_beats(64.0 * 2); const int r16 = ons(0, blk, 1, 0, 0, 64), r1 = ons(0, blk, 0, 0, 0, 64);
+    agp_post(PE_STEP, 0, 0); blocks(2); const int gone = agp_st.lp_sbars[1][0];
+    agp_post(PE_STEP, 1, 0); blocks(2); nev = 0; wait_beats(64.0 * 2);
+    CHECK(b16 == 16 && r16 == 2 && r1 == 32 && !gone && agp_st.lp_sbars[1][0] == 16 && ons(0, blk, 1, 0, 0, 64) == 2,
+          "16 bars beside 1: once in sixteen, and the same after undo and redo (%d bars, %d and %d notes)", b16, r16, r1);
+    CLEAN();
+    /* a long loop beside a first one of 1, and gone: what comes after is as if it had never been there */
+    agp_post(PE_REC, 0, 1); blocks(1); key(7, 100); wait_beats(0.5); key(7, 0); CLOSE(0, 2);
+    agp_post(PE_SELECT, 1, 0); agp_post(PE_REC, 1, 16); blocks(1); key(14, 100); wait_beats(0.5); key(14, 0); CLOSE(1, 20);
+    const int m16 = agp_st.lp_m; agp_post(PE_STEP, 0, 0); blocks(2); const int mu = agp_st.lp_m;
+    agp_post(PE_REC, 1, 0); blocks(1); key(14, 100); wait_beats(0.5); key(14, 0); wait_beats(3.2); agp_post(PE_REC, 1, 0); CLOSE(1, 3);
+    CHECK(m16 == 1 && mu == 1 && agp_st.lp_sbars[1][0] == 1, "16 bars beside 1 leave the first loop's length what it was, and after undo a bar is a bar again (%d, %d, %d)", m16, mu, agp_st.lp_sbars[1][0]);
+    CLEAN();
+    /* sixteen beside three, begun in bar 11: both go round in time, far past where three alone would have turned */
+    agp_post(PE_REC, 0, 3); blocks(1); key(7, 100); wait_beats(0.5); key(7, 0); CLOSE(0, 4); wait_beats(4.0 * 7);
+    agp_post(PE_SELECT, 1, 0); agp_post(PE_REC, 1, 16); blocks(1); key(14, 100); wait_beats(0.5); key(14, 0); CLOSE(1, 20);
+    while (agp_st.tp_beat != 3) block();
+    nev = 0; wait_beats(4.0 * 96); int s3 = 1, s16 = 1; const int k3 = ons(0, blk, 0, 0, a0, 64), k16 = ons(0, blk, 1, 0, a1, 64);
+    for (int i = 1; i < k3; i++) if (fabs((a0[i] - a0[i - 1]) - 12 * beat_blocks()) > 1.5) s3 = 0;
+    for (int i = 1; i < k16; i++) if (fabs((a1[i] - a1[i - 1]) - 64 * beat_blocks()) > 1.5) s16 = 0;
+    CHECK(k3 == 32 && k16 == 6 && s3 && s16 && agp_st.lp_m == 3, "16 bars beside 3: over 96 bars 32 times and 6, always as far apart (%d, %d; %d)", k3, k16, agp_st.lp_m);
+    CLEAN();
+    /* REC before its line: the nearest length, at once or on its bar */
+    agp_post(PE_REC, 0, 8); blocks(1); key(7, 100); wait_beats(0.5); key(7, 0); wait_beats(6.7); agp_post(PE_REC, 0, 8); blocks(1);
+    const int t2 = agp_st.lp_target; CLOSE(0, 9);
+    CHECK(t2 == 2 && agp_st.lp_sbars[0][0] == 2, "Loop it in the second of 8 bars: 2 bars (%d, %d)", t2, agp_st.lp_sbars[0][0]);
+    CLEAN();
+    /* another length while it is laid: longer, shorter, open; one that has gone by changes nothing */
+    agp_post(PE_REC, 0, 2); blocks(1); key(7, 100); wait_beats(0.5); key(7, 0); wait_beats(4.5);
+    agp_post(PE_REC, 0, 128 + 4); blocks(1); const int c4 = agp_st.lp_target;
+    agp_post(PE_REC, 0, 128 + 1); blocks(1); const int c1 = agp_st.lp_target;
+    agp_post(PE_REC, 0, 128); blocks(1); const int c0 = agp_st.lp_target;
+    agp_post(PE_REC, 0, 128 + 4); blocks(1); CLOSE(0, 6);
+    CHECK(c4 == 4 && c1 == 4 && c0 == 0 && agp_st.lp_sbars[0][0] == 4, "its length changed while it is laid (%d, %d, %d: %d bars)", c4, c1, c0, agp_st.lp_sbars[0][0]);
+    /* nobody asks: as it always was */
+    agp_post(PE_SELECT, 1, 0); agp_post(PE_REC, 1, 0); blocks(1); key(14, 100); wait_beats(0.5); key(14, 0); wait_beats(3.4);
+    const int open = agp_st.lp_target; agp_post(PE_REC, 1, 0); CLOSE(1, 6);
+    CHECK(!open && agp_st.lp_sbars[1][0] == 4, "with no length asked a bar after 4 is 4, as before (%d)", agp_st.lp_sbars[1][0]);
+    CLEAN();
+    /* the count-in, and the hand-over, carry it */
+    agp_set.click = AGL_CLICK_COUNT;
+    agp_post(PE_REC, 0, 2); blocks(1); agp_post(PE_REC, 0, 128 + 1); wait_beats(4.2);
+    const int ci = agp_st.lp_target; key(7, 100); wait_beats(0.3); key(7, 0);
+    agp_post(PE_REC, 1, 2); blocks(1); CLOSE(0, 3); blocks(1);
+    const int h2 = agp_st.lp_rec == 1 ? agp_st.lp_target : -1; CLOSE(1, 4);
+    CHECK(ci == 1 && h2 == 2 && agp_st.lp_sbars[0][0] == 1 && agp_st.lp_sbars[1][0] == 2, "counted in and handed over, each as long as it was asked (%d, %d)", ci, h2);
+    /* the clock stopped in the middle: what was played, not eight bars of which seven are silent */
+    CLEAN();
+    agp_post(PE_REC, 0, 8); blocks(1); key(7, 100); wait_beats(0.5); key(7, 0); wait_beats(4.2); agp_post(PE_TRANSPORT, 0, 0); blocks(2);
+    CHECK(agp_st.lp_sbars[0][0] == 1, "stopped after a bar and a bit of 8: 1 bar (%d)", agp_st.lp_sbars[0][0]);
+    CLEAN();
+  }
 #endif
   printf("%d of %d checks passed\n", checks - fails, checks);
   return fails ? 1 : 0;

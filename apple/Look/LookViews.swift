@@ -363,6 +363,12 @@ struct LightCanvas: View {
       } else if s.kind == LightShape.ring {
         let inset = CGFloat(s.line) / 2
         gc.stroke(Path(ellipseIn: box.insetBy(dx: inset, dy: inset)), with: .color(c), lineWidth: CGFloat(s.line))
+      } else if s.kind == LightShape.string {
+        let r = CGFloat(s.radius), b = box.insetBy(dx: r, dy: r)
+        gc.stroke(Path { p in
+          p.move(to: CGPoint(x: b.minX, y: s.lift < 0 ? b.maxY : b.minY))
+          p.addLine(to: CGPoint(x: b.maxX, y: s.lift < 0 ? b.minY : b.maxY))
+        }, with: .color(c), style: StrokeStyle(lineWidth: 2 * r, lineCap: .round))
       } else {
         gc.fill(Path(roundedRect: box, cornerRadius: CGFloat(s.radius)), with: .color(c))
       }

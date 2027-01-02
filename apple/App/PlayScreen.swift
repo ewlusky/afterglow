@@ -32,7 +32,7 @@ struct PlayLayout {
     line = small ? 50 : 58
     gap = small ? 6 : 10
     under = small ? 5 : 0
-    let rest = PlayLayout.top + 6 + PlayLayout.names + 3 + 8 + under + PlayLayout.title + line + 8 + gap + PlayLayout.switches + gap + PlayLayout.foot
+    let rest = PlayLayout.top + 6 + PlayLayout.names + 3 + 8 + under + PlayLayout.title + line + 8 + gap + PlayLayout.switches + gap + LengthRow.high + PlayLayout.foot
     if wide {
       pads = max(240, min(size.height - 24, size.width * 0.56))
       disc = max(48, min(120, (size.width - pads - 40) / 4 - 14, size.height - rest - 40))
@@ -119,6 +119,7 @@ struct PlayScreen: View {
         }
       }
       .padding(.top, 6)
+      LengthRow().padding(.horizontal, 16)
       FootBar().frame(height: PlayLayout.foot).padding(.horizontal, 14).padding(.bottom, l.under)
     }
     // (a take began from the loops, and nothing but the glass is there to play: the pads come back for it)
@@ -158,6 +159,7 @@ struct PlayScreen: View {
           }
         }
         .padding(.top, 6)
+        LengthRow().padding(.horizontal, 16)
         FootBar().frame(height: PlayLayout.foot)
       }
       .frame(width: left)
@@ -482,11 +484,13 @@ struct PadsHead: View {
       .buttonStyle(Dims())
       .accessibilityLabel(name + ". All sounds")
       Spacer(minLength: 4)
-      Button { desk.show() } label: { Text(desk.shows ? "Stop" : "Show me") }
+      // (its touches first, then its own phrase)
+      let learn = desk.teaches(app)
+      Button { if learn { desk.learn() } else { desk.show() } } label: { Text(desk.shows ? "Stop" : learn ? "Learn" : "Show me") }
         .buttonStyle(Chip(on: desk.shows, fill: ink.button, lit: ink.high, height: 44, wide: false, round: 22, padding: 15))
         .fixedSize()
         .disabled(app.transport.recording >= 0 && !desk.shows)
-        .accessibilityHint("Plays each touch of this sound for you")
+        .accessibilityHint(learn ? "A light shows you its own phrase, note by note" : "Plays each touch of this sound for you")
       Button { app.step(-1) } label: { Image(systemName: "chevron.left").font(.system(size: 19, weight: .semibold)).frame(width: 44, height: 44) }
         .buttonStyle(Dims())
         .accessibilityLabel("The sound before")
@@ -557,6 +561,12 @@ struct LineView: View {
         case .redo: app.redo()
         }
       }
+    } else if let l = desk.learning, !plain {
+      LightCanvas(make: { size, list in
+        LessonLight.small(l, notes: app.grid.notes, width: Double(size.width), height: Double(size.height), ink: ink, in: &list)
+      }, room: 40)
+        .frame(width: 150, height: 26)
+        .accessibilityHidden(true)
     } else if !desk.read.isEmpty && !plain {
       Text(desk.read).font(.look(22, .title).monospacedDigit()).foregroundColor(ink.high.color).lineLimit(1).fixedSize()
     }
@@ -698,7 +708,7 @@ struct FootBar: View {
         app.showMixer.toggle()
       }
       .accessibilityHint(app.showMixer ? "Back to the pads" : "Each instrument's loop, and the mix")
-      FootButton(icon: "bookmark.fill", word: "Keep that") { app.keep(app.song.selected) }
+      FootButton(icon: "bookmark.fill", word: "Keep that") { app.keep(app.song.selected, bars: app.song.length) }
         .disabled(tp.recording == app.song.selected)
         .accessibilityHint("Makes a loop of what you just played")
       // (it counts from the moment the finger is down, however long it stays)
