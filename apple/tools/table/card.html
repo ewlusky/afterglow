@@ -1,0 +1,15 @@
+<!doctype html>
+<!-- The card of the wiring table's light (card.js), drawn by the draft's own light and wireframes (gl.js, wire.js), as
+     large as the window: for a picture to set beside a Mac's picture of the app's card. MIT, (c) 2027 Evan (ewlusky) -->
+<meta charset="utf-8">
+<title>The wiring table's light: the card</title>
+<style>html, body { margin: 0; height: 100%; background: #04030a; overflow: hidden } canvas { display: block; width: 100vw; height: 100vh }</style>
+<canvas id="glass"></canvas>
+<script src="gl.js"></script>
+<script src="wire.js"></script>
+<script src="card.js"></script>
+<script>
+  const cv = document.getElementById('glass'), G = new Light(cv);
+  function draw() { G.size(innerWidth, innerHeight, devicePixelRatio || 1); G.start(); tableCard(G, Wire, MODEL, GRIP, innerWidth, innerHeight); G.end(); }
+  draw(); addEventListener('resize', draw);
+</script>
