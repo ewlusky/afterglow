@@ -77,9 +77,15 @@ and in again) were replayed on both and every answer compared, 1.7 million lines
 the other has to learn, and gets the same test. `rules.js` stays here for a draft in a web page; no screen of the app uses
 `Wiring` yet.
 
-To take it up: `fromSong` and `toSong` on the real `SongBody` (its players, chains, cables and Steer), then the table's movement
-(things that are dragged, fibers that stretch and reel back, effects that snap into a row) with nothing of a screen in it, and a
-screen for Duet to dress.
+A saved song goes onto the table and back (`apple/Atelier/WiringSong.swift`, `apple/KitTests/WiringSongTests.swift`): each
+player's one or two sounds, its row, the row for everything, and the cables as fibers that steer or move, several cables between
+the same two as one fiber. Written back, a row that changed is stood anew with every effect's tag kept (so its knobs and whether
+it is passed by go with it), a cable whose fiber was pulled out goes, and all the table does not show stays: a gap in a row that
+was not touched, a player nobody sits at, a cable from a wave. Who plays what is not written: the stage holds the notes and the
+loops, so the table says what to ask of it. The engine has no player without a sound yet; the song keeps what that player had.
+
+To take it up: the table's movement (things that are dragged, fibers that stretch and reel back, effects that snap into a row) with
+nothing of a screen in it, a screen for Duet to dress, and the stage asked for what the table changes of the sounds.
 
 ## The clean sawtooth
 

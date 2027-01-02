@@ -151,8 +151,8 @@ targets:
     platform: iOS
     sources:
       - path: KitTests
-        # (linux.sh runs what it can where there is no Mac; DeskTests, ArrangeTests and WiringTests are ATELIER's, and these tests live in AFTERGLOW)
-        excludes: ["*.sh", DeskTests.swift, ArrangeTests.swift, WiringTests.swift]
+        # (linux.sh runs what it can where there is no Mac; DeskTests, ArrangeTests, WiringTests and WiringSongTests are ATELIER's, and these tests live in AFTERGLOW)
+        excludes: ["*.sh", DeskTests.swift, ArrangeTests.swift, WiringTests.swift, WiringSongTests.swift]
       - path: Core/test/golden
         buildPhase: resources
       # the pack reader's own C test, run in the simulator (KitTests/LibraryTests.swift), over made-up packs that are

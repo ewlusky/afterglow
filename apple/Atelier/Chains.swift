@@ -23,6 +23,12 @@ struct EffectChains: Codable, Equatable {
     var off: Bool
     /// Its name among the knobs that were turned (SynthKnobs).
     var key: String { "fx/\(tag)/" + sound }
+    /// A key read back: the tag and the sound; nil: it is no key.
+    static func read(key: String) -> (tag: Int, sound: String)? {
+      let parts = key.split(separator: "/", maxSplits: 2, omittingEmptySubsequences: false)
+      guard parts.count == 3, parts[0] == "fx", let tag = Int(parts[1]), tag > 0, !parts[2].isEmpty else { return nil }
+      return (tag, String(parts[2]))
+    }
   }
 
   /// By the place: `long` x the chain, and how far along it.
@@ -76,6 +82,41 @@ struct EffectChains: Codable, Equatable {
     guard (0..<EffectChains.places).contains(a), (0..<EffectChains.places).contains(b) else { return }
     (of[a], of[b]) = (of[b], of[a])
   }
+  /// Whole chains at once, as the wiring table has them, each from left to right, in place of what those chains had. A
+  /// word that is the key of one the song has ("fx/7/...") is that one, with its tag and whether it is passed by,
+  /// wherever it stood before. A key the song does not have is a new effect that comes with its tag (`fresh` gives one
+  /// that is free); a word that is no key is a new effect's sound, and gets a tag that none has had. Chains that are not
+  /// named stay as they are. False, and nothing changes: there is no such chain, one is too long, or one tag is named
+  /// twice.
+  @discardableResult
+  mutating func stand(_ chains: [Int: [String]]) -> Bool {
+    guard chains.allSatisfy({ (0...EffectChains.everything).contains($0.key) && $0.value.count <= EffectChains.long }) else { return false }
+    let byKey = Dictionary(of.values.map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a })
+    let words = chains.values.flatMap { $0 }, named = words.compactMap { byKey[$0]?.tag }, brought = words.filter { byKey[$0] == nil }.compactMap { One.read(key: $0)?.tag }
+    guard (named + brought).count == Set(named + brought).count else { return false }
+    // (what is named leaves where it stood, and what stood in a chain that is named and is not named again is gone)
+    var now = of.filter { !named.contains($0.value.tag) && chains[EffectChains.chain(of: $0.key)] == nil }
+    let stays = Set(now.values.map { $0.tag })
+    var next = (of.values.map { $0.tag }.max() ?? 0) + 1
+    for (c, words) in chains.sorted(by: { $0.key < $1.key }) {
+      for (n, word) in words.enumerated() {
+        if let one = byKey[word] {
+          now[c * EffectChains.long + n] = one
+        } else if let new = One.read(key: word), !stays.contains(new.tag) {
+          now[c * EffectChains.long + n] = One(sound: new.sound, tag: new.tag, off: false)
+          next = max(next, new.tag + 1)
+        } else {
+          now[c * EffectChains.long + n] = One(sound: One.read(key: word)?.sound ?? word, tag: next, off: false)
+          next += 1
+        }
+      }
+    }
+    of = now
+    return true
+  }
+  /// The key of an effect that is new in this song: a tag that none has, and none of `taken` either (those that wait on
+  /// the wiring table and are in no chain yet).
+  func fresh(_ sound: String, besides taken: [Int] = []) -> String { "fx/\(((of.values.map { $0.tag } + taken).max() ?? 0) + 1)/" + sound }
   func canMove(_ place: Int, by n: Int) -> Bool {
     let to = place + n
     return of[place] != nil && to >= 0 && to / EffectChains.long == place / EffectChains.long
