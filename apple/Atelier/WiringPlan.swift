@@ -62,6 +62,37 @@ struct WiringPlan: Equatable {
     let done: Bool
   }
 
+  /// A name as it is drawn in a box: its lines, how big its letters are, how wide its widest line is then and how
+  /// high each line. With no lines it is not drawn.
+  struct Name: Equatable {
+    var lines: [String] = []
+    var size = 0.0
+    var wide = 0.0
+    var high = 0.0
+  }
+  /// A name set in a box for the drawing: on one line when that has room, else on one line or with a word on each,
+  /// whichever can be bigger, and never a word in two pieces. As big as `size` and no bigger than there is room for;
+  /// a name that would be smaller than `least` is not drawn (the table can be seen so small that nothing on it could
+  /// be read). `measure`: how wide and how high some words are on one line in letters of `size`.
+  static func name(_ name: String, in box: Tabletop.Size, size: Double, least: Double, measure: (String) -> Tabletop.Size) -> Name {
+    let words = name.split(separator: " ").map { String($0) }
+    guard !words.isEmpty, box.w.isFinite, box.h.isFinite else { return Name() }
+    let whole = words.joined(separator: " "), one = measure(whole)
+    // (how much smaller than asked these lines have to be, when the widest of them is so wide as asked)
+    func share(_ lines: Int, _ widest: Double) -> Double {
+      let across: Double = box.w / widest, down: Double = box.h / (Double(lines) * one.h)
+      return min(1, across, down)
+    }
+    var lines = [whole], widest = one.w, best = share(1, one.w)
+    if best < 1, words.count > 1 {
+      let longest: Double = words.reduce(0.0) { (most: Double, word: String) -> Double in max(most, measure(word).w) }
+      let each = share(words.count, longest)
+      if each > best { (lines, widest, best) = (words, longest, each) }
+    }
+    guard size * best >= least else { return Name() }
+    return Name(lines: lines, size: size * best, wide: widest * best, high: one.h * best)
+  }
+
   static let rest = "Pull a fiber from the corner of one thing to another."
   /// Why a fiber that would steer or move is not taken.
   static let noSteering = "Fibers cannot steer yet. The cables on a module’s back do that."

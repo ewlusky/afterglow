@@ -138,6 +138,25 @@ enum WiringDraw {
     gc.draw(text, in: CGRect(x: middle ? r.midX - m.width / 2 : r.minX, y: r.midY - m.height / 2, width: m.width, height: m.height))
   }
 
+  /// A thing's name in its frame: whole words, as big as there is room for, and none when the table is seen so small
+  /// that it could not be read (WiringPlan.name says which). On a plate, so that the thing's sign does not run through
+  /// the letters.
+  private static func name(_ gc: inout GraphicsContext, _ s: String, in r: CGRect, size: Double, _ color: Color) {
+    func text(_ words: String, _ letters: Double) -> GraphicsContext.ResolvedText {
+      gc.resolve(Text(words).font(.look(CGFloat(letters), .medium)).foregroundColor(color))
+    }
+    let box = Tabletop.Size(w: Double(r.width), h: Double(r.height)), far = CGSize(width: 4000, height: 4000)
+    let set = WiringPlan.name(s, in: box, size: size, least: 7) { (words: String) -> Tabletop.Size in
+      let m: CGSize = text(words, size).measure(in: far)
+      return Tabletop.Size(w: Double(m.width), h: Double(m.height))
+    }
+    guard !set.lines.isEmpty else { return }
+    let all: Double = set.high * Double(set.lines.count), x = Double(r.midX), top: Double = Double(r.midY) - all / 2
+    let plate = CGRect(x: x - set.wide / 2 - 2, y: top - 1, width: set.wide + 4, height: all + 2)
+    gc.fill(Path(roundedRect: plate, cornerRadius: 3), with: .color(Ink.board.color.opacity(0.88)))
+    for (k, line) in set.lines.enumerated() { gc.draw(text(line, set.size), at: CGPoint(x: x, y: top + set.high * (Double(k) + 0.5))) }
+  }
+
   /// The table's ground: a grid that lies on the table, so that it is seen to move and to come nearer.
   static func ground(_ gc: inout GraphicsContext, _ size: CGSize, _ p: WiringPlan) {
     let step = 56 * p.zoom, from = p.origin
@@ -208,7 +227,7 @@ enum WiringDraw {
     gc.stroke(frame, with: .color(line), lineWidth: s.held ? 3.5 : 2)
     let dot = max(2.5, 4.5 * zoom)
     for c in s.frame.corners { gc.fill(Path(ellipseIn: CGRect(x: c.x - dot, y: c.y - dot, width: 2 * dot, height: 2 * dot)), with: .color(line)) }
-    words(&gc, s.name, in: r.insetBy(dx: 5, dy: 4), size: max(9, min(14, 13 * zoom)), Ink.cream.color)
+    name(&gc, s.name, in: r.insetBy(dx: 2, dy: 2), size: max(11, min(14, 13 * zoom)), Ink.cream.color)
   }
 
   /// An instrument: rows of keys or pads.
@@ -265,8 +284,8 @@ enum WiringDraw {
     }
     // (there is more of it: an arrow at that end)
     let more = list.more
-    if more.above { arrow(&inner, CGPoint(x: wide / 2, y: 10), up: true) }
-    if more.below { arrow(&inner, CGPoint(x: wide / 2, y: size.height - 10), up: false) }
+    if more.above { arrow(&inner, CGPoint(x: wide / 2, y: 10), up: true, wide: wide) }
+    if more.below { arrow(&inner, CGPoint(x: wide / 2, y: size.height - 10), up: false, wide: wide) }
     // (a thing of the table is carried over it: what letting go here does)
     let leaving = plan?.leaving
     if let l = leaving {
@@ -280,7 +299,9 @@ enum WiringDraw {
     if let l = leaving { rim = l.goes ? Ink.cream : Ink.redWord }
     gc.stroke(edge, with: .color(rim.color), lineWidth: leaving == nil ? 1 : 3)
   }
-  private static func arrow(_ gc: inout GraphicsContext, _ at: CGPoint, up: Bool) {
+  /// An arrow at an end of the list, on a band of the list's own colour: it does not lie in a module's name.
+  private static func arrow(_ gc: inout GraphicsContext, _ at: CGPoint, up: Bool, wide: CGFloat) {
+    gc.fill(Path(CGRect(x: 0, y: at.y - 12, width: wide, height: 24)), with: .color(Ink.board.color.opacity(0.92)))
     let d: CGFloat = up ? -5 : 5
     var p = Path()
     p.move(to: CGPoint(x: at.x - 9, y: at.y - d))
@@ -299,6 +320,6 @@ enum WiringDraw {
     gc.fill(frame, with: .color(Ink.board.color.opacity(0.85)))
     let dashes: [CGFloat] = c.lands ? [] : [5, 4]
     gc.stroke(frame, with: .color((c.lands ? Ink.cream : Ink.dim).color), style: StrokeStyle(lineWidth: 2, dash: dashes))
-    words(&gc, e.name, in: r.insetBy(dx: 5, dy: 4), size: 12, Ink.cream.color)
+    name(&gc, e.name, in: r.insetBy(dx: 2, dy: 2), size: 12, Ink.cream.color)
   }
 }

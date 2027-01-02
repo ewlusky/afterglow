@@ -846,6 +846,97 @@ final class WiringPlanTests: XCTestCase {
     XCTAssertEqual(frames.map { $0.y }.min() ?? 0, 20, accuracy: 1e-6)
   }
 
+  // a name in its shape, for the drawing: whole words only, and as big as there is room for. (The first picture of the
+  // page had "Compress" in an effect and "or" under it.)
+  func testANameIsSetInWholeWordsAsBigAsThereIsRoomFor() {
+    // (made-up letters: each half as wide as the letters are high, and a line a quarter higher than they are)
+    var measured: [String] = []
+    func set(_ name: String, _ w: Double, _ h: Double, size: Double = 16, least: Double = 8) -> WiringPlan.Name {
+      measured = []
+      return WiringPlan.name(name, in: Tabletop.Size(w: w, h: h), size: size, least: least) {
+        measured.append($0)
+        return Tabletop.Size(w: Double($0.count) * size / 2, h: size * 1.25)
+      }
+    }
+    func same(_ got: WiringPlan.Name, _ lines: [String], _ size: Double, _ wide: Double, _ say: String = "", line: UInt = #line) {
+      XCTAssertEqual(got.lines, lines, say, line: line)
+      XCTAssertEqual(got.size, size, accuracy: 1e-9, say, line: line)
+      XCTAssertEqual(got.wide, wide, accuracy: 1e-9, say, line: line)
+      XCTAssertEqual(got.high, size * 1.25, accuracy: 1e-9, "each line is as high as letters of that size are: " + say, line: line)
+    }
+    // there is room: the whole name on one line, as big as it was asked for
+    same(set("Keys", 100, 60), ["Keys"], 16, 32)
+    same(set("Noise Gate", 80, 60), ["Noise Gate"], 16, 80, "just as wide as the box")
+    same(set("Keys", 32, 20), ["Keys"], 16, 32, "and just as high")
+    XCTAssertEqual(measured, ["Keys"])
+    _ = set("Noise Gate", 80, 60)
+    XCTAssertEqual(measured, ["Noise Gate"], "(nothing else is measured then: the page draws many names in every picture)")
+    // too long for one line, and every word has room: a word on each line
+    same(set("Room Reverb", 60, 60), ["Room", "Reverb"], 16, 48)
+    XCTAssertEqual(measured, ["Room Reverb", "Room", "Reverb"])
+    same(set("Big Room Reverb", 60, 60), ["Big", "Room", "Reverb"], 16, 48)
+    // one long word: smaller, and never in two pieces
+    same(set("Compressor", 60, 60), ["Compressor"], 12, 60)
+    XCTAssertEqual(measured, ["Compressor"])
+    same(set("Keys", 100, 15), ["Keys"], 12, 24, "a box too low for a line makes it smaller too")
+    // on one line or a word on each, whichever is bigger; on one line when they are the same
+    same(set("Room Reverb", 60, 32), ["Room", "Reverb"], 12.8, 38.4, "two lines, as high as the box")
+    same(set("Room Reverb", 60, 20), ["Room Reverb"], 16 * 60 / 88, 60, "a box too low for two lines")
+    same(set("ab cd", 30, 30), ["ab cd"], 12, 30)
+    // words that are too long on their own lines as well: as small as the longest takes
+    same(set("Echo Machine", 40, 60), ["Echo", "Machine"], 16 * 40 / 56, 40)
+    same(set("Example Echo", 40, 60), ["Example", "Echo"], 16 * 40 / 56, 40, "whichever of them is the longest")
+    // a name that could not be read is not drawn: the table can be seen very small
+    same(set("Compressor", 40, 60), ["Compressor"], 8, 40, "the smallest letters there are")
+    XCTAssertEqual(set("Compressor", 39, 60), WiringPlan.Name())
+    XCTAssertEqual(set("Keys", 100, 9), WiringPlan.Name())
+    XCTAssertEqual(set("Room Reverb", 20, 60), WiringPlan.Name())
+    same(set("Compressor", 39, 60, least: 7), ["Compressor"], 7.8, 39, "(what is the smallest is the page's to say)")
+    // no name, and a box that is none
+    XCTAssertEqual(set("", 100, 60), WiringPlan.Name())
+    XCTAssertEqual(set("   ", 100, 60), WiringPlan.Name())
+    for (w, h) in [(0.0, 60.0), (100, 0), (-5, 60), (100, -5), (.nan, 60), (100, .nan), (.infinity, 60), (100, .infinity)] {
+      XCTAssertEqual(set("Keys", w, h), WiringPlan.Name(), "\(w) by \(h)")
+    }
+    XCTAssertEqual(set("Keys", 100, 60, size: 0), WiringPlan.Name())
+    XCTAssertEqual(set("Keys", 100, 60, size: .nan), WiringPlan.Name())
+    // (blanks that are too many do not count)
+    same(set(" Left  Pad ", 100, 60), ["Left Pad"], 16, 64)
+  }
+
+  // an upright iPad: the page beside the list is too narrow for four players side by side. They stand in one line all
+  // the same, as they sit, each sound under who plays it, and the page shows all of it, smaller.
+  func testAnUprightPageHasThePlayersInOneLineToo() throws {
+    let four: [Wiring.Def?] = [
+      Wiring.Def(kind: .instrument, type: "pad-left", name: "Left Pad"), Wiring.Def(kind: .instrument, type: "keys", name: "Keys"),
+      Wiring.Def(kind: .instrument, type: "pad-right", name: "Right Pad"), Wiring.Def(kind: .instrument, type: "screen", name: "Screen")
+    ]
+    let body = try song(), upright = Tabletop.Size(w: 568, h: 914), own = "Own \(body.stage.sounds[0])"
+    let p = WiringPlan(song: body, seats: four, says: says, surface: upright)
+    XCTAssertEqual(p.shapes.map { $0.name }.sorted(), ["Bell", "Glass", "Keys", "Left Pad", "Out", own, "Right Pad", "Screen", "Wide"].sorted())
+    let players = ["Left Pad", "Keys", "Right Pad", "Screen"].compactMap { shape(p, $0)?.frame }
+    XCTAssertEqual(players.count, 4)
+    for (k, f) in players.enumerated() {
+      XCTAssertEqual(f.y, players[0].y, accuracy: 1e-6, "in one line")
+      if k > 0 { XCTAssertGreaterThan(f.x, players[k - 1].maxX, "side by side as they sit") }
+    }
+    for (player, sound) in [("Left Pad", own), ("Keys", "Glass"), ("Right Pad", "Bell")] {
+      XCTAssertEqual(mid(p, sound).x, mid(p, player).x, accuracy: 1e-6, sound + " is under " + player)
+      XCTAssertGreaterThan(mid(p, sound).y, mid(p, player).y)
+      XCTAssertEqual(mid(p, sound).y, mid(p, own).y, accuracy: 1e-6, "the sounds in a line of their own")
+    }
+    XCTAssertEqual(mid(p, "Wide").x, mid(p, "Keys").x, accuracy: 1e-6, "and an effect under the sound it works on")
+    // all of it is on the page, nothing over anything, and it is as big as the page takes
+    XCTAssertLessThan(p.zoom, 1)
+    let room = Tabletop.Rect(x: 0, y: 0, w: upright.w, h: upright.h).grown(by: -20 + 1e-6)
+    for s in p.shapes {
+      XCTAssertTrue(room.holds(s.frame.corners[0]) && room.holds(s.frame.corners[3]), s.name + " is not all on the page: \(s.frame)")
+      for o in p.shapes where o.id != s.id { XCTAssertFalse(s.frame.meets(o.frame), s.name + " lies over " + o.name) }
+    }
+    let all = p.shapes.map { $0.frame }
+    XCTAssertEqual((all.map { $0.maxX }.max() ?? 0) - (all.map { $0.x }.min() ?? 0), upright.w - 40, accuracy: 1e-6)
+  }
+
   func testAThingPutAway() throws {
     let body = try song()
     var p = plan(body)

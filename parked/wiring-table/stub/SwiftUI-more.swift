@@ -58,7 +58,9 @@ public struct GraphicsContext {
   public mutating func translateBy(x: CGFloat, y: CGFloat) {}
   public func resolve(_ text: Text) -> ResolvedText { ResolvedText() }
   public func draw(_ text: ResolvedText, in rect: CGRect) {}
+  public func draw(_ text: ResolvedText, at point: CGPoint, anchor: UnitPoint = .center) {}
 }
+public struct UnitPoint { public static let center = UnitPoint() }
 public struct Canvas<Symbols: View>: View { public var body: Never { fatalError() } }
 extension Canvas where Symbols == EmptyView {
   public init(opaque: Bool = false, rendersAsynchronously: Bool = false, renderer: @escaping (inout GraphicsContext, CGSize) -> Void) {}

@@ -76,7 +76,8 @@ struct Tabletop: Equatable {
     /// `pass` makes up for so much time at most: after a long wait the table does not race.
     var catchUp = 0.1
 
-    /// Where things are first put: the part of the table that is seen when nothing was moved yet.
+    /// Where things are first put: the part of the table that is seen when nothing was moved yet. (And on to its
+    /// right when it is too narrow for the instruments side by side: `ground`.)
     var surface = Rect(x: 0, y: 0, w: 1024, h: 768)
     var instrument = Size(w: 148, h: 96)
     var sound = Size(w: 104, h: 104)
@@ -543,8 +544,9 @@ struct Tabletop: Equatable {
       put(b)
     }
     // what is new gets a place: the instruments and Out, then the sounds under them, then the rows
-    let meaning = wiring.read(), s = feel.surface
+    let meaning = wiring.read()
     let instruments = wiring.order.filter { wiring.things[$0]?.kind == .instrument }
+    let places = max(self.seats.count, instruments.count), s = ground(for: places)
     var strangers = 0
     for id in wiring.order {
       guard let t = wiring.things[id], t.kind == .instrument || t.kind == .out, now[id] == nil else { continue }
@@ -558,24 +560,24 @@ struct Tabletop: Equatable {
           strangers += 1
         }
         // (they share the width that Out leaves them, so that what stands under the last one is not in Out's way)
-        let cells = max(self.seats.count, instruments.count, k + 1), wide = max(s.w - feel.edge - feel.out.w - feel.room, size.w)
+        let cells = max(places, k + 1), wide = s.w - feel.edge - feel.out.w - feel.room
         at = Point(x: s.x + wide * (Double(k) + 0.5) / Double(cells), y: s.y + feel.edge + size.h / 2)
       }
-      put(Body(id: id, kind: t.kind, things: [id], at: wished[id] ?? free(at, size, taken), each: size, pitch: 0, shift: [Point()]))
+      put(Body(id: id, kind: t.kind, things: [id], at: wished[id] ?? free(at, size, taken, on: s), each: size, pitch: 0, shift: [Point()]))
     }
     let below = s.y + feel.edge + feel.instrument.h + feel.lane
     for id in wiring.order {
       guard let t = wiring.things[id], t.kind == .sound, now[id] == nil else { continue }
       let size = feel.size(of: t.kind), by = meaning.plays.first { $0.sound == id }?.instrument
       let at = Point(x: by.flatMap { now[$0]?.at.x } ?? s.x + feel.edge + size.w / 2, y: below + size.h / 2)
-      put(Body(id: id, kind: t.kind, things: [id], at: wished[id] ?? free(at, size, taken), each: size, pitch: 0, shift: [Point()]))
+      put(Body(id: id, kind: t.kind, things: [id], at: wished[id] ?? free(at, size, taken, on: s), each: size, pitch: 0, shift: [Point()]))
     }
     for r in wiring.rows where now[r.id] == nil {
       var b = row(r)
       let owner = meaning.owner[r.id]
       b.at = Point(x: owner.flatMap { now[$0]?.at.x } ?? s.x + feel.edge + b.size.w / 2, y: below + feel.sound.h + feel.lane + b.size.h / 2)
       if owner == Wiring.out, let o = now[Wiring.out] { b.at = Point(x: o.frame.x - feel.room - b.size.w / 2, y: o.at.y) }
-      b.at = free(b.at, b.size, taken)
+      b.at = free(b.at, b.size, taken, on: s)
       put(b)
     }
     let holds = wiring.links.filter { $0.kind == .joins }
@@ -680,16 +682,25 @@ struct Tabletop: Equatable {
     return Point(x: first + Double(n - 1) * pitch / 2, y: y)
   }
 
+  /// Where what is new is put: the surface, and when that is too narrow for so many instruments side by side with
+  /// Out past them, as much more of the table to its right as it takes. (The page then shows all of it smaller: on an
+  /// upright iPad four instruments would else be pushed into lines of their own, with their fibers across each other.)
+  private func ground(for places: Int) -> Rect {
+    var s = feel.surface
+    s.w = max(s.w, Double(places) * (feel.instrument.w + feel.room) + feel.edge + feel.out.w + feel.room)
+    return s
+  }
+
   /// A place near `want` where something of that size lies over nothing that is there: along to the right, and then
-  /// in the next line.
-  private func free(_ want: Point, _ size: Size, _ taken: [Rect]) -> Point {
+  /// in the next line of the ground `s`.
+  private func free(_ want: Point, _ size: Size, _ taken: [Rect], on s: Rect) -> Point {
     var p = want
     for _ in 0..<Tabletop.tries {
       let r = Rect(mid: p, size: size)
       if !taken.contains(where: { $0.meets(r) }) { return p }
       p.x += size.w + feel.room
-      if p.x + size.w / 2 > feel.surface.maxX - feel.edge {
-        p.x = feel.surface.x + feel.edge + size.w / 2
+      if p.x + size.w / 2 > s.maxX - feel.edge {
+        p.x = s.x + feel.edge + size.w / 2
         p.y += size.h + feel.room
       }
     }
