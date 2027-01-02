@@ -77,6 +77,10 @@ check() {
     # shellcheck disable=SC2086
     $CC $F -include "$HERE/apple/Core/glow_build.h" -I "$HERE/app" -o "$HERE/build/glidetest-apps" "$HERE/bench/glidetest.c" "$HERE/app/ag_bank.c" -lm
     # shellcheck disable=SC2086
+    $CC $F -I "$HERE/app" -o "$HERE/build/phasetest" "$HERE/bench/phasetest.c" "$HERE/app/ag_bank.c" -lm
+    # shellcheck disable=SC2086
+    $CC $F -include "$HERE/apple/Core/glow_build.h" -I "$HERE/app" -o "$HERE/build/phasetest-apps" "$HERE/bench/phasetest.c" "$HERE/app/ag_bank.c" -lm
+    # shellcheck disable=SC2086
     $CC $F -I "$HERE/app" -o "$HERE/build/sticktest" "$HERE/bench/sticktest.c" "$HERE/app/ag_stick.c" "$HERE/app/ag_bank.c" -lm
     # shellcheck disable=SC2086
     $CC $F -I "$HERE/app" -c -o "$HERE/build/ag_pad.o" "$HERE/app/ag_pad.c"
@@ -108,6 +112,9 @@ check() {
     echo "== a sample that glides down from far above its own key: as the FM-1 reads samples, then as the apps do"
     "$HERE/build/glidetest"
     "$HERE/build/glidetest-apps"
+    echo "== a pair of oscillators in a voice that others have played in: as the FM-1 plays, then as the apps do"
+    "$HERE/build/phasetest"
+    "$HERE/build/phasetest-apps"
     echo "== every sound: loudness, DC, ending, NaN"
     "$HERE/build/bench" sounds
     echo "== every macro and touch, heard"

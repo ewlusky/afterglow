@@ -542,6 +542,7 @@ final class LookTests: XCTestCase {
       (was.tracks[t].chords, was.tracks[t].arp, was.tracks[t].knobs) = (true, true, [0.25, 0.25, 0.25])
     }
     was.cards[1] = EffectDial(kind: 5, x: 0.25, y: 0.75, z: 0.125, stays: true)
+    was.cards[2].to = 3
     was.keep(in: store)
     let second = try XCTUnwrap(GlowEngine())
     second.set(GS_CH_ON, 2, 1)                       // (what the song put there)
@@ -555,6 +556,20 @@ final class LookTests: XCTestCase {
       (want.chords, want.arp, want.knobs) = (t == 2, false, [0.5, 0.5, t == 1 ? 0.75 : 0.5])
       XCTAssertEqual(back.tracks[t], want, "\(t)")
     }
+    XCTAssertEqual(second.get(GS_FX_TO, 2), 4, "the third effect is the fourth player's alone")
+    XCTAssertEqual(second.get(GS_FX_TO, 1), 0)
+    // two of one family take turns, unless each has a player of its own
+    var two = [EffectDial(kind: 1, stays: true), EffectDial(kind: 2, to: 1)]
+    let shares = { Effects.shares($0, $1, second) }
+    XCTAssertTrue(shares(1, 2))
+    two.leave(1, on: true, shares: shares)
+    XCTAssertTrue(two[0].stays && two[1].stays)
+    two[0].to = 1
+    two.leave(1, on: true, shares: shares)
+    XCTAssertFalse(two[0].stays)
+    // a song from before there was this: on everything
+    let old = Data("{\"kind\":3,\"x\":0.5,\"y\":0.5,\"z\":0.5,\"stays\":false}".utf8)
+    XCTAssertNil(try JSONDecoder().decode(EffectDial.self, from: old).to)
     store.set(Data("{\"tracks\":[]}".utf8), forKey: "afterglow.extras.v1")
     XCTAssertNil(Extras.kept(in: store), "what makes no sense is left")
   }

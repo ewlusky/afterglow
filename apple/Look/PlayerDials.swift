@@ -89,18 +89,23 @@ struct EffectDial: Equatable, Codable {
   var z = 0.5
   /// It is on without a finger.
   var stays = false
+  /// The one player it works on, 0 ... 3. (nil: everything, as in a song from before there was this)
+  var to: Int?
 }
 
 extension EffectDial {
   init(reading engine: GlowEngine, card i: Int) {
     func real<W: BinaryInteger>(_ what: W) -> Double { Double(engine.get(what, i)) }
     self.init(kind: Int(engine.get(GS_FX_KIND, i)), x: real(GS_FX_X), y: real(GS_FX_Y), z: real(GS_FX_Z), stays: engine.get(GS_FX_LATCH, i) != 0)
+    let player = Int(engine.get(GS_FX_TO, i))
+    to = player > 0 ? player - 1 : nil
   }
 
   func put(on engine: GlowEngine, card i: Int, over o: EffectDial? = nil) {
     let new = kind != o?.kind
     // (an effect comes with knobs of its own: what is wanted of them is set after it, always)
     if new { engine.set(GS_FX_KIND, i, Float(kind)) }
+    if o == nil || to != o?.to { engine.set(GS_FX_TO, i, Float(to.map { $0 + 1 } ?? 0)) }
     if new || x != o?.x { engine.set(GS_FX_X, i, Float(x)) }
     if new || y != o?.y { engine.set(GS_FX_Y, i, Float(y)) }
     if new || z != o?.z { engine.set(GS_FX_Z, i, Float(z)) }
@@ -109,13 +114,16 @@ extension EffectDial {
 }
 
 extension Array where Element == EffectDial {
+  /// Two cards that take turns: of one family (`shares`), and for the same player or both for everything.
+  func turns(_ a: Int, _ b: Int, shares: (Int, Int) -> Bool) -> Bool { a != b && self[a].to == self[b].to && shares(self[a].kind, self[b].kind) }
+
   /// An effect is left on, or it is there only for a finger again. Of one family only one can be heard (`shares`): one that
   /// is left on takes the place of another that was, so that no card says "Left on" and is silent.
   mutating func leave(_ card: Int, on: Bool, shares: (Int, Int) -> Bool) {
     guard indices.contains(card) else { return }
     self[card].stays = on
     guard on else { return }
-    for i in indices where i != card && shares(self[i].kind, self[card].kind) { self[i].stays = false }
+    for i in indices where turns(i, card, shares: shares) { self[i].stays = false }
   }
 }
 
@@ -125,7 +133,7 @@ enum Effects {
   /// The four a new song comes with, one of each kind that can sound at once: something that bites, something that moves,
   /// repeats, and a room.
   static let first = [7, 3, 10, 13]
-  /// Effects of one family share a place in the engine: only the one touched last is heard.
+  /// Effects of one family share a place in the engine: only the one touched last is heard. (Each player has places of its own.)
   static func shares(_ a: Int, _ b: Int, _ engine: GlowEngine) -> Bool { family(a, engine) == family(b, engine) }
   static func family(_ kind: Int, _ engine: GlowEngine) -> Int { Int(glow_names_of(engine.raw).pointee.g_fx_family(Int32(kind))) }
   static func name(_ kind: Int, _ engine: GlowEngine) -> String { said(glow_names_of(engine.raw).pointee.g_fx_name(Int32(kind))) }
